@@ -59,7 +59,7 @@ const toMs = (v: unknown, tz: string) => {
 /* One account, two studios (Ink by Britt: Las Vegas + the Mesquite twin, about
    80 miles apart). A client of the twin carries its lead tag; her calendar
    entry, map and .ics must show the twin's own address, not the account's. */
-async function twinStudioAddress(locationId: string, tags: unknown): Promise<string | null> {
+export async function twinStudioAddress(locationId: string, tags: unknown): Promise<string | null> {
   const have = new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).trim().toLowerCase()));
   if (!have.size) return null;
   try {
@@ -78,6 +78,18 @@ async function twinStudioAddress(locationId: string, tags: unknown): Promise<str
     /* fall back to the account address */
   }
   return null;
+}
+
+/** The studio's address as one line, from its GoHighLevel location record. */
+export function studioAddressOf(loc: Record<string, unknown>): string {
+  const cityLine = [loc.city, loc.state].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ");
+  const tail = [cityLine, String(loc.postalCode ?? "").trim()].filter(Boolean).join(" ");
+  const street = String(loc.address ?? "").trim();
+  const city = String(loc.city ?? "").trim().toLowerCase();
+  // Some studios typed city/state/zip into the street line too; don't print them twice.
+  return street && city && street.toLowerCase().includes(city)
+    ? street.replace(/[,\s]+$/, "")
+    : [street, tail].filter(Boolean).join(", ");
 }
 
 /** The client's next confirmed appointment in this studio, ready for a calendar. */
@@ -113,15 +125,7 @@ export async function loadCalendarEntry(locationId: string, contactId: string): 
   const area = areaWords(rawArea);
 
   const studio = cleanStudioName(loc.name) || "your appointment";
-  const cityLine = [loc.city, loc.state].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ");
-  const tail = [cityLine, String(loc.postalCode ?? "").trim()].filter(Boolean).join(" ");
-  const street = String(loc.address ?? "").trim();
-  const city = String(loc.city ?? "").trim().toLowerCase();
-  // Some studios typed city/state/zip into the street line too; don't print them twice.
-  const ghlAddress = street && city && street.toLowerCase().includes(city)
-    ? street.replace(/[,\s]+$/, "")
-    : [street, tail].filter(Boolean).join(", ");
-  const address = (await twinStudioAddress(locationId, contact.tags)) ?? ghlAddress;
+  const address = (await twinStudioAddress(locationId, contact.tags)) ?? studioAddressOf(loc);
 
   return {
     title: `${area || "Permanent makeup"} at ${studio}`,
