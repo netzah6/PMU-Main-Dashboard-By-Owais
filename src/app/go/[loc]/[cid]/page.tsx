@@ -40,7 +40,7 @@ export default async function DirectionsPage({ params }: { params: { loc: string
   const [logo, pin] = p ? await Promise.all([loadStudioLogo(params.loc), loadStudioPin(p.address)]) : [null, null];
 
   return (
-    <StudioScreen bar="Directions to the studio" icon="pin">
+    <StudioScreen>
       {p ? (
         <>
           {logo ? <StudioLogo src={logo} alt={p.studio} /> : null}

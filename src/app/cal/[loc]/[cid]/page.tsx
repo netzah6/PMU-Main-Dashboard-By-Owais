@@ -39,7 +39,7 @@ export default async function AddToCalendarPage({ params }: { params: { loc: str
     : [null, null];
 
   return (
-    <StudioScreen bar="Your appointment is confirmed" icon="calendar">
+    <StudioScreen>
       {e ? (
         <>
           {logo ? <StudioLogo src={logo} alt={e.studio} /> : null}

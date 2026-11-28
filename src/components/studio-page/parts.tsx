@@ -71,22 +71,18 @@ export function MapPicture({ pin }: { pin: MapPin }) {
   );
 }
 
-/* The page frame, in the funnel look (see look.ts): the funnel's teal top bar
-   with a short label, then one centered column that fits the screen without
-   scrolling (owner 11/28/2026). Every piece in the column keeps its natural
+/* The page frame, in the funnel look (see look.ts): one centered column that
+   fits the screen without scrolling (owner 11/28/2026). No top bar or label
+   (owner 11/28/2026: remove the "your appointment is confirmed" line). Every piece in the column keeps its natural
    size except the map, which takes the spare height and gives it back first
    on a short screen. The two flexible spacers center the column. If a huge
    text zoom ever makes the column taller than the screen, it starts at the
    top and the page scrolls (last resort) instead of hiding text. */
-export function StudioScreen({ bar, icon, children }: { bar: string; icon: "calendar" | "pin"; children: ReactNode }) {
+export function StudioScreen({ children }: { children: ReactNode }) {
   return (
     <main className={`fixed inset-0 flex flex-col overflow-y-auto bg-white text-[#111315] ${form.className}`}>
       {/* Stops the pull-down bounce / pull-to-refresh on this page only. */}
       <style>{"html,body{overscroll-behavior:none;background:#fff}"}</style>
-      <div className="flex min-h-[30px] shrink-0 items-center justify-center gap-1.5 bg-[#17c3c3] px-3.5 py-1.5 text-center [@media(max-height:400px)]:hidden">
-        {icon === "calendar" ? <CalendarIcon /> : <PinIcon />}
-        <span className={`${headline.className} text-[13.5px] leading-[1.3] text-[#111]`}>{bar}</span>
-      </div>
       <div className="mx-auto flex min-h-0 w-full max-w-sm flex-1 flex-col px-4 py-[clamp(12px,4vh,40px)]">
         <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
         {children}
@@ -174,21 +170,3 @@ export function ErrorCard({ title, text }: { title: string; text: string }) {
     </div>
   );
 }
-
-/* Small dark icons for the top bar, like the funnel's map-pin icon. */
-function PinIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="#111" className="shrink-0">
-      <path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
-    </svg>
-  );
-}
-
-function CalendarIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="#111" className="shrink-0">
-      <path d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2zm12 8H5v9h14v-9zm-9.3 6.6-2.6-2.6 1.4-1.4 1.2 1.2 3.8-3.8 1.4 1.4-5.2 5.2z" />
-    </svg>
-  );
-}
-
