@@ -163,8 +163,10 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const isPublicSign = p.startsWith("/sign/");
   // "Add to my calendar" page: the client opens it from the booking text, no login (11/28/2026).
   const isPublicCal = p.startsWith("/cal/");
+  // "Directions to the studio" page: opened from the 2-hour reminder text, no login (11/28/2026).
+  const isPublicGo = p.startsWith("/go/");
 
-  if (!user && !isAuthRoute && !isApiRoute && !isAuthCallback && !isPublicMeta && !isPublicFunnel && !isPublicDeck && !isPublicIntake && !isPublicBilling && !isPublicSign && !isPublicCal) {
+  if (!user && !isAuthRoute && !isApiRoute && !isAuthCallback && !isPublicMeta && !isPublicFunnel && !isPublicDeck && !isPublicIntake && !isPublicBilling && !isPublicSign && !isPublicCal && !isPublicGo) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
