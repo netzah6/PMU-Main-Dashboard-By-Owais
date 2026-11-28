@@ -135,7 +135,7 @@ export type FunnelPage = {
   fanbasisHtml: string;
 };
 
-function funnelLogo(raw: string): string {
+export function funnelLogo(raw: string): string {
   const logoRaw = raw.replace(/["\\]/g, "");
   const logoFast = !logoRaw ? ""
     : /^https:\/\/(assets\.cdn\.filesafe\.space|storage\.googleapis\.com\/msgsndr)\//.test(logoRaw)

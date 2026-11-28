@@ -1,6 +1,7 @@
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { wallToIso } from "@/lib/onebox";
 import { areaWords } from "@/lib/ai-back-on";
+import { createServiceClient } from "@/lib/supabase/server";
 
 /* "Add to my calendar" link for the booking text (owner, 11/28/2026).
 
@@ -55,6 +56,30 @@ const toMs = (v: unknown, tz: string) => {
   return Date.parse(/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(s) ? s : wallToIso(s, tz));
 };
 
+/* One account, two studios (Ink by Britt: Las Vegas + the Mesquite twin, about
+   80 miles apart). A client of the twin carries its lead tag; her calendar
+   entry, map and .ics must show the twin's own address, not the account's. */
+async function twinStudioAddress(locationId: string, tags: unknown): Promise<string | null> {
+  const have = new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).trim().toLowerCase()));
+  if (!have.size) return null;
+  try {
+    const { data } = await createServiceClient()
+      .from("onebox_clients")
+      .select("extras")
+      .eq("location_id", locationId)
+      .eq("status", "live")
+      .not("extras->>twinOf", "is", null);
+    for (const r of (data ?? []) as { extras: Record<string, unknown> | null }[]) {
+      const tag = String(r.extras?.leadTag ?? "").trim().toLowerCase();
+      const addr = String(r.extras?.address ?? "").trim();
+      if (tag && addr && have.has(tag)) return addr;
+    }
+  } catch {
+    /* fall back to the account address */
+  }
+  return null;
+}
+
 /** The client's next confirmed appointment in this studio, ready for a calendar. */
 export async function loadCalendarEntry(locationId: string, contactId: string): Promise<CalEntry | null> {
   if (!ID_RE.test(locationId) || !ID_RE.test(contactId)) return null;
@@ -93,9 +118,10 @@ export async function loadCalendarEntry(locationId: string, contactId: string): 
   const street = String(loc.address ?? "").trim();
   const city = String(loc.city ?? "").trim().toLowerCase();
   // Some studios typed city/state/zip into the street line too; don't print them twice.
-  const address = street && city && street.toLowerCase().includes(city)
+  const ghlAddress = street && city && street.toLowerCase().includes(city)
     ? street.replace(/[,\s]+$/, "")
     : [street, tail].filter(Boolean).join(", ");
+  const address = (await twinStudioAddress(locationId, contact.tags)) ?? ghlAddress;
 
   return {
     title: `${area || "Permanent makeup"} at ${studio}`,
