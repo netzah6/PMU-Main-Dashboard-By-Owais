@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { googleUrlFor, loadCalendarEntry, whenText } from "@/lib/add-to-calendar";
+import { loadStudioLogo, loadStudioPin, mapTilesFor, type MapPin } from "@/lib/cal-page-extras";
 
 /* Public "add to my calendar" page (no login, 11/28/2026). The client opens it
    from the booking text: /cal/<studio location id>/<her contact id>. It shows
    her next confirmed appointment and two buttons: Apple/Outlook (.ics file)
-   and Google Calendar. Read only; see src/lib/add-to-calendar.ts. */
+   and Google Calendar. Read only; see src/lib/add-to-calendar.ts.
+   Owner rule (11/28/2026): the two calendar buttons are the ONLY things she
+   can tap. The studio logo and the map are plain pictures, no links out. */
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +15,8 @@ export const metadata: Metadata = {
   title: "Add to my calendar",
   robots: { index: false, follow: false, nocache: true },
   referrer: "no-referrer",
+  // No auto-links on iPhone (phone numbers / addresses): only the 2 buttons can be tapped.
+  formatDetection: { telephone: false, address: false, email: false },
 };
 
 /* Brand marks on the two buttons so each one reads as Apple / Google at a
@@ -36,19 +41,67 @@ function GoogleLogo() {
   );
 }
 
+/* A still map of the studio's street: OpenStreetMap tiles with a pin in the
+   middle. Not a link and not draggable (owner: nothing to tap but the two
+   buttons). The tiles get the site's origin as referrer (OpenStreetMap asks
+   for one) while the page itself keeps no-referrer for everything else. */
+function MapPicture({ pin }: { pin: MapPin }) {
+  const m = mapTilesFor(pin);
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none relative mt-4 h-[150px] select-none overflow-hidden rounded-xl border border-[#eadfe4] bg-[#eef0ec]"
+      style={{ WebkitTouchCallout: "none" }}
+    >
+      <div className="absolute" style={{ left: `calc(50% - ${m.offsetX}px)`, top: `calc(50% - ${m.offsetY}px)` }}>
+        {m.tiles.map((t) => (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={t.src}
+            src={t.src}
+            alt=""
+            width={256}
+            height={256}
+            draggable={false}
+            referrerPolicy="origin"
+            className="absolute h-[256px] w-[256px] max-w-none"
+            style={{ left: t.left, top: t.top }}
+          />
+        ))}
+      </div>
+      <svg viewBox="0 0 24 32" width="26" height="35" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full drop-shadow">
+        <path fill="#8a2f5c" stroke="#fff" strokeWidth="1.5" d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z" />
+        <circle cx="12" cy="11.3" r="4" fill="#fff" />
+      </svg>
+      <span className="absolute bottom-0 right-0 rounded-tl bg-white/90 px-1.5 text-[10px] leading-4 text-[#333]">© OpenStreetMap contributors</span>
+    </div>
+  );
+}
+
 export default async function AddToCalendarPage({ params }: { params: { loc: string; cid: string } }) {
   const e = await loadCalendarEntry(params.loc, params.cid).catch(() => null);
+  const [logo, pin] = e
+    ? await Promise.all([loadStudioLogo(params.loc), e.address ? loadStudioPin(e.address) : Promise.resolve(null)])
+    : [null, null];
 
   return (
     <main className="min-h-screen bg-[#faf7f8] px-4 py-10 text-[#1d1b24]">
       <div className="mx-auto flex max-w-sm flex-col gap-5">
         {e ? (
           <>
+            {logo ? (
+              /* Fixed-height box: a late logo can't push the buttons down. */
+              <div className="pointer-events-none flex h-16 select-none items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={logo} alt={e.studio} draggable={false} className="max-h-16 max-w-[220px] object-contain" />
+              </div>
+            ) : null}
             <div className="text-center text-sm font-medium uppercase tracking-wider text-[#8a2f5c]">Your appointment</div>
             <div className="rounded-2xl border border-[#eadfe4] bg-white p-5 shadow-sm">
               <h1 className="text-xl font-semibold leading-snug">{e.title}</h1>
               <p className="mt-3 text-[15px]">{whenText(e)}</p>
               {e.address ? <p className="mt-1 text-[15px] text-[#6b6876]">{e.address}</p> : null}
+              {pin ? <MapPicture pin={pin} /> : null}
             </div>
             <a
               href={`/api/cal/${encodeURIComponent(params.loc)}/${encodeURIComponent(params.cid)}`}
