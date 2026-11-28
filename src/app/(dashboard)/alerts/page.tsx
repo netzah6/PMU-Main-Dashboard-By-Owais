@@ -36,7 +36,34 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   ai_back_on: { label: "Check-in: answer her", icon: "💬", chip: "bg-red-50 text-red-700 border-red-200" },
   apify_limit: { label: "Instagram pictures stopped", icon: "🖼️", chip: "bg-red-50 text-red-700 border-red-200" },
   service_down: { label: "Outside service not working", icon: "🔌", chip: "bg-red-50 text-red-700 border-red-200" },
+  address_fix: { label: "Studio address", icon: "📍", chip: "bg-teal-50 text-teal-700 border-teal-200" },
 };
+
+type AlertAction = "resolve" | "mute" | "reopen" | "apply";
+
+/* "Studio address" card body (owner 11/28/2026): what the client texts print
+   now, the suggested fix, and anything only a person can fix. */
+function AddressFix({ a }: { a: AlertRow }) {
+  const m = (a.meta ?? {}) as Record<string, unknown>;
+  const f = (x: unknown) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    return `${o.address ?? ""}, ${o.city ?? ""} ${o.state ?? ""} ${o.postalCode ?? ""}`;
+  };
+  const sug = m.suggested ? f(m.suggested) : "";
+  const after = m.after ? f(m.after) : "";
+  const needs = Array.isArray(m.needs_person) ? (m.needs_person as string[]) : [];
+  const why = /Why checked: ([^\n]+)/.exec(a.detail ?? "")?.[1]?.replace(/\.$/, "");
+  return (
+    <div className="mt-2 space-y-1 text-[13px]">
+      <div className="grid grid-cols-[76px_1fr] gap-2"><span className="text-[#8595a8]">Now</span><span className="text-[#5a6b82] break-words">{f(m.current)}</span></div>
+      {sug && <div className="grid grid-cols-[76px_1fr] gap-2"><span className="text-[#0e8f88] font-semibold">Suggested</span><span className="font-semibold text-[#1c2f4a] break-words">{sug}</span></div>}
+      {after && <div className="grid grid-cols-[76px_1fr] gap-2"><span className="text-emerald-700 font-semibold">Saved</span><span className="text-emerald-800 break-words">{after}</span></div>}
+      {needs.length > 0 && <div className="text-amber-800">Needs a person: {needs.join("; ")}.</div>}
+      {typeof m.error === "string" && m.error && <div className="text-red-700">Last try failed: {m.error}</div>}
+      {why && <div className="text-[11px] text-[#8595a8]">Checked because: {why}</div>}
+    </div>
+  );
+}
 
 function typeMeta(t: string) {
   return TYPE_META[t] ?? { label: t, icon: "⚠️", chip: "bg-slate-50 text-slate-700 border-slate-200" };
@@ -49,7 +76,7 @@ function ago(iso: string): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, action: "resolve" | "mute" | "reopen") => void; busy: boolean }) {
+function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, action: AlertAction) => void; busy: boolean }) {
   const m = typeMeta(a.type);
   const [expanded, setExpanded] = useState(false);
   const open = a.status === "open";
@@ -94,7 +121,7 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
               {link && (
                 <a href={link} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f7f5] text-[#0e8f88] border-[#a7e3df] hover:bg-[#d5f0ee]">
-                  {a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
+                  {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
                 </a>
               )}
             </div>
@@ -105,28 +132,41 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
         </span>
       </div>
       <div className="mt-2 text-sm font-semibold text-[#1c2f4a]">{a.title}</div>
-      {a.detail && (
+      {a.type === "address_fix" && <AddressFix a={a} />}
+      {a.detail && a.type !== "address_fix" && (
         <div className={cn("mt-1 text-[13px] text-[#5a6b82] whitespace-pre-wrap", !expanded && "line-clamp-3")}>
           {a.detail}
         </div>
       )}
       <div className="mt-2 flex items-center gap-2">
-        {a.detail && a.detail.length > 160 && (
+        {a.detail && a.detail.length > 160 && a.type !== "address_fix" && (
           <button onClick={() => setExpanded((v) => !v)} className="text-xs font-semibold text-[#34568a] hover:text-[#0e8f88]">
             {expanded ? "Less" : "More"}
+          </button>
+        )}
+        {open && a.type === "address_fix" && !!a.meta?.suggested && (
+          <button
+            onClick={() => onAction(a.id, "apply")}
+            disabled={busy}
+            title="Save the suggested address in GoHighLevel, then read it back to check"
+            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#15B7AE] text-white border-[#15B7AE] hover:bg-[#0e8f88] disabled:opacity-50"
+          >
+            {busy && <Loader2 size={12} className="animate-spin" />}
+            Approve
           </button>
         )}
         <button
           onClick={() => onAction(a.id, open ? "resolve" : "reopen")}
           disabled={busy}
           className={cn(
-            "ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50",
-            open
+            "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50",
+            !(open && a.type === "address_fix" && !!a.meta?.suggested) && "ml-auto",
+            open && !(a.type === "address_fix" && !!a.meta?.suggested)
               ? "bg-[#15B7AE] text-white border-[#15B7AE] hover:bg-[#0e8f88]"
               : "bg-white text-[#34568a] border-[#d7e0ea] hover:border-[#15B7AE]"
           )}
         >
-          {open ? "Resolve" : a.muted ? "Unmute" : "Reopen"}
+          {open ? (a.type === "address_fix" ? "Fixed by hand" : "Resolve") : a.muted ? "Unmute" : "Reopen"}
         </button>
         {open && (
           <button
@@ -177,14 +217,18 @@ export default function AlertsPage() {
     return () => clearInterval(t);
   }, [role, load]);
 
-  const onAction = async (id: string, action: "resolve" | "mute" | "reopen") => {
+  const onAction = async (id: string, action: AlertAction) => {
     setBusyId(id);
     try {
-      await fetch("/api/alerts", {
+      const r = await fetch("/api/alerts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, action }),
       });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        window.alert(j.error || `That did not work (error ${r.status}). Nothing was saved.`);
+      }
       await load({ silent: true });
     } finally {
       setBusyId(null);
