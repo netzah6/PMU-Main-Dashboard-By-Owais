@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { mapTilesFor, type MapPin } from "@/lib/cal-page-extras";
+import { form, headline } from "@/components/studio-page/look";
 
 /* Pieces shared by the client-facing one-screen pages: "add to my calendar"
    (/cal) and "directions to the studio" (/go). Owner rule (11/28/2026): on
@@ -42,7 +44,7 @@ export function MapPicture({ pin }: { pin: MapPin }) {
       className="pointer-events-none relative min-h-0 flex-1 select-none [container-type:size]"
       style={{ WebkitTouchCallout: "none" }}
     >
-      <div className="absolute inset-0 overflow-hidden rounded-xl border border-[#eadfe4] bg-[#eef0ec] [@container(max-height:60px)]:hidden">
+      <div className="absolute inset-0 overflow-hidden rounded-xl border border-[#e4e7e9] bg-[#eef0ec] [@container(max-height:60px)]:hidden">
         <div className="absolute" style={{ left: `calc(50% - ${m.offsetX}px)`, top: `calc(50% - ${m.offsetY}px)` }}>
           {m.tiles.map((t) => (
             // eslint-disable-next-line @next/next/no-img-element
@@ -60,7 +62,7 @@ export function MapPicture({ pin }: { pin: MapPin }) {
           ))}
         </div>
         <svg viewBox="0 0 24 32" width="26" height="35" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full drop-shadow">
-          <path fill="#8a2f5c" stroke="#fff" strokeWidth="1.5" d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z" />
+          <path fill="#0e9c9c" stroke="#fff" strokeWidth="1.5" d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z" />
           <circle cx="12" cy="11.3" r="4" fill="#fff" />
         </svg>
         <span className="absolute bottom-0 right-0 rounded-tl bg-white/90 px-1.5 text-[10px] leading-4 text-[#333]">© OpenStreetMap contributors</span>
@@ -68,3 +70,123 @@ export function MapPicture({ pin }: { pin: MapPin }) {
     </div>
   );
 }
+
+/* The page frame, in the funnel look (see look.ts): the funnel's teal top bar
+   with a short label, then one centered column that fits the screen without
+   scrolling (owner 11/28/2026). Every piece in the column keeps its natural
+   size except the map, which takes the spare height and gives it back first
+   on a short screen. The two flexible spacers center the column. If a huge
+   text zoom ever makes the column taller than the screen, it starts at the
+   top and the page scrolls (last resort) instead of hiding text. */
+export function StudioScreen({ bar, icon, children }: { bar: string; icon: "calendar" | "pin"; children: ReactNode }) {
+  return (
+    <main className={`fixed inset-0 flex flex-col overflow-y-auto bg-white text-[#111315] ${form.className}`}>
+      {/* Stops the pull-down bounce / pull-to-refresh on this page only. */}
+      <style>{"html,body{overscroll-behavior:none;background:#fff}"}</style>
+      <div className="flex min-h-[30px] shrink-0 items-center justify-center gap-1.5 bg-[#17c3c3] px-3.5 py-1.5 text-center [@media(max-height:400px)]:hidden">
+        {icon === "calendar" ? <CalendarIcon /> : <PinIcon />}
+        <span className={`${headline.className} text-[13.5px] leading-[1.3] text-[#111]`}>{bar}</span>
+      </div>
+      <div className="mx-auto flex min-h-0 w-full max-w-sm flex-1 flex-col px-4 py-[clamp(12px,4vh,40px)]">
+        <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
+        {children}
+        <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
+      </div>
+    </main>
+  );
+}
+
+/* The studio's logo in a fixed-height box, so a late logo can't push the
+   buttons down. A plain picture (not a link). */
+export function StudioLogo({ src, alt }: { src: string; alt: string }) {
+  return (
+    <div className="pointer-events-none mb-[clamp(8px,2.2vh,20px)] flex h-[clamp(28px,9vh,64px)] shrink-0 select-none items-center justify-center [@media(max-height:360px)]:hidden">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} draggable={false} className="max-h-full max-w-[min(220px,100%)] object-contain" />
+    </div>
+  );
+}
+
+/* The card, like the funnel's "Your appointment is confirmed" box: mint with
+   a teal border. Two stacked pieces: the text (never shrinks) and the bottom
+   with the map (the only part that shrinks). The bottom piece overlaps the
+   top one by 1px so no thin white seam shows between them on the mint. */
+export function StudioCard({ title, lines, pin }: { title: string; lines: ReactNode; pin: MapPin | null }) {
+  return (
+    <>
+      <div className="shrink-0 rounded-t-xl border-x border-t border-[#17c3c3] bg-[#f0fbfa] px-[clamp(14px,2.5vh,18px)] pt-[clamp(14px,2.5vh,18px)]">
+        <h1 className={`${headline.className} break-words text-[clamp(17px,2.6vh,19px)] font-bold leading-snug text-[#0e9c9c]`}>{title}</h1>
+        {lines}
+      </div>
+      <div
+        className={`-mt-px mb-[clamp(8px,2.2vh,20px)] flex min-h-0 flex-col rounded-b-xl border-x border-b border-[#17c3c3] bg-[#f0fbfa] px-[clamp(14px,2.5vh,18px)] pb-[clamp(14px,2.5vh,18px)] shadow-[0_24px_48px_-20px_rgba(17,19,21,.28),0_4px_14px_-8px_rgba(17,19,21,.14)] ${
+          pin
+            ? "max-h-[calc(170px+clamp(10px,2vh,16px)+clamp(14px,2.5vh,18px))] flex-[1000_1_0px] pt-[clamp(10px,2vh,16px)] [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:pt-0"
+            : "flex-none"
+        }`}
+      >
+        {pin ? (
+          <div className="flex min-h-0 flex-1 flex-col [@media(max-height:500px)]:hidden">
+            <MapPicture pin={pin} />
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/* The funnel's main button (teal gradient, dark text) and a matching outline
+   button for the second choice. */
+const BTN = "flex shrink-0 items-center justify-center gap-2.5 rounded-xl px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-bold";
+
+export function MainButton({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      className={`${BTN} mb-[clamp(8px,2.2vh,16px)] bg-[linear-gradient(100deg,#5adbd4,#17c3c3_60%,#0e9c9c)] text-[#0d2b33] shadow-[0_10px_22px_-10px_rgba(23,195,195,.55)] active:brightness-95`}
+    >
+      {children}
+    </a>
+  );
+}
+
+export function SecondButton({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className={`${BTN} border-[1.5px] border-[#0e9c9c] bg-white text-[#0d2b33] active:bg-[#f0fbfa]`}>
+      {children}
+    </a>
+  );
+}
+
+export function HelpNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="mt-[clamp(8px,2.2vh,20px)] shrink-0 text-center text-[13px] leading-snug text-[#6f777d] [@media(max-height:470px)]:hidden">{children}</p>
+  );
+}
+
+export function ErrorCard({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="shrink-0 rounded-xl border border-[#e4e7e9] bg-white p-5 text-center shadow-[0_24px_48px_-20px_rgba(17,19,21,.28),0_4px_14px_-8px_rgba(17,19,21,.14)]">
+      <h1 className={`${headline.className} text-lg font-bold`}>{title}</h1>
+      <p className="mt-2 text-[15px] text-[#6f777d]">{text}</p>
+    </div>
+  );
+}
+
+/* Small dark icons for the top bar, like the funnel's map-pin icon. */
+function PinIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="#111" className="shrink-0">
+      <path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+    </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="#111" className="shrink-0">
+      <path d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2zm12 8H5v9h14v-9zm-9.3 6.6-2.6-2.6 1.4-1.4 1.2 1.2 3.8-3.8 1.4 1.4-5.2 5.2z" />
+    </svg>
+  );
+}
+
