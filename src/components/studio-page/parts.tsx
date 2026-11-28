@@ -108,9 +108,10 @@ export function StudioLogo({ src, alt }: { src: string; alt: string }) {
 }
 
 /* The card, like the funnel's "Your appointment is confirmed" box: mint with
-   a teal border. Two stacked pieces: the text (never shrinks) and the bottom
-   with the map (the only part that shrinks). The bottom piece overlaps the
-   top one by 1px so no thin white seam shows between them on the mint. */
+   a teal border and no shadow (a shadow on the bottom piece bled up over the
+   top piece as a faint line). Two stacked pieces: the text (never shrinks)
+   and the bottom with the map (the only part that shrinks). The bottom piece
+   overlaps the top one by 1px so no thin white seam shows between them. */
 export function StudioCard({ title, lines, pin }: { title: string; lines: ReactNode; pin: MapPin | null }) {
   return (
     <>
@@ -119,7 +120,7 @@ export function StudioCard({ title, lines, pin }: { title: string; lines: ReactN
         {lines}
       </div>
       <div
-        className={`-mt-px mb-[clamp(8px,2.2vh,20px)] flex min-h-0 flex-col rounded-b-xl border-x border-b border-[#17c3c3] bg-[#f0fbfa] px-[clamp(14px,2.5vh,18px)] pb-[clamp(14px,2.5vh,18px)] shadow-[0_24px_48px_-20px_rgba(17,19,21,.28),0_4px_14px_-8px_rgba(17,19,21,.14)] ${
+        className={`-mt-px mb-[clamp(8px,2.2vh,20px)] flex min-h-0 flex-col rounded-b-xl border-x border-b border-[#17c3c3] bg-[#f0fbfa] px-[clamp(14px,2.5vh,18px)] pb-[clamp(14px,2.5vh,18px)] ${
           pin
             ? "max-h-[calc(170px+clamp(10px,2vh,16px)+clamp(14px,2.5vh,18px))] flex-[1000_1_0px] pt-[clamp(10px,2vh,16px)] [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:pt-0"
             : "flex-none"
@@ -135,15 +136,16 @@ export function StudioCard({ title, lines, pin }: { title: string; lines: ReactN
   );
 }
 
-/* The funnel's main button (teal gradient, dark text) and a matching outline
-   button for the second choice. */
+/* The Apple button stays black with white text (owner 11/28/2026: "keep the
+   apple calendar button black like before"); the Google button is the teal
+   outline in the funnel look. */
 const BTN = "flex shrink-0 items-center justify-center gap-2.5 rounded-xl px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-bold";
 
 export function MainButton({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className={`${BTN} mb-[clamp(8px,2.2vh,16px)] bg-[linear-gradient(100deg,#5adbd4,#17c3c3_60%,#0e9c9c)] text-[#0d2b33] shadow-[0_10px_22px_-10px_rgba(23,195,195,.55)] active:brightness-95`}
+      className={`${BTN} mb-[clamp(8px,2.2vh,16px)] bg-[#1d1b24] text-white active:bg-black`}
     >
       {children}
     </a>
