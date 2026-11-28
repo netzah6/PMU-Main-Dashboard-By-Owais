@@ -1,6 +1,7 @@
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { cleanStudioName, studioAddressOf, twinStudioAddress } from "@/lib/add-to-calendar";
 import { createServiceClient } from "@/lib/supabase/server";
+import { placeIdFromLink } from "@/lib/g-reviews";
 
 /* "Directions" link in the 2-hour reminder text (owner, 11/28/2026):
    https://book.pmu-care.com/go/{{location.id}}/{{contact.id}}
@@ -40,25 +41,33 @@ async function getJson(url: string, token: string): Promise<Record<string, unkno
   return (await r.json().catch(() => null)) as Record<string, unknown> | null;
 }
 
-/** A Google place id that came from the studio's own Google link, or null. */
-async function trustedPlaceId(locationId: string): Promise<string | null> {
-  if ((await noPlaceIdList()).has(locationId)) return null;
+type StudioRows = { mainExtras: Record<string, unknown> | null; hasTwin: boolean };
+
+/** The studio's funnel rows: the main one's extras, and whether a twin studio shares the account. */
+async function studioRows(locationId: string): Promise<StudioRows | null> {
   try {
-    const { data } = await createServiceClient()
+    const { data, error } = await createServiceClient()
       .from("onebox_clients")
       .select("extras")
       .eq("location_id", locationId)
       .eq("status", "live");
+    if (error) return null;
     const rows = (data ?? []) as { extras: Record<string, unknown> | null }[];
-    const main = rows.find((r) => !r.extras?.twinOf);
-    const g = (main?.extras?.gReviews ?? null) as { placeId?: unknown; fromLink?: unknown } | null;
-    const placeId = String(g?.placeId ?? "").trim();
-    const fromLink = String(g?.fromLink ?? "").trim();
-    const ownLink = /(^|\/\/|\.)(google\.[a-z.]+|goo\.gl|g\.page|share\.google)(\/|$)/i.test(fromLink);
-    return ownLink && /^[A-Za-z0-9_-]{10,}$/.test(placeId) ? placeId : null;
+    return { mainExtras: rows.find((r) => !r.extras?.twinOf)?.extras ?? null, hasTwin: rows.some((r) => !!r.extras?.twinOf) };
   } catch {
     return null;
   }
+}
+
+/* A Google place id we trust: the very id written in the studio's own Google
+   link. The reviews setup also stores ids it found by a name search next to
+   that link (a short link with no id in it, or a link whose id it swapped),
+   so "has a Google link" is not enough: the stored id must BE the link's id. */
+async function trustedPlaceId(locationId: string, extras: Record<string, unknown> | null): Promise<string | null> {
+  if ((await noPlaceIdList()).has(locationId)) return null;
+  const g = (extras?.gReviews ?? null) as { placeId?: unknown; fromLink?: unknown } | null;
+  const placeId = String(g?.placeId ?? "").trim();
+  return placeId && placeIdFromLink(String(g?.fromLink ?? "")) === placeId ? placeId : null;
 }
 
 /** Where the client is going: studio name, one-line address, and a trusted place id. */
@@ -73,14 +82,20 @@ export async function loadStudioPlace(locationId: string, contactId: string): Pr
   const loc = (locJ?.location ?? null) as Record<string, unknown> | null;
   if (!loc) return null;
   const contact = (contactJ?.contact ?? null) as Record<string, unknown> | null;
+  const ownContact = !!contact && String(contact.locationId ?? "") === locationId;
+  const rows = await studioRows(locationId);
+  /* Two studios on one account: only the client's own record says which one
+     she booked. If it can't be read (or the studio list can't), show the
+     "couldn't load" card rather than risk sending her to the other studio. */
+  if (rows === null || (rows.hasTwin && !ownContact)) return null;
   // A twin studio's client goes to the twin's own address (never the account's), with no place id.
-  const twin = contact && String(contact.locationId ?? "") === locationId ? await twinStudioAddress(locationId, contact.tags) : null;
+  const twin = rows.hasTwin && ownContact ? await twinStudioAddress(locationId, contact!.tags) : null;
   const address = twin ?? studioAddressOf(loc);
   if (!address) return null;
   return {
     studio: cleanStudioName(loc.name),
     address,
-    placeId: twin ? null : await trustedPlaceId(locationId),
+    placeId: twin ? null : await trustedPlaceId(locationId, rows.mainExtras),
   };
 }
 
