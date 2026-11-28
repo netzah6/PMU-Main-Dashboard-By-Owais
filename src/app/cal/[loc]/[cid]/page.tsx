@@ -48,32 +48,37 @@ function GoogleLogo() {
 function MapPicture({ pin }: { pin: MapPin }) {
   const m = mapTilesFor(pin);
   return (
+    /* Fills the card's bottom part, which gets the screen's spare height (up
+       to 170px of map). The picture hides itself when that is under 60px, so
+       a short screen shows a little space instead of a thin strip of map. */
     <div
       aria-hidden="true"
-      className="pointer-events-none relative mt-4 h-[150px] select-none overflow-hidden rounded-xl border border-[#eadfe4] bg-[#eef0ec]"
+      className="pointer-events-none relative min-h-0 flex-1 select-none [container-type:size]"
       style={{ WebkitTouchCallout: "none" }}
     >
-      <div className="absolute" style={{ left: `calc(50% - ${m.offsetX}px)`, top: `calc(50% - ${m.offsetY}px)` }}>
-        {m.tiles.map((t) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={t.src}
-            src={t.src}
-            alt=""
-            width={256}
-            height={256}
-            draggable={false}
-            referrerPolicy="origin"
-            className="absolute h-[256px] w-[256px] max-w-none"
-            style={{ left: t.left, top: t.top }}
-          />
-        ))}
+      <div className="absolute inset-0 overflow-hidden rounded-xl border border-[#eadfe4] bg-[#eef0ec] [@container(max-height:60px)]:hidden">
+        <div className="absolute" style={{ left: `calc(50% - ${m.offsetX}px)`, top: `calc(50% - ${m.offsetY}px)` }}>
+          {m.tiles.map((t) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={t.src}
+              src={t.src}
+              alt=""
+              width={256}
+              height={256}
+              draggable={false}
+              referrerPolicy="origin"
+              className="absolute h-[256px] w-[256px] max-w-none"
+              style={{ left: t.left, top: t.top }}
+            />
+          ))}
+        </div>
+        <svg viewBox="0 0 24 32" width="26" height="35" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full drop-shadow">
+          <path fill="#8a2f5c" stroke="#fff" strokeWidth="1.5" d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z" />
+          <circle cx="12" cy="11.3" r="4" fill="#fff" />
+        </svg>
+        <span className="absolute bottom-0 right-0 rounded-tl bg-white/90 px-1.5 text-[10px] leading-4 text-[#333]">© OpenStreetMap contributors</span>
       </div>
-      <svg viewBox="0 0 24 32" width="26" height="35" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full drop-shadow">
-        <path fill="#8a2f5c" stroke="#fff" strokeWidth="1.5" d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z" />
-        <circle cx="12" cy="11.3" r="4" fill="#fff" />
-      </svg>
-      <span className="absolute bottom-0 right-0 rounded-tl bg-white/90 px-1.5 text-[10px] leading-4 text-[#333]">© OpenStreetMap contributors</span>
     </div>
   );
 }
@@ -85,46 +90,77 @@ export default async function AddToCalendarPage({ params }: { params: { loc: str
     : [null, null];
 
   return (
-    <main className="min-h-screen bg-[#faf7f8] px-4 py-10 text-[#1d1b24]">
-      <div className="mx-auto flex max-w-sm flex-col gap-5">
+    /* One screen, no scrolling (owner 11/28/2026). The page is pinned to the
+       visible screen and laid out as one column:
+       - every piece keeps its natural size except the map, which gets the
+         spare height (up to 170px) and gives it back first on a short screen;
+       - the logo scales with the screen; the label, the map and the help note
+         are left out on very short screens;
+       - the two flexible spacers center the column. If a huge text zoom ever
+         makes the column taller than the screen, it starts at the top and the
+         page scrolls (last resort) instead of hiding text under the buttons. */
+    <main className="fixed inset-0 overflow-y-auto bg-[#faf7f8] px-4 text-[#1d1b24]">
+      {/* Stops the pull-down bounce / pull-to-refresh on this page only. */}
+      <style>{"html,body{overscroll-behavior:none}"}</style>
+      <div className="mx-auto flex h-full w-full max-w-sm flex-col py-[clamp(12px,4vh,40px)]">
+        <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
         {e ? (
           <>
             {logo ? (
               /* Fixed-height box: a late logo can't push the buttons down. */
-              <div className="pointer-events-none flex h-16 select-none items-center justify-center">
+              <div className="pointer-events-none mb-[clamp(8px,2.2vh,20px)] flex h-[clamp(28px,9vh,64px)] shrink-0 select-none items-center justify-center [@media(max-height:360px)]:hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={logo} alt={e.studio} draggable={false} className="max-h-16 max-w-[220px] object-contain" />
+                <img src={logo} alt={e.studio} draggable={false} className="max-h-full max-w-[min(220px,100%)] object-contain" />
               </div>
             ) : null}
-            <div className="text-center text-sm font-medium uppercase tracking-wider text-[#8a2f5c]">Your appointment</div>
-            <div className="rounded-2xl border border-[#eadfe4] bg-white p-5 shadow-sm">
-              <h1 className="text-xl font-semibold leading-snug">{e.title}</h1>
-              <p className="mt-3 text-[15px]">{whenText(e)}</p>
-              {e.address ? <p className="mt-1 text-[15px] text-[#6b6876]">{e.address}</p> : null}
-              {pin ? <MapPicture pin={pin} /> : null}
+            <div className="mb-[clamp(8px,2.2vh,20px)] shrink-0 text-center text-sm font-medium uppercase tracking-wider text-[#8a2f5c] [@media(max-height:540px)]:hidden">
+              Your appointment
+            </div>
+            {/* The card is two stacked pieces: the text (never shrinks) and the
+                bottom with the map (the only part that shrinks). */}
+            <div className="shrink-0 rounded-t-2xl border-x border-t border-[#eadfe4] bg-white px-[clamp(14px,2.5vh,20px)] pt-[clamp(14px,2.5vh,20px)]">
+              <h1 className="break-words text-[clamp(17px,2.6vh,20px)] font-semibold leading-snug">{e.title}</h1>
+              <p className="mt-[clamp(6px,1.4vh,12px)] text-[15px]">{whenText(e)}</p>
+              {e.address ? <p className="mt-1 break-words text-[15px] text-[#6b6876]">{e.address}</p> : null}
+            </div>
+            <div
+              className={`mb-[clamp(8px,2.2vh,20px)] flex min-h-0 flex-col rounded-b-2xl border-x border-b border-[#eadfe4] bg-white px-[clamp(14px,2.5vh,20px)] pb-[clamp(14px,2.5vh,20px)] ${
+                pin
+                  ? "max-h-[calc(170px+clamp(10px,2vh,16px)+clamp(14px,2.5vh,20px))] flex-[1000_1_0px] pt-[clamp(10px,2vh,16px)] [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:pt-0"
+                  : "flex-none"
+              }`}
+            >
+              {pin ? (
+                <div className="flex min-h-0 flex-1 flex-col [@media(max-height:500px)]:hidden">
+                  <MapPicture pin={pin} />
+                </div>
+              ) : null}
             </div>
             <a
               href={`/api/cal/${encodeURIComponent(params.loc)}/${encodeURIComponent(params.cid)}`}
-              className="flex items-center justify-center gap-2.5 rounded-xl bg-[#1d1b24] px-4 py-3.5 text-[15px] font-semibold text-white"
+              className="mb-[clamp(8px,2.2vh,20px)] flex shrink-0 items-center justify-center gap-2.5 rounded-xl bg-[#1d1b24] px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-semibold text-white"
             >
               <AppleLogo />
               Add to Apple Calendar
             </a>
             <a
               href={googleUrlFor(e)}
-              className="flex items-center justify-center gap-2.5 rounded-xl border border-[#1d1b24] bg-white px-4 py-3.5 text-[15px] font-semibold text-[#1d1b24]"
+              className="flex shrink-0 items-center justify-center gap-2.5 rounded-xl border border-[#1d1b24] bg-white px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-semibold text-[#1d1b24]"
             >
               <GoogleLogo />
               Add to Google Calendar
             </a>
-            <p className="text-center text-sm text-[#6b6876]">Need to change the time? Just reply to our text and we&apos;ll help.</p>
+            <p className="mt-[clamp(8px,2.2vh,20px)] shrink-0 text-center text-[13px] leading-snug text-[#6b6876] [@media(max-height:470px)]:hidden">
+              Need to change the time? Just reply to our text and we&apos;ll help.
+            </p>
           </>
         ) : (
-          <div className="rounded-2xl border border-[#eadfe4] bg-white p-5 text-center shadow-sm">
+          <div className="shrink-0 rounded-2xl border border-[#eadfe4] bg-white p-5 text-center shadow-sm">
             <h1 className="text-lg font-semibold">We couldn&apos;t find your appointment</h1>
             <p className="mt-2 text-[15px] text-[#6b6876]">It may have been moved or cancelled. Just reply to our text and we&apos;ll help.</p>
           </div>
         )}
+        <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
       </div>
     </main>
   );
