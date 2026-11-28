@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { googleUrlFor, loadCalendarEntry, whenText } from "@/lib/add-to-calendar";
 import { loadStudioLogo, loadStudioPin } from "@/lib/cal-page-extras";
-import { headline } from "@/components/studio-page/look";
 import {
   AppleLogo,
   ErrorCard,
@@ -48,7 +47,7 @@ export default async function AddToCalendarPage({ params }: { params: { loc: str
             pin={pin}
             lines={
               <>
-                <p className={`${headline.className} mt-[clamp(6px,1.4vh,10px)] text-[15.5px] font-bold text-black`}>{whenText(e)}</p>
+                <p className="mt-[clamp(6px,1.4vh,10px)] text-[17px] font-bold leading-snug text-black">{whenText(e)}</p>
                 {e.address ? <p className="mt-1 break-words text-[14px] text-[#6f777d]">{e.address}</p> : null}
               </>
             }

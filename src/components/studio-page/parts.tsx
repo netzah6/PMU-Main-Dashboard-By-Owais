@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { mapTilesFor, type MapPin } from "@/lib/cal-page-extras";
-import { form, headline } from "@/components/studio-page/look";
+import { content, form, headline } from "@/components/studio-page/look";
 
 /* Pieces shared by the client-facing one-screen pages: "add to my calendar"
    (/cal) and "directions to the studio" (/go). Owner rule (11/28/2026): on
@@ -82,16 +82,16 @@ export function MapPicture({ pin }: { pin: MapPin }) {
    top and the page scrolls (last resort) instead of hiding text. */
 export function StudioScreen({ bar, children }: { bar?: string; children: ReactNode }) {
   return (
-    <main className={`fixed inset-0 flex flex-col overflow-y-auto bg-white text-[#111315] ${form.className}`}>
+    <main className={`fixed inset-0 flex flex-col overflow-y-auto bg-white px-4 text-[#111315] ${content.className}`}>
       {/* Stops the pull-down bounce / pull-to-refresh on this page only. */}
       <style>{"html,body{overscroll-behavior:none;background:#fff}"}</style>
       {bar ? (
-        <div className="flex min-h-[30px] shrink-0 items-center justify-center gap-1.5 bg-[#17c3c3] px-3.5 py-1.5 text-center [@media(max-height:400px)]:hidden">
+        <div className="-mx-4 flex min-h-[30px] shrink-0 items-center justify-center gap-1.5 bg-[#17c3c3] px-3.5 py-1.5 text-center [@media(max-height:400px)]:hidden">
           <PinIcon />
           <span className={`${headline.className} text-[13.5px] leading-[1.3] text-[#111]`}>{bar}</span>
         </div>
       ) : null}
-      <div className="mx-auto flex min-h-0 w-full max-w-sm flex-1 flex-col px-4 py-[clamp(12px,4vh,40px)]">
+      <div className="mx-auto flex min-h-0 w-full max-w-sm flex-1 flex-col py-[clamp(12px,4vh,40px)]">
         <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
         {children}
         <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
@@ -142,14 +142,15 @@ export function StudioCard({ title, lines, pin }: { title: string; lines: ReactN
 
 /* The Apple button stays black with white text (owner 11/28/2026: "keep the
    apple calendar button black like before"); the Google button is the teal
-   outline in the funnel look. */
-const BTN = "flex shrink-0 items-center justify-center gap-2.5 rounded-xl px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-bold";
+   outline in the funnel look. Both carry a 1.5px border (transparent on the
+   black one) so they are the same height. */
+const BTN = `${form.className} flex shrink-0 items-center justify-center gap-2.5 rounded-xl border-[1.5px] px-4 py-[clamp(10px,1.8vh,14px)] text-[15px] font-bold`;
 
 export function MainButton({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className={`${BTN} mb-[clamp(8px,2.2vh,16px)] bg-[#1d1b24] text-white active:bg-black`}
+      className={`${BTN} mb-[clamp(8px,2.2vh,16px)] border-transparent bg-[#1d1b24] text-white active:bg-black`}
     >
       {children}
     </a>
@@ -158,7 +159,7 @@ export function MainButton({ href, children }: { href: string; children: ReactNo
 
 export function SecondButton({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={href} className={`${BTN} border-[1.5px] border-[#0e9c9c] bg-white text-[#0d2b33] active:bg-[#f0fbfa]`}>
+    <a href={href} className={`${BTN} border-[#0e9c9c] bg-white text-[#0d2b33] active:bg-[#f0fbfa]`}>
       {children}
     </a>
   );
