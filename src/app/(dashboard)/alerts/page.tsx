@@ -227,7 +227,7 @@ export default function AlertsPage() {
       });
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
-        window.alert(j.error || `That did not work (error ${r.status}). Nothing was saved.`);
+        window.alert(j.error || `That did not work (error ${r.status}). Refresh the page to see whether it was saved.`);
       }
       await load({ silent: true });
     } finally {

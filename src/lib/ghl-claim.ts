@@ -564,9 +564,12 @@ export async function profileFromAddress(address: string, phone = ""): Promise<{
         const typed = splitTypedAddress(raw, c.city ?? "");
         if (typed) Object.assign(fields, typed, { country: "US" });
         else {
+          // Map rebuild (as before), but keep the studio's suite and typed zip.
           const num = (raw.match(/^\s*(\d+[A-Za-z-]*)/) ?? [])[1] ?? "";
           const street = [num, c.preDirection, c.preType && title(c.preType), title(c.streetName ?? ""), c.suffixType && title(c.suffixType), c.suffixDirection].filter(Boolean).join(" ");
-          Object.assign(fields, { address: street || raw, city: title(c.city ?? ""), state: c.state.toUpperCase(), postalCode: c.zip, country: "US" });
+          const unit = (raw.match(/\b(?:ste|suite|unit|apt|bldg|building|room|rm)\.?\s*#?\s*[A-Za-z0-9-]+|#\s*[A-Za-z0-9-]+/i) ?? [])[0] ?? "";
+          const typedZip = [...raw.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)].pop()?.[1];
+          Object.assign(fields, { address: street ? [street, unit].filter(Boolean).join(" ") : raw, city: title(c.city ?? ""), state: c.state.toUpperCase(), postalCode: typedZip || c.zip, country: "US" });
         }
       }
     } catch { /* fall back to parsing */ }

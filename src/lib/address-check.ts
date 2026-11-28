@@ -46,6 +46,7 @@ export async function readLocation(locationId: string): Promise<Record<string, u
   const r = await fetch(`${GHL}/locations/${locationId}`, {
     headers: { Authorization: `Bearer ${agencyToken()}`, Version: VERSION, Accept: "application/json" },
     cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
   });
   const t = await r.text();
   if (!r.ok) throw new Error(`reading the studio failed (HTTP ${r.status})`);
@@ -53,7 +54,9 @@ export async function readLocation(locationId: string): Promise<Record<string, u
 }
 
 async function skipList(svc: Svc): Promise<Set<string>> {
-  const { data } = await svc.from("app_settings").select("value").eq("key", SKIP_KEY).maybeSingle();
+  const { data, error } = await svc.from("app_settings").select("value").eq("key", SKIP_KEY).maybeSingle();
+  // Fail closed: a failed read must never widen what may be changed.
+  if (error) throw new Error(`could not read the do-not-change list: ${error.message}`);
   const v = (data?.value ?? []) as unknown;
   return new Set([...PROTECTED, ...(Array.isArray(v) ? v.map(String) : [])]);
 }
@@ -63,15 +66,20 @@ async function skipList(svc: Svc): Promise<Set<string>> {
    Approve button. */
 export async function applyAddressFix(svc: Svc, locationId: string, expected: AddrFields, next: AddrFields): Promise<{ ok: true; after: AddrFields } | { ok: false; error: string }> {
   if ((await skipList(svc)).has(locationId)) return { ok: false, error: "this studio is on the do-not-change list" };
-  const live = fieldsOf(await readLocation(locationId));
+  const liveLoc = await readLocation(locationId);
+  if (POOL_RE.test(clean(liveLoc.name))) return { ok: false, error: "this account went back to the pool — nothing saved" };
+  const live = fieldsOf(liveLoc);
   if (!sameFields(live, expected)) return { ok: false, error: `the address changed since this card was made (now: ${printedLine(live)}) — check again` };
   const r = await fetch(`${GHL}/locations/${locationId}`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${agencyToken()}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ address: next.address, city: next.city, state: next.state, postalCode: next.postalCode }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!r.ok) return { ok: false, error: `GoHighLevel refused the save (HTTP ${r.status}): ${(await r.text()).slice(0, 160)}` };
-  const after = fieldsOf(await readLocation(locationId));
+  let after: AddrFields;
+  try { after = fieldsOf(await readLocation(locationId)); }
+  catch { return { ok: false, error: "saved in GoHighLevel, but reading it back to check failed — open the studio's settings to confirm" }; }
   if (!sameFields(after, next)) return { ok: false, error: `saved, but the read-back shows "${printedLine(after)}"` };
   return { ok: true, after };
 }
@@ -94,10 +102,16 @@ async function closeOtherCards(svc: Svc, locationId: string, keepKey: string | n
 
 /** Check one studio's live address and file / close its card. */
 export async function checkStudioNow(svc: Svc, locationId: string, why: "new studio" | "address changed" | "studio linked", loc?: Record<string, unknown>): Promise<"clean" | "card" | "skipped"> {
-  if ((await skipList(svc)).has(locationId)) return "skipped";
+  if ((await skipList(svc)).has(locationId)) {
+    await closeOtherCards(svc, locationId, null, "studio is on the do-not-change list");
+    return "skipped";
+  }
   const l = loc ?? (await readLocation(locationId));
   const name = clean(l.name);
-  if (!name || POOL_RE.test(name)) return "skipped";
+  if (!name || POOL_RE.test(name)) {
+    await closeOtherCards(svc, locationId, null, "account went back to the pool");
+    return "skipped";
+  }
   const cur = fieldsOf(l);
   const v = checkAddress(cur);
   if (!v.suggested && !v.needsPerson.length) {
@@ -108,9 +122,9 @@ export async function checkStudioNow(svc: Svc, locationId: string, why: "new stu
   await closeOtherCards(svc, locationId, key, "address changed again");
   const now = printedLine(cur);
   const sug = v.suggested ? printedLine(v.suggested) : "";
-  await fileAlert(svc, {
-    type: "address_fix",
-    severity: "medium",
+  const card = {
+    type: "address_fix" as const,
+    severity: "medium" as const,
     title: v.suggested ? `${name}: address prints wrong in client texts` : `${name}: address needs a person`,
     detail: [
       `Now: ${now}`,
@@ -128,8 +142,23 @@ export async function checkStudioNow(svc: Svc, locationId: string, why: "new stu
       needs_person: v.needsPerson,
       link: `https://app.gohighlevel.com/v2/location/${locationId}/settings/company`,
     },
-  });
-  return "card";
+  };
+  /* A real change was just seen, so an older card for this same address (a
+     studio that went back to an earlier bad address, or re-typed it after an
+     Approve) comes back — unless someone chose "Don't show again". */
+  const { data: twin } = await svc.from("alerts").select("id, status, muted")
+    .eq("type", "address_fix").eq("source_key", key)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (twin?.status === "open") return "card";
+  if (twin && !twin.muted) {
+    const { error } = await svc.from("alerts").update({
+      status: "open", resolved_by: null, resolved_at: null, created_at: new Date().toISOString(),
+      title: card.title, detail: card.detail, meta: card.meta,
+    }).eq("id", twin.id);
+    return error ? "clean" : "card";
+  }
+  if (twin?.muted) return "skipped";
+  return (await fileAlert(svc, card)) ? "card" : "skipped";
 }
 
 /* Notice NEW studios and CHANGED addresses, using the sub-account list the
@@ -162,7 +191,11 @@ export async function noticeAddressChanges(svc: Svc): Promise<{ seen: number; ch
     const name = clean(l.name);
     // Pool accounts hold a placeholder address: remember nothing, so the
     // claim (rename + real address) counts as a new studio.
-    if (POOL_RE.test(name)) { delete next[id]; continue; }
+    if (POOL_RE.test(name)) {
+      if (seen[id] !== undefined) await closeOtherCards(svc, id, null, "account went back to the pool").catch(() => null);
+      delete next[id];
+      continue;
+    }
     const line = memoryLine(fieldsOf(l));
     const before = seen[id];
     next[id] = line;
