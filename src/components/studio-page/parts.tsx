@@ -72,17 +72,25 @@ export function MapPicture({ pin }: { pin: MapPin }) {
 }
 
 /* The page frame, in the funnel look (see look.ts): one centered column that
-   fits the screen without scrolling (owner 11/28/2026). No top bar or label
-   (owner 11/28/2026: remove the "your appointment is confirmed" line). Every piece in the column keeps its natural
+   fits the screen without scrolling (owner 11/28/2026). Optional teal top
+   bar like the funnel's (owner 11/28/2026: only the directions page keeps its
+   "Directions to the studio" line; the calendar page has none). Every piece
+   in the column keeps its natural
    size except the map, which takes the spare height and gives it back first
    on a short screen. The two flexible spacers center the column. If a huge
    text zoom ever makes the column taller than the screen, it starts at the
    top and the page scrolls (last resort) instead of hiding text. */
-export function StudioScreen({ children }: { children: ReactNode }) {
+export function StudioScreen({ bar, children }: { bar?: string; children: ReactNode }) {
   return (
     <main className={`fixed inset-0 flex flex-col overflow-y-auto bg-white text-[#111315] ${form.className}`}>
       {/* Stops the pull-down bounce / pull-to-refresh on this page only. */}
       <style>{"html,body{overscroll-behavior:none;background:#fff}"}</style>
+      {bar ? (
+        <div className="flex min-h-[30px] shrink-0 items-center justify-center gap-1.5 bg-[#17c3c3] px-3.5 py-1.5 text-center [@media(max-height:400px)]:hidden">
+          <PinIcon />
+          <span className={`${headline.className} text-[13.5px] leading-[1.3] text-[#111]`}>{bar}</span>
+        </div>
+      ) : null}
       <div className="mx-auto flex min-h-0 w-full max-w-sm flex-1 flex-col px-4 py-[clamp(12px,4vh,40px)]">
         <div aria-hidden="true" className="min-h-0 flex-[1_1_0px]" />
         {children}
@@ -168,5 +176,14 @@ export function ErrorCard({ title, text }: { title: string; text: string }) {
       <h1 className={`${headline.className} text-lg font-bold`}>{title}</h1>
       <p className="mt-2 text-[15px] text-[#6f777d]">{text}</p>
     </div>
+  );
+}
+
+/* Small dark map-pin for the top bar, like the funnel's. */
+function PinIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="#111" className="shrink-0">
+      <path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+    </svg>
   );
 }
