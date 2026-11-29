@@ -30,6 +30,7 @@ export type CalEntry = {
   endMs: number;
   tz: string;
   appointmentId: string;
+  contactId: string;    // server only (the confirmation email's directions link); never sent to a browser
 };
 
 const H = (token: string, v = "2021-07-28") => ({ Authorization: `Bearer ${token}`, Version: v, Accept: "application/json" });
@@ -127,6 +128,7 @@ async function entryFor(locationId: string, token: string, contactId: string, pi
     endMs: Number.isFinite(next.endMs) && next.endMs > next.startMs ? next.endMs : next.startMs + 60 * 60_000,
     tz,
     appointmentId: next.id,
+    contactId,
   };
 }
 
