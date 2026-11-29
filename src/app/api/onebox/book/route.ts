@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signCalToken } from "@/lib/cal-token";
+import { sendBookingConfirmEmail } from "@/lib/booking-confirm-email";
 import { waitUntil } from "@vercel/functions";
 import { cancelAppointmentQuietly } from "@/lib/appointment-cancel";
 import { removedHolds } from "@/lib/ai-hold-cleanup";
@@ -459,6 +460,15 @@ export async function POST(req: NextRequest) {
   /* "Add to my calendar" on the thank-you page (owner, 11/29/2026): a signed
      link to THIS appointment (no contact id in the browser). */
   const calToken = !isB2B && bookedId ? signCalToken(locationId, bookedId) : null;
+  /* One confirmation email to her (owner, 11/29/2026), after the response
+     so it never slows the thank-you page. Only for a clean booking: when the
+     team still has to fix the appointment, "confirmed" may not be true yet.
+     The switch, funnel rules and one-per-appointment claim live inside. */
+  if (!isB2B && bookedId && !needsReview) {
+    waitUntil(sendBookingConfirmEmail(svc, { slug, locationId, appointmentId: bookedId })
+      .then((r) => { if (!r.sent && r.why !== "switched_off") console.info("[onebox/book] confirmation email not sent:", r.why); })
+      .catch((e) => console.error("[onebox/book] confirmation email failed:", e instanceof Error ? e.message : e)));
+  }
   return NextResponse.json({ ok: true, appointmentId: aj.id ?? null, ...(calToken ? { cal: `/cal/a/${calToken}` } : {}) });
 }
 
