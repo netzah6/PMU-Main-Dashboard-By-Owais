@@ -92,16 +92,14 @@ export function studioAddressOf(loc: Record<string, unknown>): string {
     : [street, tail].filter(Boolean).join(", ");
 }
 
-/** The client's next confirmed appointment in this studio, ready for a calendar. */
-export async function loadCalendarEntry(locationId: string, contactId: string): Promise<CalEntry | null> {
-  if (!ID_RE.test(locationId) || !ID_RE.test(contactId)) return null;
-  const { token } = await getAppLocationToken(locationId);
-  if (!token) return null;
+type RawAppt = { id: string; startMs: number; endMs: number };
 
-  const [locJ, contactJ, apptJ, fieldsJ] = await Promise.all([
+/* Title, studio, address and time zone for one appointment of one client. */
+async function entryFor(locationId: string, token: string, contactId: string, pick: (tz: string, events: Record<string, unknown>[]) => RawAppt | null, apptJ?: Record<string, unknown> | null): Promise<CalEntry | null> {
+  const [locJ, contactJ, listJ, fieldsJ] = await Promise.all([
     getJson(`${GHL}/locations/${locationId}`, token),
     getJson(`${GHL}/contacts/${contactId}`, token),
-    getJson(`${GHL}/contacts/${contactId}/appointments`, token),
+    apptJ === undefined ? getJson(`${GHL}/contacts/${contactId}/appointments`, token) : Promise.resolve(null),
     getJson(`${GHL}/locations/${locationId}/customFields`, token),
   ]);
   const loc = (locJ?.location ?? null) as Record<string, unknown> | null;
@@ -110,14 +108,8 @@ export async function loadCalendarEntry(locationId: string, contactId: string): 
   if (!loc || !contact || String(contact.locationId ?? "") !== locationId) return null;
 
   const tz = String(loc.timezone ?? "") || "America/New_York";
-  const now = Date.now();
-  const events = ((apptJ?.events ?? []) as Record<string, unknown>[])
-    .filter((e) => e && e.deleted !== true)
-    .filter((e) => String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase() === "confirmed")
-    .map((e) => ({ id: String(e.id ?? ""), startMs: toMs(e.startTime, tz), endMs: toMs(e.endTime, tz) }))
-    .filter((e) => e.id && Number.isFinite(e.startMs) && e.startMs > now - 3 * 3600_000)
-    .sort((a, b) => a.startMs - b.startMs);
-  const next = events[0];
+  const events = apptJ === undefined ? ((listJ?.events ?? []) as Record<string, unknown>[]) : apptJ ? [apptJ] : [];
+  const next = pick(tz, events);
   if (!next) return null;
 
   const fieldId = ((fieldsJ?.customFields ?? []) as { id: string; fieldKey?: string }[]).find((f) => f.fieldKey === AREA_FIELD_KEY)?.id;
@@ -136,6 +128,49 @@ export async function loadCalendarEntry(locationId: string, contactId: string): 
     tz,
     appointmentId: next.id,
   };
+}
+
+/** The client's next confirmed appointment in this studio, ready for a calendar. */
+export async function loadCalendarEntry(locationId: string, contactId: string): Promise<CalEntry | null> {
+  if (!ID_RE.test(locationId) || !ID_RE.test(contactId)) return null;
+  const { token } = await getAppLocationToken(locationId);
+  if (!token) return null;
+  const now = Date.now();
+  return entryFor(locationId, token, contactId, (tz, evs) => evs
+    .filter((e) => e && e.deleted !== true)
+    .filter((e) => String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase() === "confirmed")
+    .map((e) => ({ id: String(e.id ?? ""), startMs: toMs(e.startTime, tz), endMs: toMs(e.endTime, tz) }))
+    .filter((e) => e.id && Number.isFinite(e.startMs) && e.startMs > now - 3 * 3600_000)
+    .sort((a, b) => a.startMs - b.startMs)[0] ?? null);
+}
+
+/* One EXACT appointment (the one she just paid for, from the funnel's
+   thank-you page, 11/29/2026). Unlike "her next confirmed appointment" this
+   is right even for a returning client with an older booking, and also while
+   an AI hold is still waiting for the studio's workflow to confirm it — only
+   a cancelled or deleted appointment is refused. GoHighLevel can take a few
+   seconds to list a brand-new booking, so a miss is retried once. */
+export async function loadCalendarEntryByAppointment(locationId: string, appointmentId: string): Promise<CalEntry | null> {
+  if (!ID_RE.test(locationId) || !ID_RE.test(appointmentId)) return null;
+  const { token } = await getAppLocationToken(locationId);
+  if (!token) return null;
+  let appt: Record<string, unknown> | null = null;
+  for (let i = 0; i < 2 && !appt; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500));
+    const j = await getJson(`${GHL}/calendars/events/appointments/${appointmentId}`, token);
+    appt = ((j?.appointment ?? j?.event ?? null) as Record<string, unknown> | null);
+  }
+  if (!appt) return null;
+  if (appt.locationId && String(appt.locationId) !== locationId) return null;
+  const status = String(appt.appointmentStatus ?? appt.appoinmentStatus ?? "").toLowerCase();
+  if (appt.deleted === true || status === "cancelled" || status === "canceled") return null;
+  const contactId = String(appt.contactId ?? "");
+  if (!ID_RE.test(contactId)) return null;
+  return entryFor(locationId, token, contactId, (tz, evs) => {
+    const e = evs[0];
+    const startMs = toMs(e?.startTime, tz);
+    return e && Number.isFinite(startMs) ? { id: String(e.id ?? appointmentId), startMs, endMs: toMs(e.endTime, tz) } : null;
+  }, appt);
 }
 
 const icsDate = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
