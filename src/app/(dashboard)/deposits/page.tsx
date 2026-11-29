@@ -3,7 +3,8 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { useUser } from "@/lib/hooks/useUser";
 import { sortNewestFirst, cn } from "@/lib/utils";
-import { Search, Copy, X, Loader2, Check, Ban, RefreshCw, RotateCcw } from "lucide-react";
+import { Search, Copy, X, Loader2, Check, Ban, RefreshCw, RotateCcw, ShieldAlert } from "lucide-react";
+import { disputeMatchesDeposit, type DepositDispute } from "@/lib/disputes";
 
 type Row = Record<string, unknown>;
 interface Refund {
@@ -96,6 +97,14 @@ export default function DepositsPage() {
     } catch { /* ignore */ }
   }, []);
   useEffect(() => { loadRefunds(); }, [loadRefunds]);
+
+  // Open bank disputes (owner, 11/29/2026): not refunded, and can't be — the bank decides.
+  const [disputes, setDisputes] = useState<DepositDispute[]>([]);
+  const [disputesOpen, setDisputesOpen] = useState(false);
+  useEffect(() => {
+    fetch("/api/disputes").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setDisputes((j.disputes ?? []) as DepositDispute[]); }).catch(() => {});
+  }, []);
+  const disputeFor = useCallback((email: unknown, business: unknown) => disputes.find((d) => disputeMatchesDeposit(d, email, business)), [disputes]);
 
   const refundByKey = useMemo(() => {
     const m = new Map<string, Refund>();
@@ -284,6 +293,34 @@ export default function DepositsPage() {
         </div>
       )}
 
+      {/* Open bank disputes — not refunded, and a refund can't go through while one is open. */}
+      {disputes.length > 0 && (
+        <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] p-3">
+          <button onClick={() => setDisputesOpen((o) => !o)} className="w-full flex items-start gap-2 text-left">
+            <ShieldAlert size={16} className="text-[#b45309] mt-0.5 shrink-0" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-bold text-[#92400e]">{disputes.length} open bank dispute{disputes.length === 1 ? "" : "s"} — not refunded</span>
+              <span className="block text-[12px] text-[#92400e]">We can&apos;t refund these while the dispute is open. The client&apos;s bank decides and gives the money back itself. {disputesOpen ? "Hide" : "Show"} list</span>
+            </span>
+          </button>
+          {disputesOpen && (
+            <ul className="mt-2 space-y-1">
+              {disputes.map((d) => (
+                <li key={d.id} className="rounded-lg bg-white border border-[#fef3c7] px-2.5 py-1.5 text-[12px] text-[#1f3559]">
+                  <span className="font-semibold">{d.buyer_name || d.buyer_email || "—"}</span>
+                  {d.amount != null ? <span className="text-[#0e8f88] font-semibold"> · ${Number(d.amount).toFixed(0)}</span> : null}
+                  <span className="text-[#697a91]"> · {String(d.item_title ?? "").split(" - ").slice(1).join(" - ") || d.item_title || "—"}</span>
+                  {d.disputed_at ? <span className="text-[#8595a8]"> · opened {new Date(d.disputed_at).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit" })}</span> : null}
+                </li>
+              ))}
+              <li className="pt-1">
+                <a href="https://commas.com/dashboard/org_wJZhk7TsGgWU/resolution-center" target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold text-[#b45309] underline">Open disputes on Commas ↗</a>
+              </li>
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Admin approval queue */}
       {role === "admin" && queue.length > 0 && (
         <div className="rounded-xl border border-[#fcd9a8] bg-[#fffdf7] p-3">
@@ -383,7 +420,9 @@ export default function DepositsPage() {
                     <td className="hidden sm:table-cell px-3 py-0.5 text-[#697a91] whitespace-nowrap">{fmtDate(dateStr(r))}</td>
                     <td className="hidden sm:table-cell px-3 py-0.5 text-[#697a91]">{String(r["Source"] ?? "—").replace(/fanbasis/i, "Commas")}</td>
                     <td className="px-2 sm:px-3 py-0.5 whitespace-nowrap">
-                      {rf ? (
+                      {disputeFor(r["Email"], r["Business Name"] ?? r.client_name) && rf?.status !== "refunded" ? (
+                        <span title="Open bank dispute — can't be refunded; the bank returns the money" className="px-2 py-0.5 rounded text-[10px] font-bold border bg-[#fffbeb] text-[#b45309] border-[#fde68a]">Dispute open</span>
+                      ) : rf ? (
                         <div className="flex items-center gap-1.5">
                           <span className={cn("px-2 py-0.5 rounded text-[10px] font-bold border", (STATUS[rf.status] ?? STATUS.denied).cls)}>{(STATUS[rf.status] ?? STATUS.denied).label}{rf.status === "refunded" && rf.keep_ppa_fee ? " · fee kept" : ""}</span>
                           {(rf.status === "denied") && canRequest && (

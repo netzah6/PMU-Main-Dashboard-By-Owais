@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
+import { OPEN_DISPUTE_STATUSES, disputeMatchesDeposit } from "@/lib/disputes";
 
 // A team member (editor/admin) requests a deposit refund → a pending row that
 // only an admin can approve. Does not touch Fanbasis.
@@ -25,6 +26,14 @@ export async function POST(req: NextRequest) {
     .digest("hex").slice(0, 24);
 
   const svc = createServiceClient();
+  // An open bank dispute blocks any refund — the bank returns the money itself (owner, 11/29/2026).
+  if (email) {
+    const { data: disputes } = await svc.from("deposit_disputes").select("buyer_email,item_title")
+      .ilike("buyer_email", email).in("status", [...OPEN_DISPUTE_STATUSES]);
+    if ((disputes ?? []).some((d) => disputeMatchesDeposit(d, email, b.business))) {
+      return NextResponse.json({ error: "This client has an open bank dispute on this payment. It can't be refunded — her bank returns the money through the dispute." }, { status: 409 });
+    }
+  }
   // Block a second request if one is already pending or already refunded.
   const { data: existing } = await svc.from("deposit_refunds")
     .select("id, status").eq("deposit_key", depositKey).in("status", ["pending", "refunded"]).maybeSingle();
