@@ -53,11 +53,16 @@ export function dayAndTime(e: CalEntry): { day: string; time: string } {
   };
 }
 
-const button = (href: string, label: string, dark: boolean) =>
+/* The Apple / Google marks on the two buttons, like the calendar page (owner,
+   11/29/2026). Pictures, not drawings: most email apps don't show drawings.
+   Served from the site's own public folder; an app that blocks pictures just
+   shows the words (empty alt). */
+const ICON = { apple: `${SITE}/email/apple-white.png`, google: `${SITE}/email/google-g.png` };
+const button = (href: string, label: string, dark: boolean, icon: string) =>
   `<tr><td style="padding:0 0 10px 0">` +
   `<a href="${esc(href)}" style="display:block;text-align:center;text-decoration:none;font-weight:bold;font-size:16px;line-height:20px;padding:14px 16px;border-radius:12px;` +
   (dark ? "background:#1d1b24;color:#ffffff;border:2px solid #1d1b24" : "background:#ffffff;color:#0d2b33;border:2px solid #0e9c9c") +
-  `">${esc(label)}</a></td></tr>`;
+  `"><img src="${esc(icon)}" width="20" height="20" alt="" style="width:20px;height:20px;border:0;display:inline-block;vertical-align:-4px;margin-right:8px">${esc(label)}</a></td></tr>`;
 
 /** Subject + HTML, same look as the calendar page (white, teal card, black Apple button). */
 export function confirmEmail(v: ConfirmVars): { subject: string; html: string } {
@@ -85,8 +90,8 @@ export function confirmEmail(v: ConfirmVars): { subject: string; html: string } 
     addr +
     `</td></tr></table></td></tr>` +
     `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
-    button(v.icsUrl, "Add to Apple Calendar", true) +
-    button(v.googleUrl, "Add to Google Calendar", false) +
+    button(v.icsUrl, "Add to Apple Calendar", true, ICON.apple) +
+    button(v.googleUrl, "Add to Google Calendar", false, ICON.google) +
     `</table></td></tr>` +
     `<tr><td style="padding:10px 0 0 0;font-size:15px;line-height:22px;color:#3d4348">We'll text you a reminder before your visit. Need to change the time? Just reply to this email or to our text, and we'll help.</td></tr>` +
     `<tr><td style="padding:18px 0 0 0;font-size:15px;line-height:22px;color:#3d4348">See you soon,<br>${esc(studio)}</td></tr>` +
