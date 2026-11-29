@@ -10,6 +10,7 @@ import { normalizeOwnerKey } from "@/lib/normalizers";
 import { FINANCING_SHEET_ID, isSkipRow, mapColumns, monthOf, parseUsd } from "@/lib/payments";
 import { listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
 import { peopleKeys } from "@/lib/subscriptions";
+import { fetchAllRows } from "@/lib/onebox-insights";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -139,6 +140,10 @@ export function applyEdits(month: string, rows: CheckRow[], edits: PaymentEdit[]
 
 export type UnmatchedPayment = { id: string; customer: string; amountCents: number; at: string; note: string | null; receiptUrl: string | null };
 
+// Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026).
+export const MATCH_RULES = 2;
+export const isCurrentRules = (p: MonthPayload | null | undefined) => (p?.rules ?? 1) === MATCH_RULES;
+
 export type MonthPayload = {
   month: string;
   tab: string;
@@ -147,6 +152,7 @@ export type MonthPayload = {
   squareChecked: boolean;
   warnings: string[];
   builtAt: string;
+  rules?: number;   // MATCH_RULES the copy was built with
 };
 
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -337,6 +343,21 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
         if (p.length === 10) byPhone.set(p, key);
         if (b) byBusiness.set(b, key);
       }
+      // The LTV payments list also ties each client to every email she ever
+      // paid with (owner 11/28/2026: Kali pays in Square as "Laxmi Gautam" with
+      // another email, so her months showed as not paid). Clients Master wins;
+      // an email that points at two different clients is left out.
+      const ledger = await fetchAllRows<{ data: Record<string, unknown> }>((a, b) =>
+        svc.from("ltv_sheet1").select("data").order("id").range(a, b));
+      const ledgerEmail = new Map<string, string | null>();
+      for (const { data: d } of ledger) {
+        const e = String(d?.["Email"] ?? "").trim().toLowerCase();
+        const key = e ? rowFor(d["Full Name (On Payment)"]) : null;
+        if (!key) continue;
+        const prev = ledgerEmail.get(e);
+        ledgerEmail.set(e, prev === undefined || prev === key ? key : null);
+      }
+      for (const [e, key] of ledgerEmail) if (key && !byEmail.has(e)) byEmail.set(e, key);
       const need = new Set(payments.filter((p) => p.customerId && !booked.has(p.id)).map((p) => p.customerId as string));
       let customers: SquareCustomer[] = [];
       if (need.size) {
@@ -436,7 +457,7 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
   });
 
   unmatched.sort((a, b) => b.at.localeCompare(a.at));
-  return { month: mt.month, tab: mt.tab, rows, unmatched, squareChecked, warnings, builtAt: new Date().toISOString() };
+  return { month: mt.month, tab: mt.tab, rows, unmatched, squareChecked, warnings, builtAt: new Date().toISOString(), rules: MATCH_RULES };
 }
 
 function addDays(iso: string, n: number): string {

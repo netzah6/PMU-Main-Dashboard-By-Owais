@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { applyEdits, autoconfirmEnabled, buildMonth, EDIT_FIELDS, listMonthTabs, type EditField, type MonthPayload, type PaymentEdit } from "@/lib/payment-check";
+import { applyEdits, autoconfirmEnabled, buildMonth, EDIT_FIELDS, isCurrentRules, listMonthTabs, type EditField, type MonthPayload, type PaymentEdit } from "@/lib/payment-check";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 
 export const maxDuration = 300;
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
       const age = data ? Date.now() - new Date(data.built_at as string).getTime() : Infinity;
       const cached = data?.payload as MonthPayload | undefined;
       // Copies saved before edits existed lack the facts edits need — rebuild those.
-      const usable = !!cached && (!cached.rows.length || !!cached.rows[0].facts);
+      const usable = !!cached && (!cached.rows.length || !!cached.rows[0].facts) && isCurrentRules(cached);
       if (usable && (!isCurrent || age < FRESH_MS)) payload = cached!;
     }
     if (!payload) {
