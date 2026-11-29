@@ -1,6 +1,6 @@
 import { getAppLocationToken, getAppAgencyToken } from "@/lib/ghl-app";
 import { AREA_STATE, STATE_TZ } from "@/lib/onboarding-verify";
-import { splitTypedAddress, typedStreetFallback } from "@/lib/address-format";
+import { checkAddress, clean, endsWithCity, sameCity, splitTypedAddress, typedStreetFallback } from "@/lib/address-format";
 
 // Claim automation: turn a pre-provisioned "Clean New Account N" pool
 // sub-account into a new client's account — rename it and fill its custom
@@ -555,29 +555,43 @@ export async function profileFromAddress(address: string, phone = ""): Promise<{
       const j = (await r.json()) as { result?: { addressMatches?: Array<{ addressComponents?: Record<string, string> }> } };
       const c = j.result?.addressMatches?.[0]?.addressComponents;
       if (c?.state && c.zip) {
-        /* Keep the studio's OWN words (owner 11/28/2026: addresses change only
-           with approval). Rebuilding the street from the map match dropped
-           suites, directions and changed zips ("100 N 3rd St, Suite 503" →
-           "100 N 3rd St"); the map is now used only to find where the city
-           starts and, when the text can't be split, as before. The address
-           check then suggests any clean-up on the Alerts tab. */
-        const typed = splitTypedAddress(raw, c.city ?? "");
-        if (typed) Object.assign(fields, typed, { country: "US" });
+        /* Keep the studio's OWN words when we can trust them (owner
+           11/28/2026: addresses change only with approval; the old map
+           rebuild dropped suites and changed zips — "100 N 3rd St, Suite 503"
+           became "100 N 3rd St"). The typed version is used only when it
+           passes every check: same city as the map, the map's street name in
+           it, no city or zip left inside the street, and the address check
+           finds nothing. Otherwise: the map rebuild plus the typed unit and
+           the typed zip (only when typed last). The address check then looks
+           at the new studio and suggests anything left on the Alerts tab. */
+        const mapCity = title(c.city ?? "");
+        const typedZip = (raw.match(/[\s,](\d{5}(?:-\d{4})?)\.?\s*(?:,?\s*(?:usa|us|united states))?\s*$/i) ?? [])[1] ?? "";
+        const split = splitTypedAddress(raw, c.city ?? "");
+        const fb = split ? null : typedStreetFallback(raw, c.city ?? "");
+        const typed = split ?? (fb ? { address: fb.address, city: mapCity, state: c.state.toUpperCase(), postalCode: fb.postalCode || c.zip } : null);
+        // One real word of the map's street name must be in the typed street.
+        const nameWords = clean(c.streetName ?? "").toLowerCase().split(" ").filter((w) => w.length >= 3);
+        const typedLower = (typed?.address ?? "").toLowerCase();
+        /* A city split off by a comma is trusted even when the street is named
+           after it ("1555 Camino Del Mar, Del Mar"); without that comma, a
+           street that still ends with the city is not. */
+        const viaComma = !!split && /,/.test(raw.slice(0, raw.toLowerCase().lastIndexOf(split.city.toLowerCase()) + 1));
+        const trusted = !!typed
+          && sameCity(typed.city, c.city ?? "")
+          && typed.state === c.state.toUpperCase()
+          && (!nameWords.length || nameWords.some((w) => typedLower.includes(w)))
+          && !/\b\d{5}\b/.test(typed.address)
+          && (viaComma || (!endsWithCity(typed.address, typed.city) && !endsWithCity(typed.address, c.city ?? "")))
+          && (() => { const v = checkAddress(typed); return !v.suggested && v.needsPerson.every((x) => viaComma && /may end with the city/.test(x)); })();
+        if (trusted && typed) Object.assign(fields, typed, { country: "US" });
         else {
-          /* Not cleanly splittable: keep the studio's own street text (the
-             map rebuild only when nothing typed is left), the map's city and
-             state, and the typed zip only when it was typed last. */
-          const fb = typedStreetFallback(raw, c.city ?? "");
           const num = (raw.match(/^\s*(\d+[A-Za-z-]*)/) ?? [])[1] ?? "";
-          const rebuilt = [num, c.preDirection, c.preType && title(c.preType), title(c.streetName ?? ""), c.suffixType && title(c.suffixType), c.suffixDirection].filter(Boolean).join(" ");
-          Object.assign(fields, { address: /\d/.test(fb.address) ? fb.address : rebuilt || raw, city: title(c.city ?? ""), state: c.state.toUpperCase(), postalCode: fb.postalCode || c.zip, country: "US" });
+          const street = [num, c.preDirection, c.preType && title(c.preType), title(c.streetName ?? ""), c.suffixType && title(c.suffixType), c.suffixDirection].filter(Boolean).join(" ");
+          const unit = (raw.match(/\b(?:ste|suite|unit|apt|bldg|building|room|rm)\b\.?\s*#?\s*(?:[A-Za-z]?\d[A-Za-z0-9-]*|[A-Za-z])\b|#\s*[A-Za-z0-9-]+|\b\d+(?:st|nd|rd|th)\s+(?:fl|floor)\b|\b(?:floor|fl\.)\s*\d{1,3}\b/i) ?? [])[0] ?? "";
+          Object.assign(fields, { address: street ? [street, unit].filter(Boolean).join(" ") : raw, city: mapCity, state: c.state.toUpperCase(), postalCode: typedZip || c.zip, country: "US" });
         }
       }
     } catch { /* fall back to parsing */ }
-    if (!fields.state) {
-      const typed = splitTypedAddress(raw);
-      if (typed) Object.assign(fields, typed, { country: "US" });
-    }
     if (!fields.state) {
       const m = raw.match(/^(.*?)[\s,]+([A-Za-z]{2})[\s,]+(\d{5})(?:-\d{4})?\s*(?:,?\s*(?:US|USA|United States))?$/i);
       if (m && STATE_TZ[m[2].toUpperCase()]) Object.assign(fields, { address: m[1].replace(/,\s*$/, ""), state: m[2].toUpperCase(), postalCode: m[3], country: "US" });
