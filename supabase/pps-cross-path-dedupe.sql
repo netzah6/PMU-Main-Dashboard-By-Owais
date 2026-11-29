@@ -1,7 +1,7 @@
 -- One lead, one bill ACROSS billing paths (owner rules 09/01/2026 "initial
 -- session only, touch-ups never bill" and 11/04/2026 "one lead, one bill";
 -- bug proven 11/29/2026).
--- NOT APPLIED. Check before applying: scripts/_tmp/t_dedupe_diff.sql (read-only).
+-- APPLIED 11/29/2026 (owner OK) as migration pps_cross_path_dedupe. Ready-to-charge list identical before/after (1,418 rows, 150 owners).
 --
 -- A lead can show up in several billing paths over time: calendar
 -- (cal:<appt>), self-booked / Session Done (opp:<opp>), deposit (d_<hash>) and
