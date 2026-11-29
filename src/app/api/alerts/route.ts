@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
+import { applyAddressFix } from "@/lib/address-check";
+import type { AddrFields } from "@/lib/address-format";
+
+export const maxDuration = 60;
 
 // Alerts board — admin only (it's the CEO's notification center).
 async function requireAdmin() {
@@ -47,8 +51,38 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { id?: string; action?: string };
   const id = String(body.id ?? "");
   const action = String(body.action ?? "");
-  if (!id || !["resolve", "mute", "reopen"].includes(action)) {
-    return NextResponse.json({ error: "id and action (resolve|mute|reopen) required" }, { status: 400 });
+  if (!id || !["resolve", "mute", "reopen", "apply"].includes(action)) {
+    return NextResponse.json({ error: "id and action (resolve|mute|reopen|apply) required" }, { status: 400 });
+  }
+
+  /* Approve on an "Address fix" card (owner 11/28/2026): save only the 4
+     address fields in GHL, then read them back. The card is claimed first
+     (open → resolved) so a double click can never save twice; any failure
+     puts it back to open with the reason. */
+  if (action === "apply") {
+    const who = user.email ?? user.id;
+    const { data: row } = await svc.from("alerts")
+      .update({ status: "resolved", resolved_by: `${who} (saving…)`, resolved_at: new Date().toISOString() })
+      .eq("id", id).eq("type", "address_fix").eq("status", "open")
+      .select("id, meta").maybeSingle();
+    if (!row) return NextResponse.json({ error: "This card was already handled — refresh the page." }, { status: 409 });
+    const meta = (row.meta ?? {}) as Record<string, unknown>;
+    const loc = String(meta.location_id ?? "");
+    const cur = meta.current as AddrFields | undefined;
+    const sug = meta.suggested as AddrFields | null | undefined;
+    const fail = async (error: string, code = 502) => {
+      await svc.from("alerts").update({ status: "open", resolved_by: null, resolved_at: null, meta: { ...meta, error, error_at: new Date().toISOString() } }).eq("id", id);
+      return NextResponse.json({ error }, { status: code });
+    };
+    if (!loc || !cur || !sug) return fail("This card has no suggested address to save.", 400);
+    try {
+      const r = await applyAddressFix(svc, loc, cur, sug);
+      if (!r.ok) return fail(r.error);
+      await svc.from("alerts").update({ resolved_by: `${who} (saved in GHL, checked)`, meta: { ...meta, after: r.after, error: null } }).eq("id", id);
+      return NextResponse.json({ success: true, after: r.after });
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : "saving failed");
+    }
   }
   // mute = resolve + never file this alert again (the scanner skips muted
   // twins); reopen clears it.

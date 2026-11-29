@@ -413,8 +413,10 @@ async function tidyContactValues(locationId: string): Promise<ClaimAction[]> {
   const clean = addr ? cleanAddress(addr) : null;
   if (addrCv && clean && clean !== addr) {
     await setExistingCustomValue(locationId, addrCv.name, clean);
-    const prof = await setLocationProfile(locationId, { address: clean, phone: want ?? phone }).catch((e) => ({ action: "Business profile", ok: false, detail: errMsg(e) } as ClaimAction));
-    out.push({ action: "Address format", ok: true, detail: `"${addr}" → "${clean}"${prof.ok ? " (custom value + business profile)" : ` (custom value; profile: ${prof.detail})`}` });
+    /* The Business Profile is NOT rewritten here any more (owner 11/28/2026:
+       a studio's address changes only with approval). The address check
+       notices the new studio and puts any suggested fix on the Alerts tab. */
+    out.push({ action: "Address format", ok: true, detail: `"${addr}" → "${clean}" (funnel address; business profile left as entered — see Alerts tab)` });
   }
   return out;
 }

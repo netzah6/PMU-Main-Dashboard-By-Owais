@@ -48,7 +48,7 @@ function cleanAddress(address: string): string {
   return s.replace(/\s*,\s*,/g, ",").replace(/\s+/g, " ").replace(/\s*,\s*$/, "").trim();
 }
 
-const STATE_NAMES = {
+export const STATE_NAMES: Record<string, string> = {
   alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA",
   colorado: "CO", connecticut: "CT", delaware: "DE", florida: "FL", georgia: "GA",
   hawaii: "HI", idaho: "ID", illinois: "IL", indiana: "IN", iowa: "IA", kansas: "KS",

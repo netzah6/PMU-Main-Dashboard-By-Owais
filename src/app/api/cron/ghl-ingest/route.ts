@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getV3Accounts, ingestAccount, ingestAllV3 } from "@/lib/ghl-ingest";
 import { createServiceClient } from "@/lib/supabase/server";
+import { noticeAddressChanges } from "@/lib/address-check";
 
 export const maxDuration = 300;
 
@@ -24,6 +25,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  /* Studio addresses (owner 11/28/2026): notice NEW studios and CHANGED
+     addresses from one sub-account list call, and put a suggested fix on the
+     Alerts tab for a person to approve. Runs first (a few seconds) so the
+     ingest time budget can never cut it off; a failure never blocks ingest.
+     ?addresses=1 runs only this step (for testing). */
+  const addrStart = Date.now();
+  let addresses: Awaited<ReturnType<typeof noticeAddressChanges>> | { error: string };
+  try { addresses = await noticeAddressChanges(createServiceClient()); }
+  catch (e) { addresses = { error: e instanceof Error ? e.message : "address check failed" }; }
+  if (req.nextUrl.searchParams.get("addresses") === "1") return NextResponse.json({ timestamp: new Date().toISOString(), addresses });
+
   // ?owner=<substring> ingests just the matching account(s) — for testing.
   const owner = req.nextUrl.searchParams.get("owner");
   if (owner) {
@@ -42,8 +54,9 @@ export async function GET(req: NextRequest) {
   const full = req.nextUrl.searchParams.get("full") === "1";
   // 240s budget: stop starting accounts well before maxDuration (300s) kills
   // the function, so every run returns clean stats and the view refresh runs.
-  const opts = full ? {} : { anchorToLastSuccess: true, maxPages: 8, timeBudgetMs: 240_000 };
+  // The address step's time comes off the ingest budget (it ran first).
+  const opts = full ? {} : { anchorToLastSuccess: true, maxPages: 8, timeBudgetMs: Math.max(120_000, 240_000 - (Date.now() - addrStart)) };
   const result = await ingestAllV3(opts);
   const refreshError = await refreshBookingStats();
-  return NextResponse.json({ timestamp: new Date().toISOString(), mode: full ? "full" : "incremental", refreshError, ...result });
+  return NextResponse.json({ timestamp: new Date().toISOString(), mode: full ? "full" : "incremental", refreshError, addresses, ...result });
 }
