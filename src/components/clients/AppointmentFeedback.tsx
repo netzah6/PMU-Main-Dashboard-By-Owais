@@ -1,16 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ChevronDown, MessageSquareText } from "lucide-react";
-import { moneyLabel, outcomeLabel, statusLabel, type TeamFeedback } from "@/lib/client-app-feedback-shared";
+import { FB_TONES, moneyLabel, outcomeLabel, outcomeTone, qualityColor, statusLabel, statusTone, type FbTone, type TeamFeedback } from "@/lib/client-app-feedback-shared";
 
 /* Client profile · what the artist told us in her app after her appointments
    (owner, 11/29/2026: "so we can have a feedback on their account"). Short on
    top — four numbers — and the answers behind a click. Hidden until she has
    filled in at least one. Information only: it changes nothing in billing. */
-const TONE: Record<string, string> = {
-  showed: "bg-[#e6f7ee] text-[#15803d]", rescheduled: "bg-[#fff4e5] text-[#b45309]",
-  no_show: "bg-[#fde8ee] text-[#be123c]", cancelled: "bg-[#f1f5f9] text-[#52627a]",
-};
+const soft = (tone: FbTone): React.CSSProperties => ({ backgroundColor: FB_TONES[tone].softBg, color: FB_TONES[tone].softInk });
 
 export function AppointmentFeedback({ owner }: { owner: string }) {
   const [fb, setFb] = useState<TeamFeedback | null>(null);
@@ -58,9 +55,9 @@ export function AppointmentFeedbackView({ fb }: { fb: TeamFeedback }) {
               <p className="flex flex-wrap items-center gap-1.5 text-sm">
                 <span className="font-semibold text-[#1c2b3a]">{r.name}</span>
                 {r.at && <span className="text-xs text-[#8595a8]">{new Date(r.at).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}</span>}
-                <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${TONE[r.status] ?? TONE.cancelled}`}>{statusLabel(r.status)}</span>
-                {r.outcome && <span className="rounded bg-[#eef4ff] px-1.5 py-0.5 text-xs font-semibold text-[#1d4ed8]">{outcomeLabel(r.outcome)}{r.outcome === "closed" && r.amount != null ? ` · ${moneyLabel(r.amount)}` : ""}</span>}
-                <span className="ml-auto rounded-full bg-[#e6f7f5] px-2 py-0.5 text-xs font-bold text-[#0e8f88]">{r.quality}/10</span>
+                <span className="rounded px-1.5 py-0.5 text-xs font-semibold" style={soft(statusTone(r.status))}>{statusLabel(r.status)}</span>
+                {r.outcome && <span className="rounded px-1.5 py-0.5 text-xs font-semibold" style={soft(outcomeTone(r.outcome))}>{outcomeLabel(r.outcome)}{r.outcome === "closed" && r.amount != null ? ` · ${moneyLabel(r.amount)}` : ""}</span>}
+                <span className="ml-auto rounded-full px-2 py-0.5 text-xs font-bold" style={{ backgroundColor: qualityColor(r.quality).color, color: qualityColor(r.quality).ink }}>{r.quality}/10</span>
               </p>
               {r.notes && <p className="mt-1 whitespace-pre-line text-xs text-[#52627a]">{r.notes}</p>}
             </li>

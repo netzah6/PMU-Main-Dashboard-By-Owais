@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Loader2, Pencil } from "lucide-react";
 import {
-  FB_NOTES_MAX, FB_OUTCOMES, FB_STATUSES, moneyLabel, outcomeLabel, statusLabel,
-  type FbAnswer, type FbAppt, type FbOutcome, type FbStatus,
+  FB_NOTES_MAX, FB_OUTCOMES, FB_STATUSES, FB_TONES, moneyLabel, outcomeLabel, outcomeTone, qualityColor, statusLabel, statusTone,
+  type FbAnswer, type FbAppt, type FbOutcome, type FbStatus, type FbTone,
 } from "@/lib/client-app-feedback-shared";
 
 /* "How did it go?" (owner, 11/29/2026): one short form per appointment —
@@ -19,8 +19,10 @@ import {
    grows as she types. */
 
 const CHIP = "rounded-xl border text-[13px] font-bold leading-tight active:opacity-80";
-const ON = "border-[#15B7AE] bg-[#15B7AE] text-white";
 const OFF = "border-[#d7e0ea] bg-white text-[#1c2b3a]";
+/* The picked choice takes its meaning's color (owner, 11/29/2026): green =
+   good, yellow = moved, soft coral = it did not happen / no sale. */
+const picked = (tone: FbTone): React.CSSProperties => ({ backgroundColor: FB_TONES[tone].solid, borderColor: FB_TONES[tone].solid, color: FB_TONES[tone].ink });
 const LABEL = "text-[11px] font-bold uppercase tracking-wide text-[#52627a]";
 
 function Form({ token, a, onSaved }: { token: string; a: FbAppt; onSaved: () => void }) {
@@ -72,7 +74,8 @@ function Form({ token, a, onSaved }: { token: string; a: FbAppt; onSaved: () => 
         <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: "6.5fr 10fr 7fr 8.5fr" }}>
           {FB_STATUSES.map((s) => (
             <button key={s.key} type="button" aria-pressed={status === s.key} onClick={() => setStatus(s.key)}
-              className={`${CHIP} min-w-0 whitespace-nowrap px-0 py-2.5 !text-xs ${status === s.key ? ON : OFF}`}>{s.label}</button>
+              style={status === s.key ? picked(statusTone(s.key)) : undefined}
+              className={`${CHIP} min-w-0 whitespace-nowrap px-0 py-2.5 !text-xs ${status === s.key ? "" : OFF}`}>{s.label}</button>
           ))}
         </div>
       </div>
@@ -80,10 +83,17 @@ function Form({ token, a, onSaved }: { token: string; a: FbAppt; onSaved: () => 
       <div>
         <p className={`${LABEL} flex items-baseline`}>Lead quality <span className="ml-auto font-semibold normal-case tracking-normal text-[#8595a8]">1 poor · 10 perfect</span></p>
         <div className="mt-1 grid grid-cols-10 gap-1">
-          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-            <button key={n} type="button" aria-pressed={quality === n} aria-label={`Lead quality ${n} of 10`} onClick={() => setQuality(n)}
-              className={`rounded-lg border py-2 text-sm font-bold active:opacity-80 ${quality === n ? ON : OFF}`}>{n}</button>
-          ))}
+          {/* Red at 1, yellow in the middle, green at 10: a light tint until picked, then the full color. */}
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+            const c = qualityColor(n), on = quality === n;
+            return (
+              <button key={n} type="button" aria-pressed={on} aria-label={`Lead quality ${n} of 10`} onClick={() => setQuality(n)}
+                style={on
+                  ? { backgroundColor: c.color, borderColor: c.color, color: c.ink, boxShadow: `0 0 0 2px #fff, 0 0 0 4px ${c.color}` }
+                  : { backgroundColor: `${c.color}55`, borderColor: `${c.color}`, color: "#1c2b3a" }}
+                className="rounded-lg border py-2 text-sm font-bold active:opacity-80">{n}</button>
+            );
+          })}
         </div>
       </div>
 
@@ -93,7 +103,8 @@ function Form({ token, a, onSaved }: { token: string; a: FbAppt; onSaved: () => 
           <div className="mt-1 grid grid-cols-2 gap-1.5">
             {FB_OUTCOMES.map((o) => (
               <button key={o.key} type="button" aria-pressed={outcome === o.key} onClick={() => setOutcome(o.key)}
-                className={`${CHIP} px-2 py-2 ${outcome === o.key ? ON : OFF}`}>{o.label}</button>
+                style={outcome === o.key ? picked(outcomeTone(o.key)) : undefined}
+                className={`${CHIP} px-2 py-2 ${outcome === o.key ? "" : OFF}`}>{o.label}</button>
             ))}
           </div>
         </div>
@@ -189,7 +200,7 @@ export function FeedbackList({ token, todo, done }: { token: string; todo: FbApp
                     {/* Her answer first: when the line is cut short, it is the date that goes. */}
                     <span className="block truncate text-xs text-[#7b8a9c]"><b className="font-semibold text-[#52627a]">{summary(a.answer)}</b>{a.when ? ` · ${a.when}` : ""}</span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-[#e6f7f5] px-2 py-1 text-xs font-bold text-[#0e8f88]">{a.answer.quality}/10</span>
+                  <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ backgroundColor: qualityColor(a.answer.quality).color, color: qualityColor(a.answer.quality).ink }}>{a.answer.quality}/10</span>
                   <Pencil size={14} className="shrink-0 text-[#9aa8b8]" />
                 </button>
                 {open === a.id && <Form token={token} a={a} onSaved={() => onSaved(a)} />}
