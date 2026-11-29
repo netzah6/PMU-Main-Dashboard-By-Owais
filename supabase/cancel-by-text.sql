@@ -76,7 +76,8 @@ on conflict (key) do nothing;
 --   ckGCT7olSu7fMmrGVNMj = Archery Brow Bar
 --   2yjo9pYT9Fsaz3CQvk8J = Tonni Petty PMU Artistry
 insert into public.app_settings (key, value, updated_at)
-values ('cancel_by_text_skip', '["ckGCT7olSu7fMmrGVNMj", "2yjo9pYT9Fsaz3CQvk8J"]'::jsonb, now())
+-- Owner 11/29/2026: Tonni Petty is included in everything → removed (applied without her).
+values ('cancel_by_text_skip', '["ckGCT7olSu7fMmrGVNMj"]'::jsonb, now())
 on conflict (key) do nothing;
 
 -- Optional: studios with TWO CC workflows on different calendars.
