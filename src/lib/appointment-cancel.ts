@@ -36,21 +36,44 @@ export async function cancelAppointmentQuietly(
    true = nothing can change the appointment any more (the contact was taken
    out, or the account has no such workflow). */
 export async function leaveBookingWorkflow(token: string, locationId: string, contactId: string, alsoLeave: RegExp[] = []): Promise<boolean> {
+  // alsoLeave: other workflows that would act on this appointment later
+  // (the AI-hold cleanup also leaves "Appointment Status Invalid -> Confirm").
+  const r = await leaveWorkflows(token, locationId, contactId, [BOOKED_WORKFLOW, ...alsoLeave]);
+  // No such workflow on the account = nothing can bring the appointment back.
+  if (r.listed && !r.found.length) return true;
+  return r.found.length > 0 && r.failed.length === 0;
+}
+
+export type LeaveResult = {
+  listed: boolean;                                  // the account's workflow list could be read
+  found: { id: string; name: string }[];            // workflows whose name matched (and the filter kept)
+  removed: string[];                                // workflow ids GHL said OK to
+  failed: { id: string; status: number }[];         // workflow ids GHL refused (status 0 = no answer)
+};
+
+/* Take a contact out of every workflow of the account whose NAME matches one
+   of `names` (live list, never hard-coded ids). `keep` can narrow the matches
+   further (e.g. only the workflow that runs on one calendar). The DELETE is
+   per contact, not per run: every active run of that workflow for her ends.
+   It never changes an appointment and never texts anyone. */
+export async function leaveWorkflows(
+  token: string, locationId: string, contactId: string, names: RegExp[],
+  keep: (w: { id: string; name: string }) => boolean = () => true,
+): Promise<LeaveResult> {
   const H = { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" };
   const wr = await fetch(`${GHL}/workflows/?locationId=${encodeURIComponent(locationId)}`, { headers: { ...H, Version: "2021-07-28" } }).catch(() => null);
   const wfs = wr?.ok ? ((((await wr.json().catch(() => null)) as { workflows?: Array<{ id?: string; name?: string }> } | null)?.workflows) ?? []) : [];
-  // alsoLeave: other workflows that would act on this appointment later
-  // (the AI-hold cleanup also leaves "Appointment Status Invalid -> Confirm").
-  const leave = [BOOKED_WORKFLOW, ...alsoLeave];
-  const booked = wfs.filter((w) => w.id && leave.some((re) => re.test(String(w.name ?? ""))));
-  // No such workflow on the account = nothing can bring the appointment back.
-  if (wr?.ok && !booked.length) return true;
-  let removed = booked.length > 0;
-  for (const w of booked) {
-    const ok = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(String(w.id))}`, {
+  const found = wfs
+    .filter((w) => w.id && names.some((re) => re.test(String(w.name ?? ""))))
+    .map((w) => ({ id: String(w.id), name: String(w.name ?? "") }))
+    .filter(keep);
+  const res: LeaveResult = { listed: !!wr?.ok, found, removed: [], failed: [] };
+  for (const w of found) {
+    const status = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(w.id)}`, {
       method: "DELETE", headers: { ...H, Version: "2021-07-28" },
-    }).then((r) => r.ok).catch(() => false);
-    if (!ok) removed = false;
+    }).then((r) => (r.ok ? 200 : r.status)).catch(() => 0);
+    if (status === 200) res.removed.push(w.id);
+    else res.failed.push({ id: w.id, status });
   }
-  return removed;
+  return res;
 }
