@@ -153,8 +153,11 @@ export function fmtWhen(slotIso: string | null | undefined): string | null {
 /* `via: "email"` marks the deposit-reminder email's link: the middleware
    routes it through /api/onebox/pick-email/click, which notes the open and
    sends her on to the clean confirm page — the only way the test can tell a
-   payment that followed the email from one that would have come anyway. */
-export const confirmLink = (slug: string, contactId: string, via?: "email" | "sms") =>
+   payment that followed the email from one that would have come anyway.
+   "sms" = the pick-time text, "rebook" = the "your time has passed" text
+   (src/lib/rebook-sms.ts), each counted on its own table. */
+export type ConfirmVia = "email" | "sms" | "rebook";
+export const confirmLink = (slug: string, contactId: string, via?: ConfirmVia) =>
   `https://book.pmu-care.com/${slug}/${contactId}/confirm${via ? `?via=${via}` : ""}`;
 
 /* "TAYLOR" / "carolina" → "Taylor" / "Carolina"; "McKenna" stays. */
@@ -213,7 +216,7 @@ const PERSON_COLS = "contact_id, location_id, slug, arm, picked_at, slot_iso, ph
 // The team's own test picks ("Nicolas Test002", "Nicolas tst") and phones.
 const TEAM_PHONES = new Set(["2067364980", "2064296368"]);
 export const last10 = (phone: string | null | undefined) => String(phone ?? "").replace(/\D/g, "").slice(-10);
-const isTest = (l: Lead) => /test|\btst/i.test(String(l.full_name ?? "")) || TEAM_PHONES.has(last10(l.phone));
+export const isTest = (l: Pick<Lead, "full_name" | "phone">) => /test|\btst/i.test(String(l.full_name ?? "")) || TEAM_PHONES.has(last10(l.phone));
 const isPaidLead = (l: Lead) => PAID.has(String(l.ghl_status ?? "")) || !!l.paid_at;
 /* A paid row belongs to THIS pick when its payment time is from the pick on
    (an hour of slack), or — no payment time (older rows, admin follow-ups) —
