@@ -190,12 +190,23 @@ export default function DepositsPage() {
     } finally { setBusy((b) => { const n = new Set(b); n.delete(id); return n; }); }
   }
 
+  // Short, plain reason for a failed refund; the raw text stays behind "details".
+  const plainRefundError = (e: string) => {
+    const t = e.toLowerCase();
+    if (t.includes("declined")) return "the payment company refused it. Try again later.";
+    if (t.includes("already") && t.includes("refund")) return "it looks already refunded.";
+    if (/\b(500|502|503|504)\b/.test(t) || t.includes("try again")) return "the payment company had an error. Try again later.";
+    return "tap for details.";
+  };
+
   const money = (a: unknown) => { const s = String(a ?? ""); return s ? (s.startsWith("$") ? s : "$" + s) : "—"; };
 
   return (
     <div className="p-2 sm:p-3 space-y-2">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
+      {/* Phone (owner 11/29/2026): title + total on row 1, full-width search on
+          row 2, month / duplicates on row 3 — nothing overlaps. */}
+      <div className="flex items-center flex-wrap gap-2">
+        <div className="flex items-center gap-2 order-1">
           <h1 className="text-lg font-semibold text-[#1f3559]">Deposits</h1>
           {/* Live means live — say so, and show when a new one lands. */}
           <span
@@ -212,11 +223,11 @@ export default function DepositsPage() {
           </span>
         </div>
         {/* Search + month + duplicates ride on the headline row (owner 10/29/2026: save scrolling). */}
-        <div className="flex flex-wrap gap-2 items-center flex-1 min-w-0">
-          <div className="relative">
+        <div className="flex flex-wrap gap-2 items-center order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0">
+          <div className="relative flex-1 min-w-0 basis-full sm:basis-auto sm:flex-none">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
             <input type="text" placeholder="Search client, name, or email…" value={search} onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
+              className="w-full sm:w-auto pl-8 pr-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
           </div>
           <select value={month} onChange={(e) => setMonth(e.target.value)}
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
@@ -255,7 +266,7 @@ export default function DepositsPage() {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 order-2 sm:order-3 ml-auto">
           <button onClick={loadRefunds} className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#f1f5f9] hover:bg-[#e6f7f5] text-[#34568a] border border-[#e4ebf2]"><RefreshCw size={12} /> Refunds</button>
           {role === "admin" && (
             <div className="bg-white rounded-lg px-3 py-1 border border-[#e4ebf2] text-right">
@@ -284,9 +295,17 @@ export default function DepositsPage() {
                   <div className="text-sm font-semibold text-[#1f3559]">{rf.contact_name || rf.email || "—"} · <span className="text-[#0e8f88]">{money(rf.amount)}</span></div>
                   <div className="text-[11px] text-[#8595a8]">{rf.business || "—"}{rf.email ? ` · ${rf.email}` : ""}</div>
                   <div className="text-[11px] text-[#697a91]">requested by {rf.requested_by || "—"}{rf.reason ? ` · “${rf.reason}”` : ""}</div>
-                  {rf.status === "failed" && rf.error && <div className="text-[11px] text-[#e11d48] mt-0.5">Last attempt failed{rf.keep_ppa_fee ? " (it kept the PPA fee)" : ""}: {rf.error}</div>}
+                  {/* Plain words first; the raw payment-company reply is one tap away (owner 11/29/2026). */}
+                  {rf.status === "failed" && rf.error && (
+                    <details className="text-[11px] text-[#e11d48] mt-0.5">
+                      <summary className="cursor-pointer">Refund didn&apos;t go through{rf.keep_ppa_fee ? " (it kept the PPA fee)" : ""}: {plainRefundError(rf.error)}</summary>
+                      <div className="mt-1 break-all text-[10px] text-[#8595a8]">{rf.error}</div>
+                    </details>
+                  )}
                   {keepFeeBiz.has(bizNorm(rf.business)) && keepFeeBlocked[rf.id] && <div className="text-[11px] text-[#1d4ed8] mt-0.5">PPA fee: {keepFeeBlocked[rf.id]}</div>}
                 </div>
+                {/* Buttons stay together on one line under the text on a phone. */}
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button disabled={busy.has(rf.id)} onClick={() => decide(rf.id, "approve")}
                   className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#e6f7ee] hover:bg-[#d5f0e0] text-[#15803d] border border-[#86efac]">
                   {busy.has(rf.id) ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
@@ -306,6 +325,7 @@ export default function DepositsPage() {
                   className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-[#fde8ee] text-[#e11d48] border border-[#f5c2cf]">
                   <Ban size={12} /> Deny
                 </button>
+                </div>
               </div>
             ))}
           </div>
