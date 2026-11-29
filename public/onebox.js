@@ -504,6 +504,9 @@
     "#onebox-root .donecard{border-color:var(--teal);background:#f0fbfa;box-shadow:0 10px 24px -14px rgba(18,181,176,.55)}" +
     "#onebox-root .donecard h3{color:var(--teal-deep)}" +
     "#onebox-root .donecard .confwhen{font-size:18px}" +
+    /* Owner 11/29/2026: the date and "Your appointment is confirmed" each stay
+       on ONE line; fitOneLine() shrinks the type a little on narrow phones. */
+    "#onebox-root .donecard h3,#onebox-root .donecard .confwhen{white-space:nowrap}" +
     "#onebox-root .donefollow{display:block;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border-radius:12px;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;text-decoration:none;background:linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);box-shadow:0 8px 18px -10px rgba(204,35,102,.6)}" +
     "#onebox-root .donecal{display:block;width:100%;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;background:var(--teal-deep);box-shadow:0 8px 18px -10px rgba(14,156,156,.6)}" +
     "#onebox-root .donecal:active{filter:brightness(.95)}" +
@@ -1442,6 +1445,20 @@
     if (!PREVIEW_MODE && !state.calUrl) return "";
     return '<button type="button" class="donecal">&#128197; Add to my calendar</button>';
   }
+  /* Shrink a one-line heading until it fits its card (never below 12px). */
+  function fitOneLine() {
+    var els = root.querySelectorAll(".donecard h3, .donecard .confwhen");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      el.style.fontSize = "";
+      el.style.whiteSpace = "";
+      var size = parseFloat(getComputedStyle(el).fontSize) || 16;
+      while (el.scrollWidth > el.clientWidth + 1 && size > 12) { size -= 0.5; el.style.fontSize = size + "px"; }
+      // A very narrow phone: rather two readable lines than cut-off text.
+      if (el.scrollWidth > el.clientWidth + 1) { el.style.fontSize = ""; el.style.whiteSpace = "normal"; }
+    }
+  }
+  window.addEventListener("resize", function () { if (phase === "done") fitOneLine(); });
   function fillCal() {
     var slot = root.querySelector(".donecal-slot");
     if (slot) slot.innerHTML = calBtnHtml();
@@ -1540,6 +1557,11 @@
       : phase === "booking" ? slideBooking()
       : phase === "done" ? slideDone()
       : slideDeposit();
+    if (phase === "done") {
+      fitOneLine();
+      // Again once the web fonts are in (they are wider than the fallback).
+      try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (phase === "done") fitOneLine(); }); } catch (e) {}
+    }
 
     var prev = document.getElementById("ob-prev");
     if (prev) prev.onclick = function () {
