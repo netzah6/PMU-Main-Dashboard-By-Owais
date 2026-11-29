@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { buildMonth, listMonthTabs, type Category, type MonthPayload } from "@/lib/payment-check";
+import { buildMonth, isCurrentRules, listMonthTabs, type Category, type MonthPayload } from "@/lib/payment-check";
 import { sortedKey } from "@/lib/ltv-keys";
 
 /* Service fees per client per month, for the Performance "worth" number
@@ -37,7 +37,7 @@ export async function getRecentFees(count = 6): Promise<RecentFees> {
   for (const t of tabs) {
     const c = byMonth.get(t.month);
     // Final once saved at least 2 days after the month ended (late payments land).
-    const final = c && new Date(c.built_at).getTime() >= monthEnd(t.month) + 2 * 864e5 && c.payload?.rows?.[0]?.facts;
+    const final = c && new Date(c.built_at).getTime() >= monthEnd(t.month) + 2 * 864e5 && c.payload?.rows?.[0]?.facts && isCurrentRules(c.payload);
     let payload = final ? c!.payload : null;
     if (!payload) {
       payload = await buildMonth(svc, t);
