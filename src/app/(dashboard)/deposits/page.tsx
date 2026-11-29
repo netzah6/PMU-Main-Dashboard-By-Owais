@@ -193,7 +193,7 @@ export default function DepositsPage() {
   // Short, plain reason for a failed refund; the raw text stays behind "details".
   const plainRefundError = (e: string) => {
     const t = e.toLowerCase();
-    if (t.includes("declined")) return "the payment company refused it. Try again later.";
+    if (t.includes("declined")) return "the payment company refused it.";
     if (t.includes("already") && t.includes("refund")) return "it looks already refunded.";
     if (/\b(500|502|503|504)\b/.test(t) || t.includes("try again")) return "the payment company had an error. Try again later.";
     return "tap for details.";
@@ -301,6 +301,18 @@ export default function DepositsPage() {
                       <summary className="cursor-pointer">Refund didn&apos;t go through{rf.keep_ppa_fee ? " (it kept the PPA fee)" : ""}: {plainRefundError(rf.error)}</summary>
                       <div className="mt-1 break-all text-[10px] text-[#8595a8]">{rf.error}</div>
                     </details>
+                  )}
+                  {/* A "declined" refund almost always means the buyer opened a bank
+                      dispute (Shaunta Russell + Jearlyn Dennie, 11/29/2026): a disputed
+                      payment can't be refunded — her bank returns the money instead.
+                      Link straight to the payment page so the dispute is one tap away. */}
+                  {rf.status === "failed" && rf.error && /declined/i.test(rf.error) && (
+                    <div className="text-[11px] text-[#92400e] bg-[#fffbeb] border border-[#fde68a] rounded-md px-2 py-1 mt-1">
+                      Usually this means the client opened a <b>bank dispute</b>. A disputed payment can&apos;t be refunded — her bank gives the money back instead, so Retry won&apos;t work. Accept or answer the dispute on the payment page, then press Deny here to clear it.
+                      {rf.fanbasis_transaction_id && (
+                        <> <a href={`https://commas.com/dashboard/org_wJZhk7TsGgWU/transactions/${encodeURIComponent(rf.fanbasis_transaction_id)}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">Open the payment ↗</a></>
+                      )}
+                    </div>
                   )}
                   {keepFeeBiz.has(bizNorm(rf.business)) && keepFeeBlocked[rf.id] && <div className="text-[11px] text-[#1d4ed8] mt-0.5">PPA fee: {keepFeeBlocked[rf.id]}</div>}
                 </div>
