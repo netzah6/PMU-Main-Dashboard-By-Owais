@@ -417,6 +417,18 @@ export async function scanForProposals(): Promise<{ scanned: number; filed: numb
     return null;
   };
 
+  // Chats the AI already read, by their last message (owner, 11/29/2026: the
+  // same unread chats were read again every 10 minutes and paid for each
+  // time). A chat is read again only when a NEW message arrives.
+  const SEEN_KEY = "agent_scan_seen";
+  type Seen = Record<string, { m: string; at: string }>;
+  let seen: Seen = {};
+  try {
+    const { data } = await svc.from("app_settings").select("value").eq("key", SEEN_KEY).maybeSingle();
+    seen = ((data?.value as Seen | null) ?? {});
+  } catch { /* empty = read everything once */ }
+  let seenChanged = false;
+
   for (const c of convs) {
     if (scanned >= 20) break; // stay well inside the cron's time budget
     try {
@@ -432,12 +444,14 @@ export async function scanForProposals(): Promise<{ scanned: number; filed: numb
         .eq("message_id", last.id)
         .maybeSingle();
       if (existing) continue; // already a card — not worth listing every 10 min
+      if (seen[c.id]?.m === last.id) { skipped.push({ who: c.contactName, why: "already read — no new message since" }); continue; }
 
       scanned++;
       const nameByUserId = await rosterNames(acct);
       const billing = await billingFor(svc, c.contactName, c.contactId).catch(() => null);
       const cls = await classify(anthropic, c.contactName, formatThreadForPrompt(thread, { contactName: c.contactName, nameByUserId }),
         { billing, photos: await clientPhotoBlocks(thread, { contactName: c.contactName }) });
+      if (cls) { seen[c.id] = { m: last.id, at: new Date().toISOString() }; seenChanged = true; }
       if (!cls) skipped.push({ who: c.contactName, why: "classifier returned nothing" });
       else if (!cls.actionable || !cls.summary) skipped.push({ who: c.contactName, why: `not a request (AI read: ${cls.summary ?? "chatting / already handled"})` });
       // Churn-risk clients hit the Alerts board whether or not there's a
@@ -512,6 +526,16 @@ export async function scanForProposals(): Promise<{ scanned: number; filed: numb
     } catch (e) {
       errors.push(`${c.contactName}: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
     }
+  }
+
+  if (seenChanged) {
+    // Keep two weeks; an older chat with a new message is simply read again.
+    const cutoff = Date.now() - 14 * 864e5;
+    const kept: Seen = {};
+    for (const [k, v] of Object.entries(seen)) if (new Date(v.at).getTime() >= cutoff) kept[k] = v;
+    try {
+      await svc.from("app_settings").upsert({ key: SEEN_KEY, value: kept, updated_by: "cron", updated_at: new Date().toISOString() });
+    } catch { /* next run reads them once more */ }
   }
 
   // Tell the owner — one text per scan, however many cards it filed.
