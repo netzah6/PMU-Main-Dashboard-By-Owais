@@ -100,7 +100,7 @@ export default function DepositsPage() {
 
   // Open bank disputes (owner, 11/29/2026): not refunded, and can't be — the bank decides.
   const [disputes, setDisputes] = useState<DepositDispute[]>([]);
-  const [disputesOpen, setDisputesOpen] = useState(false);
+  const [disputeOnly, setDisputeOnly] = useState(false);
   useEffect(() => {
     fetch("/api/disputes").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setDisputes((j.disputes ?? []) as DepositDispute[]); }).catch(() => {});
   }, []);
@@ -123,8 +123,9 @@ export default function DepositsPage() {
     const hay = `${r["Business Name"] ?? r.client_name ?? ""} ${r["Full Name"] ?? ""} ${r["Email"] ?? ""}`.toLowerCase();
     if (search && !hay.includes(search.toLowerCase())) return false;
     if (month !== "All") { const d = depDate(r); if (!d || monthKey(d) !== month) return false; }
+    if (disputeOnly && !disputeFor(r["Email"], r["Business Name"] ?? r.client_name)) return false;
     return true;
-  })), [data, search, month]);
+  })), [data, search, month, disputeOnly, disputeFor]);
 
   // A duplicate is the SAME payment written more than once — same client,
   // same contact, same amount, within 3 days (Make re-fires, fund-release
@@ -244,6 +245,15 @@ export default function DepositsPage() {
             {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
   
+          {disputes.length > 0 && (
+            <button onClick={() => setDisputeOnly((o) => !o)}
+              title="Show only deposits with an open bank dispute (not refunded — can't be while the dispute is open)"
+              className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border transition-colors",
+                disputeOnly ? "bg-[#fef3c7] border-[#f59e0b] text-[#92400e]" : "bg-[#fffbeb] border-[#fde68a] text-[#b45309] hover:bg-[#fef3c7]")}>
+              <ShieldAlert size={14} /> Open disputes
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#d97706] text-white">{disputes.length}</span>
+            </button>
+          )}
           <div className="relative">
             <button onClick={() => setDupOpen((o) => !o)}
               className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border transition-colors",
@@ -293,31 +303,13 @@ export default function DepositsPage() {
         </div>
       )}
 
-      {/* Open bank disputes — not refunded, and a refund can't go through while one is open. */}
-      {disputes.length > 0 && (
-        <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] p-3">
-          <button onClick={() => setDisputesOpen((o) => !o)} className="w-full flex items-start gap-2 text-left">
-            <ShieldAlert size={16} className="text-[#b45309] mt-0.5 shrink-0" />
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-bold text-[#92400e]">{disputes.length} open bank dispute{disputes.length === 1 ? "" : "s"} — not refunded</span>
-              <span className="block text-[12px] text-[#92400e]">We can&apos;t refund these while the dispute is open. The client&apos;s bank decides and gives the money back itself. {disputesOpen ? "Hide" : "Show"} list</span>
-            </span>
-          </button>
-          {disputesOpen && (
-            <ul className="mt-2 space-y-1">
-              {disputes.map((d) => (
-                <li key={d.id} className="rounded-lg bg-white border border-[#fef3c7] px-2.5 py-1.5 text-[12px] text-[#1f3559]">
-                  <span className="font-semibold">{d.buyer_name || d.buyer_email || "—"}</span>
-                  {d.amount != null ? <span className="text-[#0e8f88] font-semibold"> · ${Number(d.amount).toFixed(0)}</span> : null}
-                  <span className="text-[#697a91]"> · {String(d.item_title ?? "").split(" - ").slice(1).join(" - ") || d.item_title || "—"}</span>
-                  {d.disputed_at ? <span className="text-[#8595a8]"> · opened {new Date(d.disputed_at).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit" })}</span> : null}
-                </li>
-              ))}
-              <li className="pt-1">
-                <a href="https://commas.com/dashboard/org_wJZhk7TsGgWU/resolution-center" target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold text-[#b45309] underline">Open disputes on Commas ↗</a>
-              </li>
-            </ul>
-          )}
+      {/* "Open disputes" filter on: say why these aren't refunded (owner, 11/29/2026). */}
+      {disputeOnly && (
+        <div className="flex items-start gap-2 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">
+          <ShieldAlert size={14} className="mt-0.5 shrink-0" />
+          <span>These clients opened a bank dispute. They are not refunded, and we can&apos;t refund them while the dispute is open — the bank decides and gives the money back itself.{" "}
+            <a href="https://commas.com/dashboard/org_wJZhk7TsGgWU/resolution-center" target="_blank" rel="noopener noreferrer" className="font-semibold underline">See them on Commas ↗</a>
+          </span>
         </div>
       )}
 
