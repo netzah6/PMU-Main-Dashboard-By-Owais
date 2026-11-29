@@ -77,6 +77,11 @@ export async function POST(req: NextRequest) {
     if (!loc || !cur || !sug) return fail("This card has no suggested address to save.", 400);
     try {
       const r = await applyAddressFix(svc, loc, cur, sug);
+      if (!r.ok && r.final) {
+        // Never to be saved (do-not-change list / pool): close the card.
+        await svc.from("alerts").update({ resolved_by: `system (${r.error})`, meta: { ...meta, error: r.error } }).eq("id", id);
+        return NextResponse.json({ error: r.error }, { status: 409 });
+      }
       if (!r.ok) return fail(r.error);
       await svc.from("alerts").update({ resolved_by: `${who} (saved in GHL, checked)`, meta: { ...meta, after: r.after, error: null } }).eq("id", id);
       return NextResponse.json({ success: true, after: r.after });

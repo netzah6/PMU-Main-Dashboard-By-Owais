@@ -64,10 +64,10 @@ async function skipList(svc: Svc): Promise<Set<string>> {
 /* Save ONLY the 4 address fields, after checking the live record still holds
    what the card showed, then read back and compare. Used by the Alerts tab
    Approve button. */
-export async function applyAddressFix(svc: Svc, locationId: string, expected: AddrFields, next: AddrFields): Promise<{ ok: true; after: AddrFields } | { ok: false; error: string }> {
-  if ((await skipList(svc)).has(locationId)) return { ok: false, error: "this studio is on the do-not-change list" };
+export async function applyAddressFix(svc: Svc, locationId: string, expected: AddrFields, next: AddrFields): Promise<{ ok: true; after: AddrFields } | { ok: false; error: string; final?: boolean }> {
+  if ((await skipList(svc)).has(locationId)) return { ok: false, final: true, error: "this studio is on the do-not-change list — nothing saved" };
   const liveLoc = await readLocation(locationId);
-  if (POOL_RE.test(clean(liveLoc.name))) return { ok: false, error: "this account went back to the pool — nothing saved" };
+  if (POOL_RE.test(clean(liveLoc.name))) return { ok: false, final: true, error: "this account went back to the pool — nothing saved" };
   const live = fieldsOf(liveLoc);
   if (!sameFields(live, expected)) return { ok: false, error: `the address changed since this card was made (now: ${printedLine(live)}) — check again` };
   const r = await fetch(`${GHL}/locations/${locationId}`, {
@@ -101,7 +101,7 @@ async function closeOtherCards(svc: Svc, locationId: string, keepKey: string | n
 }
 
 /** Check one studio's live address and file / close its card. */
-export async function checkStudioNow(svc: Svc, locationId: string, why: "new studio" | "address changed" | "studio linked", loc?: Record<string, unknown>): Promise<"clean" | "card" | "skipped"> {
+export async function checkStudioNow(svc: Svc, locationId: string, why: "new studio" | "address changed", loc?: Record<string, unknown>): Promise<"clean" | "card" | "skipped"> {
   if ((await skipList(svc)).has(locationId)) {
     await closeOtherCards(svc, locationId, null, "studio is on the do-not-change list");
     return "skipped";
@@ -179,8 +179,17 @@ export async function noticeAddressChanges(svc: Svc): Promise<{ seen: number; ch
   }
   if (!locations.length) return { seen: 0, checked: 0, cards: 0, error: "empty list" };
 
-  const { data } = await svc.from("app_settings").select("value").eq("key", SEEN_KEY).maybeSingle();
+  const { data, error: memErr } = await svc.from("app_settings").select("value").eq("key", SEEN_KEY).maybeSingle();
+  // A failed read is NOT a first run: stop, keep the memory, try next time.
+  if (memErr) return { seen: locations.length, checked: 0, cards: 0, error: `memory read failed: ${memErr.message}` };
   const first = !data;
+  // Studios on the do-not-change list never keep an open card.
+  const skip = await skipList(svc);
+  const skipIds = [...skip];
+  if (skipIds.length) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (studio is on the do-not-change list)", resolved_at: new Date().toISOString() })
+      .eq("type", "address_fix").eq("status", "open").in("meta->>location_id", skipIds);
+  }
   const seen = ((data?.value ?? {}) as Record<string, string>) || {};
   const next: Record<string, string> = { ...seen };
   let checked = 0;
@@ -207,4 +216,13 @@ export async function noticeAddressChanges(svc: Svc): Promise<{ seen: number; ch
   }
   await svc.from("app_settings").upsert({ key: SEEN_KEY, value: next }, { onConflict: "key" });
   return { seen: locations.length, checked, cards, ...(first ? { first: true } : {}) };
+}
+
+/** Check a studio only when the address memory has never seen it (a new
+ *  studio linked from the Funnels tab). Old studios stay quiet. */
+export async function checkStudioIfNew(svc: Svc, locationId: string): Promise<"clean" | "card" | "skipped"> {
+  const { data, error } = await svc.from("app_settings").select("value").eq("key", SEEN_KEY).maybeSingle();
+  if (error || !data) return "skipped"; // no memory yet = first run not done; the cron handles it
+  if ((data.value as Record<string, string>)[locationId] !== undefined) return "skipped";
+  return checkStudioNow(svc, locationId, "new studio");
 }
