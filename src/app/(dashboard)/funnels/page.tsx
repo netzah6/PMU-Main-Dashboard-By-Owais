@@ -3,10 +3,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useUser } from "@/lib/hooks/useUser";
 import { Loader2, RefreshCw, Plus, ExternalLink, Stethoscope, Check, X, Search, Trash2, Info } from "lucide-react";
 import { SERVICE_OPTIONS } from "@/lib/onboarding-steps";
-import { WidgetSwitchCard } from "@/components/onboarding/WidgetSwitchCard";
-import { IgSliderCard } from "@/components/onboarding/IgSliderCard";
-import { DepositEmailCard } from "@/components/onboarding/DepositEmailCard";
-import { PickSmsCard } from "@/components/onboarding/PickSmsCard";
 import { TyExtraEditor } from "@/components/funnels/TyExtraEditor";
 import type { TyExtra } from "@/lib/ty-extra";
 import { cn } from "@/lib/utils";
@@ -1819,12 +1815,9 @@ export default function FunnelsPage() {
       {toast && <div className="mb-3 text-sm bg-[#e7f6ec] border border-[#bfe3cd] text-[#15803d] rounded-lg px-3 py-2">{toast}</div>}
 
       <IntakeReviewCards />
-      {/* Split-test results are the owner's dials — coaches don't see them
-          (owner, 2026-10-09). */}
-      {seesFleetTraffic && <WidgetSwitchCard />}
-      {seesFleetTraffic && <IgSliderCard />}
-      {isAdmin && <DepositEmailCard />}
-      {isAdmin && <PickSmsCard />}
+      {/* Owner 11/29/2026: the Instagram grid / slider, deposit reminder
+          email and pick-time text cards are hidden from this tab (not needed
+          day to day). Components kept in components/onboarding. */}
       {isAdmin && (
         <B2cTestsDropdown
           clientTests={funnels.filter((f) => f.abStatus === "running" && f.slug !== "demo-v3" && f.template !== "b2b").length}
