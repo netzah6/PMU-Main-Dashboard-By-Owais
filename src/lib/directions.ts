@@ -1,5 +1,5 @@
 import { getAppLocationToken } from "@/lib/ghl-app";
-import { cleanStudioName, studioAddressOf, twinStudioAddress } from "@/lib/add-to-calendar";
+import { cleanStudioName, funnelStudio, studioAddressOf, twinStudioAddress } from "@/lib/add-to-calendar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { placeIdFromLink } from "@/lib/g-reviews";
 
@@ -97,6 +97,27 @@ export async function loadStudioPlace(locationId: string, contactId: string): Pr
     address,
     placeId: twin ? null : await trustedPlaceId(locationId, rows.mainExtras),
   };
+}
+
+/** Where the client is going, by the funnel she booked on (the confirmation
+    email's link): a twin funnel → the twin's own address and no place id;
+    any other funnel → the account's address. Unknown funnel → null. */
+export async function loadStudioPlaceForFunnel(locationId: string, slug: string): Promise<StudioPlace | null> {
+  if (!ID_RE.test(locationId)) return null;
+  const f = await funnelStudio(slug, locationId);
+  if (!f) return null;
+  const { token } = await getAppLocationToken(locationId);
+  if (!token) return null;
+  const loc = ((await getJson(`${GHL}/locations/${locationId}`, token))?.location ?? null) as Record<string, unknown> | null;
+  if (!loc) return null;
+  const address = f.twinAddress ?? studioAddressOf(loc);
+  if (!address) return null;
+  let placeId: string | null = null;
+  if (!f.twinAddress) {
+    const rows = await studioRows(locationId);
+    placeId = rows ? await trustedPlaceId(locationId, rows.mainExtras) : null;
+  }
+  return { studio: cleanStudioName(loc.name), address, placeId };
 }
 
 /** Google Maps directions to the studio (opens the Google Maps app when she has it). */

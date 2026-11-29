@@ -30,7 +30,7 @@ export type CalEntry = {
   endMs: number;
   tz: string;
   appointmentId: string;
-  contactId: string;    // server only (the confirmation email's directions link); never sent to a browser
+  contactId: string;    // server only (the confirmation email reads her contact); never sent to a browser
 };
 
 const H = (token: string, v = "2021-07-28") => ({ Authorization: `Bearer ${token}`, Version: v, Accept: "application/json" });
@@ -81,6 +81,25 @@ export async function twinStudioAddress(locationId: string, tags: unknown): Prom
   return null;
 }
 
+/* Which studio a funnel books for, by its slug (11/29/2026). A twin funnel's
+   clients go to the twin's own address; the main funnel's to the account's,
+   whatever tags her contact carries (GHL tags are never removed, so a client
+   who once filled in the twin's survey still carries its tag). null = can't
+   tell (read error, unknown slug, another account, a twin with no address):
+   callers show nothing rather than risk the other studio, 80 miles away. */
+export async function funnelStudio(slug: string, locationId: string): Promise<{ twinAddress: string | null } | null> {
+  try {
+    const { data, error } = await createServiceClient().from("onebox_clients").select("location_id, extras").eq("slug", slug).maybeSingle();
+    if (error || !data || String(data.location_id) !== locationId) return null;
+    const x = (data.extras ?? {}) as Record<string, unknown>;
+    if (!x.twinOf) return { twinAddress: null };
+    const addr = String(x.address ?? "").trim();
+    return addr ? { twinAddress: addr } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The studio's address as one line, from its GoHighLevel location record. */
 export function studioAddressOf(loc: Record<string, unknown>): string {
   const cityLine = [loc.city, loc.state].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ");
@@ -96,7 +115,7 @@ export function studioAddressOf(loc: Record<string, unknown>): string {
 type RawAppt = { id: string; startMs: number; endMs: number };
 
 /* Title, studio, address and time zone for one appointment of one client. */
-async function entryFor(locationId: string, token: string, contactId: string, pick: (tz: string, events: Record<string, unknown>[]) => RawAppt | null, apptJ?: Record<string, unknown> | null): Promise<CalEntry | null> {
+async function entryFor(locationId: string, token: string, contactId: string, pick: (tz: string, events: Record<string, unknown>[]) => RawAppt | null, apptJ?: Record<string, unknown> | null, slug?: string | null): Promise<CalEntry | null> {
   const [locJ, contactJ, listJ, fieldsJ] = await Promise.all([
     getJson(`${GHL}/locations/${locationId}`, token),
     getJson(`${GHL}/contacts/${contactId}`, token),
@@ -118,7 +137,14 @@ async function entryFor(locationId: string, token: string, contactId: string, pi
   const area = areaWords(rawArea);
 
   const studio = cleanStudioName(loc.name) || "your appointment";
-  const address = (await twinStudioAddress(locationId, contact.tags)) ?? studioAddressOf(loc);
+  let address: string;
+  if (slug) {
+    const f = await funnelStudio(slug, locationId);
+    if (!f) return null;
+    address = f.twinAddress ?? studioAddressOf(loc);
+  } else {
+    address = (await twinStudioAddress(locationId, contact.tags)) ?? studioAddressOf(loc);
+  }
 
   return {
     title: `${area || "Permanent makeup"} at ${studio}`,
@@ -152,7 +178,7 @@ export async function loadCalendarEntry(locationId: string, contactId: string): 
    an AI hold is still waiting for the studio's workflow to confirm it — only
    a cancelled or deleted appointment is refused. GoHighLevel can take a few
    seconds to list a brand-new booking, so a miss is retried once. */
-export async function loadCalendarEntryByAppointment(locationId: string, appointmentId: string): Promise<CalEntry | null> {
+export async function loadCalendarEntryByAppointment(locationId: string, appointmentId: string, slug?: string | null): Promise<CalEntry | null> {
   if (!ID_RE.test(locationId) || !ID_RE.test(appointmentId)) return null;
   const { token } = await getAppLocationToken(locationId);
   if (!token) return null;
@@ -172,7 +198,7 @@ export async function loadCalendarEntryByAppointment(locationId: string, appoint
     const e = evs[0];
     const startMs = toMs(e?.startTime, tz);
     return e && Number.isFinite(startMs) ? { id: String(e.id ?? appointmentId), startMs, endMs: toMs(e.endTime, tz) } : null;
-  }, appt);
+  }, appt, slug);
 }
 
 const icsDate = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
