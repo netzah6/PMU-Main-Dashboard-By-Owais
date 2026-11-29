@@ -69,6 +69,10 @@
       "schedule": "35 * * * *"
     },
     {
+      "path": "/api/cron/rebook-sms",
+      "schedule": "8-59/15 * * * *"
+    },
+    {
       "path": "/api/cron/dep-ask",
       "schedule": "25 * * * *"
     },

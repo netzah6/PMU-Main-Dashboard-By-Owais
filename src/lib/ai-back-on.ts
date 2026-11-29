@@ -157,7 +157,7 @@ async function ghlGet(url: string, headers: Record<string, string>): Promise<Res
   }
   return null;
 }
-type Msg = { id: string; at: number; dir: "inbound" | "outbound" | ""; type: string; source: string; app: string; body: string; callSecs: number; callStatus: string };
+export type Msg = { id: string; at: number; dir: "inbound" | "outbound" | ""; type: string; source: string; app: string; body: string; callSecs: number; callStatus: string };
 
 const NOT_A_MESSAGE = /ACTIVITY|COMMENT/i;
 const isCall = (m: Msg) => /CALL/i.test(m.type);
@@ -168,7 +168,7 @@ export const byPerson = (m: Msg) =>
   m.dir === "outbound" && !isEmail(m) && (isCall(m) || (!m.app && !AUTOMATED_SOURCES.includes(m.source)));
 
 /** Her whole message history across channels, newest first (export, up to 5 pages). Null = can't read. */
-async function history(tok: string, locationId: string, contactId: string, stopBeforeMs: number): Promise<{ msgs: Msg[]; complete: boolean } | null> {
+export async function history(tok: string, locationId: string, contactId: string, stopBeforeMs: number): Promise<{ msgs: Msg[]; complete: boolean } | null> {
   const H = { Authorization: `Bearer ${tok}`, Version: "2021-04-15", Accept: "application/json" };
   const out: Msg[] = [];
   let cursor = "";
