@@ -20,7 +20,12 @@ export type FbOutcome = (typeof FB_OUTCOMES)[number]["key"];
 /* Colors (owner, 11/29/2026): "showed" green, "reschedule" yellow, "no show"
    and "cancelled" red; outcome "closed" green, the other three red; the 1–10
    quality goes from red (1) through yellow (middle) to green (10). The app
-   form and the team's view use the same ones. */
+   form and the team's view use the same ones.
+
+   Owner, same day, on the first version: "make them look more positive
+   colors, those reds are too much" — so "red" here is a soft warm coral with
+   dark text, never an alarm red, and the low end of the 1–10 row starts at
+   that same coral. */
 export type FbTone = "green" | "yellow" | "red";
 export const statusTone = (k: string | null | undefined): FbTone => (k === "showed" ? "green" : k === "rescheduled" ? "yellow" : "red");
 export const outcomeTone = (k: string | null | undefined): FbTone => (k === "closed" ? "green" : "red");
@@ -28,13 +33,13 @@ export const outcomeTone = (k: string | null | undefined): FbTone => (k === "clo
 export const FB_TONES: Record<FbTone, { solid: string; ink: string; softBg: string; softInk: string }> = {
   green: { solid: "#16a34a", ink: "#ffffff", softBg: "#e6f7ee", softInk: "#15803d" },
   yellow: { solid: "#facc15", ink: "#1c2b3a", softBg: "#fff4c2", softInk: "#8a6100" },
-  red: { solid: "#e11d48", ink: "#ffffff", softBg: "#fde8ee", softInk: "#be123c" },
+  red: { solid: "#f8a394", ink: "#1c2b3a", softBg: "#ffece8", softInk: "#b0452f" },
 };
-/** 1 → red … 5–6 → yellow … 10 → green. Dark text where white would be hard to read. */
+/** 1 → soft coral … 5–6 → yellow … 10 → green. Dark text where white would be hard to read. */
 const QUALITY: Array<{ color: string; ink: string }> = [
-  { color: "#dc2626", ink: "#ffffff" }, { color: "#e8472b", ink: "#ffffff" }, { color: "#f06a22", ink: "#ffffff" },
-  { color: "#f59e0b", ink: "#1c2b3a" }, { color: "#f8c015", ink: "#1c2b3a" }, { color: "#f2d516", ink: "#1c2b3a" },
-  { color: "#c3cf1f", ink: "#1c2b3a" }, { color: "#86bf2c", ink: "#1c2b3a" }, { color: "#45ad3e", ink: "#ffffff" },
+  { color: "#f8a394", ink: "#1c2b3a" }, { color: "#f9ae8a", ink: "#1c2b3a" }, { color: "#fabb7c", ink: "#1c2b3a" },
+  { color: "#fac769", ink: "#1c2b3a" }, { color: "#f9d255", ink: "#1c2b3a" }, { color: "#eed84e", ink: "#1c2b3a" },
+  { color: "#cdd75a", ink: "#1c2b3a" }, { color: "#a3cf63", ink: "#1c2b3a" }, { color: "#63bd5c", ink: "#ffffff" },
   { color: "#16a34a", ink: "#ffffff" },
 ];
 export const qualityColor = (n: number) => QUALITY[Math.min(10, Math.max(1, Math.round(n) || 1)) - 1];

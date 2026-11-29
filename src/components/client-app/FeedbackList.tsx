@@ -21,7 +21,7 @@ import {
 const CHIP = "rounded-xl border text-[13px] font-bold leading-tight active:opacity-80";
 const OFF = "border-[#d7e0ea] bg-white text-[#1c2b3a]";
 /* The picked choice takes its meaning's color (owner, 11/29/2026): green =
-   good, yellow = moved, red = it did not happen / no sale. */
+   good, yellow = moved, soft coral = it did not happen / no sale. */
 const picked = (tone: FbTone): React.CSSProperties => ({ backgroundColor: FB_TONES[tone].solid, borderColor: FB_TONES[tone].solid, color: FB_TONES[tone].ink });
 const LABEL = "text-[11px] font-bold uppercase tracking-wide text-[#52627a]";
 
@@ -90,7 +90,7 @@ function Form({ token, a, onSaved }: { token: string; a: FbAppt; onSaved: () => 
               <button key={n} type="button" aria-pressed={on} aria-label={`Lead quality ${n} of 10`} onClick={() => setQuality(n)}
                 style={on
                   ? { backgroundColor: c.color, borderColor: c.color, color: c.ink, boxShadow: `0 0 0 2px #fff, 0 0 0 4px ${c.color}` }
-                  : { backgroundColor: `${c.color}47`, borderColor: `${c.color}b3`, color: "#1c2b3a" }}
+                  : { backgroundColor: `${c.color}55`, borderColor: `${c.color}`, color: "#1c2b3a" }}
                 className="rounded-lg border py-2 text-sm font-bold active:opacity-80">{n}</button>
             );
           })}
