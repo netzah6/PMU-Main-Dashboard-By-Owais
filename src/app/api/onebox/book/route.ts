@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { signCalToken } from "@/lib/cal-token";
 import { waitUntil } from "@vercel/functions";
 import { cancelAppointmentQuietly } from "@/lib/appointment-cancel";
 import { removedHolds } from "@/lib/ai-hold-cleanup";
@@ -455,7 +456,10 @@ export async function POST(req: NextRequest) {
      whose call timed out while this one was still running). */
   if (bookedId && !needsReview) await resolvePaidNotBookedAlert(svc, slug, contactId, fullName).catch(() => {});
 
-  return NextResponse.json({ ok: true, appointmentId: aj.id ?? null });
+  /* "Add to my calendar" on the thank-you page (owner, 11/29/2026): a signed
+     link to THIS appointment (no contact id in the browser). */
+  const calToken = !isB2B && bookedId ? signCalToken(locationId, bookedId) : null;
+  return NextResponse.json({ ok: true, appointmentId: aj.id ?? null, ...(calToken ? { cal: `/cal/a/${calToken}` } : {}) });
 }
 
 /* When the deposit was paid (owner, 10/29/2026: the deposit-ask test must

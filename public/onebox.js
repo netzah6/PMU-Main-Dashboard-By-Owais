@@ -505,6 +505,8 @@
     "#onebox-root .donecard h3{color:var(--teal-deep)}" +
     "#onebox-root .donecard .confwhen{font-size:18px}" +
     "#onebox-root .donefollow{display:block;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border-radius:12px;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;text-decoration:none;background:linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);box-shadow:0 8px 18px -10px rgba(204,35,102,.6)}" +
+    "#onebox-root .donecal{display:block;width:100%;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;background:var(--teal-deep);box-shadow:0 8px 18px -10px rgba(14,156,156,.6)}" +
+    "#onebox-root .donecal:active{filter:brightness(.95)}" +
     "#onebox-root .donenote{text-align:center;font-family:var(--form);font-size:13.5px;color:var(--ink-soft);margin:14px 0 0}" +
     "#onebox-root .confetti{position:absolute;left:0;right:0;top:0;height:0;pointer-events:none}" +
     "#onebox-root .confetti i{position:absolute;top:-14px;width:8px;height:14px;border-radius:2px;opacity:0;animation-name:obfall;animation-timing-function:linear;animation-fill-mode:forwards}" +
@@ -1275,7 +1277,12 @@
             fbc: cookie("_fbc"),
             pageUrl: location.href,
           }),
-        });
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          /* "Add to my calendar" (owner 11/29/2026): the booking answers with a
+             signed link to THIS appointment; the thank-you step shows the
+             button the moment it arrives. */
+          if (j && j.ok && j.cal) { state.calUrl = String(j.cal); fillCal(); }
+        }).catch(function () {});
       } catch (e) {}
     };
     var nodes = Array.prototype.slice.call(tpl.content.childNodes);
@@ -1425,6 +1432,29 @@
     }).join("");
     return out ? '<div class="xsec"><h2 class="xhead">' + esc((TYA && TYA.galleriesHead) || "Real Client Results") + " &#128071;</h2>" + out + "</div>" : "";
   }
+  /* "Add to my calendar" button on the thank-you step (owner 11/29/2026).
+     Only for a paid booking with a real appointment: never V1 (no
+     appointment), video consultations or free bookings. The preview link
+     (?preview=thankyou) shows a sample that does nothing. It is a <button>
+     (not a link), so nothing on the page reads the link's address. */
+  function calBtnHtml() {
+    if (FLOW_V1 || VIDEO || FREE) return "";
+    if (!PREVIEW_MODE && !state.calUrl) return "";
+    return '<button type="button" class="donecal">&#128197; Add to my calendar</button>';
+  }
+  function fillCal() {
+    var slot = root.querySelector(".donecal-slot");
+    if (slot) slot.innerHTML = calBtnHtml();
+  }
+  root.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest(".donecal") : null;
+    if (!b || PREVIEW_MODE || !state.calUrl) return;
+    var url = state.calUrl;
+    try { url = new URL(state.calUrl, C.submitUrl || location.href).href; } catch (x) {}
+    var w = null;
+    try { w = window.open(url, "_blank"); } catch (x) {}
+    if (!w) location.href = url;
+  });
   function slideDone() {
     var first = (state.answers.full_name || "").split(/\s+/)[0] || "";
     if (FLOW_V1) {
@@ -1456,6 +1486,7 @@
         (ADDR && !VIDEO ? '<p class="confaddr">&#128205; ' + esc(ADDR) + "</p>" : "") +
         (FREE ? "" : "<p>Your " + esc(DEPOSIT) + " reservation fee is fully refundable &mdash; we&rsquo;ll apply it to your service" + (VIDEO ? "" : " at your visit") + ".</p>") +
       "</div>" +
+      '<div class="donecal-slot">' + calBtnHtml() + "</div>" +
       tyArtistHtml() + tyExtraHtml() +
       ((C.igWidget || C.elfsightId || C.igFrozenImgs || C.igFeed) && IGLINK ? '<a class="donefollow" href="' + esc(IGLINK) + '" target="_blank" rel="noopener">' +
         "&#128248; Follow us on Instagram for daily results</a>" : "") +
@@ -1644,7 +1675,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "133";
+  var ENGINE_V = "134";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
