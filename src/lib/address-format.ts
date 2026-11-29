@@ -63,7 +63,22 @@ function keepsStreet(left: string): boolean {
    St/Saint, Ft/Fort, Mt/Mount treated alike. */
 const cityWords = (s: string) => s.toLowerCase().replace(/[.'’-]/g, " ").split(/\s+/).filter(Boolean)
   .map((w) => ({ saint: "st", fort: "ft", mount: "mt" } as Record<string, string>)[w] ?? w);
-function endsWithCity(street: string, city: string): boolean {
+/* Split "street … City" at the city when the last 1-4 words ARE the city
+   (loosely: "St Petersburg" = "Saint Petersburg", "Winston Salem" =
+   "Winston-Salem"). Returns [street, typed city] or null. */
+export function cutTrailingCity(s: string, city: string): [string, string] | null {
+  const toks = s.split(" ");
+  for (let k = 1; k <= Math.min(4, toks.length - 1); k++) {
+    const tail = toks.slice(-k).join(" ").replace(/^,+/, "");
+    if (sameCity(tail.replace(/[,]+$/, ""), city)) return [toks.slice(0, -k).join(" "), tail.replace(/[,]+$/, "")];
+  }
+  return null;
+}
+export function sameCity(a: string, b: string): boolean {
+  const x = cityWords(a), y = cityWords(b);
+  return x.length > 0 && x.length === y.length && x.every((w, i) => w === y[i]);
+}
+export function endsWithCity(street: string, city: string): boolean {
   const s = cityWords(street.replace(/,/g, " "));
   const c = cityWords(city);
   if (!c.length || s.length <= c.length) return false;
@@ -151,6 +166,7 @@ export function checkAddress(cur: AddrFields): AddressVerdict {
     else if (lastPart && !/\d/.test(lastPart) && !STREET_END.test(lastPart) && !/\b(ste|suite|unit|apt|bldg|building|room|rm|fl|floor)\b/i.test(lastPart)) needsPerson.push(`the street line ends with a place name ("${lastPart}") — check and fix by hand`);
     else { address = cut; fixes.push("removed the city/state/zip typed twice in the street line"); }
   }
+  if (!cut && city && endsWithCity(address, city) && !needsPerson.length) needsPerson.push("the street line may end with the city (or the street is named after it) — check and fix by hand");
   if (!fixes.length) fixes.push("removed an extra comma");
 
   // What only a person can fix.
@@ -205,16 +221,18 @@ export function splitTypedAddress(raw: string, hintCity = ""): AddrFields | null
   const unitLike = /\d|#|\b(ste|suite|unit|apt|bldg|building|room|rm|fl|floor)\b/i;
   let city = "";
   let street = "";
-  if (commaCity && !unitLike.test(commaCity) && (!hint || commaCity.toLowerCase() === hint.toLowerCase())) {
+  if (commaCity && !unitLike.test(commaCity) && (!hint || sameCity(commaCity, hint))) {
     city = commaCity; street = s.slice(0, comma);
-  } else if (hint && s.length > hint.length && s.toLowerCase().endsWith(hint.toLowerCase())) {
-    /* The map says where the city starts ("…, Ste B Austin", "…Rd Mesa"):
-       accept only when what is left ends like a street or a unit, so a street
-       NAMED after the city ("1555 Camino Del Mar" in Del Mar) is never cut. */
-    const before = s.slice(0, s.length - hint.length);
+  } else if (hint && cutTrailingCity(s, hint)) {
+    /* The map says where the city starts ("…, Ste B Austin", "…Rd Mesa",
+       "…Ave NE Atlanta"): accept only when what is left ends like a street,
+       a unit or a direction AND is still a whole street, so a street NAMED
+       after the city ("1555 Camino Del Mar" in Del Mar, "15000 N
+       Scottsdale") is never cut. */
+    const [before, typedCity] = cutTrailingCity(s, hint)!;
     const left = before.replace(/[\s,]+$/, "");
-    if (!/[\s,]$/.test(before) || !(/,\s*$/.test(before) || STREET_END.test(left))) return null;
-    city = s.slice(s.length - hint.length); street = left;
+    if (!(/,\s*$/.test(before) || STREET_END.test(left) || /\b(n|s|e|w|ne|nw|se|sw)\.?$/i.test(left)) || !keepsStreet(left)) return null;
+    city = typedCity; street = left;
   } else return null;
   street = street.replace(/[\s,]+$/, "");
   if (!street || !/\d/.test(street) || !city || /\d/.test(city)) return null;
@@ -232,25 +250,27 @@ export function typedStreetFallback(raw: string, mapCity: string): { address: st
   let postalCode = "";
   const z = s.match(/[\s,]+(\d{5}(?:-\d{4})?)\.?\s*$/);
   if (z && z.index !== undefined) { postalCode = z[1]; s = s.slice(0, z.index); }
-  // A trailing state: a 2-letter code, or a spelled-out name set off by a
-  // comma ("Fort Washington" is a city, not Washington state).
+  /* A trailing state is taken off only when it is set off by a comma or
+     comes right after the map's city — "45 Oak Ct", "Peachtree St NE",
+     "2nd Fl" keep their last word ("Fort Washington" is a city). */
+  const c = clean(mapCity);
   const words = s.split(/[\s,]+/);
   for (let n = Math.min(3, words.length - 2); n >= 1; n--) {
     const tail = words.slice(-n).join(" ");
     if (!stateCode(tail)) continue;
-    const sep = (s.match(new RegExp(`([\\s,]+)${esc(tail)}\\.?\\s*$`)) ?? [])[1] ?? "";
-    if (tail.replace(/\./g, "").length > 2 && !/,/.test(sep)) continue;
-    s = s.replace(new RegExp(`[\\s,]+${esc(tail)}\\.?\\s*$`), "");
+    const m = s.match(new RegExp(`^(.*?)([\\s,]+)${esc(tail)}\\.?\\s*$`));
+    if (!m) continue;
+    if (!/,/.test(m[2]) && !(c && cutTrailingCity(m[1], c))) continue;
+    s = m[1];
     break;
   }
   s = s.replace(/[\s,]+$/, "");
   // The map's city, only when it clearly starts a new part (after a comma or
   // a street word / unit): "1555 Camino Del Mar" keeps its name.
-  const c = clean(mapCity);
-  if (c && s.toLowerCase().endsWith(c.toLowerCase()) && s.length > c.length) {
-    const before = s.slice(0, s.length - c.length);
-    const left = before.replace(/[\s,]+$/, "");
-    if (/[\s,]$/.test(before) && (/,\s*$/.test(before) || STREET_END.test(left)) && keepsStreet(left)) s = left;
+  const cutC = c ? cutTrailingCity(s, c) : null;
+  if (cutC) {
+    const left = cutC[0].replace(/[\s,]+$/, "");
+    if ((/,\s*$/.test(cutC[0]) || STREET_END.test(left) || /\b(n|s|e|w|ne|nw|se|sw)\.?$/i.test(left)) && keepsStreet(left)) s = left;
   }
   return { address: s, postalCode };
 }
