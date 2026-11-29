@@ -238,39 +238,3 @@ export function splitTypedAddress(raw: string, hintCity = ""): AddrFields | null
   if (!street || !/\d/.test(street) || !city || /\d/.test(city)) return null;
   return { address: street, city, state, postalCode: zip };
 }
-
-/* When the typed address can't be split cleanly, the setup still keeps the
-   studio's OWN street text (suite, floor, direction and all): everything
-   before the map's city, or — if the city isn't there — everything before
-   the typed state/zip. The zip is taken only when typed LAST (a 5-digit
-   house number is never a zip). The address check then flags whatever is
-   left for a person. */
-export function typedStreetFallback(raw: string, mapCity: string): { address: string; postalCode: string } {
-  let s = clean(raw).replace(/[\s,]*\b(united states( of america)?|usa|u\.s\.a\.?)\.?\s*$/i, "");
-  let postalCode = "";
-  const z = s.match(/[\s,]+(\d{5}(?:-\d{4})?)\.?\s*$/);
-  if (z && z.index !== undefined) { postalCode = z[1]; s = s.slice(0, z.index); }
-  /* A trailing state is taken off only when it is set off by a comma or
-     comes right after the map's city — "45 Oak Ct", "Peachtree St NE",
-     "2nd Fl" keep their last word ("Fort Washington" is a city). */
-  const c = clean(mapCity);
-  const words = s.split(/[\s,]+/);
-  for (let n = Math.min(3, words.length - 2); n >= 1; n--) {
-    const tail = words.slice(-n).join(" ");
-    if (!stateCode(tail)) continue;
-    const m = s.match(new RegExp(`^(.*?)([\\s,]+)${esc(tail)}\\.?\\s*$`));
-    if (!m) continue;
-    if (!/,/.test(m[2]) && !(c && cutTrailingCity(m[1], c))) continue;
-    s = m[1];
-    break;
-  }
-  s = s.replace(/[\s,]+$/, "");
-  // The map's city, only when it clearly starts a new part (after a comma or
-  // a street word / unit): "1555 Camino Del Mar" keeps its name.
-  const cutC = c ? cutTrailingCity(s, c) : null;
-  if (cutC) {
-    const left = cutC[0].replace(/[\s,]+$/, "");
-    if ((/,\s*$/.test(cutC[0]) || STREET_END.test(left) || /\b(n|s|e|w|ne|nw|se|sw)\.?$/i.test(left)) && keepsStreet(left)) s = left;
-  }
-  return { address: s, postalCode };
-}
