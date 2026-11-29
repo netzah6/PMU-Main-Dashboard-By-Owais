@@ -35,14 +35,17 @@ type Svc = ReturnType<typeof createServiceClient>;
    Who (every check live, right before the decision, the same for both
    sides — see decideOne for the full list): a funnel picker whose NEWEST
    time has passed and who is still unpaid and not booked anywhere; not in
-   a stop stage or tag; no goodbye already sent; no artist text or call
-   since the visit began; no inbound call since the pick; her last message
-   not left unanswered; no text from anyone in the last 24 h (CloseBot:
+   a stop stage or tag (win back included); no goodbye already sent; no
+   artist text or call since the visit began (a person's text through our
+   own app counts too); no inbound call since the pick; her last message
+   not left unanswered (no AI or person answer → only a plain "ok / thanks /
+   hi" or an emoji may pass); no text from anyone in the last 24 h (CloseBot:
    48 h) — then she waits a day, inside the 3 days. Studios: Live on
    Clients Master in the versions the owner picked (V3 + V2.3 to start),
    never the do-not-change list (app_settings address_check_skip), never
    this text's own skip list (app_settings rebook_sms_skip), never the
-   agency's or internal funnels, never a funnel with extras.noRebookSms.
+   agency's or internal funnels, never a funnel with extras.noRebookSms,
+   noPickEmail or noPickSms (a studio kept out of our reminders).
 
    AI: only where CloseBot is ON (daily check, app_settings
    closebot_clients). Our text makes CloseBot switch itself off; keepAiOn
@@ -258,8 +261,12 @@ async function stageCheck(tok: string, locationId: string, contactId: string, pi
 
 /* Tags that mean "leave her alone": the AI's goodbye, declining, the
    artist's stop, a paid booking, win-back, the 100-day plan's
-   Reactivation pause, opt-outs. Paid tags are checked on their own. */
-const STOP_TAGS = ["declining", "stop nurturing", "onebox-booked", "win-back-2026", "reactivation running", "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
+   Reactivation pause, opt-outs. Paid tags are checked on their own.
+   "win back" = the studio-lead win-back texts (the 11/2026 senders and the
+   Black Friday run add it; the campaign began in 11/2026, so every such tag
+   is recent). "win-back-2026" is the agency's own B2B tag (winback.ts) —
+   kept, but it never sits on a studio lead. */
+const STOP_TAGS = ["declining", "stop nurturing", "onebox-booked", "win back", "win-back-2026", "reactivation running", "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
 
 /* Another GHL contact with her phone in this studio (duplicates exist; some
    paid on the twin — "orphan payers"): paid or booked there → she is too. */
@@ -296,9 +303,27 @@ async function paidSamePhone(svc: Svc, locationId: string, phone10: string, nowM
 const isCall = (m: Msg) => /CALL/i.test(m.type);
 const isEmail = (m: Msg) => /EMAIL/i.test(m.type);
 const byCloseBot = (m: Msg) => m.dir === "outbound" && /closebot/i.test(m.app);
-/* Does her message ask something? Wide on purpose: a "no" here only means
-   a skip, and talking past her question is the one thing to avoid. */
-const QUESTION = /\?|\b(how|what|when|where|which|who|why|can|could|do|does|did|is|are|will|would|should|price|prices|pricing|cost|costs|much|charge|available|availability|open)\b/i;
+/* A text a person approved and sent through our own app ("New PMU Dashboard
+   Connector": win-back replies, the Blast tab, the AI Reply tab). byPerson
+   can't see these (they carry an app name). Our own automatic texts from
+   that app — the pick text, this text, the AI-back-on check-in — are not a
+   person. */
+const OUR_APP = /dashboard connector/i;
+const OUR_AUTO_TEXT = /You picked .{1,80} for your .{1,60}Finish your booking here|time for your .{1,60} has passed, no problem|still thinking about your .{1,60}Happy to answer any questions/i;
+const byOurAppPerson = (m: Msg) => m.dir === "outbound" && !isEmail(m) && !isCall(m) && OUR_APP.test(m.app) && !OUR_AUTO_TEXT.test(m.body);
+const handledBy = (m: Msg) => byPerson(m) || byOurAppPerson(m);
+/* Her last message, when neither the AI nor a person answered it: only a
+   plain "yes / ok / hi / thanks" or emoji alone may pass. Anything else — a
+   question in any language, a price ask, a doubt, a "not right now", a
+   complaint, a photo — is left for a person (problem B). A "?" never passes. */
+const PLAIN_WORDS = /^(?:(?:yes|yess|yeah|yep|yup|ok|okay|okk|kk|k|hi|hii|hello|hey|thanks|thank ?you|thank u|thx|ty|so much)\s*)+$/;
+export function plainReply(body: string): boolean {
+  const raw = String(body ?? "").trim();
+  if (!raw || raw.includes("?")) return false; // a photo / empty message, or a question
+  const words = raw.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!words) return /\p{Extended_Pictographic}/u.test(raw) && !/[0-9]/.test(raw); // emoji alone
+  return words.length <= 40 && PLAIN_WORDS.test(words);
+}
 
 // ─── Deciding one person ────────────────────────────────────────────────────
 type Arm = "sms" | "hold";
@@ -448,14 +473,17 @@ async function decideOne(ctx: Ctx, p: Person): Promise<Decision> {
   if (msgs.some((m) => m.dir === "outbound" && REBOOK_SENT.test(m.body))) return skip("already_texted");
   const person = msgs.find((m) => m.at >= visitStart && byPerson(m));
   if (person) return skip(isCall(person) ? "artist_call" : "artist_text");
+  if (msgs.some((m) => m.at >= visitStart && byOurAppPerson(m))) return skip("team_text"); // a person texted her through our app
   if (msgs.some((m) => m.dir === "inbound" && isCall(m) && m.at >= pickMs)) return skip("inbound_call");
   const replied = msgs.some((m) => m.dir === "inbound");
   const lastIn = msgs.find((m) => m.dir === "inbound" && !isCall(m));
   if (lastIn) {
     const after = msgs.filter((m) => m.dir === "outbound" && m.at > lastIn.at);
-    const answered = after.some((m) => byCloseBot(m) || byPerson(m));
-    // Nothing at all after her message, or a question only automations answered → leave it for a person (problem B).
-    if (!answered && (!after.length || QUESTION.test(lastIn.body))) return skip("her_message_unanswered");
+    const answered = after.some((m) => byCloseBot(m) || handledBy(m));
+    /* Not answered by the AI or a person → leave it for a person (problem B):
+       nothing at all came after her message, or only automations did and it
+       is more than a plain "ok / thanks / hi" or an emoji. */
+    if (!answered && (!after.length || !plainReply(lastIn.body))) return skip("her_message_unanswered");
   }
   // "ai off" after she has written to us may be the artist, a handoff or a stage stop: never undo it, never talk over it.
   if (tags.includes("ai off") && replied) return skip("ai_off_after_reply");
@@ -541,6 +569,7 @@ export type RebookSmsRun = {
   skipped: { sms: Record<string, number>; hold: Record<string, number> };
   errors: string[]; partial: boolean;
   // Dry run only:
+  page?: { offset: number; size: number; total: number; nextOffset: number | null }; // nextOffset: run again with &offset= to check the rest
   wouldSend?: RebookPreview[];   // the text side: who WOULD get the text (now, or at dueAt)
   wouldHold?: RebookPreview[];   // the held-back side: passed every check, would be recorded, gets nothing
   skippedList?: { contactId: string; slug: string; arm: Arm; reason: string; detail?: string }[];
@@ -551,13 +580,18 @@ export type RebookSmsRun = {
    side → send, held-back side → "held".
    dryRun: nothing is written or sent; everyone whose time passed since
    `sinceIso` (default: the last 4 days) is checked now and listed, with the
-   moment the text would go (her window, her quiet hours).
+   moment the text would go (her window, her quiet hours). 568 people took
+   ~8 min on 11/29/2026 (3 at a time), so a few hundred don't fit one 300 s
+   route call: `offset` + `limit` check one page, and `page.nextOffset` says where
+   the next page starts (null = all checked). The order is by row id, so
+   pages line up when the calls follow each other (a time that passes in
+   between can shift a page by one person).
    Test runs only (scripts, never the cron): `onlyContacts` limits the run to
    those contacts; `extraSlugs` adds internal funnels such as the Demo one
    (with the switch off, ONLY those funnels — a test can never text a real
    lead); `testAnyHour` skips the clock gate. */
 export async function runRebookSms(svc: Svc, opts: {
-  dryRun?: boolean; sinceIso?: string; now?: Date; budgetMs?: number; limit?: number; listSkips?: boolean;
+  dryRun?: boolean; sinceIso?: string; now?: Date; budgetMs?: number; limit?: number; offset?: number; listSkips?: boolean;
   extraSlugs?: string[]; onlyContacts?: string[]; testAnyHour?: boolean;
   assumeSkip?: string[]; // dry run only: stands in for app_settings rebook_sms_skip before it exists
 } = {}): Promise<RebookSmsRun> {
@@ -593,7 +627,10 @@ export async function runRebookSms(svc: Svc, opts: {
 
   async function inner() {
     // ── Studios ──
-    let funnels = await eligibleFunnels(svc, ["noRebookSms"]);
+    /* The off-switches REPLACE eligibleFunnels' default: a studio that asked
+       for no deposit email or no pick text (Beauty Marked PMU: noPickEmail,
+       Alluring: noPickSms) gets no re-book text either, until the owner says. */
+    let funnels = await eligibleFunnels(svc, ["noRebookSms", "noPickEmail", "noPickSms"]);
     const testSlugs = new Set<string>();
     if (opts.extraSlugs?.length) {
       const { data: extra } = await svc.from("onebox_clients").select("slug, location_id, client_name, status, config, extras").in("slug", opts.extraSlugs);
@@ -719,8 +756,9 @@ export async function runRebookSms(svc: Svc, opts: {
 
     // ── 2. Who is due ──
     let due: Person[];
+    const offset = dryRun ? Math.max(0, Math.floor(opts.offset ?? 0)) : 0;
     if (dryRun) {
-      due = queue.slice(0, opts.limit ?? queue.length); // all of them: the list says when each would go
+      due = queue.slice(offset, offset + (opts.limit ?? queue.length)); // one page (default: all); the list says when each would go
     } else {
       let q = svc.from(TABLE).select(PERSON_COLS).eq("status", "pending").lte("due_at", new Date(now).toISOString()).gte("slot_at", startAt);
       if (only) q = q.in("contact_id", [...only]);
@@ -885,6 +923,11 @@ export async function runRebookSms(svc: Svc, opts: {
       }
     }));
     res.unchecked = Math.max(0, due.length - res.checked);
+    if (dryRun) {
+      // Every person before `next` was taken and finished (each worker awaits its one); a budget stop leaves the rest.
+      const done = Math.min(next, due.length);
+      res.page = { offset, size: done, total: queue.length, nextOffset: offset + done < queue.length ? offset + done : null };
+    }
     await Promise.allSettled(restores);
   }
 }
