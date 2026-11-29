@@ -35,34 +35,49 @@ type Svc = ReturnType<typeof createServiceClient>;
       unclear (+ same_day: she still comes that day, only another hour).
    4. The plan (planFor, pure): a clear cancel / move / calendar_wrong on a
       DIFFERENT day, the visit more than 2 hours away, and ALL her future
-      confirmed bookings on that one day (copies of one visit count as one)
-      → STOP: she is taken out of the CC workflow (the calendar's own one
-      when a studio has two) — reminders for that visit end. The appointment
-      itself is NEVER changed. Anything else that is a clear change (same
-      day, under 2 hours, bookings on 2+ days) → the artist is told only.
-      still_coming / unclear → nothing.
-   5. The artist is told by a GHL workflow: we give the contact an owner
+      bookings (any status but cancelled / hold) on that one day (copies of
+      one visit count as one) → STOP: she is taken out of the CC workflow
+      (the calendar's own one when a studio has two) — reminders for that
+      visit end. The appointment itself is NEVER changed. Anything else
+      that is a clear change (same day, under 2 hours, bookings on 2+ days)
+      → the artist is told only. still_coming / unclear → nothing. Any
+      booking created or changed after her text (cancelled ones too) = the
+      artist already acted → nothing.
+   5. Right before acting her bookings are read again; the job acts only on
+      the SAME booking the model judged, and never does more than planned
+      (an "artist only" never turns into a stop).
+   6. The artist is told by a GHL workflow: we give the contact an owner
       (ensureContactOwner) and add the tag "client-change-request"; the
       studio's "CC - Client Asked to Cancel/Move -> Notify Artist" workflow
       texts the contact owner the owner-approved text and removes the tag
-      (spec: docs/cancel-by-text-ghl-workflow.md).
-   6. A card on the Alerts tab (type client_change) with her text and the
+      (spec: docs/cancel-by-text-ghl-workflow.md). A studio without that
+      workflow published gets no tag, and the card says the artist was NOT
+      texted.
+   7. A card on the Alerts tab (type client_change) with her text and the
       booked time. It closes by itself when the booking is cancelled or
       moved, or when the start time passes.
-   ONE action per booking (appointment id + start), even if she texts the
-   same thing three times: the row is claimed before anything is done, and a
-   failed GHL call is never retried by itself (it may have gone through).
-   A client on Do Not Disturb still gets her reminders stopped and the
-   artist told; the card says to CALL her.
+   ONE stop and ONE artist text per booking (appointment id + start), even
+   if she texts the same thing three times: the row is claimed before
+   anything is done in GHL, and a GHL call is never retried by itself (it
+   may have gone through). An "artist only" can later become a stop for the
+   same booking (the artist is not texted twice). A claim left behind by a
+   run that was cut off gets a card on the next run. Watch-mode rows never
+   take that slot. A client on Do Not Disturb still gets her reminders
+   stopped and the artist told; the card says to CALL her.
 
    Never: the agency account, the Demo (only with a test flag), studios in
    app_settings address_check_skip (keep-out list) or cancel_by_text_skip
    (this feature's own list: studios whose reminders are off on purpose);
-   test contacts. A skip list that can't be read stops the whole run.
+   test contacts. A skip list that can't be read (or, for a real run, is
+   missing) stops the whole run.
 
    Ships OFF (app_settings "cancel_by_text"), and when switched on it starts
-   in "watch" mode (cards only, nothing changed in GHL) for the pilot.
-   ?dry=1 on the cron lists who WOULD be affected and writes nothing. */
+   in "watch" mode (cards only, nothing changed in GHL) for the pilot. The
+   switch is read strictly (only a real true turns it on; a studios value
+   that isn't a list of ids runs on no studio). Test scripts that name their
+   contacts (`only`) can pass their own mode, so a Demo test never touches
+   the shared switch. ?dry=1 on the cron lists who WOULD be affected and
+   writes nothing. */
 
 export const CANCEL_BY_TEXT_KEY = "cancel_by_text";
 export const CANCEL_BY_TEXT_SKIP_KEY = "cancel_by_text_skip";
@@ -79,6 +94,8 @@ const CC_CALENDARS_KEY = "cancel_by_text_cc_calendars";
 const TABLE = "cancel_by_text_events";
 export const CHANGE_TAG = "client-change-request";
 export const CC_WORKFLOW = /^\s*CC\s*-\s*Bookings Appointment Confirmation \+ Reminders\b/i;
+/** The studio's workflow that texts the artist when CHANGE_TAG lands (docs/cancel-by-text-ghl-workflow.md). */
+export const NOTIFY_WORKFLOW = /^\s*CC\s*-\s*Client Asked to Cancel\s*\/\s*Move\s*(?:-+\s*>|→)\s*Notify Artist\b/i;
 
 const GHL = "https://services.leadconnectorhq.com";
 const AGENCY_LOCATION_ID = process.env.GHL_LOCATION_ID || "SfpNMJ5YU9lBkxss47lK";
@@ -93,7 +110,10 @@ const FIRST_LOOKBACK_MS = 2 * H;     // first run ever: texts from the last 2 ho
 const MAX_LOOKBACK_MS = 6 * H;       // never reach further back than this (a stuck cursor)
 const OVERLAP_MS = 10 * 60_000;      // re-read the edge of the last run (each text is read once anyway)
 const THREAD_MAX = 24;               // her last ~20 messages
-const ROUTE_LIMIT_MS = 300_000;
+const ROUTE_LIMIT_MS = 300_000;     // the cron route's maxDuration (Vercel kills the run there)
+const ACT_RESERVE_MS = 90_000;      // no new claim this close to the limit (re-read + GHL writes need the time)
+const WRITE_RESERVE_MS = 45_000;    // after the re-read: no GHL write this close to the limit
+const STALE_CLAIM_MS = 15 * 60_000; // a claim this old belongs to a run that was cut off (runs never overlap)
 const LOCK_MS = ROUTE_LIMIT_MS + 10_000;
 const STUDIO_CONCURRENCY = 6;
 const CONTACT_CONCURRENCY = 4;
@@ -102,17 +122,42 @@ const CONTACT_CONCURRENCY = 4;
 export type CancelByTextSettings = {
   enabled: boolean;
   mode: "watch" | "act";        // watch = Alerts-tab card only (pilot); act = stop reminders + tell the artist + card
-  studios: string[] | null;     // pilot: only these location ids; null / [] = every studio not skipped
+  studios: string[] | null;     // pilot: only these location ids; null = every studio not skipped; [] = none
   includePaused: boolean;       // also studios that are Paused on Clients Master (owner decides)
   startAt: string | null;
   updatedBy?: string | null;
+  problem?: string | null;      // a switch value of the wrong type (it was read the safe way)
 };
-const DEFAULTS: CancelByTextSettings = { enabled: false, mode: "watch", studios: null, includePaused: false, startAt: null };
+
+/* Strict, fails closed: the switch is edited by hand in app_settings, so
+   only a real true turns something on ("false" as text is off), a mode
+   other than "act" is watch, and a studios value that is not a non-empty
+   list of location ids runs on NO studio (never on the whole fleet). */
+export function cleanSettings(raw: unknown): CancelByTextSettings {
+  const v = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const problems: string[] = [];
+  for (const k of ["enabled", "includePaused"]) if (v[k] != null && typeof v[k] !== "boolean") problems.push(`${k} is not true/false (read as false)`);
+  if (v.mode != null && v.mode !== "watch" && v.mode !== "act") problems.push(`mode "${String(v.mode)}" is not watch/act (read as watch)`);
+  let studios: string[] | null = null;
+  if (v.studios != null) {
+    const list = Array.isArray(v.studios) ? (v.studios as unknown[]) : [];
+    if (list.length && list.every((s) => typeof s === "string" && s.trim())) studios = list.map((s) => String(s).trim());
+    else { studios = []; problems.push("studios is not a list of location ids (runs on no studio)"); }
+  }
+  return {
+    enabled: v.enabled === true,
+    mode: v.mode === "act" ? "act" : "watch",
+    studios,
+    includePaused: v.includePaused === true,
+    startAt: typeof v.startAt === "string" && v.startAt ? v.startAt : null,
+    updatedBy: typeof v.updatedBy === "string" ? v.updatedBy : null,
+    problem: problems.length ? problems.join("; ") : null,
+  };
+}
 
 export async function getCancelByTextSettings(svc: Svc): Promise<CancelByTextSettings> {
   const { data } = await svc.from("app_settings").select("value").eq("key", CANCEL_BY_TEXT_KEY).maybeSingle();
-  const v = { ...DEFAULTS, ...((data?.value as Partial<CancelByTextSettings> | null) ?? {}) };
-  return { ...v, mode: v.mode === "act" ? "act" : "watch", studios: Array.isArray(v.studios) && v.studios.length ? v.studios.map(String) : null };
+  return cleanSettings(data?.value ?? null);
 }
 
 const isMissingTable = (e: { code?: string; message?: string } | null | undefined) =>
@@ -121,7 +166,9 @@ const isMissingTable = (e: { code?: string; message?: string } | null | undefine
 /** On → counting starts now. Refuses while the table is missing. */
 export async function setCancelByTextSettings(svc: Svc, patch: Partial<Pick<CancelByTextSettings, "enabled" | "mode" | "studios" | "includePaused">>, by: string): Promise<CancelByTextSettings> {
   const prev = await getCancelByTextSettings(svc);
-  const next: CancelByTextSettings = { ...prev, ...patch, updatedBy: by };
+  const merged = cleanSettings({ ...prev, ...patch, updatedBy: by });
+  if (merged.problem) throw new Error(`Switch not changed: ${merged.problem}`);
+  const next: CancelByTextSettings = { enabled: merged.enabled, mode: merged.mode, studios: merged.studios, includePaused: merged.includePaused, startAt: merged.startAt, updatedBy: by };
   if (next.enabled) {
     const probe = await svc.from(TABLE).select("id").limit(1);
     if (isMissingTable(probe.error)) throw new Error(`The ${TABLE} table isn't created yet (supabase/cancel-by-text.sql) — it stays off.`);
@@ -268,44 +315,87 @@ export type Plan =
   | { kind: "alert"; why: string; booking: Booking; visit: Booking[] }   // tell the artist; reminders stay
   | { kind: "stop"; booking: Booking; visit: Booking[] };                // stop this visit's reminders + tell the artist
 
+const INACTIVE = ["cancelled", "canceled", "invalid", "deleted"];
+/** Her bookings still on the calendar after `now` — ANY status but cancelled / hold / deleted ("new" counts too), soonest first. */
+export const futureActive = (bookings: Booking[], now: number) =>
+  bookings.filter((b) => b.startMs > now && !INACTIVE.includes(lower(b.status))).sort((a, b) => a.startMs - b.startMs);
+/* Was the calendar changed after `atMs`? = a booking that was still ahead at
+   that moment (ANY status — a cancelled one too) was created or changed
+   after it. "next": such a booking is on or before the day of her next
+   visit — the artist acted on the visit she wrote about, or cancelled /
+   moved an earlier one so that "her next visit" is now ANOTHER booking.
+   "later": only bookings after that day (e.g. the artist booked the new day
+   but left the old booking). null: no change. */
+export function changedAfter(bookings: Booking[], next: Booking, atMs: number, tz: string): "next" | "later" | null {
+  const day = localDay(next.startMs, tz);
+  let later = false;
+  for (const b of bookings) {
+    if (!(b.startMs > atMs && (b.changedMs ?? 0) > atMs)) continue;
+    if (localDay(b.startMs, tz) <= day) return "next";
+    later = true;
+  }
+  return later ? "later" : null;
+}
+
 /* STOP only when all of these hold: a clear change of DAY (cancel / move /
-   calendar_wrong, not same-day), the next visit more than 2 hours away, and
-   every future confirmed booking she has falls on that same day (copies of
-   one visit — 7 of the 96 real cases had two records). Past bookings don't
-   count: 88% of them stay "confirmed" forever.
-   `firstTextMs` = her first new text: when the calendar was changed AFTER it,
-   the artist already acted (dry run 11/29: two clients asked to move, and the
-   artist moved the booking minutes later — stopping then would have stopped
-   the reminders for the NEW, right time) → nothing. */
+   calendar_wrong, not same-day), the next confirmed visit more than 2 hours
+   away, and every future booking she has that is not cancelled / a hold
+   (a "new" one too) falls on that same day (copies of one visit — 7 of the
+   96 real cases had two records). Past bookings don't count: 88% of them
+   stay "confirmed" forever.
+   `firstTextMs` = her first judged text. A booking (cancelled ones too) on
+   or before her next visit's day that was created or changed AFTER it = the
+   artist already acted → nothing (changedAfter "next"). (Dry run 11/29: two
+   clients asked to move and the artist moved the booking minutes later —
+   stopping then would have stopped the reminders for the NEW, right time.
+   Review 11/29: she has Monday + a touch-up, says "cancel Monday", the
+   artist cancels Monday — without this the touch-up would become her "next
+   visit" and be stopped.) Only a LATER booking changed → the artist is told,
+   never a stop. */
 export function planFor(v: Verdict, bookings: Booking[], now: number, tz: string, firstTextMs?: number): Plan {
   if (!isChange(v)) return { kind: "none", why: v.answer };
-  const future = bookings.filter((b) => isConfirmed(b) && b.startMs > now).sort((a, b) => a.startMs - b.startMs);
-  const next = future[0];
+  const future = futureActive(bookings, now);
+  const next = future.find(isConfirmed);
   if (!next) return { kind: "none", why: "no future confirmed booking" };
+  const changed = firstTextMs != null ? changedAfter(bookings, next, firstTextMs, tz) : null;
+  if (changed === "next") return { kind: "none", why: "the calendar was changed after her text" };
   const day = localDay(next.startMs, tz);
   const visit = future.filter((b) => localDay(b.startMs, tz) === day);
-  if (firstTextMs != null && visit.some((b) => (b.changedMs ?? 0) > firstTextMs)) return { kind: "none", why: "the calendar was changed after her text" };
   if (v.same_day) return { kind: "alert", why: "same-day time change", booking: next, visit };
-  if (visit.length < future.length) return { kind: "alert", why: `bookings on ${new Set(future.map((b) => localDay(b.startMs, tz))).size} different days`, booking: next, visit };
+  const days = new Set(future.map((b) => localDay(b.startMs, tz))).size;
+  if (days > 1) return { kind: "alert", why: `bookings on ${days} different days`, booking: next, visit };
   if (next.startMs - now <= MIN_LEAD_MS) return { kind: "alert", why: "less than 2 hours left", booking: next, visit };
+  if (changed === "later") return { kind: "alert", why: "a later booking was changed after her text", booking: next, visit };
   return { kind: "stop", booking: next, visit };
 }
 
-/* Which of her new texts to judge: only those AFTER the last change of her
-   next visit in the calendar. A text from before the artist booked or moved
-   that visit was already answered by the calendar (dry run 11/29: "can we
+/* The plan again, right before acting (her bookings were read again). Act
+   only on the SAME booking the model judged (id + start), and never do more
+   than planned: an "artist only" never turns into a stop here. */
+export function recheckPlan(plan: Exclude<Plan, { kind: "none" }>, fresh: Plan): Plan {
+  if (fresh.kind === "none") return fresh;
+  if (bookingKey(fresh.booking) !== bookingKey(plan.booking)) return { kind: "none", why: "her next booking changed" };
+  if (plan.kind === "alert") return fresh.kind === "alert" ? fresh : plan;
+  return fresh;
+}
+
+/* Which of her new texts to judge: not those after which the calendar of
+   her next visit was changed (changedAfter "next": that visit, or an earlier
+   booking, cancelled ones too, created or changed after the text). Such a
+   text was already answered by the calendar (dry run 11/29: "can we
    reschedule?" → the artist moved her 3 hours later). None left → nothing
    to do, the model is not asked. */
 export function textsToJudge<T extends { at: number }>(fresh: T[], bookings: Booking[], now: number, tz: string): T[] {
-  const future = bookings.filter((b) => isConfirmed(b) && b.startMs > now).sort((a, b) => a.startMs - b.startMs);
-  if (!future.length) return [];
-  const day = localDay(future[0].startMs, tz);
-  const cutoff = Math.max(0, ...future.filter((b) => localDay(b.startMs, tz) === day).map((b) => b.changedMs ?? 0));
-  return fresh.filter((m) => m.at > cutoff);
+  const next = futureActive(bookings, now).find(isConfirmed);
+  if (!next) return [];
+  return fresh.filter((m) => changedAfter(bookings, next, m.at, tz) !== "next");
 }
 
 /** One action per booking: a moved booking (same id, new start) is a new one. */
 export const bookingKey = (b: Booking) => `${b.id}@${new Date(b.startMs).toISOString()}`;
+/** The card of one booking: watch-mode cards and act cards apart, so a pilot card never hides the real one. */
+export const cardKey = (action: "watch" | "alert" | "stopped", key: string) =>
+  action === "watch" ? `client_change:watch:${key}` : action === "stopped" ? `client_change:stop:${key}` : `client_change:${key}`;
 
 // ─── GHL reads ──────────────────────────────────────────────────────────────
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -456,12 +546,21 @@ async function stopReminders(tok: string, loc: string, contactId: string, visit:
    alone is not a failure (the card says so). */
 const stoppedOk = (l: LeaveResult | null) => !!l && l.listed && l.removed.length > 0;
 
-/** Dry run: the CC workflows a stop WOULD leave (read only). Null = list unreadable. */
-async function ccWorkflowsFor(tok: string, loc: string, visit: Booking[], ccMap: Record<string, string[]>): Promise<string[] | null> {
+type Wf = { id: string; name: string; status: string };
+/** The studio's workflows (read only). Null = list unreadable. */
+async function workflowList(tok: string, loc: string): Promise<Wf[] | null> {
   const j = await ghlJson<{ workflows?: { id?: string; name?: string; status?: string }[] }>(`${GHL}/workflows/?locationId=${encodeURIComponent(loc)}`, tok, "2021-07-28");
   if (!j) return null;
+  return (j.workflows ?? []).filter((w) => w.id).map((w) => ({ id: String(w.id), name: String(w.name ?? ""), status: lower(w.status) }));
+}
+/** Is the studio's "Notify Artist" workflow there and published? Null = unknown (list unreadable). */
+export const hasNotifyWorkflow = (wfs: Wf[] | null): boolean | null =>
+  wfs ? wfs.some((w) => NOTIFY_WORKFLOW.test(w.name) && w.status === "published") : null;
+/** Dry run: the CC workflows a stop WOULD leave. Null = list unreadable. */
+function ccWorkflowsFor(wfs: Wf[] | null, visit: Booking[], ccMap: Record<string, string[]>): string[] | null {
+  if (!wfs) return null;
   const keep = ccKeep(visit, ccMap);
-  return (j.workflows ?? []).filter((w) => w.id && CC_WORKFLOW.test(String(w.name ?? "")) && keep({ id: String(w.id) })).map((w) => `${w.id} (${w.status ?? "?"})`);
+  return wfs.filter((w) => CC_WORKFLOW.test(w.name) && keep(w)).map((w) => `${w.id} (${w.status || "?"})`);
 }
 
 // ─── Lock + cursor ──────────────────────────────────────────────────────────
@@ -480,8 +579,10 @@ async function dropLock(svc: Svc, run: string) {
 }
 
 /* Skip lists. Fails closed: a list that can't be read (or isn't a list)
-   stops the run — nobody is touched this time. */
-async function skipSet(svc: Svc): Promise<Set<string> | null> {
+   stops the run — nobody is touched this time. `ownMissing`: this feature's
+   own list (Archery Brow Bar + Tonni Petty, seeded by the SQL) isn't there
+   yet — a real run refuses then; a dry run may go on (extraSkip). */
+async function skipSet(svc: Svc): Promise<{ set: Set<string>; ownMissing: boolean } | null> {
   const { data, error } = await svc.from("app_settings").select("key, value").in("key", [KEEP_OUT_KEY, CANCEL_BY_TEXT_SKIP_KEY]);
   if (error) return null;
   const rows = (data ?? []) as { key: string; value: unknown }[];
@@ -489,7 +590,7 @@ async function skipSet(svc: Svc): Promise<Set<string> | null> {
   if (!keepOut || !Array.isArray(keepOut.value)) return null; // the keep-out list must exist
   const own = rows.find((r) => r.key === CANCEL_BY_TEXT_SKIP_KEY);
   if (own && !Array.isArray(own.value)) return null;
-  return new Set([...(keepOut.value as unknown[]), ...((own?.value as unknown[] | undefined) ?? [])].map(String));
+  return { set: new Set([...(keepOut.value as unknown[]), ...((own?.value as unknown[] | undefined) ?? [])].map(String)), ownMissing: !own };
 }
 
 // ─── The run ────────────────────────────────────────────────────────────────
@@ -498,30 +599,36 @@ export type CbtPreview = {
   booking: string; bookingId: string; futureDays: number; dnd: boolean;
   texts: string[]; answer: Answer | "error" | "not read"; sameDay: boolean; quote: string; why: string;
   plan: Plan["kind"] | "repeat" | "error"; planWhy: string;
-  workflows?: string[] | null; // stop: the CC workflows it would leave
+  workflows?: string[] | null;       // stop: the CC workflows it would leave
+  notifyWorkflow?: boolean | null;   // stop / alert: the studio's Notify Artist workflow is published (null = unknown)
 };
 export type CbtRun = {
   enabled: boolean; mode: CancelByTextSettings["mode"]; dryRun: boolean; locked?: boolean; tableMissing?: boolean;
   since: string; studios: number; studiosSkipped: number; studiosFailed: number;
   watched: number; bookings: number; active: number; withNewTexts: number; classified: number;
   answers: Record<string, number>; plans: Record<string, number>;
-  stopped: number; alerted: number; watchCards: number; failed: number; cardsClosed: number;
+  stopped: number; alerted: number; watchCards: number; failed: number; cardsClosed: number; stuckClaims: number;
   skipped: Record<string, number>; errors: string[]; partial: boolean;
   list?: CbtPreview[];
 };
 
 type Studio = { locationId: string; name: string; tok: string; tz: string };
+type Note = { ok: boolean; note: string };
 const bump = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
 const TEST_NAME = /\btest\b/i;
+const NOTIFY_NAME = "CC - Client Asked to Cancel/Move -> Notify Artist";
 
 /* dryRun: nothing is written in our database or GHL and nobody is texted —
    returns who WOULD be affected now. Test runs only (scripts, never the
    cron): `only` limits the run to named contacts, `judge` stands in for the
    model (no model key on a laptop), `includeDemo` adds the Demo account,
-   `sinceMs` reaches further back than the cursor. */
+   `sinceMs` reaches further back than the cursor, `mode` replaces the shared
+   switch's mode for this run (a Demo test in "act" while the pilot stays in
+   "watch"). */
 export async function runCancelByText(svc: Svc, opts: {
   dryRun?: boolean; now?: Date; budgetMs?: number; sinceMs?: number; listAll?: boolean;
   only?: { locationId: string; contactId: string }[]; judge?: Judge; includeDemo?: boolean;
+  mode?: CancelByTextSettings["mode"]; // with `only` only
   extraSkip?: string[]; // dry runs only: studios to treat as skipped (e.g. before the skip list is applied)
 } = {}): Promise<CbtRun> {
   const started = Date.now();
@@ -529,13 +636,17 @@ export async function runCancelByText(svc: Svc, opts: {
   const now = (opts.now ?? new Date()).getTime();
   const dryRun = !!opts.dryRun;
   const budget = opts.budgetMs ?? 240_000;
+  // Vercel cuts the route off at ROUTE_LIMIT_MS; a script on a laptop has no such limit.
+  const hardLimit = process.env.VERCEL ? ROUTE_LIMIT_MS : Number.POSITIVE_INFINITY;
   const settings = await getCancelByTextSettings(svc);
+  const mode: CancelByTextSettings["mode"] = opts.only && opts.mode ? (opts.mode === "act" ? "act" : "watch") : settings.mode;
   const res: CbtRun = {
-    enabled: settings.enabled, mode: settings.mode, dryRun, since: "", studios: 0, studiosSkipped: 0, studiosFailed: 0,
+    enabled: settings.enabled, mode, dryRun, since: "", studios: 0, studiosSkipped: 0, studiosFailed: 0,
     watched: 0, bookings: 0, active: 0, withNewTexts: 0, classified: 0, answers: {}, plans: {},
-    stopped: 0, alerted: 0, watchCards: 0, failed: 0, cardsClosed: 0, skipped: {}, errors: [], partial: false,
+    stopped: 0, alerted: 0, watchCards: 0, failed: 0, cardsClosed: 0, stuckClaims: 0, skipped: {}, errors: [], partial: false,
     ...(dryRun ? { list: [] } : {}),
   };
+  if (settings.problem) res.errors.push(`switch: ${settings.problem}`);
   // Off → nothing happens. (Test scripts that name their contacts in `only` may act on those — never the cron.)
   if (!dryRun && !settings.enabled && !opts.only) return res;
 
@@ -569,12 +680,16 @@ export async function runCancelByText(svc: Svc, opts: {
     res.since = new Date(since).toISOString();
 
     // Studios.
-    const skip = await skipSet(svc);
-    if (!skip) { res.errors.push("a skip list (address_check_skip / cancel_by_text_skip) can't be read — nothing done"); return; }
+    const skips = await skipSet(svc);
+    if (!skips) { res.errors.push("a skip list (address_check_skip / cancel_by_text_skip) can't be read — nothing done"); return; }
+    if (skips.ownMissing && !dryRun) { res.errors.push("the cancel_by_text_skip list is missing (supabase/cancel-by-text.sql) — nothing done"); return; }
+    const skip = skips.set;
     if (dryRun) for (const id of opts.extraSkip ?? []) skip.add(id);
     const dir = await loadDirectory(svc);
+    const names = new Map<string, string>();
     const studios = new Map<string, string>();
     for (const c of dir.clients) {
+      if (c.locationId) names.set(c.locationId, c.business);
       const st = c.status.toLowerCase();
       if (!c.locationId || !(st === "live" || (settings.includePaused && st === "paused"))) continue;
       if (c.locationId === AGENCY_LOCATION_ID || c.locationId === DEMO_LOCATION) continue;
@@ -586,8 +701,22 @@ export async function runCancelByText(svc: Svc, opts: {
     if (opts.only) for (const k of [...studios.keys()]) if (!opts.only.some((o) => o.locationId === k)) studios.delete(k);
     res.studios = studios.size;
 
+    // A run that was cut off while acting left its claim behind: card it.
+    if (!res.tableMissing) await stuckClaims(names);
+
     const { data: ccRow } = await svc.from("app_settings").select("value").eq("key", CC_CALENDARS_KEY).maybeSingle();
-    const ccMap = ((ccRow?.value ?? {}) as Record<string, string[]>) || {};
+    const ccRaw = ccRow?.value;
+    const ccMap = (ccRaw && typeof ccRaw === "object" && !Array.isArray(ccRaw) ? ccRaw : {}) as Record<string, string[]>;
+
+    // The studio's workflows, read once per run (Notify Artist check, dry-run CC list).
+    const wfCache = new Map<string, Wf[]>();
+    const workflowsOf = async (st: Studio): Promise<Wf[] | null> => {
+      const hit = wfCache.get(st.locationId);
+      if (hit) return hit;
+      const wfs = await workflowList(st.tok, st.locationId);
+      if (wfs) wfCache.set(st.locationId, wfs);
+      return wfs;
+    };
 
     // 1 + 2. Watch list and who texted, per studio.
     type Cand = { st: Studio; contactId: string; booked: Booking[] };
@@ -634,7 +763,8 @@ export async function runCancelByText(svc: Svc, opts: {
       }
     }
 
-    const client = process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90_000 }) : null;
+    // One model try of up to 75 s, one retry: a slow answer can't eat the whole run.
+    const client = process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 75_000 }) : null;
     const judge: Judge | null = opts.judge && (dryRun || opts.only) ? opts.judge : client ? (input) => modelVerdict(client, input) : null;
 
     const record = async (row: Record<string, unknown>): Promise<{ id: number } | "duplicate" | null> => {
@@ -648,9 +778,9 @@ export async function runCancelByText(svc: Svc, opts: {
       return (data as { id: number } | null) ? { id: (data as { id: number }).id } : null;
     };
 
-    // 3–6. Each client with new texts.
+    // 3–7. Each client with new texts.
     let next = 0;
-    let retry = false; // a client could not be read or judged → the cursor stays, her text is read next run
+    let retry = false; // a client could not be read, judged or acted on in time → the cursor stays, her text is read next run
     async function one(c: Cand) {
       const { st, contactId } = c;
       const msgs = await messagesOf(st.tok, st.locationId, contactId);
@@ -690,9 +820,9 @@ export async function runCancelByText(svc: Svc, opts: {
       if (!judge) { retry = true; bump(res.skipped, "no model key"); res.errors.push("no model key (ANTHROPIC_API_KEY)"); return; }
       const v = await judge(classifierInput({ msgs: thread, bookings, now, tz: st.tz }));
       res.classified++;
-      const futureConfirmed = bookings.filter((b) => isConfirmed(b) && b.startMs > now).sort((a, b) => a.startMs - b.startMs);
-      const days = new Set(futureConfirmed.map((b) => localDay(b.startMs, st.tz))).size;
-      const nextB = futureConfirmed[0];
+      const future = futureActive(bookings, now);
+      const days = new Set(future.map((b) => localDay(b.startMs, st.tz))).size;
+      const nextB = future.find(isConfirmed);
       const base = {
         location_id: st.locationId, contact_id: contactId, message_id: fresh[0].id, message_ids: seenIds,
         texts, dnd,
@@ -721,71 +851,139 @@ export async function runCancelByText(svc: Svc, opts: {
         return;
       }
       const key = bookingKey(plan.booking);
-      const action = settings.mode === "watch" ? "watch" : plan.kind === "stop" ? "stopped" : "alert";
       const planWhy = plan.kind === "alert" ? plan.why : "";
+      const bookingCols = { appointment_id: plan.booking.id, booking_start: new Date(plan.booking.startMs).toISOString(), booking_key: key };
       if (dryRun) {
         bump(res.plans, plan.kind === "stop" ? "stop" : `alert: ${planWhy}`);
-        const workflows = plan.kind === "stop" ? await ccWorkflowsFor(st.tok, st.locationId, plan.visit, ccMap) : undefined;
-        res.list!.push(preview({ plan: plan.kind, planWhy: planWhy || `would stop reminders (${plan.visit.length} record${plan.visit.length === 1 ? "" : "s"} that day)`, workflows }));
+        const wfs = await workflowsOf(st);
+        const workflows = plan.kind === "stop" ? ccWorkflowsFor(wfs, plan.visit, ccMap) : undefined;
+        res.list!.push(preview({ plan: plan.kind, planWhy: planWhy || `would stop reminders (${plan.visit.length} record${plan.visit.length === 1 ? "" : "s"} that day)`, workflows, notifyWorkflow: hasNotifyWorkflow(wfs) }));
         return;
       }
 
-      // Claim first: one action per booking, ever.
-      const claim = await record({
-        ...base, ...verdictCols, action, status: "claimed", reason: planWhy || null,
-        appointment_id: plan.booking.id, booking_start: new Date(plan.booking.startMs).toISOString(), booking_key: key,
-      });
+      // Watch mode (pilot): a card only, nothing changed in GHL. No claim —
+      // a watch row never takes the booking's one-action slot (the card
+      // itself is one per booking).
+      if (mode === "watch") {
+        const notify = hasNotifyWorkflow(await workflowsOf(st));
+        bump(res.plans, `watch → ${plan.kind === "stop" ? "stop" : `alert: ${planWhy}`}`);
+        await card({ st, contactId, first, v, plan, action: "watch", dnd, texts, notify });
+        res.watchCards++;
+        await record({ ...base, ...verdictCols, action: "watch", status: "done", reason: planWhy || "would stop reminders", ...bookingCols });
+        return;
+      }
+
+      // Act. One stop and one artist text per booking. An earlier "artist
+      // only" for this booking may still become a stop (no second artist text).
+      const { data: priorRows, error: priorErr } = await svc.from(TABLE).select("action, status").eq("booking_key", key).in("action", ["alert", "stopped"]);
+      if (priorErr) { bump(res.skipped, "error"); retry = true; res.errors.push(`memory: ${priorErr.message}`); return; }
+      const prior = (priorRows ?? []) as { action: string; status: string }[];
+      const priorAlert = prior.find((r) => r.action === "alert");
+      if (prior.some((r) => r.action === "stopped") || (plan.kind === "alert" && priorAlert)) {
+        bump(res.plans, "repeat (already handled for this booking)");
+        await record({ ...base, ...verdictCols, action: "repeat", status: "done", ...bookingCols });
+        return;
+      }
+      const upgrade = plan.kind === "stop" && !!priorAlert;          // "artist only" earlier, now a stop
+      const artistTold = upgrade && priorAlert!.status === "done";   // that earlier artist text went out
+      // Too close to the time limit to finish: don't start (nothing recorded → read again next run).
+      if (elapsed() > hardLimit - ACT_RESERVE_MS) {
+        res.partial = true; retry = true; bump(res.skipped, "out of time (read again next run)");
+        return;
+      }
+
+      // Claim first: the unique index keeps it to one per booking.
+      const claimAction = plan.kind === "stop" ? "stopped" : "alert";
+      const claim = await record({ ...base, ...verdictCols, action: claimAction, status: "claimed", reason: planWhy || null, ...bookingCols });
       if (claim === "duplicate") {
         bump(res.plans, "repeat (already handled for this booking)");
-        await record({ ...base, ...verdictCols, action: "repeat", status: "done", appointment_id: plan.booking.id, booking_key: key });
+        await record({ ...base, ...verdictCols, action: "repeat", status: "done", ...bookingCols });
         return;
       }
       if (!claim) { res.failed++; retry = true; return; }
-      const finish = (cols: Record<string, unknown>) => svc.from(TABLE).update({ ...cols, updated_at: new Date().toISOString() }).eq("id", claim.id);
+      const finish = async (cols: Record<string, unknown>) => {
+        const { error } = await svc.from(TABLE).update({ ...cols, updated_at: new Date().toISOString() }).eq("id", claim.id);
+        if (error) res.errors.push(`record: ${error.message}`);
+      };
+      // Nothing written in GHL yet → give the booking's slot back and forget her texts (read again next run).
+      const release = async (why: string) => {
+        retry = true;
+        bump(res.skipped, why.startsWith("out of time") ? "out of time (read again next run)" : "error");
+        await finish({ action: "none", status: "failed", message_ids: [], reason: `${why} — nothing changed in GHL, read again next run`.slice(0, 300) });
+      };
 
       let did = plan.kind === "stop" ? "stop" : `alert: ${planWhy}`;
+      let wrote = false;
       let leave: LeaveResult | null = null;
-      let owner: { ok: boolean; note: string } | null = null;
-      let tag: { ok: boolean; note: string } | null = null;
+      let owner: Note | null = null;
+      let tag: Note | null = null;
+      let notify: boolean | null = null;
       let livePlan: Plan = plan;
       try {
-        if (action !== "watch") {
-          // Read her bookings again right before acting: the artist may have just changed them.
-          const again = await bookingsOf(st.tok, contactId, st.tz);
-          if (!again) throw new Error("appointments unreadable just before acting");
-          livePlan = planFor(v, again, Date.now(), st.tz, firstTextMs);
-          if (livePlan.kind === "none") {
-            did = `none: ${livePlan.why} (changed before acting)`;
-            await finish({ action: "none", status: "done", reason: did });
-            bump(res.plans, did);
-            return;
-          }
-          if (livePlan.kind === "stop") {
-            leave = await stopReminders(st.tok, st.locationId, contactId, livePlan.visit, ccMap);
-          } else {
-            did = `alert: ${livePlan.why}`;
-          }
-          owner = await ensureContactOwner(st.locationId, contactId);
-          tag = await tagForArtist(st.tok, contactId, tags.includes(CHANGE_TAG));
+        // Read her bookings again right before acting: the artist may have just changed them.
+        const again = await bookingsOf(st.tok, contactId, st.tz);
+        if (!again) {
+          res.errors.push(`${st.name}: appointments unreadable just before acting (${contactId})`);
+          await release("appointments unreadable just before acting");
+          return;
         }
-        bump(res.plans, action === "watch" ? `watch → ${did}` : did);
+        for (const b of c.booked) if (!again.some((x) => x.id === b.id)) again.push(b);
+        livePlan = recheckPlan(plan, planFor(v, again, Date.now(), st.tz, firstTextMs));
+        if (livePlan.kind === "none") {
+          did = `none: ${livePlan.why} (before acting)`;
+          await finish({ action: "none", status: "done", reason: did });
+          bump(res.plans, did);
+          return;
+        }
+        if (upgrade && livePlan.kind !== "stop") {
+          // The artist was told about this booking already, and stopping is not safe any more.
+          did = `repeat (artist already told; no stop: ${livePlan.why})`;
+          await finish({ action: "repeat", status: "done", reason: did });
+          bump(res.plans, "repeat (already handled for this booking)");
+          return;
+        }
+        if (elapsed() > hardLimit - WRITE_RESERVE_MS) {
+          res.partial = true;
+          await release("out of time before acting");
+          return;
+        }
+        notify = hasNotifyWorkflow(await workflowsOf(st));
+
+        wrote = true; // from here on GHL may change → the claim stays, never redone by itself
+        if (livePlan.kind === "stop") {
+          leave = await stopReminders(st.tok, st.locationId, contactId, livePlan.visit, ccMap);
+        } else {
+          did = `alert: ${livePlan.why}`;
+        }
+        if (!artistTold) {
+          if (notify === false) {
+            tag = { ok: false, note: `no published "${NOTIFY_NAME}" workflow in this studio — tag not added` };
+          } else {
+            owner = await ensureContactOwner(st.locationId, contactId);
+            tag = await tagForArtist(st.tok, contactId, tags.includes(CHANGE_TAG));
+          }
+        }
+        const finalAction = livePlan.kind === "stop" ? "stopped" : "alert";
+        bump(res.plans, upgrade ? `${did} (after an earlier artist-only)` : did);
         const stopOk = stoppedOk(leave);
-        const ok = action === "watch" || ((livePlan.kind !== "stop" || stopOk) && !!tag?.ok);
-        if (action === "watch") res.watchCards++;
-        else if (livePlan.kind === "stop" && stopOk) res.stopped++;
+        const ok = (livePlan.kind !== "stop" || stopOk) && (artistTold || !!tag?.ok);
+        if (livePlan.kind === "stop" && stopOk) res.stopped++;
         else if (livePlan.kind !== "stop") res.alerted++;
         if (!ok) res.failed++;
-        await card({ st, contactId, first, v, plan: livePlan, action, dnd, texts, leave, tag, owner });
+        await card({ st, contactId, first, v, plan: livePlan, action: finalAction, dnd, texts, leave, tag, owner, notify, artistTold });
         await finish({
-          action: action === "watch" ? "watch" : livePlan.kind === "stop" ? "stopped" : "alert",
-          status: ok ? "done" : "failed", reason: did,
-          workflows: leave, owner_result: owner?.note ?? null, tag_result: tag?.note ?? null,
+          action: finalAction, status: ok ? "done" : "failed", reason: did,
+          workflows: leave, owner_result: owner?.note ?? null, tag_result: tag?.note ?? (artistTold ? "artist already told (earlier alert)" : null),
         });
       } catch (e) {
-        res.failed++;
         const why = e instanceof Error ? e.message : String(e);
         res.errors.push(`${st.name}: ${why} (${contactId})`);
-        await finish({ status: "failed", reason: why.slice(0, 300), workflows: leave, owner_result: owner?.note ?? null, tag_result: tag?.note ?? null }).then(undefined, () => undefined);
+        if (!wrote) { await release(why.slice(0, 200)).catch(() => undefined); return; }
+        res.failed++;
+        await finish({ status: "failed", reason: why.slice(0, 300), workflows: leave, owner_result: owner?.note ?? null, tag_result: tag?.note ?? null }).catch(() => undefined);
+        if (livePlan.kind !== "none") {
+          await card({ st, contactId, first, v, plan: livePlan, action: livePlan.kind === "stop" ? "stopped" : "alert", dnd, texts, leave, tag, owner, notify, artistTold, error: why }).catch(() => undefined);
+        }
       }
     }
 
@@ -813,28 +1011,48 @@ export async function runCancelByText(svc: Svc, opts: {
     }
   }
 
+  /* Open cards of this booking that the new one replaces (a pilot card once
+     the job acts; the "artist only" card once it becomes a stop). */
+  async function retireCards(keys: string[], why: string) {
+    if (dryRun || !keys.length) return;
+    const { error } = await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${why})`, resolved_at: new Date().toISOString() })
+      .eq("type", "client_change").in("source_key", keys).eq("status", "open");
+    if (error) res.errors.push(`cards: ${error.message}`);
+  }
+
   async function card(o: {
-    st: Studio; contactId: string; first: string; v: Verdict; plan: Exclude<Plan, { kind: "none" }>; action: string; dnd: boolean; texts: string[];
-    leave: LeaveResult | null; tag: { ok: boolean; note: string } | null; owner: { ok: boolean; note: string } | null;
+    st: Studio; contactId: string; first: string; v: Verdict; plan: Exclude<Plan, { kind: "none" }>; action: "watch" | "alert" | "stopped"; dnd: boolean; texts: string[];
+    notify: boolean | null; leave?: LeaveResult | null; tag?: Note | null; owner?: Note | null; artistTold?: boolean; error?: string;
   }) {
-    const { st, contactId, first, v, plan, action, dnd, texts, leave, tag, owner } = o;
+    const { st, contactId, first, v, plan, action, dnd, texts, notify, leave = null, tag = null, owner = null, artistTold = false, error } = o;
     const when = wallTime(plan.booking.startMs, st.tz);
     const verb = v.answer === "cancel" ? "cancel" : v.answer === "calendar_wrong" ? "fix the time of" : "move";
     const stopOk = stoppedOk(leave);
+    const noNotify = `this studio has no published "${NOTIFY_NAME}" workflow`;
     let what: string;
+    let artist = "";
     if (action === "watch") {
+      const would = notify === false ? `the artist would NOT get a text (${noNotify} yet)` : "the artist would get a text";
       what = plan.kind === "stop"
-        ? "WATCH MODE — nothing was changed. With the switch on 'act', her reminders for this visit would stop and the artist would get a text."
-        : `WATCH MODE — nothing was changed. With the switch on 'act', only the artist would get a text (reminders stay: ${plan.why}).`;
-    } else if (plan.kind === "stop") {
-      what = stopOk
-        ? `Her reminders for this visit are stopped (taken out of ${leave!.removed.length} CC workflow${leave!.removed.length === 1 ? "" : "s"}${leave!.failed.length ? `; GHL refused ${leave!.failed.length} more (${leave!.failed.map((f) => f.status).join(", ")}) — she may not have been in it` : ""}). The appointment itself was not changed.`
-        : `Stopping her reminders did NOT work (${!leave?.listed ? "workflow list unreadable" : !leave.found.length ? "no CC workflow found" : `GHL refused ${leave.failed.map((f) => f.status).join(", ")}`}) — she may still get reminders for the old time.`;
+        ? `WATCH MODE — nothing was changed. With the switch on 'act', her reminders for this visit would stop and ${would}.`
+        : `WATCH MODE — nothing was changed. With the switch on 'act', ${would} (reminders stay: ${plan.why}).`;
     } else {
-      what = `Her reminders were NOT stopped (${plan.why}).`;
+      if (error) {
+        what = `Something went wrong while acting (${error.slice(0, 160)}). Please check her reminders and her booking by hand.`;
+      } else if (plan.kind === "stop") {
+        what = stopOk
+          ? `Her reminders for this visit are stopped (taken out of ${leave!.removed.length} CC workflow${leave!.removed.length === 1 ? "" : "s"}${leave!.failed.length ? `; GHL refused ${leave!.failed.length} more (${leave!.failed.map((f) => f.status).join(", ")}) — she may not have been in it` : ""}). The appointment itself was not changed.`
+          : `Stopping her reminders did NOT work (${!leave?.listed ? "workflow list unreadable" : !leave.found.length ? "no CC workflow found" : `GHL refused ${leave.failed.map((f) => f.status).join(", ")}`}) — she may still get reminders for the old time.`;
+      } else {
+        what = `Her reminders were NOT stopped (${plan.why}).`;
+      }
+      if (artistTold) artist = " The artist was already told about this visit (earlier card).";
+      else if (tag?.ok) artist = ` The artist gets a text from the studio's number (tag "${CHANGE_TAG}"${owner?.ok ? "" : `; contact owner: ${owner?.note ?? "?"}`}${notify === null ? "; the studio's workflow list could not be read to check the Notify Artist workflow" : ""}).`;
+      else if (notify === false) artist = ` The artist was NOT texted: ${noNotify}. Please tell the artist.`;
+      else artist = ` The artist text did NOT go (${tag?.note ?? "not tried"}). Please tell the artist.`;
     }
-    const artist = action === "watch" ? "" : tag?.ok ? ` The artist gets a text from the studio's number (tag "${CHANGE_TAG}"${owner?.ok ? "" : `; contact owner: ${owner?.note ?? "?"}`}).` : ` The artist text did NOT go (${tag?.note ?? "no tag"}).`;
-    await fileAlert(svc, {
+    const key = bookingKey(plan.booking);
+    const filed = await fileAlert(svc, {
       type: "client_change",
       severity: action === "watch" ? "medium" : "high",
       title: `${st.name}: ${first} wants to ${verb} her ${when} visit — please update her booking`,
@@ -846,12 +1064,57 @@ export async function runCancelByText(svc: Svc, opts: {
         `AI read: ${v.answer.replace("_", " ")}${v.why ? ` — ${v.why}` : ""}.`,
         "This card closes by itself when the booking is cancelled or moved, or when the start time passes.",
       ].filter(Boolean).join("\n"),
-      source_key: `client_change:${bookingKey(plan.booking)}`,
+      source_key: cardKey(action, key),
       meta: {
         link: ghlContactUrl(st.locationId, contactId), contact_name: first, location_id: st.locationId, contact_id: contactId,
         appointment_id: plan.booking.id, start_ms: plan.booking.startMs, tz: st.tz, answer: v.answer, action,
       },
-    }).catch((e) => { res.errors.push(`card: ${e instanceof Error ? e.message : String(e)}`); });
+    }).catch((e) => { res.errors.push(`card: ${e instanceof Error ? e.message : String(e)}`); return false; });
+    if (filed && action !== "watch") {
+      await retireCards(action === "stopped" ? [cardKey("watch", key), cardKey("alert", key)] : [cardKey("watch", key)], action === "stopped" ? "reminders stopped — see the newer card" : "the artist was told — see the newer card");
+    }
+  }
+
+  /* Claims left by a run that was cut off (Vercel's time limit) between the
+     claim and the end: GHL may or may not have changed. Never redone by
+     itself — a card tells the team to check by hand, and the row is marked
+     failed. Dry run: only counts. */
+  async function stuckClaims(names: Map<string, string>) {
+    const { data, error } = await svc.from(TABLE)
+      .select("id, location_id, contact_id, action, appointment_id, booking_start, booking_key, texts, answer, why")
+      .eq("status", "claimed").lt("created_at", new Date(now - STALE_CLAIM_MS).toISOString()).limit(50);
+    if (error) { res.errors.push(`stuck claims: ${error.message}`); return; }
+    type Row = { id: number; location_id: string; contact_id: string; action: string; appointment_id: string | null; booking_start: string | null; booking_key: string | null; texts: string[] | null; answer: string | null; why: string | null };
+    for (const r of (data ?? []) as Row[]) {
+      res.stuckClaims++;
+      if (dryRun) continue;
+      const startMs = Date.parse(String(r.booking_start ?? ""));
+      let tz: string | null = null;
+      const tok = (await getAppLocationToken(r.location_id).catch(() => ({ token: null }))).token;
+      if (tok) tz = await locationTimezone(r.location_id, tok).catch(() => null);
+      const when = Number.isFinite(startMs) ? (tz ? `${wallTime(startMs, tz)} (studio time)` : `${new Date(startMs).toISOString().slice(0, 16).replace("T", " ")} UTC`) : "unknown";
+      const action = r.action === "stopped" ? "stopped" : "alert";
+      await fileAlert(svc, {
+        type: "client_change",
+        severity: "high",
+        title: `${names.get(r.location_id) ?? r.location_id}: a client's cancel/move text was only partly handled — please check her booking`,
+        detail: [
+          `Her text: "${(r.texts ?? []).join(" / ").slice(0, 600)}"`,
+          `Booked: ${when}.`,
+          `The job stopped in the middle (time limit) while it was going to ${action === "stopped" ? "stop her reminders and text the artist" : "text the artist"}. It may or may not have done it. Please check her reminders and her booking by hand, and tell the artist.`,
+          r.answer ? `AI read: ${r.answer.replace("_", " ")}${r.why ? ` — ${r.why}` : ""}.` : "",
+          "This card closes by itself when the booking is cancelled or moved, or when the start time passes.",
+        ].filter(Boolean).join("\n"),
+        source_key: cardKey(action, String(r.booking_key ?? r.id)),
+        meta: {
+          link: ghlContactUrl(r.location_id, r.contact_id), location_id: r.location_id, contact_id: r.contact_id,
+          appointment_id: r.appointment_id, start_ms: Number.isFinite(startMs) ? startMs : null, tz: tz ?? undefined, answer: r.answer, action, stuck: true,
+        },
+      }).catch((e) => { res.errors.push(`card: ${e instanceof Error ? e.message : String(e)}`); });
+      const { error: upErr } = await svc.from(TABLE).update({ status: "failed", reason: "the run stopped while acting (found by a later run) — check by hand", updated_at: new Date().toISOString() })
+        .eq("id", r.id).eq("status", "claimed");
+      if (upErr) res.errors.push(`stuck claims: ${upErr.message}`);
+    }
   }
 
   /* Open client_change cards: closed when the booking is cancelled, deleted,
@@ -867,7 +1130,7 @@ export async function runCancelByText(svc: Svc, opts: {
       const startMs = Number(m.start_ms);
       const tz = String(m.tz ?? "") || "America/New_York";
       let why: string | null = null;
-      if (Number.isFinite(startMs) && Date.now() > startMs) why = "the start time passed";
+      if (Number.isFinite(startMs) && startMs > 0 && Date.now() > startMs) why = "the start time passed";
       else if (loc && m.appointment_id) {
         if (!toks.has(loc)) toks.set(loc, (await getAppLocationToken(loc)).token ?? null);
         const tok = toks.get(loc);
@@ -875,7 +1138,7 @@ export async function runCancelByText(svc: Svc, opts: {
         const b = await appointmentNow(tok, String(m.appointment_id), tz);
         if (b === "gone") why = "the booking was deleted";
         else if (b && b.status !== "confirmed") why = `the booking is now ${b.status || "changed"}`;
-        else if (b && Number.isFinite(startMs) && Math.abs(b.startMs - startMs) > 60_000) why = "the booking was moved";
+        else if (b && Number.isFinite(startMs) && startMs > 0 && Math.abs(b.startMs - startMs) > 60_000) why = "the booking was moved";
       }
       if (!why) continue;
       res.cardsClosed++;

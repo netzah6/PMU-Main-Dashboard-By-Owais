@@ -61,7 +61,8 @@ export async function leaveWorkflows(
   keep: (w: { id: string; name: string }) => boolean = () => true,
 ): Promise<LeaveResult> {
   const H = { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" };
-  const wr = await fetch(`${GHL}/workflows/?locationId=${encodeURIComponent(locationId)}`, { headers: { ...H, Version: "2021-07-28" } }).catch(() => null);
+  // Every call has a time limit: a hung GHL call fails (status 0) instead of holding the caller past its own deadline.
+  const wr = await fetch(`${GHL}/workflows/?locationId=${encodeURIComponent(locationId)}`, { headers: { ...H, Version: "2021-07-28" }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   const wfs = wr?.ok ? ((((await wr.json().catch(() => null)) as { workflows?: Array<{ id?: string; name?: string }> } | null)?.workflows) ?? []) : [];
   const found = wfs
     .filter((w) => w.id && names.some((re) => re.test(String(w.name ?? ""))))
@@ -70,7 +71,7 @@ export async function leaveWorkflows(
   const res: LeaveResult = { listed: !!wr?.ok, found, removed: [], failed: [] };
   for (const w of found) {
     const status = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(w.id)}`, {
-      method: "DELETE", headers: { ...H, Version: "2021-07-28" },
+      method: "DELETE", headers: { ...H, Version: "2021-07-28" }, signal: AbortSignal.timeout(20_000),
     }).then((r) => (r.ok ? 200 : r.status)).catch(() => 0);
     if (status === 200) res.removed.push(w.id);
     else res.failed.push({ id: w.id, status });

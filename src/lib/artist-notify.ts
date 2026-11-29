@@ -25,6 +25,7 @@ export async function findArtistUser(locationId: string): Promise<{ id: string; 
   if (!tok.token) return null;
   const r = await fetch(`https://services.leadconnectorhq.com/users/?locationId=${locationId}`, {
     headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", Accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
   }).catch(() => null);
   if (!r || !r.ok) return null;
   const users = (((await r.json()) as { users?: GhlUser[] }).users ?? [])
@@ -44,13 +45,14 @@ export async function ensureContactOwner(locationId: string, contactId: string):
     const tok = await getAppLocationToken(locationId);
     if (!tok.token) return { ok: false, note: tok.error ?? "no location token" };
     const H = { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" };
-    const cr = await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}`, { headers: H });
+    // Time limits: a hung GHL call fails (caught below) instead of holding the caller past its own deadline.
+    const cr = await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}`, { headers: H, signal: AbortSignal.timeout(20_000) });
     if (!cr.ok) return { ok: false, note: `contact ${cr.status}` };
     if (((await cr.json()) as { contact?: { assignedTo?: string } }).contact?.assignedTo) return { ok: true, note: "already owned" };
     const artist = await findArtistUser(locationId);
     if (!artist?.id) return { ok: false, note: "no account user with a phone to assign" };
     const pu = await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}`, {
-      method: "PUT", headers: H, body: JSON.stringify({ assignedTo: artist.id }),
+      method: "PUT", headers: H, body: JSON.stringify({ assignedTo: artist.id }), signal: AbortSignal.timeout(20_000),
     });
     return pu.ok ? { ok: true, note: `assigned ${artist.name}` } : { ok: false, note: `assign ${pu.status}` };
   } catch (e) {
