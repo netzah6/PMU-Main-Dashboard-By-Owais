@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkStudioNow } from "@/lib/address-check";
+import { checkStudioIfNew } from "@/lib/address-check";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { refreshOneboxConfig, harvestFirstPixel, ensureOneboxCustomValues, setOneboxCustomValues, healFunnelPhotos, getAreaFieldOptions, ONEBOX_EDITABLE_CVS } from "@/lib/onebox";
 
@@ -122,10 +122,10 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
     status: "paused",
     extras,
   });
-  /* A studio linked to a funnel = a new studio for us: check its address
-     now and put any suggested fix on the Alerts tab (owner 11/28/2026).
-     Never blocks adding the funnel. */
-  await checkStudioNow(svc, locationId, "studio linked").catch(() => null);
+  /* A studio linked to a funnel that the address check has never seen = a
+     new studio: check its address now (owner 11/28/2026: only new studios
+     or changed addresses). Never blocks adding the funnel. */
+  await checkStudioIfNew(svc, locationId).catch(() => null);
   // Older sub-accounts miss the one-box custom values — create the
   // absent ones (empty) so the team only has to fill values in GHL.
   const ensured = await ensureOneboxCustomValues(locationId);

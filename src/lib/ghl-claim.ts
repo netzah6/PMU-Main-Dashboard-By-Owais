@@ -1,6 +1,6 @@
 import { getAppLocationToken, getAppAgencyToken } from "@/lib/ghl-app";
 import { AREA_STATE, STATE_TZ } from "@/lib/onboarding-verify";
-import { splitTypedAddress } from "@/lib/address-format";
+import { splitTypedAddress, typedStreetFallback } from "@/lib/address-format";
 
 // Claim automation: turn a pre-provisioned "Clean New Account N" pool
 // sub-account into a new client's account — rename it and fill its custom
@@ -564,12 +564,13 @@ export async function profileFromAddress(address: string, phone = ""): Promise<{
         const typed = splitTypedAddress(raw, c.city ?? "");
         if (typed) Object.assign(fields, typed, { country: "US" });
         else {
-          // Map rebuild (as before), but keep the studio's suite and typed zip.
+          /* Not cleanly splittable: keep the studio's own street text (the
+             map rebuild only when nothing typed is left), the map's city and
+             state, and the typed zip only when it was typed last. */
+          const fb = typedStreetFallback(raw, c.city ?? "");
           const num = (raw.match(/^\s*(\d+[A-Za-z-]*)/) ?? [])[1] ?? "";
-          const street = [num, c.preDirection, c.preType && title(c.preType), title(c.streetName ?? ""), c.suffixType && title(c.suffixType), c.suffixDirection].filter(Boolean).join(" ");
-          const unit = (raw.match(/\b(?:ste|suite|unit|apt|bldg|building|room|rm)\.?\s*#?\s*[A-Za-z0-9-]+|#\s*[A-Za-z0-9-]+/i) ?? [])[0] ?? "";
-          const typedZip = [...raw.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)].pop()?.[1];
-          Object.assign(fields, { address: street ? [street, unit].filter(Boolean).join(" ") : raw, city: title(c.city ?? ""), state: c.state.toUpperCase(), postalCode: typedZip || c.zip, country: "US" });
+          const rebuilt = [num, c.preDirection, c.preType && title(c.preType), title(c.streetName ?? ""), c.suffixType && title(c.suffixType), c.suffixDirection].filter(Boolean).join(" ");
+          Object.assign(fields, { address: /\d/.test(fb.address) ? fb.address : rebuilt || raw, city: title(c.city ?? ""), state: c.state.toUpperCase(), postalCode: fb.postalCode || c.zip, country: "US" });
         }
       }
     } catch { /* fall back to parsing */ }
