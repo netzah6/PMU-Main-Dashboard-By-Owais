@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(_req: Request, { params }: { params: { token: string } }) {
   const t = readCalToken(params.token);
-  const e = t ? await loadCalendarEntryByAppointment(t.locationId, t.appointmentId).catch(() => null) : null;
+  const e = t ? await loadCalendarEntryByAppointment(t.locationId, t.appointmentId, t.slug).catch(() => null) : null;
   if (!e) return NextResponse.json({ error: "Appointment not found" }, { status: 404 });
   return new NextResponse(icsFor(e), {
     status: 200,

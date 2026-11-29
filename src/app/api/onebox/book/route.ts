@@ -459,7 +459,7 @@ export async function POST(req: NextRequest) {
 
   /* "Add to my calendar" on the thank-you page (owner, 11/29/2026): a signed
      link to THIS appointment (no contact id in the browser). */
-  const calToken = !isB2B && bookedId ? signCalToken(locationId, bookedId) : null;
+  const calToken = !isB2B && bookedId ? signCalToken(locationId, bookedId, slug) : null;
   /* One confirmation email to her (owner, 11/29/2026), after the response
      so it never slows the thank-you page. Only for a clean booking: when the
      team still has to fix the appointment, "confirmed" may not be true yet.

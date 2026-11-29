@@ -6,6 +6,7 @@ import { addOneboxBookedTag, ensureContactOwner } from "@/lib/artist-notify";
 import { filePaidNotBookedAlert, paidCardOnBoard, resolvePaidNotBookedAlert } from "@/lib/alerts";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { everBookedSincePick } from "@/lib/paid-booking";
+import { sendBookingConfirmEmail } from "@/lib/booking-confirm-email";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 300;
@@ -375,6 +376,14 @@ async function healPaidLeads(svc: ReturnType<typeof createServiceClient>) {
             .eq("id", lead.id);
         } else {
           errors.push(`${lead.full_name}: onebox-booked tag — ${tagged.note}`);
+        }
+        /* Her one confirmation email (owner, 11/29/2026): a booking this job
+           makes skips the booking page, which sends it for every other
+           booking. Same switch, rules and one-per-appointment claim. */
+        const ce = await sendBookingConfirmEmail(svc, { slug: lead.slug as string, locationId: client.location_id as string, appointmentId: booked.appointmentId })
+          .catch((e) => ({ sent: false as const, why: e instanceof Error ? e.message : String(e) }));
+        if (!ce.sent && !["switched_off", "already_claimed", "funnel_rule", "skip_list", "internal_funnel", "no_email", "email_dnd"].includes(ce.why)) {
+          errors.push(`${lead.full_name}: confirmation email — ${ce.why}`);
         }
       } else if (booked.alreadyBooked) {
         alreadyBooked++;

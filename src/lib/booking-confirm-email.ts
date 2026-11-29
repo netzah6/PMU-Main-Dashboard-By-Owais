@@ -5,6 +5,7 @@ import { googleUrlFor, loadCalendarEntryByAppointment, type CalEntry } from "@/l
 import { signCalToken } from "@/lib/cal-token";
 import { loadStudioLogo } from "@/lib/cal-page-extras";
 import { firstName, readContact } from "@/lib/pick-email";
+import { fitInside, imageSize } from "@/lib/image-size";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -22,9 +23,15 @@ type Svc = ReturnType<typeof createServiceClient>;
      before the send. A failed send is never retried after a 5xx (it may
      have gone out anyway).
    - Off until the owner approves (app_settings booking_confirm_email);
-     never for B2B pages, free-booking funnels, the agency's own funnels,
-     a funnel with extras.noConfirmEmail, or a studio on the do-not-change
-     list (address_check_skip) or the no-email list (confirm_email_skip). */
+     never for B2B pages, free-booking funnels, video consultations, the
+     agency's own funnels, a funnel with extras.noConfirmEmail, or a studio
+     on the do-not-change list (address_check_skip) or the no-email list
+     (confirm_email_skip).
+   - Called by the booking page's route and by the 30-minute retry job (a
+     paid client it books later gets the same one email).
+   - The calendar and directions links are signed (src/lib/cal-token.ts) and
+     carry the funnel she booked on, never her contact id; on an account with
+     two studios the funnel decides which address she sees. */
 
 const GHL = "https://services.leadconnectorhq.com";
 const SITE = "https://book.pmu-care.com";
@@ -37,6 +44,7 @@ export type ConfirmVars = {
   first: string;      // "Ana" or "there"
   entry: CalEntry;
   logo: string | null; // absolute https URL or null
+  logoSize?: { w: number; h: number } | null; // drawn size (fits 200 × 56); null = unknown
   icsUrl: string;     // Apple Calendar file
   googleUrl: string;  // Google Calendar "add event"
   mapUrl: string | null;
@@ -53,11 +61,16 @@ export function dayAndTime(e: CalEntry): { day: string; time: string } {
   };
 }
 
-const button = (href: string, label: string, dark: boolean) =>
+/* The Apple / Google marks on the two buttons, like the calendar page (owner,
+   11/29/2026). Pictures, not drawings: most email apps don't show drawings.
+   Served from the site's own public folder; an app that blocks pictures just
+   shows the words (empty alt). */
+const ICON = { apple: `${SITE}/email/apple-white.png`, google: `${SITE}/email/google-g.png` };
+const button = (href: string, label: string, dark: boolean, icon: string) =>
   `<tr><td style="padding:0 0 10px 0">` +
   `<a href="${esc(href)}" style="display:block;text-align:center;text-decoration:none;font-weight:bold;font-size:16px;line-height:20px;padding:14px 16px;border-radius:12px;` +
   (dark ? "background:#1d1b24;color:#ffffff;border:2px solid #1d1b24" : "background:#ffffff;color:#0d2b33;border:2px solid #0e9c9c") +
-  `">${esc(label)}</a></td></tr>`;
+  `"><img src="${esc(icon)}" width="20" height="20" alt="" style="width:20px;height:20px;border:0;display:inline-block;vertical-align:-4px;margin-right:8px">${esc(label)}</a></td></tr>`;
 
 /** Subject + HTML, same look as the calendar page (white, teal card, black Apple button). */
 export function confirmEmail(v: ConfirmVars): { subject: string; html: string } {
@@ -73,7 +86,7 @@ export function confirmEmail(v: ConfirmVars): { subject: string; html: string } 
     `<div style="background:#ffffff;margin:0;padding:0">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;color:#111315">` +
     (v.logo
-      ? `<tr><td align="center" style="padding:8px 0 16px 0"><img src="${esc(v.logo)}" alt="${esc(studio)}" height="56" style="height:56px;max-width:200px;width:auto;border:0;display:block"></td></tr>`
+      ? `<tr><td align="center" style="padding:8px 0 16px 0"><img src="${esc(v.logo)}" alt="${esc(studio)}"${v.logoSize ? ` width="${v.logoSize.w}" height="${v.logoSize.h}"` : ""} style="max-height:56px;max-width:200px;height:auto;width:auto;border:0;display:block"></td></tr>`
       : "") +
     `<tr><td style="padding:0 0 6px 0;font-size:16px;line-height:24px">Hi ${esc(v.first)},</td></tr>` +
     `<tr><td style="padding:0 0 16px 0;font-size:16px;line-height:24px">Your appointment is confirmed. We can't wait to see you!</td></tr>` +
@@ -85,8 +98,8 @@ export function confirmEmail(v: ConfirmVars): { subject: string; html: string } 
     addr +
     `</td></tr></table></td></tr>` +
     `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
-    button(v.icsUrl, "Add to Apple Calendar", true) +
-    button(v.googleUrl, "Add to Google Calendar", false) +
+    button(v.icsUrl, "Add to Apple Calendar", true, ICON.apple) +
+    button(v.googleUrl, "Add to Google Calendar", false, ICON.google) +
     `</table></td></tr>` +
     `<tr><td style="padding:10px 0 0 0;font-size:15px;line-height:22px;color:#3d4348">We'll text you a reminder before your visit. Need to change the time? Just reply to this email or to our text, and we'll help.</td></tr>` +
     `<tr><td style="padding:18px 0 0 0;font-size:15px;line-height:22px;color:#3d4348">See you soon,<br>${esc(studio)}</td></tr>` +
@@ -126,9 +139,13 @@ export async function sendBookingConfirmEmail(
   if (!o.test) {
     if (!(await enabled(svc))) return { sent: false, why: "switched_off" };
     if (INTERNAL_FUNNELS.has(slug)) return { sent: false, why: "internal_funnel" };
-    const { data: f } = await svc.from("onebox_clients").select("status, extras").eq("slug", slug).maybeSingle();
+    const { data: f, error: fe } = await svc.from("onebox_clients").select("status, location_id, extras").eq("slug", slug).maybeSingle();
+    if (fe) return { sent: false, why: `funnel read: ${fe.message}` };
     const x = (f?.extras ?? {}) as Record<string, unknown>;
-    if (!f || f.status !== "live" || x.template === "b2b" || x.freeBooking || x.noConfirmEmail) return { sent: false, why: "funnel_rule" };
+    /* A video consultation is not a studio visit: no address, no directions
+       (extras.consultMode "video"; the video auto-booker books unpaid leads). */
+    if (!f || f.status !== "live" || String(f.location_id) !== locationId || x.template === "b2b" || x.freeBooking || x.noConfirmEmail
+      || x.consultMode === "video" || x.videoAutoBook) return { sent: false, why: "funnel_rule" };
     if (await skipped(svc, locationId)) return { sent: false, why: "skip_list" };
   }
 
@@ -139,16 +156,24 @@ export async function sendBookingConfirmEmail(
     await svc.from("booking_confirm_emails").update({ status, reason: reason?.slice(0, 300) ?? null, ...extra }).eq("appointment_id", appointmentId);
   };
 
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
-    const entry = await loadCalendarEntryByAppointment(locationId, appointmentId);
-    if (!entry) { await finish("skipped", "appointment_not_found"); return { sent: false, why: "appointment_not_found" }; }
+    /* A short GHL hiccup reads as "not found" too, and nothing has gone out
+       yet, so look once more before giving up. Still nothing = cancelled,
+       or GHL kept failing ("not_found_or_unreadable"). */
+    let entry = await loadCalendarEntryByAppointment(locationId, appointmentId, slug);
+    if (!entry) { await pause(3000); entry = await loadCalendarEntryByAppointment(locationId, appointmentId, slug); }
+    if (!entry) { await finish("skipped", "not_found_or_unreadable"); return { sent: false, why: "not_found_or_unreadable" }; }
     const { token } = await getAppLocationToken(locationId);
     if (!token) { await finish("failed", "no_token"); return { sent: false, why: "no_token" }; }
 
     // The appointment names the contact; read her live (email + DND).
     const contactId = entry.contactId;
     await svc.from("booking_confirm_emails").update({ contact_id: contactId }).eq("appointment_id", appointmentId);
-    const cr = await readContact(token, contactId);
+    // A network blip throws instead of answering; treat it like a GHL error (nothing sent yet).
+    const read = () => readContact(token, contactId).catch((e) => ({ kind: "error" as const, why: e instanceof Error ? e.message : String(e) }));
+    let cr = await read();
+    if (cr.kind === "error") { await pause(3000); cr = await read(); }
     if (cr.kind !== "ok") { await finish("skipped", cr.kind === "gone" ? "contact_gone" : cr.why); return { sent: false, why: "contact" }; }
     const c = cr.c;
     const email = String(c.email ?? "").trim();
@@ -157,24 +182,34 @@ export async function sendBookingConfirmEmail(
     const emailDnd = String(dnd.Email?.status ?? "").toLowerCase();
     if (c.dnd === true || (emailDnd && emailDnd !== "inactive")) { await finish("skipped", "email_dnd"); return { sent: false, why: "email_dnd" }; }
 
-    const tokenForCal = signCalToken(locationId, appointmentId);
+    const tokenForCal = signCalToken(locationId, appointmentId, slug);
     if (!tokenForCal) { await finish("failed", "no_cal_token"); return { sent: false, why: "no_cal_token" }; }
     const logoRaw = await loadStudioLogo(locationId);
     const logo = logoRaw ? (logoRaw.startsWith("/") ? `${SITE}${logoRaw}` : logoRaw) : null;
+    // Real size for the email (Outlook ignores CSS max sizes). Unknown → CSS only.
+    const logoSize = logo ? await fetch(logo, { signal: AbortSignal.timeout(5000) })
+      .then(async (r) => (r.ok ? imageSize(new Uint8Array(await r.arrayBuffer())) : null))
+      .then((s) => (s ? fitInside(s, 200, 56) : null))
+      .catch(() => null) : null;
     const msg = confirmEmail({
       first: firstName(String(c.firstName ?? ""), String(c.name ?? c.contactName ?? "")),
       entry,
       logo,
+      logoSize,
       icsUrl: `${SITE}/api/cal/a/${tokenForCal}`,
       googleUrl: googleUrlFor(entry),
-      mapUrl: entry.address ? `${SITE}/go/${locationId}/${contactId}` : null,
+      mapUrl: entry.address ? `${SITE}/go/a/${tokenForCal}` : null,
     });
 
-    const sr = await fetch(`${GHL}/conversations/messages`, {
+    const send = () => fetch(`${GHL}/conversations/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, Version: "2021-04-15", "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ type: "Email", contactId, subject: msg.subject, html: msg.html }),
+      signal: AbortSignal.timeout(20_000),
     });
+    let sr = await send();
+    // 429 = refused for too many calls, so nothing went out: one more try.
+    if (sr.status === 429) { await pause(3000); sr = await send(); }
     if (sr.ok) {
       await finish("sent", null, { subject: msg.subject, sent_at: new Date().toISOString() });
       return { sent: true, subject: msg.subject };

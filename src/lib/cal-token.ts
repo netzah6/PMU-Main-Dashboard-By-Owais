@@ -10,20 +10,27 @@ import { createHmac, timingSafeEqual } from "crypto";
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 const sig = (payload: string, key: string) => createHmac("sha256", key).update(`cal:${payload}`).digest("base64url").slice(0, 22);
 
-export function signCalToken(locationId: string, appointmentId: string): string | null {
+/* The funnel's slug may ride along (11/29/2026): on an account with two
+   studios (a twin funnel), the slug she booked on — not her contact's tags —
+   says which studio's address the calendar entry and directions show. */
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+export function signCalToken(locationId: string, appointmentId: string, slug?: string | null): string | null {
   const key = process.env.CRON_SECRET ?? "";
   if (!key || !locationId || !appointmentId) return null;
-  const payload = b64(`${locationId}.${appointmentId}`);
+  const withSlug = slug && SLUG_RE.test(slug) ? `.${slug}` : "";
+  const payload = b64(`${locationId}.${appointmentId}${withSlug}`);
   return `${payload}.${sig(payload, key)}`;
 }
 
-export function readCalToken(token: string): { locationId: string; appointmentId: string } | null {
+export function readCalToken(token: string): { locationId: string; appointmentId: string; slug: string | null } | null {
   const key = process.env.CRON_SECRET ?? "";
   const [payload, mac] = String(token ?? "").split(".");
-  if (!key || !payload || !mac || payload.length > 120) return null;
+  if (!key || !payload || !mac || payload.length > 240) return null;
   const want = Buffer.from(sig(payload, key));
   const got = Buffer.from(mac);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
-  const [locationId, appointmentId] = Buffer.from(payload, "base64url").toString().split(".");
-  return /^[A-Za-z0-9]{8,40}$/.test(locationId ?? "") && /^[A-Za-z0-9]{8,40}$/.test(appointmentId ?? "") ? { locationId, appointmentId } : null;
+  const [locationId, appointmentId, slug] = Buffer.from(payload, "base64url").toString().split(".");
+  if (!/^[A-Za-z0-9]{8,40}$/.test(locationId ?? "") || !/^[A-Za-z0-9]{8,40}$/.test(appointmentId ?? "")) return null;
+  return { locationId, appointmentId, slug: slug && SLUG_RE.test(slug) ? slug : null };
 }

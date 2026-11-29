@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 
 export default async function AddPaidBookingToCalendar({ params }: { params: { token: string } }) {
   const t = readCalToken(params.token);
-  const e = t ? await loadCalendarEntryByAppointment(t.locationId, t.appointmentId).catch(() => null) : null;
+  const e = t ? await loadCalendarEntryByAppointment(t.locationId, t.appointmentId, t.slug).catch(() => null) : null;
   const [logo, pin] = e && t
     ? await Promise.all([loadStudioLogo(t.locationId), e.address ? loadStudioPin(e.address) : Promise.resolve(null)])
     : [null, null];
