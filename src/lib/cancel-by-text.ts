@@ -101,6 +101,12 @@ const GHL = "https://services.leadconnectorhq.com";
 const AGENCY_LOCATION_ID = process.env.GHL_LOCATION_ID || "SfpNMJ5YU9lBkxss47lK";
 const DEMO_LOCATION = "asaIf2fxizaCNJ71iywk";
 const MODEL = process.env.CANCEL_BY_TEXT_MODEL || "claude-opus-5-5";
+/* Owner 11/29/2026: "When a client texts to cancel or move, that's the
+   permanent makeup artist's responsibility, not mine as the agency owner" →
+   no cards on the dashboard Alerts tab, in watch or act mode. Every decision
+   is kept in cancel_by_text_events (Claude reviews it); the artist gets the
+   GHL text when the job acts. */
+const ALERTS_TAB_CARDS = false;
 const EFFORT = process.env.CANCEL_BY_TEXT_EFFORT || "medium";
 
 const H = 3600_000;
@@ -1024,6 +1030,8 @@ export async function runCancelByText(svc: Svc, opts: {
     st: Studio; contactId: string; first: string; v: Verdict; plan: Exclude<Plan, { kind: "none" }>; action: "watch" | "alert" | "stopped"; dnd: boolean; texts: string[];
     notify: boolean | null; leave?: LeaveResult | null; tag?: Note | null; owner?: Note | null; artistTold?: boolean; error?: string;
   }) {
+    // Owner 11/29/2026: a client's cancel/move is the artist's job → no Alerts-tab card (the row in TABLE is the record).
+    if (!ALERTS_TAB_CARDS) return;
     const { st, contactId, first, v, plan, action, dnd, texts, notify, leave = null, tag = null, owner = null, artistTold = false, error } = o;
     const when = wallTime(plan.booking.startMs, st.tz);
     const verb = v.answer === "cancel" ? "cancel" : v.answer === "calendar_wrong" ? "fix the time of" : "move";
@@ -1094,7 +1102,7 @@ export async function runCancelByText(svc: Svc, opts: {
       if (tok) tz = await locationTimezone(r.location_id, tok).catch(() => null);
       const when = Number.isFinite(startMs) ? (tz ? `${wallTime(startMs, tz)} (studio time)` : `${new Date(startMs).toISOString().slice(0, 16).replace("T", " ")} UTC`) : "unknown";
       const action = r.action === "stopped" ? "stopped" : "alert";
-      await fileAlert(svc, {
+      if (ALERTS_TAB_CARDS) await fileAlert(svc, {
         type: "client_change",
         severity: "high",
         title: `${names.get(r.location_id) ?? r.location_id}: a client's cancel/move text was only partly handled — please check her booking`,
