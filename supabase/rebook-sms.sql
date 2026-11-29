@@ -53,5 +53,6 @@ on conflict (key) do nothing;
 -- reminders, and the one whose real calendar lives outside GHL (so a booking
 -- there is invisible to us). The cron refuses to send while this row is missing.
 insert into public.app_settings (key, value, updated_at)
-values ('rebook_sms_skip', '["2yjo9pYT9Fsaz3CQvk8J", "ckGCT7olSu7fMmrGVNMj", "M7lyCUCYrqaxGlMU7Kvd"]'::jsonb, now())
+-- Owner 11/29/2026: Tonni Petty is included in everything → removed from this list.
+values ('rebook_sms_skip', '["ckGCT7olSu7fMmrGVNMj", "M7lyCUCYrqaxGlMU7Kvd"]'::jsonb, now())
 on conflict (key) do nothing;
