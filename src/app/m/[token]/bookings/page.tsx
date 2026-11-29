@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { loadApp, loadBookings, niceName, type AppBooking } from "@/lib/client-app";
@@ -6,6 +7,7 @@ import { FilterBox } from "@/components/client-app/FilterBox";
 import { BookingActions } from "@/components/client-app/BookingActions";
 import { WeekCalendar } from "@/components/client-app/WeekCalendar";
 import { loadWeek } from "@/lib/client-app-bookings";
+import { FeedbackNudge } from "@/components/client-app/FeedbackNudge";
 
 /* Bookings: what is coming up, then the sessions that already happened and
    are waiting to be charged (the detail lives on the Billing tab). Tapping a
@@ -56,6 +58,7 @@ export default async function ClientAppBookings({ params, searchParams }: { para
   const done = b?.done ?? [];
   return (
     <div id="bookings-list" className="space-y-3">
+      <Suspense fallback={null}><FeedbackNudge token={params.token} /></Suspense>
       {week && <WeekCalendar key={week.title} token={params.token} week={week} />}
       <FilterBox target="bookings-list" placeholder="Search an appointment…" />
       <section data-qgroup className="rounded-2xl border border-[#bfe9e5] bg-white px-4 py-3">

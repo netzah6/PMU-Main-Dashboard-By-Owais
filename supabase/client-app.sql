@@ -118,3 +118,26 @@ CREATE TABLE IF NOT EXISTS public.client_app_login_codes (
 );
 CREATE INDEX IF NOT EXISTS client_app_login_codes_owner ON public.client_app_login_codes (owner_key, created_at);
 ALTER TABLE public.client_app_login_codes ENABLE ROW LEVEL SECURITY; -- service role only
+
+-- Client app · after-appointment feedback (owner, 11/29/2026): after each
+-- appointment the artist tells the team how it went — status, lead quality
+-- 1–10, outcome, what the client spent, notes. Information for the team only:
+-- nothing here changes billing, credits, or the appointment in GoHighLevel.
+CREATE TABLE IF NOT EXISTS public.client_app_appt_feedback (
+  owner_key    text NOT NULL,
+  appt_id      text NOT NULL,          -- the appointment's id on her GoHighLevel calendar
+  contact_id   text,
+  contact_name text,
+  appt_start   timestamptz,
+  status       text NOT NULL CHECK (status IN ('showed', 'rescheduled', 'no_show', 'cancelled')),
+  lead_quality smallint NOT NULL CHECK (lead_quality BETWEEN 1 AND 10),
+  outcome      text CHECK (outcome IN ('closed', 'consultation', 'disqualified', 'other')), -- only when she showed
+  amount       numeric(10,2),          -- what the client spent, only when closed
+  notes        text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_key, appt_id)
+);
+CREATE INDEX IF NOT EXISTS client_app_appt_feedback_owner ON public.client_app_appt_feedback (owner_key, appt_start DESC);
+ALTER TABLE public.client_app_appt_feedback ENABLE ROW LEVEL SECURITY; -- service role only
+REVOKE ALL ON public.client_app_appt_feedback FROM anon, authenticated;

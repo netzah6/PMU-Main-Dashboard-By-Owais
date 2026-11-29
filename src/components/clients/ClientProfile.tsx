@@ -5,6 +5,7 @@ import { Edit2, Save, X, MessageSquare, TrendingUp, ChevronDown, Clock, Copy, Ch
 import { toast } from "sonner";
 import { Badge, statusVariant } from "@/components/ui/Badge";
 import { StepTracker } from "./StepTracker";
+import { AppointmentFeedback } from "./AppointmentFeedback";
 import { CloseBotBadge } from "./CloseBotBadge";
 import { ActivityTabs, RangePicker, type Range } from "./ActivityTabs";
 import { formatCurrency, formatPercent, userColor, cn } from "@/lib/utils";
@@ -780,6 +781,9 @@ export function ClientProfile({
             </div>
           </Section>
         )}
+
+        {/* What the artist told us in her app after her appointments (hidden until she filled one in) */}
+        <AppointmentFeedback owner={setupOwner} />
 
         {/* 7-Step tracker */}
         <Section icon={null} title="">
