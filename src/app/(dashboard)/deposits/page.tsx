@@ -3,7 +3,8 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { useUser } from "@/lib/hooks/useUser";
 import { sortNewestFirst, cn } from "@/lib/utils";
-import { Search, Copy, X, Loader2, Check, Ban, RefreshCw, RotateCcw } from "lucide-react";
+import { Search, Copy, X, Loader2, Check, Ban, RefreshCw, RotateCcw, ShieldAlert } from "lucide-react";
+import { disputeMatchesDeposit, type DepositDispute } from "@/lib/disputes";
 
 type Row = Record<string, unknown>;
 interface Refund {
@@ -97,6 +98,14 @@ export default function DepositsPage() {
   }, []);
   useEffect(() => { loadRefunds(); }, [loadRefunds]);
 
+  // Open bank disputes (owner, 11/29/2026): not refunded, and can't be — the bank decides.
+  const [disputes, setDisputes] = useState<DepositDispute[]>([]);
+  const [disputeOnly, setDisputeOnly] = useState(false);
+  useEffect(() => {
+    fetch("/api/disputes").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setDisputes((j.disputes ?? []) as DepositDispute[]); }).catch(() => {});
+  }, []);
+  const disputeFor = useCallback((email: unknown, business: unknown) => disputes.find((d) => disputeMatchesDeposit(d, email, business)), [disputes]);
+
   const refundByKey = useMemo(() => {
     const m = new Map<string, Refund>();
     for (const rf of refunds) m.set(rkey(rf.product_id, rf.email, rf.amount, rf.deposit_date), rf);
@@ -114,8 +123,9 @@ export default function DepositsPage() {
     const hay = `${r["Business Name"] ?? r.client_name ?? ""} ${r["Full Name"] ?? ""} ${r["Email"] ?? ""}`.toLowerCase();
     if (search && !hay.includes(search.toLowerCase())) return false;
     if (month !== "All") { const d = depDate(r); if (!d || monthKey(d) !== month) return false; }
+    if (disputeOnly && !disputeFor(r["Email"], r["Business Name"] ?? r.client_name)) return false;
     return true;
-  })), [data, search, month]);
+  })), [data, search, month, disputeOnly, disputeFor]);
 
   // A duplicate is the SAME payment written more than once — same client,
   // same contact, same amount, within 3 days (Make re-fires, fund-release
@@ -235,6 +245,15 @@ export default function DepositsPage() {
             {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
   
+          {disputes.length > 0 && (
+            <button onClick={() => setDisputeOnly((o) => !o)}
+              title="Show only deposits with an open bank dispute (not refunded — can't be while the dispute is open)"
+              className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border transition-colors",
+                disputeOnly ? "bg-[#fef3c7] border-[#f59e0b] text-[#92400e]" : "bg-[#fffbeb] border-[#fde68a] text-[#b45309] hover:bg-[#fef3c7]")}>
+              <ShieldAlert size={14} /> Open disputes
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#d97706] text-white">{disputes.length}</span>
+            </button>
+          )}
           <div className="relative">
             <button onClick={() => setDupOpen((o) => !o)}
               className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border transition-colors",
@@ -281,6 +300,16 @@ export default function DepositsPage() {
         <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#fde8ee] border border-[#f5c2cf] text-[#e11d48] text-sm">
           <span>{banner}</span>
           <button onClick={() => setBanner(null)}><X size={14} /></button>
+        </div>
+      )}
+
+      {/* "Open disputes" filter on: say why these aren't refunded (owner, 11/29/2026). */}
+      {disputeOnly && (
+        <div className="flex items-start gap-2 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">
+          <ShieldAlert size={14} className="mt-0.5 shrink-0" />
+          <span>These clients opened a bank dispute. They are not refunded, and we can&apos;t refund them while the dispute is open — the bank decides and gives the money back itself.{" "}
+            <a href="https://commas.com/dashboard/org_wJZhk7TsGgWU/resolution-center" target="_blank" rel="noopener noreferrer" className="font-semibold underline">See them on Commas ↗</a>
+          </span>
         </div>
       )}
 
@@ -383,7 +412,9 @@ export default function DepositsPage() {
                     <td className="hidden sm:table-cell px-3 py-0.5 text-[#697a91] whitespace-nowrap">{fmtDate(dateStr(r))}</td>
                     <td className="hidden sm:table-cell px-3 py-0.5 text-[#697a91]">{String(r["Source"] ?? "—").replace(/fanbasis/i, "Commas")}</td>
                     <td className="px-2 sm:px-3 py-0.5 whitespace-nowrap">
-                      {rf ? (
+                      {disputeFor(r["Email"], r["Business Name"] ?? r.client_name) && rf?.status !== "refunded" ? (
+                        <span title="Open bank dispute — can't be refunded; the bank returns the money" className="px-2 py-0.5 rounded text-[10px] font-bold border bg-[#fffbeb] text-[#b45309] border-[#fde68a]">Dispute open</span>
+                      ) : rf ? (
                         <div className="flex items-center gap-1.5">
                           <span className={cn("px-2 py-0.5 rounded text-[10px] font-bold border", (STATUS[rf.status] ?? STATUS.denied).cls)}>{(STATUS[rf.status] ?? STATUS.denied).label}{rf.status === "refunded" && rf.keep_ppa_fee ? " · fee kept" : ""}</span>
                           {(rf.status === "denied") && canRequest && (
