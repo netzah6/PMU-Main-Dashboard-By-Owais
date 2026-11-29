@@ -174,6 +174,45 @@ async function calendarsOf(acct: AppChatAccount): Promise<Cal[] | null> {
   });
 }
 
+// ── Appointments that already happened (for "How did it go?") ───────────────
+/* Read live from her calendars, so an appointment shows up right after its
+   time — our own copy of her calendar is refreshed only twice a day. */
+export type PastAppointment = { id: string; contactId: string; startMs: number; status: string; title: string };
+const pastOf = (e: Record<string, unknown>, tz: string): PastAppointment => ({
+  id: String(e.id ?? ""), contactId: String(e.contactId ?? ""), startMs: toMs(e.startTime, tz),
+  status: String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase(), title: String(e.title ?? "").trim(),
+});
+export async function pastAppointments(acct: AppChatAccount, fromMs: number): Promise<{ ok: boolean; list: PastAppointment[] }> {
+  const cals = await calendarsOf(acct);
+  if (!cals) return { ok: false, list: [] };
+  const now = Date.now();
+  const lists = await Promise.all(cals.map(async (c) => {
+    const r = await fetch(`${GHL}/calendars/events?locationId=${encodeURIComponent(acct.locationId)}&calendarId=${encodeURIComponent(c.id)}&startTime=${fromMs}&endTime=${now}`, { headers: H(acct.token) }).catch(() => null);
+    if (!r?.ok) return null;
+    return (((await r.json().catch(() => null)) as { events?: Array<Record<string, unknown>> } | null)?.events ?? []);
+  }));
+  const seen = new Set<string>();
+  const list: PastAppointment[] = [];
+  for (const e of lists.flatMap((l) => l ?? [])) {
+    const a = pastOf(e, acct.tz);
+    // No contact = a blocked time, not an appointment.
+    if (!a.id || !a.contactId || e.deleted === true || seen.has(a.id) || !Number.isFinite(a.startMs) || a.startMs > now || a.startMs < fromMs) continue;
+    seen.add(a.id); list.push(a);
+  }
+  return { ok: lists.every((l) => l !== null), list: list.sort((x, y) => y.startMs - x.startMs) };
+}
+/** One appointment of HER account, as her calendar has it now (any status, past or ahead). */
+export async function ownAppointment(acct: AppChatAccount, id: string): Promise<PastAppointment | null> {
+  if (!ID_RE.test(id)) return null;
+  const r = await fetch(`${GHL}/calendars/events/appointments/${encodeURIComponent(id)}`, { headers: H(acct.token) }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = (await r.json().catch(() => null)) as Record<string, unknown> | null;
+  const e = ((j?.appointment ?? j?.event ?? j) ?? {}) as Record<string, unknown>;
+  if (String(e.locationId ?? "") !== acct.locationId || e.deleted === true) return null;
+  const a = pastOf(e, acct.tz);
+  return a.id === id && a.contactId && Number.isFinite(a.startMs) ? a : null;
+}
+
 // ── Bookings tab: the week, as a calendar ───────────────────────────────────
 export type WeekEvent = {
   id: string; name: string; day: number; startMin: number; endMin: number;

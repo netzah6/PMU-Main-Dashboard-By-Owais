@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Lock } from "lucide-react";
 import { loadApp, type CampaignState } from "@/lib/client-app";
 import { loadProfit } from "@/lib/client-app-profit";
 import { monthName, profitFor } from "@/lib/client-app-profit-math";
 import { day } from "@/components/client-app/BillingView";
+import { FeedbackNudge } from "@/components/client-app/FeedbackNudge";
 
 /* Home: the three numbers a client opens the app for, each a tap away from
    its detail. Few words, big numbers (owner's screen rule). Good news only —
@@ -82,6 +84,8 @@ export default async function ClientAppHome({ params, searchParams }: { params: 
           {camp.text && <p className="mt-0.5 text-xs text-[#7b8a9c]">{camp.text}</p>}
         </div>
       ))}
+      {/* After each appointment: how did it go? (owner, 11/29/2026) — only when one is waiting. */}
+      <Suspense fallback={null}><FeedbackNudge token={params.token} /></Suspense>
       <Card href={`${base}/bookings`} tone="teal" label="Upcoming appointments" value={String(v.upcoming.length)}
         sub={next ? `Next: ${next.name} · ${day(next.date)}` : "Nothing booked ahead yet"} />
       <Card href={`${base}/leads`} tone="blue" label="New leads · last 30 days" value={String(leads30)}
