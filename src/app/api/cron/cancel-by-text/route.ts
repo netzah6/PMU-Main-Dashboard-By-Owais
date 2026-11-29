@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { runCancelByText } from "@/lib/cancel-by-text";
+import Anthropic from "@anthropic-ai/sdk";
+import { modelVerdict, runCancelByText } from "@/lib/cancel-by-text";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 300;
@@ -34,4 +35,20 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
+}
+
+/* Accuracy test only (cron secret): POST {input} → the model's verdict for one
+   prepared chat, exactly as the hourly run would judge it. Reads nothing, writes
+   nothing. Used by scripts/cancel-by-text-eval.mts (JUDGE_URL) because the model
+   key lives only on the server. */
+export async function POST(req: NextRequest) {
+  const cronOk = !!process.env.CRON_SECRET && req.headers.get("authorization") === `Bearer ${process.env.CRON_SECRET}`;
+  if (!cronOk) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "no model key" }, { status: 503 });
+  const body = (await req.json().catch(() => null)) as { input?: unknown } | null;
+  const input = typeof body?.input === "string" ? body.input : "";
+  if (!input || input.length > 60_000) return NextResponse.json({ error: "input missing or too long" }, { status: 400 });
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 120_000 });
+  const verdict = await modelVerdict(client, input);
+  return NextResponse.json({ verdict }, { headers: { "Cache-Control": "no-store" } });
 }

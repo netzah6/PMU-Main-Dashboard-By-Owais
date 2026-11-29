@@ -38,7 +38,14 @@ const cache: Record<string, Cached> = existsSync(outPath) ? (JSON.parse(readFile
 
 const KEYWORDS = /\b(cancel|reschedul|re-schedul|move (my|the|it)|push (my|it|the)|change (my|the) (appointment|appt|date|time|day)|can'?t make it|cannot make it|won'?t be able|not going to make it|another (day|date|time)|different (day|date|time)|postpone|need to move|have to move|rain check)/i;
 const client = !baseline && process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 3, timeout: 120_000 }) : null;
-if (!baseline && !client) { console.error("No ANTHROPIC_API_KEY — the model can't be called. Use --baseline to check the harness."); process.exit(3); }
+/* No model key on this machine: JUDGE_URL=https://<site>/api/cron/cancel-by-text runs the same model read on the server (cron secret). */
+const JUDGE_URL = process.env.JUDGE_URL ?? "";
+async function remoteVerdict(input: string): Promise<Verdict | null> {
+  const r = await fetch(JUDGE_URL, { method: "POST", headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ input }), signal: AbortSignal.timeout(180_000) });
+  if (!r.ok) throw new Error(`judge HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return ((await r.json()) as { verdict: Verdict | null }).verdict;
+}
+if (!baseline && !client && !JUDGE_URL) { console.error("No ANTHROPIC_API_KEY — the model can't be called. Use --baseline to check the harness."); process.exit(3); }
 
 async function judge(step: Step, tz: string): Promise<Verdict | null> {
   const input = classifierInput({ msgs: step.msgs, bookings: step.bookings, now: step.now, tz });
@@ -49,8 +56,8 @@ async function judge(step: Step, tz: string): Promise<Verdict | null> {
     const newText = step.msgs.filter((m) => m.isNew).map((m) => m.body).join(" ");
     v = { answer: KEYWORDS.test(newText) ? "cancel" : "still_coming", same_day: false, quote: "", why: "keyword rule" };
   } else {
-    v = await modelVerdict(client!, input);
-    if (!v) v = await modelVerdict(client!, input); // one more try
+    v = JUDGE_URL ? await remoteVerdict(input) : await modelVerdict(client!, input);
+    if (!v) v = JUDGE_URL ? await remoteVerdict(input) : await modelVerdict(client!, input); // one more try
   }
   cache[key] = { hash: promptHash, v };
   return v;
