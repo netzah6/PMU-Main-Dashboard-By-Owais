@@ -5,6 +5,7 @@ import { googleUrlFor, loadCalendarEntryByAppointment, type CalEntry } from "@/l
 import { signCalToken } from "@/lib/cal-token";
 import { loadStudioLogo } from "@/lib/cal-page-extras";
 import { firstName, readContact } from "@/lib/pick-email";
+import { fitInside, imageSize } from "@/lib/image-size";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -43,6 +44,7 @@ export type ConfirmVars = {
   first: string;      // "Ana" or "there"
   entry: CalEntry;
   logo: string | null; // absolute https URL or null
+  logoSize?: { w: number; h: number } | null; // drawn size (fits 200 × 56); null = unknown
   icsUrl: string;     // Apple Calendar file
   googleUrl: string;  // Google Calendar "add event"
   mapUrl: string | null;
@@ -84,7 +86,7 @@ export function confirmEmail(v: ConfirmVars): { subject: string; html: string } 
     `<div style="background:#ffffff;margin:0;padding:0">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;color:#111315">` +
     (v.logo
-      ? `<tr><td align="center" style="padding:8px 0 16px 0"><img src="${esc(v.logo)}" alt="${esc(studio)}" style="max-height:56px;max-width:200px;height:auto;width:auto;border:0;display:block"></td></tr>`
+      ? `<tr><td align="center" style="padding:8px 0 16px 0"><img src="${esc(v.logo)}" alt="${esc(studio)}"${v.logoSize ? ` width="${v.logoSize.w}" height="${v.logoSize.h}"` : ""} style="max-height:56px;max-width:200px;height:auto;width:auto;border:0;display:block"></td></tr>`
       : "") +
     `<tr><td style="padding:0 0 6px 0;font-size:16px;line-height:24px">Hi ${esc(v.first)},</td></tr>` +
     `<tr><td style="padding:0 0 16px 0;font-size:16px;line-height:24px">Your appointment is confirmed. We can't wait to see you!</td></tr>` +
@@ -168,8 +170,10 @@ export async function sendBookingConfirmEmail(
     // The appointment names the contact; read her live (email + DND).
     const contactId = entry.contactId;
     await svc.from("booking_confirm_emails").update({ contact_id: contactId }).eq("appointment_id", appointmentId);
-    let cr = await readContact(token, contactId);
-    if (cr.kind === "error") { await pause(3000); cr = await readContact(token, contactId); }
+    // A network blip throws instead of answering; treat it like a GHL error (nothing sent yet).
+    const read = () => readContact(token, contactId).catch((e) => ({ kind: "error" as const, why: e instanceof Error ? e.message : String(e) }));
+    let cr = await read();
+    if (cr.kind === "error") { await pause(3000); cr = await read(); }
     if (cr.kind !== "ok") { await finish("skipped", cr.kind === "gone" ? "contact_gone" : cr.why); return { sent: false, why: "contact" }; }
     const c = cr.c;
     const email = String(c.email ?? "").trim();
@@ -182,10 +186,16 @@ export async function sendBookingConfirmEmail(
     if (!tokenForCal) { await finish("failed", "no_cal_token"); return { sent: false, why: "no_cal_token" }; }
     const logoRaw = await loadStudioLogo(locationId);
     const logo = logoRaw ? (logoRaw.startsWith("/") ? `${SITE}${logoRaw}` : logoRaw) : null;
+    // Real size for the email (Outlook ignores CSS max sizes). Unknown → CSS only.
+    const logoSize = logo ? await fetch(logo, { signal: AbortSignal.timeout(5000) })
+      .then(async (r) => (r.ok ? imageSize(new Uint8Array(await r.arrayBuffer())) : null))
+      .then((s) => (s ? fitInside(s, 200, 56) : null))
+      .catch(() => null) : null;
     const msg = confirmEmail({
       first: firstName(String(c.firstName ?? ""), String(c.name ?? c.contactName ?? "")),
       entry,
       logo,
+      logoSize,
       icsUrl: `${SITE}/api/cal/a/${tokenForCal}`,
       googleUrl: googleUrlFor(entry),
       mapUrl: entry.address ? `${SITE}/go/a/${tokenForCal}` : null,

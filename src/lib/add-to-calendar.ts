@@ -89,8 +89,10 @@ export async function twinStudioAddress(locationId: string, tags: unknown): Prom
    callers show nothing rather than risk the other studio, 80 miles away. */
 export async function funnelStudio(slug: string, locationId: string): Promise<{ twinAddress: string | null } | null> {
   try {
-    const { data, error } = await createServiceClient().from("onebox_clients").select("location_id, extras").eq("slug", slug).maybeSingle();
+    const { data, error } = await createServiceClient().from("onebox_clients").select("location_id, status, extras").eq("slug", slug).maybeSingle();
     if (error || !data || String(data.location_id) !== locationId) return null;
+    // A studio that left: its account may be wiped and reused by someone else.
+    if (data.status === "offboarded" || data.status === "draft") return null;
     const x = (data.extras ?? {}) as Record<string, unknown>;
     if (!x.twinOf) return { twinAddress: null };
     const addr = String(x.address ?? "").trim();
