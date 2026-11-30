@@ -336,8 +336,8 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
         <li><button type="button" data-go="split"><b>3</b>Her price decides the path</button></li>
       </ol>
       <div class="road-split">
-        <button type="button" class="rs rs-a" data-go="split" data-pick="a"><div><span>Under $400</span><strong>Quick Start Call</strong></div><i aria-hidden="true">&rarr;</i></button>
-        <button type="button" class="rs rs-b" data-go="split" data-pick="b"><div><span>$400 or more</span><strong>Demo Call</strong></div><i aria-hidden="true">&rarr;</i></button>
+        <button type="button" class="rs rs-a" data-go="split" data-pick="a"><div><span>$400 or less</span><strong>Quick Start Call</strong></div><i aria-hidden="true">&rarr;</i></button>
+        <button type="button" class="rs rs-b" data-go="split" data-pick="b"><div><span>More than $400</span><strong>Demo Call</strong></div><i aria-hidden="true">&rarr;</i></button>
       </div>
     </div>
   </section>
@@ -366,13 +366,16 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
         </label>
       </div></li>
       <li><div class="body"><p class="say">How do you currently get new clients? Do you have any system in place?</p></div></li>
-      <li><div class="body"><p class="say">What permanent makeup services do you offer?</p></div></li>
+      <li><div class="body">
+        <p class="say">What permanent makeup services do you offer?</p>
+        <p class="note"><span class="tag">Note</span>If she does not offer eyebrows, skip the next question. She goes to Path B: the Demo Call.</p>
+      </div></li>
       <li><div class="body key">
         <p class="say">How much do you charge for the first session of your eyebrow service?</p>
         <label class="field" for="f-price">Her price (this decides the path)
           <input id="f-price" type="text" inputmode="decimal" autocomplete="off" placeholder="350">
         </label>
-        <p class="note"><span class="tag">Note</span>Use the eyebrow service she named: microblading, microshading or powder brows. Do not react to the price and do not tell her why you ask.</p>
+        <p class="note"><span class="tag">Note</span>Use the eyebrow service she named: microblading, microshading or powder brows. Do not react to the price, do not tell her why you ask, and never be the first to say the number 400.</p>
       </div></li>
       <li><div class="body">
         <p class="say">What is your goal? How many new clients or bookings are you looking for?</p>
@@ -390,7 +393,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
         <label class="field" for="f-zip">Her zip code
           <input id="f-zip" type="text" inputmode="numeric" autocomplete="off" placeholder="33101">
         </label>
-        <p class="note"><span class="tag">Note</span>Ask this before you tell her the next step. Both paths start with the good news that her area is open.</p>
+        <p class="note"><span class="tag">Note</span>Ask this before you tell her the next step. For now every area is open, so always go on. Both paths start with the good news that her area is open.</p>
       </div></li>
     </ol>
   </section>
@@ -406,11 +409,11 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
         <p class="fork-result" id="fork-result" aria-live="polite">Type her price in question 7 and the right path lights up. Or pick a path here.</p>
       </div>
       <div class="seg" role="group" aria-label="Which path to show">
-        <button type="button" data-view="a" aria-pressed="false">Path A · under $400</button>
+        <button type="button" data-view="a" aria-pressed="false">Path A · $400 or less</button>
         <button type="button" data-view="both" aria-pressed="true">Show both</button>
-        <button type="button" data-view="b" aria-pressed="false">Path B · $400 or more</button>
+        <button type="button" data-view="b" aria-pressed="false">Path B · more than $400</button>
       </div>
-      <p class="note"><span class="tag">Note</span>Exactly $400 is Path B. She never needs to know there are two paths.</p>
+      <p class="note"><span class="tag">Note</span>Exactly $400 is Path A. Never be the first to say the number 400 to her. She never needs to know there are two paths.</p>
     </div>
 
     <div class="branches" aria-hidden="true"><span class="stem"></span><span class="arm arm-a"></span><span class="arm arm-b"></span></div>
@@ -419,7 +422,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
 
       <article class="lane lane-a" data-lane="a" aria-labelledby="lane-a-title">
         <div class="lane-head">
-          <div class="lane-top"><span>Path A</span><span>Under $400</span><span class="lane-live">This call</span></div>
+          <div class="lane-top"><span>Path A</span><span>$400 or less</span><span class="lane-live">This call</span></div>
           <h3 id="lane-a-title">Book the Quick Start Call</h3>
         </div>
         <dl class="facts">
@@ -472,7 +475,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
             <div class="lines">
               <p class="say">So you only pay us after a new client came in and paid you. How does that sound, <span class="ph" data-ph="name">NAME</span>?</p>
               <p class="say">And are you comfortable investing $20 a day in your ads?</p>
-              <p class="note"><span class="tag">Note</span>If she has a question, open Objections below, answer it, and come back here. If she cannot invest $20 a day, see Special cases.</p>
+              <p class="note"><span class="tag">Note</span>If she has a question, open Objections below, answer it, and come back here. If she cannot invest at least $20 a day, see Special cases.</p>
             </div>
           </li>
           <li class="step">
@@ -513,7 +516,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
 
       <article class="lane lane-b" data-lane="b" aria-labelledby="lane-b-title">
         <div class="lane-head">
-          <div class="lane-top"><span>Path B</span><span>$400 or more</span><span class="lane-live">This call</span></div>
+          <div class="lane-top"><span>Path B</span><span>More than $400</span><span class="lane-live">This call</span></div>
           <h3 id="lane-b-title">Book the Demo Call</h3>
         </div>
         <dl class="facts">
@@ -526,7 +529,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
           <li class="step">
             <h4>Present the Demo Call</h4>
             <div class="lines">
-              <p class="say">Good news <span class="ph" data-ph="name">NAME</span>, your area is still open. We work with one permanent makeup artist per area, according to our exclusivity policy, and we don't already work with another artist in your area.</p>
+              <p class="say">Good news <span class="ph" data-ph="name">NAME</span>, your area is still open.</p>
               <p class="say">And from everything you have told me, we can definitely help you reach the goal of <span class="ph" data-ph="goal">YYY</span>.</p>
               <p class="say">The next step is a 30 to 45 minute demo call with one of our specialists. They will walk you through the entire system and show you how we can help you get from <span class="ph" data-ph="now">XXX</span> to <span class="ph" data-ph="goal">YYY</span> without you being the bottleneck.</p>
               <p class="say">They will show you how we get potential clients to request appointments with you, how we qualify them, and how we connect them with you. I want to make sure you know everything and what to expect, ok?</p>
@@ -567,11 +570,12 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
       <table>
         <thead><tr><th>What happens</th><th>What you do</th></tr></thead>
         <tbody>
-          <tr><td>She charges exactly $400</td><td>Path B. Book the Demo Call.</td></tr>
+          <tr><td>She charges exactly $400</td><td>Path A. Book the Quick Start Call.</td></tr>
           <tr><td>She gives two prices or a range</td><td>Ask: "Which eyebrow service do you book the most?" Use that price.</td></tr>
-          <tr><td>Under $400, but she cannot invest $20 a day in ads</td><td>Explain that the ads are what bring the new clients, so without them the system has nobody to book. If it is still a no, she is not a fit right now. Thank her and end the call kindly.</td></tr>
-          <tr><td>Under $400, and she asks to see a demo first</td><td>"Of course. Your coach shows you the whole system on your Quick Start Call, before anything goes live." Then book the Quick Start Call.</td></tr>
-          <tr><td>$400 or more, and she asks about paying per appointment</td><td>"Our specialist will go over the options that fit your business on the demo call." Then book the Demo Call.</td></tr>
+          <tr><td>She does not offer eyebrows</td><td>She is not a fit for Pay Per Appointment, so do not present it. Follow Path B and book the Demo Call.</td></tr>
+          <tr><td>$400 or less, but she cannot invest at least $20 a day in ads</td><td>Explain that the ads are what bring the new clients, so without them the system has nobody to book. If it is still a no, she is not a fit for Pay Per Appointment. Thank her and end the call kindly.</td></tr>
+          <tr><td>$400 or less, and she asks to see a demo first</td><td>"Of course. Your coach shows you the whole system on your Quick Start Call, before anything goes live." Then book the Quick Start Call.</td></tr>
+          <tr><td>More than $400, and she asks for Pay Per Appointment</td><td>Only when she is the one who asks. Ask: "How much do you charge for the touch up?" Then say: "For Pay Per Appointment, the first session has to be $400. But you can charge more for the touch up. For example, if you charge $500 for the first session and $100 for the touch up, you can charge $400 for the first session and $200 for the touch up. So you still collect the full amount, and you follow our proven process." If she agrees, follow Path A with $400 as her price. If not, book the Demo Call.</td></tr>
           <tr><td>You are not sure which path fits</td><td>Book the Demo Call and write the reason in her notes.</td></tr>
         </tbody>
       </table>
@@ -733,11 +737,11 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
     }
     var p=parseFloat(nums[0]);
     show.textContent="$"+p.toLocaleString("en-US");
-    if(p<400){
-      result.textContent="Under $400. Follow Path A: book the Quick Start Call.";
+    if(p<=400){
+      result.textContent="$400 or less. Follow Path A: book the Quick Start Call.";
       result.setAttribute("data-path","a");setView("a");
     }else{
-      result.textContent=(p===400?"Exactly $400 counts as $400 or more. ":"$400 or more. ")+"Follow Path B: book the Demo Call.";
+      result.textContent="More than $400. Follow Path B: book the Demo Call.";
       result.setAttribute("data-path","b");setView("b");
     }
   }
