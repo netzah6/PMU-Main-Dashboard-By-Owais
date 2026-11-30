@@ -12,6 +12,7 @@ import { CLIENTS_KEY, loadDirectory, type CbClients } from "@/lib/closebot-cover
 import { AGENCY_LOCATION } from "@/lib/ask-conversations";
 import { goodbyeKind, hasGoodbyeTag } from "@/lib/goodbye-detect";
 import { fileAlert } from "@/lib/alerts";
+import { AI_HANDOFF_TAG } from "@/lib/ai-handoff";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -265,8 +266,10 @@ async function stageCheck(tok: string, locationId: string, contactId: string, pi
    "win back" = the studio-lead win-back texts (the 11/2026 senders and the
    Black Friday run add it; the campaign began in 11/2026, so every such tag
    is recent). "win-back-2026" is the agency's own B2B tag (winback.ts) —
-   kept, but it never sits on a studio lead. */
-const STOP_TAGS = ["declining", "stop nurturing", "onebox-booked", "win back", "win-back-2026", "reactivation running", "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
+   kept, but it never sits on a studio lead. AI_HANDOFF_TAG ("ai handoff")
+   = the AI handed her to the artist after a firm cancel / refund ask
+   (owner 11/30/2026): no text, her "ai off" stays. */
+export const STOP_TAGS = ["declining", "stop nurturing", "onebox-booked", "win back", "win-back-2026", "reactivation running", AI_HANDOFF_TAG, "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
 
 /* Another GHL contact with her phone in this studio (duplicates exist; some
    paid on the twin — "orphan payers"): paid or booked there → she is too. */

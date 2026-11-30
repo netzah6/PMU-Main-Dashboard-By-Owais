@@ -6,6 +6,7 @@ import {
   SLOT_MARGIN_MS, confirmLink, eligibleFunnels, firstName, freshPickers, hasPaidTag, lastArea, leadPaidState, leadTimezone,
   newestRow, nextDaytime, paidByPick, paidOnCheckout, pickMoment, readContact, resolveSlot, serviceWords,
 } from "@/lib/pick-email";
+import { isHandedOff } from "@/lib/ai-handoff";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -262,6 +263,8 @@ export async function keepAiOn(tok: string, locationId: string, contactId: strin
     const t = await tagsNow(tok, contactId);
     if (!t) { if (last) break; continue; }
     tags = t;
+    // The AI handed her to the artist (cancel / refund): never touch her AI tags again.
+    if (isHandedOff(t)) return { result: "artist_took_over", tagsAfter: t };
     if (t.includes("ai off")) {
       const other = await someoneElseTexted();
       if (other === true) return { result: "artist_took_over", tagsAfter: t };
@@ -538,6 +541,7 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       const tags0 = lowerTags(c);
       if (!tags0.includes("(v3)")) { await skip(p, "not_v3"); continue; }
       if (tags0.includes("stop nurturing")) { await skip(p, "stop_nurturing"); continue; }
+      if (isHandedOff(tags0)) { await skip(p, "ai_handoff"); continue; } // the AI handed her to the artist
 
       const cfg = funnel.config ?? {};
       const co = await paidOnCheckout(svc, String(c.email ?? "").trim(), String(cfg.fanbasisProductId ?? "").trim(), p.picked_at);
@@ -585,6 +589,7 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       if (!tags1) { await later(p, "couldn't re-read her tags"); continue; }
       if (!tags1.includes("(v3)")) { await skip(p, "not_v3"); continue; }
       if (tags1.includes("stop nurturing")) { await skip(p, "stop_nurturing"); continue; }
+      if (isHandedOff(tags1)) { await skip(p, "ai_handoff"); continue; }
 
       const text = pickSmsText({
         first: firstName(String(c.firstName ?? ""), newestRow(rows).full_name),
