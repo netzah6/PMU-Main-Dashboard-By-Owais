@@ -213,6 +213,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/knowledge-box",
+      "schedule": "19 13 * * *"
+    },
+    {
       "path": "/api/cron/leak-scan",
       "schedule": "*/5 8-12 * * *"
     }

@@ -4,10 +4,11 @@
    Run: npx tsx --test src/lib/ai-handoff.test.ts */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { AI_HANDOFF_TAG, isHandedOff } from "@/lib/ai-handoff";
+import { AI_HANDOFF_TAG, closedByTag, isHandedOff } from "@/lib/ai-handoff";
 import { STOP_TAGS as BACK_ON_STOP_TAGS, decide } from "@/lib/ai-back-on";
 import { STOP_TAGS as REBOOK_STOP_TAGS } from "@/lib/rebook-sms";
-import { keepAiOn } from "@/lib/pick-sms";
+import { keepAiOn, pickSmsTagStop } from "@/lib/pick-sms";
+import { emailStopFor } from "@/lib/pick-email";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -85,5 +86,32 @@ describe("keepAiOn (shared by pick text, re-book text, AI back on)", () => {
     assert.equal(r.result, "ok");
     assert.ok(!g.tags.has("ai off"));
     assert.ok(g.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/tags") && c.body.includes("ai off")));
+  });
+});
+
+describe("pick-a-time follow-ups stop for a chat the AI closed", () => {
+  it("closedByTag: ai handoff first, then goodbye sent", () => {
+    assert.equal(closedByTag(["(v3)", "AI Handoff", "goodbye sent"]), "ai_handoff");
+    assert.equal(closedByTag(["(v3)", " Goodbye Sent "]), "goodbye_sent");
+    assert.equal(closedByTag(["(v3)", "ai on", "ai off"]), null);
+  });
+
+  it("the deposit email (pick-email): no email to a handed-off or goodbye lead", () => {
+    const c = (tags: string[]) => ({ tags, email: "lead@example.com", dndSettings: {} });
+    assert.equal(emailStopFor(c(["(v3)", "ai off", "ai handoff"])), "ai_handoff");
+    assert.equal(emailStopFor(c(["(v3)", "goodbye sent"])), "goodbye_sent");
+    assert.equal(emailStopFor(c(["(v3)", "ai off"])), null); // control: "ai off" alone still gets it
+    // the checks that were there before keep their order
+    assert.equal(emailStopFor(c(["fanbasis buyer", "ai handoff"])), "paid");
+    assert.equal(emailStopFor({ tags: [], email: " " }), "no_email");
+    assert.equal(emailStopFor({ tags: [], email: "a@b.co", dndSettings: { Email: { status: "active" } } }), "email_dnd");
+  });
+
+  it("the pick text (pick-sms): same skip on both sides of the split", () => {
+    assert.equal(pickSmsTagStop(["(v3)", "ai handoff"]), "ai_handoff");
+    assert.equal(pickSmsTagStop(["(v3)", "goodbye sent"]), "goodbye_sent");
+    assert.equal(pickSmsTagStop(["(v3)", "ai off"]), null);
+    assert.equal(pickSmsTagStop(["ai handoff"]), "not_v3");
+    assert.equal(pickSmsTagStop(["(v3)", "stop nurturing", "ai handoff"]), "stop_nurturing");
   });
 });

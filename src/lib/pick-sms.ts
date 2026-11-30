@@ -6,7 +6,7 @@ import {
   SLOT_MARGIN_MS, confirmLink, eligibleFunnels, firstName, freshPickers, hasPaidTag, lastArea, leadPaidState, leadTimezone,
   newestRow, nextDaytime, paidByPick, paidOnCheckout, pickMoment, readContact, resolveSlot, serviceWords,
 } from "@/lib/pick-email";
-import { isHandedOff } from "@/lib/ai-handoff";
+import { closedByTag, isHandedOff } from "@/lib/ai-handoff";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -172,6 +172,17 @@ async function postSms(tok: string, contactId: string, message: string): Promise
    the 11/04 text-back round. */
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const lowerTags = (c: Record<string, unknown>) => ((c.tags as string[] | undefined) ?? []).map((t) => String(t).toLowerCase());
+
+/* Her tags say "no pick text" — checked when her contact is read AND again
+   right before the decision (both sides of the split, so it stays fair): not
+   on the V3 setup, "stop nurturing", or a chat the AI already closed —
+   handed to the artist ("ai handoff", owner 11/30/2026) or said goodbye to
+   ("goodbye sent"). The value is the skip reason; null = go on. */
+export function pickSmsTagStop(tags: string[]): string | null {
+  if (!tags.includes("(v3)")) return "not_v3";
+  if (tags.includes("stop nurturing")) return "stop_nurturing";
+  return closedByTag(tags);
+}
 async function editTags(tok: string, contactId: string, method: "POST" | "DELETE", tags: string[]): Promise<string | null> {
   try {
     const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tags`, {
@@ -538,10 +549,8 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
          anyone). A real takeover — an artist text or call, a stop stage, the
          "stop nurturing" tag — is checked right before the decision below.
          Both sides skip the same way, so the split stays fair. */
-      const tags0 = lowerTags(c);
-      if (!tags0.includes("(v3)")) { await skip(p, "not_v3"); continue; }
-      if (tags0.includes("stop nurturing")) { await skip(p, "stop_nurturing"); continue; }
-      if (isHandedOff(tags0)) { await skip(p, "ai_handoff"); continue; } // the AI handed her to the artist
+      const tagStop0 = pickSmsTagStop(lowerTags(c));
+      if (tagStop0) { await skip(p, tagStop0); continue; }
 
       const cfg = funnel.config ?? {};
       const co = await paidOnCheckout(svc, String(c.email ?? "").trim(), String(cfg.fanbasisProductId ?? "").trim(), p.picked_at);
@@ -587,9 +596,8 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       // Tags again, right before the decision (the checks above take a while; an artist may have just taken over).
       const tags1 = await tagsNow(tok, p.contact_id);
       if (!tags1) { await later(p, "couldn't re-read her tags"); continue; }
-      if (!tags1.includes("(v3)")) { await skip(p, "not_v3"); continue; }
-      if (tags1.includes("stop nurturing")) { await skip(p, "stop_nurturing"); continue; }
-      if (isHandedOff(tags1)) { await skip(p, "ai_handoff"); continue; }
+      const tagStop1 = pickSmsTagStop(tags1);
+      if (tagStop1) { await skip(p, tagStop1); continue; }
 
       const text = pickSmsText({
         first: firstName(String(c.firstName ?? ""), newestRow(rows).full_name),

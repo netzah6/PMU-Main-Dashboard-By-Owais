@@ -13,8 +13,21 @@
    the AI back on must leave a contact with this tag alone — no text, and
    never take "ai off" off. A person who wants the AI back removes both tags
    by hand. */
+import { hasGoodbyeTag } from "@/lib/goodbye-detect";
+
 export const AI_HANDOFF_TAG = "ai handoff";
 
 /** True when the AI handed her to the artist. `tags` = her GHL tags, any case. */
 export const isHandedOff = (tags: readonly string[]): boolean =>
   tags.some((t) => String(t).trim().toLowerCase() === AI_HANDOFF_TAG);
+
+/* The pick-a-time follow-ups (the deposit email and the pick text) stop for
+   a lead whose chat the AI already closed: handed to the artist ("ai
+   handoff"), or said goodbye to ("goodbye sent", CloseBot's own tag). The
+   value is the skip reason those jobs record; null = no such tag. */
+export function closedByTag(tags: readonly string[]): "ai_handoff" | "goodbye_sent" | null {
+  const low = tags.map((t) => String(t).trim().toLowerCase());
+  if (isHandedOff(low)) return "ai_handoff";
+  if (hasGoodbyeTag(low)) return "goodbye_sent";
+  return null;
+}
