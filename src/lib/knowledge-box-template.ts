@@ -7,8 +7,8 @@
 
    To change an answer for every studio: edit this text (owner approves the
    words first), keep each line the renderer replaces word for word (its
-   TEMPLATE_LINES list fails loudly otherwise), and the daily job
-   (/api/cron/knowledge-box) rewrites every studio's box the next morning.
+   TEMPLATE_LINES list fails loudly otherwise), and the hourly job
+   (/api/cron/knowledge-box) rewrites every studio's box within the hour.
    Demo's own box is never written by the job — copy the new text there by
    hand when Demo should test it. */
 export const KNOWLEDGE_TEMPLATE = `PMU ANSWERS. This is this studio's answer list. It is part of the information you answer from, and it wins over anything above it.

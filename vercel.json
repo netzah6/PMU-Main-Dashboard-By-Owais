@@ -214,7 +214,7 @@
     },
     {
       "path": "/api/cron/knowledge-box",
-      "schedule": "19 13 * * *"
+      "schedule": "19 * * * *"
     },
     {
       "path": "/api/cron/leak-scan",

@@ -8,7 +8,7 @@ import {
   type BotKind, type KbOverride,
 } from "@/lib/knowledge-box-render";
 
-/* ── The AI answer box, kept current every day (owner, 11/30/2026) ──────────
+/* ── The AI answer box, kept current every hour (owner, 11/30/2026) ─────────
 
    Every studio on the slay / picute / NSP CloseBot agents answers from its
    own "CC - PMU Knowledge (AI)" custom value (key cc__pmu_knowledge_ai; the
@@ -17,7 +17,9 @@ import {
    so the box is RENDERED from the studio's own values
    (src/lib/knowledge-box-render.ts) and rewritten whenever that render
    changes. Nobody edits a box by hand — fix the studio's values (or the
-   template / an override here) and the next run writes it.
+   template / an override here) and the next run writes it. The cron runs
+   every hour at :19 (vercel.json), so a price or offer edit reaches the AI
+   within about an hour; an unchanged box is never rewritten (only a GET).
 
    WHO (the scope): every studio whose CloseBot source is connected with a job
    flow switched on for slay, picute or NSP in the daily CloseBot check
@@ -38,6 +40,10 @@ import {
    studio name…), a studio whose values look unreadable (fewer than 10
    custom values), two boxes, or a box under a different key — each of those
    files an alert (Alerts tab, "AI answer box") and leaves the box as it was.
+   A price value the renderer can't read safely ("$1,200 / $1,500", "4OO",
+   "$150 per brow"…) never prints a number: that line uses the approved
+   fallback wording and the studio's result lists a `warnings` line (also in
+   knowledge_box_sync_last) so the team fixes the value.
 
    Ships OFF: app_settings knowledge_box_sync {enabled:false}
    (supabase/knowledge-box-sync.sql). ?dry=1 on the cron lists what WOULD
@@ -170,7 +176,7 @@ export type KbAction = "create" | "update" | "same" | "blocked" | "error";
 export type KbStudioResult = {
   locationId: string;
   studio: string;                     // the studio name the box uses (GHL), else the given name
-  source?: string;                    // the name the caller gave — in the daily run the CloseBot source's name, which can be an old label (The Look Spa's source is still "Black Point SMP & Permanent Makeup", 11/30)
+  source?: string;                    // the name the caller gave — in the hourly run the CloseBot source's name, which can be an old label (The Look Spa's source is still "Black Point SMP & Permanent Makeup", 11/30)
   bot: BotKind;
   action: KbAction;
   wrote: boolean;                     // a create / update was sent
@@ -179,6 +185,7 @@ export type KbStudioResult = {
   artist?: string;
   coreGaps?: string[];
   softGaps?: string[];
+  warnings?: string[];                // price values not used (unclear) — the fallback wording was used
   override?: string;
   replacedTemplateCopy?: boolean;     // the box held Demo's unrendered template (the setup snapshot's copy)
   diff?: { added: number; removed: number; lines: string[] };
@@ -218,7 +225,7 @@ export async function syncKnowledgeBox(locationId: string, opts: { bot: BotKind;
   const others = list.filter((v) => !isBox(v));
   const override = KB_OVERRIDES[locationId] ?? null;
   const r = renderKnowledgeBox({ values: valuesByKey(others), location, bot: opts.bot, override });
-  Object.assign(res, { chars: r.text.length, artist: r.artist || "your artist", coreGaps: r.coreGaps, softGaps: r.softGaps, ...(override ? { override: override.why } : {}) });
+  Object.assign(res, { chars: r.text.length, artist: r.artist || "your artist", coreGaps: r.coreGaps, softGaps: r.softGaps, ...(r.warnings.length ? { warnings: r.warnings } : {}), ...(override ? { override: override.why } : {}) });
   if (r.studio) res.studio = r.studio;
   if (opts.withText) res.text = r.text;
   if (r.unsafe) return { ...res, action: "blocked", error: `not written: ${r.unsafe}` };
@@ -272,12 +279,15 @@ export function setupStepOutcome(r: KbStudioResult): { status: "done" | "warn" |
   const how = r.action === "create" ? "created" : r.action === "update" ? `updated${r.replacedTemplateCopy ? " (replaced the Demo copy the snapshot brought)" : ""}` : "already up to date";
   const line = `✓ "${KB_NAME}" ${how} from this studio's own values — ${r.chars} characters${r.readBack === "exact" ? ", read back exact" : ""}, artist "${r.artist}"`;
   const gaps = r.coreGaps ?? [];
-  return gaps.length
-    ? { status: "warn", note: `${line}\n⚠ empty or unclear in GHL, so the box uses the approved fallback wording: ${gaps.join(", ")}. Fill them in the custom values — the daily box job updates the box by itself.` }
-    : { status: "done", note: line };
+  const warns = r.warnings ?? [];
+  const notes = [
+    ...(gaps.length ? [`⚠ empty or unclear in GHL, so the box uses the approved fallback wording: ${gaps.join(", ")}. Fill them in the custom values — the hourly box job updates the box by itself.`] : []),
+    ...warns.map((w) => `⚠ ${w}. Fix the value in GHL — the hourly box job updates the box by itself.`),
+  ];
+  return notes.length ? { status: "warn", note: [line, ...notes].join("\n") } : { status: "done", note: line };
 }
 
-// ── The daily run ───────────────────────────────────────────────────────────
+// ── The hourly run ──────────────────────────────────────────────────────────
 export type KbRun = {
   enabled: boolean;
   dryRun: boolean;
@@ -369,6 +379,8 @@ export async function runKnowledgeBoxSync(svc: Svc, opts: {
     };
     await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, worker));
     res.studios.sort((a, b) => a.studio.localeCompare(b.studio));
+    // Price values not used (their lines got the fallback wording): listed so the team fixes them.
+    for (const s of res.studios) for (const w of s.warnings ?? []) res.warnings.push(`${s.studio || s.locationId}: ${w}`);
 
     if (!opts.dryRun) {
       // Alerts: one per studio whose box could not be written; closed once it is.
@@ -376,7 +388,7 @@ export async function runKnowledgeBoxSync(svc: Svc, opts: {
         const filed = await fileAlert(svc, {
           type: "knowledge_box", severity: "medium",
           title: `${s.studio || s.locationId}: the AI answer box was not written`,
-          detail: `${s.error ?? "unknown"}. The AI there keeps answering from the box it has now (or none). Fix it, then the next daily run writes it.`,
+          detail: `${s.error ?? "unknown"}. The AI there keeps answering from the box it has now (or none). Fix it, then the next hourly run writes it.`,
           source_key: `knowledge_box:${s.locationId}`,
           meta: { location_id: s.locationId, link: `https://app.gohighlevel.com/v2/location/${s.locationId}/settings/custom_values`, action: s.action },
           resurfaceAfterDays: 3,
@@ -392,7 +404,11 @@ export async function runKnowledgeBoxSync(svc: Svc, opts: {
       }
       await svc.from("app_settings").upsert({
         key: KB_SYNC_LAST_KEY,
-        value: { at: new Date().toISOString(), inScope: res.inScope, counts: res.counts, wrote: res.wrote, partial: res.partial, problems: res.studios.filter((x) => x.error).map((x) => ({ loc: x.locationId, studio: x.studio, error: x.error })) },
+        value: {
+          at: new Date().toISOString(), inScope: res.inScope, counts: res.counts, wrote: res.wrote, partial: res.partial,
+          problems: res.studios.filter((x) => x.error).map((x) => ({ loc: x.locationId, studio: x.studio, error: x.error })),
+          priceWarnings: res.studios.filter((x) => x.warnings?.length).map((x) => ({ loc: x.locationId, studio: x.studio, warnings: x.warnings })),
+        },
         updated_at: new Date().toISOString(),
       });
     }

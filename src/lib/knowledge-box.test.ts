@@ -1,6 +1,6 @@
 /* The AI answer box "CC - PMU Knowledge (AI)" (owner, 11/30/2026): the
-   renderer, who is in scope, the per-studio write, the daily run's dry run
-   and the new-studio setup step. GHL and the database are faked — nothing
+   renderer (incl. prices), who is in scope, the per-studio write, the hourly
+   run's dry run, its alert cards and the new-studio setup step. GHL and the database are faked — nothing
    leaves this machine.
    Run: npx tsx --test src/lib/knowledge-box.test.ts */
 import { afterEach, describe, it } from "node:test";
@@ -9,13 +9,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  KB_KEY, KB_NAME, TEMPLATE, TEMPLATE_LINES, renderKnowledgeBox, templateProblems, unsafeReason, valuesByKey, type BotKind,
+  KB_KEY, KB_NAME, TEMPLATE, TEMPLATE_LINES, parsePrice, renderKnowledgeBox, templateProblems, unsafeReason, valuesByKey, type BotKind,
 } from "@/lib/knowledge-box-render";
 import {
   ALLURING_LOCATION, DEMO_LOCATION, KB_OVERRIDES, THE_LOOK_SPA_LOCATION, YENI_LOCATION,
   botKindOf, kbScope, runKnowledgeBoxSync, setupStepOutcome, syncKnowledgeBox, type KbStudioResult,
 } from "@/lib/knowledge-box";
 import { MINI_STEP_NEEDS, RUNBOOK, stepByKey } from "@/lib/setup-runbook";
+import { fileAlert } from "@/lib/alerts";
 
 const FX = join(process.cwd(), "src/lib/__fixtures__/knowledge-box");
 type Fixture = {
@@ -45,6 +46,7 @@ describe("renderer: same text as the 11/30 rollout generator", () => {
       assert.deepEqual(r.softGaps, f.expect.softGaps);
       assert.equal(r.artist || "your artist", f.expect.artist);
       assert.equal(r.unsafe, null);
+      assert.deepEqual(r.warnings, []); // every fixture price is clear
     });
   }
 
@@ -105,6 +107,170 @@ describe("renderer: never written", () => {
     const r = renderKnowledgeBox({ values: {}, location: { name: "X" }, bot: "slay", template: TEMPLATE.replace(TEMPLATE_LINES.hours, "- Hours: ask.") });
     assert.match(r.unsafe ?? "", /hours/);
     assert.equal(r.text, "");
+  });
+});
+
+// ── Prices (review 11/30: "$1,200" used to render as "$200" with status OK) ──
+describe("parsePrice", () => {
+  const ok = (raw: string, want: string) => it(`'${raw}' → ${want}`, () => assert.deepEqual(parsePrice(raw), { price: want, problem: null }));
+  // thousands separators + cents
+  ok("$1,200", "$1,200");
+  ok("1,200.00", "$1,200");
+  ok("$1200", "$1,200");
+  ok("$ 1,200", "$1,200");
+  ok("1200$", "$1,200");
+  ok("$297.00", "$297");
+  ok("$297.50", "$297.50");
+  ok("$50.00", "$50");
+  // today's formats (11/30 fleet read) stay as they were
+  ok("$397", "$397");
+  ok("735", "$735");
+  ok("150", "$150");
+  ok("$399 includes 2 visits 5 weeks apart", "$399"); // The Look Spa: one price, small counts are not prices
+  ok("$297 / $297", "$297");                           // the same price twice is still one price
+
+  const unclear = (raw: string, why: RegExp) => it(`'${raw}' → no number (${why.source})`, () => {
+    const p = parsePrice(raw);
+    assert.equal(p.price, null);
+    assert.match(p.problem ?? "", why);
+  });
+  // two different prices in one value
+  unclear("$1,200 / $1,500", /two different/);
+  unclear("$297-$347", /two different/);
+  unclear("$297 (was $447)", /two different/);
+  unclear("$297 until 12/31", /two different/);
+  unclear("450 or 550", /two different/);
+  unclear("555-123-4567", /two different/);
+  // letters in the number
+  unclear("4OO", /letters/);
+  unclear("$3OO", /letters/);
+  unclear("$1.2k", /letters/);
+  unclear("300ish", /letters/);
+  // words that change what the number means
+  unclear("$150 per brow", /changes what the number means/);
+  unclear("$150 each", /changes what the number means/);
+  unclear("from $299", /changes what the number means/);
+  unclear("starting at $299", /changes what the number means/);
+  unclear("$299+", /changes what the number means/);
+  unclear("$50 off", /changes what the number means/);
+  // written in an unclear way
+  unclear("1.200", /unclear way/);
+  unclear("$12,00", /unclear way/);
+  unclear("$1,2000", /unclear way/);
+  unclear("$297.5", /unclear way/);
+  // not a plausible price
+  unclear("$5", /not a plausible price/);
+  unclear("5", /not a plausible price/);
+  unclear("$0", /not a plausible price/);
+  unclear("$12,000", /not a plausible price/);
+  unclear("$1,200,000", /not a plausible price/);
+
+  it("no number at all → nothing, and no problem (the caller says 'no dollar amount', as before)", () => {
+    assert.deepEqual(parsePrice("Free"), { price: null, problem: null });
+    assert.deepEqual(parsePrice(""), { price: null, problem: null });
+  });
+});
+
+describe("renderer: prices", () => {
+  const f = fx("fixtureA"); // brows $297 / $447, had PMU $347 / $497, lips $350 / $500, eyeliner $300 / $450, touch-up 150, fee $50.00
+  const withValues = (over: Record<string, string>) => {
+    const v = valuesByKey(f.customValues);
+    for (const [k, val] of Object.entries(over)) v[k] = val;
+    return renderKnowledgeBox({ values: v, location: f.location, bot: "slay" });
+  };
+  const base = renderKnowledgeBox({ values: valuesByKey(f.customValues), location: f.location, bot: "slay" });
+  const changed = (r: { text: string }) => {
+    const a = base.text.split("\n"), b = r.text.split("\n");
+    return b.filter((l, i) => l !== a[i]);
+  };
+
+  it("comma prices render whole (was '$200 for both brows (normally $500)', status OK)", () => {
+    const r = withValues({ cc__price_for_brows__v3: "$1,200", cc__original_price_for_brows__v3: "$1,500" });
+    assert.equal(r.unsafe, null);
+    assert.match(r.text, /- Price: brows are \$1,200 for both brows \(normally \$1,500\)\./);
+    assert.match(r.text, /brows are \$1,200 instead of \$1,500/);
+    assert.ok(!r.text.includes("brows are $200") && !r.text.includes("(normally $500)."));
+    assert.equal(r.fields.brows_price_new.status, "OK");
+    assert.deepEqual(r.warnings, []);
+  });
+
+  it("decimals: '1,200.00' and '$1200' are the same price", () => {
+    const r = withValues({ cc__price_for_brows__v3: "1,200.00", cc__original_price_for_brows__v3: "$1500" });
+    assert.match(r.text, /brows are \$1,200 for both brows \(normally \$1,500\)/);
+  });
+
+  it("brows: two prices in one value → no brows number anywhere, the consultation wording, a warning", () => {
+    const r = withValues({ cc__price_for_brows__v3: "$1,200 / $1,500" });
+    assert.equal(r.unsafe, null);
+    assert.match(r.text, /- Price: the brows price is not set here; her exact price is set at her free consultation/);
+    assert.match(r.text, /"Great question! Your consultation is free, and you only need the fee today to hold your spot\."/);
+    assert.doesNotMatch(r.text, /\$1,200|\$1,500|\$200\b|\$447/);
+    assert.equal(r.fields.brows_price_new.status, "suspicious");
+    assert.ok(r.coreGaps.includes("brows_price_new"));
+    assert.equal(r.warnings.length, 1);
+    assert.match(r.warnings[0], /^brows price '\$1,200 \/ \$1,500': two different numbers/);
+  });
+
+  it("brows original unclear → both brows prices dropped (never half a price pair)", () => {
+    const r = withValues({ cc__original_price_for_brows__v3: "$4OO" });
+    assert.match(r.text, /the brows price is not set here/);
+    assert.doesNotMatch(r.text, /\$297/);
+    assert.match(r.warnings.join("\n"), /brows original price '\$4OO': letters/);
+  });
+
+  it("fee unclear → '(the fee amount in the prompt)', a warning", () => {
+    const r = withValues({ cc__deposit_amount_: "$50 per area" });
+    assert.ok(r.text.includes(TEMPLATE_LINES.fee));
+    assert.equal(r.fields.deposit.status, "suspicious");
+    assert.match(r.warnings.join("\n"), /fee \(Deposit Amount\) '\$50 per area'/);
+  });
+
+  it("had-PMU unclear → the had-PMU fallback, a warning; the brows price stays", () => {
+    const r = withValues({ cc__discounted_price_brows_had_pmu__v3: "$250-$300" });
+    assert.match(r.text, /- Price: brows are \$297 for both brows \(normally \$447\)\. Had PMU before: the same brows price, and the artist checks the old work at the visit\./);
+    assert.doesNotMatch(r.text, /\$250/);
+    assert.equal(r.fields.brows_price_had_pmu.status, "suspicious");
+    assert.equal(r.warnings.length, 1);
+    assert.equal(changed(r).length, 1);
+  });
+
+  it("lips / eyeliner unclear → the consultation wording for that area only, a warning", () => {
+    const r = withValues({ cc__discounted_price_lips__v3: "$1.2k" });
+    assert.match(r.text, /- Lips: the exact price is set at her free consultation, before anything starts, and the fee goes toward it\. Eyeliner: \$300 \(normally \$450\)/);
+    assert.equal(r.fields.lips_price.status, "suspicious");
+    const e = withValues({ cc__original_price_eyeliner__v3: "$450 each" });
+    assert.match(e.text, /Lips: \$350 \(normally \$500\), and the fee goes toward it\. Eyeliner: the exact price is set at her free consultation/);
+    assert.match(e.warnings.join("\n"), /eyeliner original price '\$450 each'/);
+  });
+
+  it("touch-up unclear → 'she gets it at her first visit', a warning", () => {
+    const r = withValues({ cc__touchup_price_v3: "$100-$150" });
+    assert.match(r.text, /If she asks its price: she gets it at her first visit\./);
+    assert.match(r.text, /she gets its price at her first visit\./);
+    assert.doesNotMatch(r.text, /its price is \$/);
+    assert.match(r.warnings.join("\n"), /touch-up price '\$100-\$150': two different numbers/);
+  });
+
+  it("touch-up price in the time field: a range still reads as one, a comma price is understood, an unclear one is not used", () => {
+    const range = withValues({ cc__touchup_price_v3: "", cc__when_is_the_first_touchup: "4-6 weeks the price is between $150-$275" });
+    assert.match(range.text, /its price is between \$150 and \$275\./);
+    assert.deepEqual(range.warnings, []);
+    const comma = withValues({ cc__touchup_price_v3: "", cc__when_is_the_first_touchup: "After 4-6 weeks, cost $1,050" });
+    assert.match(comma.text, /its price is \$1,050\./);
+    const bad = withValues({ cc__touchup_price_v3: "", cc__when_is_the_first_touchup: "6-8 weeks, $1.5k" });
+    assert.match(bad.text, /she gets its price at her first visit\./);
+    assert.match(bad.warnings.join("\n"), /touch-up time/);
+  });
+
+  it("NSP never prints a service price, whatever the value says", () => {
+    const r = renderKnowledgeBox({ values: { ...valuesByKey(f.customValues), cc__price_for_brows__v3: "$1,200", cc__original_price_for_brows__v3: "$1,500" }, location: f.location, bot: "nsp" });
+    assert.deepEqual([...r.text.matchAll(/\$[\d,]+/g)].map((m) => m[0]), ["$50"]);
+  });
+
+  it("a placeholder is not a price problem (its own status, no warning)", () => {
+    const r = withValues({ cc__touchup_price_v3: "❓Touch-up price? (V3 ONLY)🔵." });
+    assert.equal(r.fields.touchup_price.status, "placeholder");
+    assert.deepEqual(r.warnings, []);
   });
 });
 
@@ -325,6 +491,27 @@ describe("syncKnowledgeBox", () => {
     }
   });
 
+  it("an unclear price → written with the fallback wording, the warning in the result", async () => {
+    const bad = { ...f, customValues: f.customValues.map((v) => (v.key.includes("cc__touchup_price_v3") ? { ...v, value: "$100 or $150" } : v)) };
+    fakeGhl(bad);
+    const r = await syncKnowledgeBox(f.locationId, { bot: "slay", dryRun: false, tokenFor, withText: true });
+    assert.equal(r.action, "create");
+    assert.equal(r.readBack, "exact");
+    assert.equal(r.warnings?.length, 1);
+    assert.match(r.warnings![0], /touch-up price '\$100 or \$150'/);
+    assert.match(r.text!, /If she asks its price: she gets it at her first visit\./);
+    assert.doesNotMatch(r.text!, /\$100|its price is \$/);
+    const s = setupStepOutcome(r);
+    assert.equal(s.status, "warn");
+    assert.match(s.note, /touch-up price '\$100 or \$150'.*Fix the value in GHL/);
+  });
+
+  it("clear prices → no warnings key in the result", async () => {
+    fakeGhl(f);
+    const r = await syncKnowledgeBox(f.locationId, { bot: "slay", dryRun: true, tokenFor });
+    assert.equal(r.warnings, undefined);
+  });
+
   it("The Look Spa gets its neutral touch-up lines", async () => {
     fakeGhl(fx("fixtureB"));
     const r = await syncKnowledgeBox(THE_LOOK_SPA_LOCATION, { bot: "slay", dryRun: true, tokenFor, withText: true });
@@ -353,7 +540,7 @@ describe("new-studio setup", () => {
   });
 });
 
-// ── The daily run (fake database) ────────────────────────────────────────────
+// ── The hourly run (fake database) ───────────────────────────────────────────
 function fakeSvc(settings: Record<string, unknown>) {
   const writes: string[] = [];
   const svc = {
@@ -407,6 +594,16 @@ describe("runKnowledgeBoxSync", () => {
     assert.equal(writes.length, 0);
   });
 
+  it("price warnings are listed in the run result, one line per value, with the studio", async () => {
+    const { svc } = fakeSvc({ closebot_sources: SNAP, address_check_skip: [] });
+    const f = fx("fixtureA");
+    fakeGhl({ ...f, customValues: f.customValues.map((v) => (v.key.includes("cc__deposit_amount_") ? { ...v, value: "$1.5k" } : v)) });
+    const r = await runKnowledgeBoxSync(svc, { dryRun: true, tokenFor, only: ["locSlay"] });
+    assert.equal(r.studios.length, 1);
+    assert.equal(r.warnings.length, 1);
+    assert.match(r.warnings[0], /^Brow Lab Studio: fee \(Deposit Amount\) '\$1\.5k': letters/);
+  });
+
   it("dry run with only=", async () => {
     const { svc } = fakeSvc({ closebot_sources: SNAP, address_check_skip: [] });
     fakeGhl(fx("fixtureA"));
@@ -415,5 +612,48 @@ describe("runKnowledgeBoxSync", () => {
     const why = Object.fromEntries(r.leftOut.map((l) => [l.locationId, l.why]));
     assert.match(why[DEMO_LOCATION], /Demo/);
     assert.match(why.locNowhere, /not on slay/);
+  });
+});
+
+// ── Hourly runs (11/30/2026: daily → every hour at :19) ──────────────────────
+describe("hourly", () => {
+  it("vercel.json runs the box job every hour at minute 19", () => {
+    const v = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons: Array<{ path: string; schedule: string }> };
+    const c = v.crons.filter((x) => x.path === "/api/cron/knowledge-box");
+    assert.deepEqual(c.map((x) => x.schedule), ["19 * * * *"]);
+  });
+
+  /* The job files its card with resurfaceAfterDays 3 (knowledge-box.ts). An
+     hourly run that hits the same cause must not file a second card. */
+  const fakeAlerts = (existing: Record<string, unknown> | null) => {
+    const inserts: unknown[] = [];
+    const b = {
+      select: () => b, eq: () => b, order: () => b, limit: () => b,
+      maybeSingle: () => Promise.resolve({ data: existing, error: null }),
+      insert: (row: unknown) => { inserts.push(row); return Promise.resolve({ error: null }); },
+    };
+    return { svc: { from: () => b } as unknown as Parameters<typeof fileAlert>[0], inserts };
+  };
+  const card = { type: "knowledge_box" as const, severity: "medium" as const, title: "S: the AI answer box was not written", source_key: "knowledge_box:loc", resurfaceAfterDays: 3 };
+  const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+  it("same cause while the card is open → no new card", async () => {
+    const { svc, inserts } = fakeAlerts({ id: "1", status: "open", created_at: ago(1), resolved_at: null, muted: false });
+    assert.equal(await fileAlert(svc, card), false);
+    assert.equal(inserts.length, 0);
+  });
+  it("closed by the job an hour ago, fails again → no new card (waits 3 days)", async () => {
+    const { svc, inserts } = fakeAlerts({ id: "1", status: "resolved", created_at: ago(2), resolved_at: ago(1), muted: false });
+    assert.equal(await fileAlert(svc, card), false);
+    assert.equal(inserts.length, 0);
+  });
+  it("muted → never again", async () => {
+    const { svc } = fakeAlerts({ id: "1", status: "resolved", created_at: ago(200), resolved_at: ago(100), muted: true });
+    assert.equal(await fileAlert(svc, card), false);
+  });
+  it("closed more than 3 days ago, fails again → one new card", async () => {
+    const { svc, inserts } = fakeAlerts({ id: "1", status: "resolved", created_at: ago(100), resolved_at: ago(80), muted: false });
+    assert.equal(await fileAlert(svc, card), true);
+    assert.equal(inserts.length, 1);
   });
 });

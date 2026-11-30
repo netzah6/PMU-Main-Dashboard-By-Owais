@@ -10,7 +10,7 @@ import { KNOWLEDGE_TEMPLATE } from "@/lib/knowledge-box-template";
 
    It is a line-for-line port of the 11/30 rollout generator
    (_wbdata/kb/rollout_1130/build_values.py, the one that built the 86 texts
-   the owner approved) — same fallbacks, same wording — so the daily job and
+   the owner approved) — same fallbacks, same wording — so the hourly job and
    the new-studio step write exactly what the rollout prepared. Pure: no GHL,
    no database (tests: knowledge-box.test.ts).
 
@@ -34,6 +34,10 @@ export type KbRender = {
   fields: Record<string, KbField>;
   coreGaps: string[];             // core fields not OK (text uses the approved fallback)
   softGaps: string[];
+  /* A price value that could not be read safely (two prices, letters in the
+     number, not a plausible price…): its line uses the fallback wording, no
+     number, and the job result lists it here so the team fixes the value. */
+  warnings: string[];
   unsafe: string | null;          // set → never write this text
 };
 
@@ -74,12 +78,65 @@ function statusBasic(v: unknown, missingKey = false): [string, string] {
   return ["OK", ""];
 }
 
-const MONEY_RE = new RegExp(`\\$?${S}*(\\d{2,5})(?:\\.\\d\\d)?`);
-function money(v: string): string | null {
-  const m = MONEY_RE.exec(v || "");
-  return m ? `$${m[1]}` : null;
+/* ── Prices ──────────────────────────────────────────────────────────────────
+   A price value becomes ONE dollar amount, or nothing. The first version took
+   the first 2-5 digit run, so "$1,200" became "$200" with status OK (review,
+   11/30/2026). Now:
+     - thousands separators and cents are understood: "$1,200", "1,200.00",
+       "$1200" → "$1,200"; "$297.00" → "$297"; "$297.50" → "$297.50";
+     - words around ONE clear price stay allowed, as before ("$399 includes 2
+       visits 5 weeks apart" → "$399"; small counts like 2 and 5 are not
+       prices);
+     - anything still unclear gives NO number, and a `problem` saying why:
+       two different prices ("$297 / $447", "$297-$347", "$297 until 12/31"),
+       letters touching the number ("4OO", "$1.2k", "300ish"), words that
+       change what the number means ("per", "each", "from", "starting",
+       "off", "$299+"...), a number written in an unclear way ("1.200",
+       "12,00"), or a number that is not a plausible price (under $10 or over
+       $9,999).
+   The caller then uses the line's approved fallback wording (consultation /
+   first visit / "the fee") and the render lists a warning. */
+export type PriceParse = { price: string | null; problem: string | null };
+const PRICE_MIN = 10, PRICE_MAX = 9_999;
+const NUM_TOKEN = new RegExp(`(\\$${S}*)?(\\d(?:[\\d,.]*\\d)?)`, "g");
+const QUALIFIER = /\b(per|each|every|from|starting|starts|up ?to|and up|or more|min|minimum|max|maximum|off|save|discount|discounted|was|reg|regular|normally|plus)\b|\d\s*\+/i;
+const fmtMoney = (n: number) => {
+  const whole = Math.floor(n), cents = Math.round((n - whole) * 100);
+  const w = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `$${w}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
+};
+export function parsePrice(raw: string): PriceParse {
+  const v = raw || "";
+  type Tok = { text: string; dollar: boolean; value: number | null; glued: boolean };
+  const toks: Tok[] = [];
+  for (const m of v.matchAll(NUM_TOKEN)) {
+    const start = m.index ?? 0, end = start + m[0].length;
+    const t = m[2];
+    const value = /^\d{1,3}(,\d{3})+(\.\d\d)?$/.test(t) || /^\d+(\.\d\d)?$/.test(t) ? Number(t.replace(/,/g, "")) : null;
+    const dollar = !!m[1] || v[end] === "$";
+    const glued = /[a-z]/i.test(v[start - 1] ?? "") || /[a-z]/i.test(v[end] ?? "");
+    toks.push({ text: m[0].trim(), dollar, value, glued });
+  }
+  if (!toks.length) return { price: null, problem: null };   // no number at all: the caller's "no dollar amount"
+  const dollars = toks.filter((t) => t.dollar);
+  const big = (t: Tok) => t.dollar || t.value === null || t.value >= PRICE_MIN;
+  // Letters on a number that could be the price ("4OO", "$1.2k", "300ish"); a small count next to a $ price ("2nd") is fine.
+  const glued = toks.find((t) => t.glued && (!dollars.length || big(t)));
+  if (glued) return { price: null, problem: `letters touch the number '${glued.text}'` };
+  const bad = toks.find((t) => t.value === null);
+  if (bad) return { price: null, problem: `the number '${bad.text}' is written in an unclear way` };
+  // With a $ amount, only $ amounts are prices; a second plausible bare number next to it is unclear.
+  const cands = dollars.length ? dollars : toks.filter(big);
+  const others = dollars.length ? toks.filter((t) => !t.dollar && big(t)) : [];
+  if (!cands.length) return { price: null, problem: `'${v}' is not a plausible price (under $${PRICE_MIN})` };
+  const distinct = [...new Set(cands.map((t) => t.value))];
+  if (distinct.length > 1 || others.length) return { price: null, problem: "two different numbers in one value" };
+  if (QUALIFIER.test(v)) return { price: null, problem: `a word changes what the number means ('${(QUALIFIER.exec(v)?.[0] ?? "").trim()}')` };
+  const n = distinct[0] as number;
+  if (n < PRICE_MIN || n > PRICE_MAX) return { price: null, problem: `${fmtMoney(n)} is not a plausible price` };
+  return { price: fmtMoney(n), problem: null };
 }
-const num = (p: string) => parseInt(p.replace(/\$/g, ""), 10);
+const num = (p: string) => parseInt(p.replace(/[$,]/g, ""), 10);
 function zipOf(a: string): string | null {
   const m = [...(a || "").matchAll(/\b(\d{5})\b/g)];
   return m.length ? m[m.length - 1][1] : null;
@@ -163,6 +220,14 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   const has = (k: string) => Object.prototype.hasOwnProperty.call(c, k);
   const get = (k: string) => (has(k) ? c[k] : null);
   const F: Record<string, [string, string, string]> = {};
+  const warnings: string[] = [];
+  /* One price value (only read when its status is OK — a placeholder or an
+     empty value keeps its own status). An unclear one → null + a warning. */
+  const price = (label: string, raw: string): PriceParse => {
+    const p = parsePrice(raw);
+    if (p.problem) warnings.push(`${label} '${raw}': ${p.problem} — the box uses the fallback wording, no number`);
+    return p;
+  };
 
   // ---- owner name
   const hasKey = has("cc__owners_name");
@@ -192,15 +257,17 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
 
   // ---- deposit
   [st, note] = statusBasic(get("cc__deposit_amount_"), !has("cc__deposit_amount_"));
-  const dep = st === "OK" ? money(clean(get("cc__deposit_amount_"))) : null;
-  if (st === "OK" && !dep) { st = "suspicious"; note = "no dollar amount"; }
+  const depP = st === "OK" ? price("fee (Deposit Amount)", clean(get("cc__deposit_amount_"))) : null;
+  const dep = depP?.price ?? null;
+  if (st === "OK" && !dep) { st = "suspicious"; note = depP?.problem ?? "no dollar amount"; }
   F.deposit = [st, dep ?? "", note];
   const feeWord = dep ? `the ${dep} fee` : "the fee";
 
   // ---- brows prices
   const bdRaw = clean(get("cc__price_for_brows__v3")), boRaw = clean(get("cc__original_price_for_brows__v3"));
   const [s1, n1] = statusBasic(bdRaw), [s2, n2] = statusBasic(boRaw);
-  let bd = money(bdRaw), bo = money(boRaw);
+  const bdP = s1 === "OK" ? price("brows price", bdRaw) : null, boP = s2 === "OK" ? price("brows original price", boRaw) : null;
+  let bd = bdP?.price ?? null, bo = boP?.price ?? null;
   note = "";
   if (s1 === "OK" && s2 === "OK" && bd && bo) {
     st = "OK";
@@ -210,7 +277,7 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   } else {
     st = s1 !== "OK" ? s1 : s2;
     if (st === "OK") st = "suspicious";
-    note = n1 || n2 || "no dollar amount";
+    note = n1 || n2 || bdP?.problem || boP?.problem || "no dollar amount";
     bd = bo = null;
   }
   F.brows_price_new = [st, bd ? `${bd} / ${bo}` : "", note];
@@ -218,11 +285,15 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   // ---- had PMU
   const hdRaw = clean(get("cc__discounted_price_brows_had_pmu__v3")), hoRaw = clean(get("cc__original_price_brows_had_pmu__v3"));
   const hs = statusBasic(hdRaw)[0];
-  const hd = money(hdRaw), ho = money(hoRaw);
+  const hdP = hs === "OK" ? price("had-PMU brows price", hdRaw) : null;
+  const hoP = statusBasic(hoRaw)[0] === "OK" ? price("had-PMU brows original price", hoRaw) : null;
+  const hd = hdP?.price ?? null, ho = hoP?.price ?? null;
+  const hProblem = hdP?.problem ?? hoP?.problem ?? null;
   if (hs === "OK" && hd && ho && bd) {
     if (hd === bd && ho === bo) F.brows_price_had_pmu = ["same_as_new", `${hd} / ${ho}`, "same as new-brows price (may be a copy; text says same price)"];
     else F.brows_price_had_pmu = ["OK", `${hd} / ${ho}`, ""];
-  } else F.brows_price_had_pmu = [hs !== "OK" ? hs : "empty", "", ""];
+  } else if (hs === "OK" && hProblem) F.brows_price_had_pmu = ["suspicious", "", hProblem];
+  else F.brows_price_had_pmu = [hs !== "OK" ? hs : "empty", "", ""];
 
   // ---- services → areas
   const svc = clean(get("cc__services_that_the_pmu_artist_offer"));
@@ -240,9 +311,13 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   const areaPrice = (keyD: string, keyO: string, area: string): [[string, string, string], [string, string] | null] => {
     const dr = clean(get(keyD)), orr = clean(get(keyO));
     const st0 = statusBasic(dr)[0];
-    const d = money(dr), o = money(orr);
     if (!areas.includes(area)) return [["not_listed", "", "area not in services list"], null];
+    const dP = st0 === "OK" ? price(`${area} price`, dr) : null;
+    const oP = statusBasic(orr)[0] === "OK" ? price(`${area} original price`, orr) : null;
+    const d = dP?.price ?? null, o = oP?.price ?? null;
+    if (dP?.problem) return [["suspicious", "", dP.problem], null];
     if (st0 !== "OK" || !d) return [[st0 !== "OK" ? st0 : "empty", "", ""], null];
+    if (oP?.problem) return [["suspicious", `${d} / ?`, oP.problem], null];
     if (bd && d === bd && o === bo) return [["suspicious", `${d} / ${o}`, "same as brows price (copied)"], null];
     // The generator printed the original as-is; a missing one would have read "None" (never happened, 11/30).
     if (!o) return [["suspicious", `${d} / ?`, "no original price"], null];
@@ -263,8 +338,8 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
       if (paren) { onote = `internal note in offer removed: '${paren[0]}'`; off = strip(off.replace(new RegExp(`${S}*\\(.*?\\)`, "g"), "")); }
     }
     if (off !== offRaw && !onote) onote = "emoji/brackets removed from offer";
-    const m = new RegExp(`\\$?(\\d{2,4})${S}*off`, "i").exec(off);
-    if (m && bd && bo && num(bo) - num(bd) !== parseInt(m[1], 10)) {
+    const m = new RegExp(`\\$?(\\d{1,3}(?:,\\d{3})+|\\d{2,4})${S}*off`, "i").exec(off);
+    if (m && bd && bo && num(bo) - num(bd) !== num(m[1])) {
       ost = "suspicious";
       onote = `offer says $${m[1]} off, but brows prices differ by $${num(bo) - num(bd)} (${bd} vs ${bo})`;
     } else if (onote) ost = "OK";
@@ -288,21 +363,29 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   const tm = new RegExp(`(\\d+)${S}*[-–]${S}*(\\d+)${S}*weeks`, "i").exec(ttRaw);
   const tt = tm ? `${tm[1]}-${tm[2]} weeks` : "";
   let tpExtra: string | null = null;
+  let tpExtraBad: string | null = null;
   if (tst === "OK" && !tt) { tst = "suspicious"; tnote = `not a time: '${ttRaw}'`; }
   if (tst === "OK" && /\$/.test(ttRaw)) tnote = `also holds a price: '${ttRaw}'`;
   if (/\$/.test(ttRaw)) {
-    const r = [...ttRaw.matchAll(/\$(\d{2,4})/g)].map((x) => x[1]);
-    tpExtra = r.length ? (r.length >= 2 ? `between $${r[0]} and $${r[1]}` : `$${r[0]}`) : null;
+    // Each $ amount read on its own ("$150-$275" is a range here, said as one); any unclear one → none used.
+    const amounts = [...ttRaw.matchAll(new RegExp(`\\$${S}*\\d(?:[\\d,.]*\\d)?[a-z]?`, "gi"))].map((x) => parsePrice(x[0]));
+    const badAmt = amounts.find((p) => !p.price);
+    if (badAmt) tpExtraBad = badAmt.problem ?? "unclear";
+    const r = badAmt ? [] : amounts.map((p) => p.price as string);
+    tpExtra = r.length ? (r.length >= 2 ? `between ${r[0]} and ${r[1]}` : r[0]) : null;
   }
   F.first_touchup_time = [tst, tt || "6-8 weeks (fallback = shared prompt default)", tnote];
   const ttUsed = tst === "OK" && tt ? tt : "6-8 weeks";
 
   const tprRaw = clean(get("cc__touchup_price_v3"));
   let [pst, pnote] = statusBasic(tprRaw);
-  let tpr = pst === "OK" ? money(tprRaw) : null;
-  if (pst === "OK" && !tpr) { pst = "suspicious"; pnote = `no dollar amount: '${tprRaw}'`; }
+  const tprP = pst === "OK" ? price("touch-up price", tprRaw) : null;
+  let tpr = tprP?.price ?? null;
+  if (pst === "OK" && !tpr) { pst = "suspicious"; pnote = tprP?.problem ? `${tprP.problem}: '${tprRaw}'` : `no dollar amount: '${tprRaw}'`; }
   if (tpr && bo && tpr === bo) { pst = "suspicious"; pnote = `touch-up price ${tprRaw} equals the brows original price (copy?)`; tpr = null; }
   if (pst !== "OK" && tpExtra) { pnote = `touch-up price field ${pst === "empty" ? "empty" : pst}; price taken from the touch-up TIME field: '${ttRaw}'`; pst = "OK*"; tpr = tpExtra; }
+  // The time field's $ amount stands in only when the price field has none; an unclear one is not used.
+  if (pst !== "OK" && pst !== "OK*" && tpExtraBad) warnings.push(`touch-up price inside the touch-up time '${ttRaw}': ${tpExtraBad} — the box uses the fallback wording, no number`);
   if (tpr && !tprRaw.startsWith("$") && pst === "OK") pnote = "missing $ sign (formatted in text)";
   F.touchup_price = [pst, tpr ?? "", pnote];
   if (/includes? 2 visits|touch.?up (is )?included|includ\w* (the )?touch/i.test(`${bdRaw} ${tprRaw} ${clean(get("cc__extra_notes_v3"))}`)) {
@@ -353,7 +436,7 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   const coreGaps = CORE_FIELDS.filter((f) => F[f][0] !== "OK");
   const softGaps = SOFT_FIELDS.filter((f) => !["OK", "OK*", "same_as_new", "not_listed"].includes(F[f][0]));
   const broken = templateProblems(TPL);
-  if (broken.length) return { text: "", artist, studio, fields, coreGaps, softGaps, unsafe: `the template no longer has these lines exactly once: ${broken.join(", ")}` };
+  if (broken.length) return { text: "", artist, studio, fields, coreGaps, softGaps, warnings, unsafe: `the template no longer has these lines exactly once: ${broken.join(", ")}` };
 
   const T = TEMPLATE_LINES;
   let t = TPL;
@@ -447,7 +530,7 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
     }
     t = lines.join("\n");
   }
-  return { text: t, artist, studio, fields, coreGaps, softGaps, unsafe: unsafe ?? unsafeReason(t, studio) };
+  return { text: t, artist, studio, fields, coreGaps, softGaps, warnings, unsafe: unsafe ?? unsafeReason(t, studio) };
 }
 
 /** Line-level change summary: lines only in the new text (+) and only in the old one (-). */
