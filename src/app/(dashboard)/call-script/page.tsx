@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
 
 /* 📞 Call Script (owner, 11/27/2026): the appointment setter's discovery-call
    script on one page. It opens the same for every artist, then splits in two
-   on the price of her first brow session: under $400 → Quick Start Call with
-   the client success coach (pay per appointment), $400 or more → Demo Call.
+   on the price of her first brow session: $400 or less → Quick Start Call with
+   the client success coach (pay per appointment), more than $400 → Demo Call.
    The script itself is one static page (public/deck/call-script/index.html)
    so its wording can change without touching this tab; it is shown here in a
    frame, full height.
