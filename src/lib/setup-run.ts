@@ -779,11 +779,11 @@ const API_STEPS: Record<string, StepFn> = {
   },
 
   /* 49 · The AI answer box (owner 11/30/2026): "CC - PMU Knowledge (AI)"
-     rendered from THIS account's values (same renderer as the daily box
+     rendered from THIS account's values (same renderer as the hourly box
      job), created or overwritten, read back exactly. A copy of Demo's box
      that the snapshot brought is replaced here, before CloseBot is
      connected (closebot_connect waits for this step). New studios go on the
-     slay agent, so the slay wording; the daily job re-renders for the agent
+     slay agent, so the slay wording; the hourly job re-renders for the agent
      the studio is really on. */
   ai_knowledge: async (_svc, ob) =>
     setupStepOutcome(await syncKnowledgeBox(ob.setup!.location_id, { bot: "slay", dryRun: false, name: ob.form.business_name })),

@@ -7,9 +7,11 @@ export const fetchCache = "force-no-store";
 // ~90 studios × 3–4 GHL calls, 4 at a time; the run stops itself at 240 s.
 export const maxDuration = 300;
 
-/* Daily 13:19 UTC (after the 11:00 CloseBot check): every studio's AI
+/* Every hour at :19 (was daily 13:19 UTC; hourly since 11/30/2026 so a price
+   or offer edit reaches the AI within about an hour): every studio's AI
    answer box "CC - PMU Knowledge (AI)" re-rendered from its own values and
-   written when it changed (src/lib/knowledge-box.ts). Ships OFF
+   written only when it changed (src/lib/knowledge-box.ts) — an unchanged box
+   costs two GHL reads, no write, no alert. Ships OFF
    (app_settings knowledge_box_sync {enabled:false}).
    ?dry=1 — cron secret or an admin: writes nothing, lists per studio what
    WOULD happen (create / update with the changed lines / same / blocked) and
