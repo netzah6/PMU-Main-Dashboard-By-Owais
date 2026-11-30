@@ -1,5 +1,7 @@
+import { waitUntil } from "@vercel/functions";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { AREA_ZONE, ZONE_TZ } from "@/lib/dialer-areacodes";
+import { createServiceClient } from "@/lib/supabase/server";
 
 // Power dialer (owner 11/14/2026): call lists for the setter and the closer,
 // built LIVE from the 💸 SALES PIPELINE stages in the main GHL sub-account.
@@ -76,9 +78,9 @@ export async function token(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${token}`, Version: "2021-07-28", Accept: "application/json" };
 }
 
-export async function getJson<T>(url: string, H: Record<string, string>): Promise<T> {
+export async function getJson<T>(url: string, H: Record<string, string>, signal?: AbortSignal): Promise<T> {
   for (let i = 0; i < 3; i++) {
-    const r = await fetch(url, { headers: H, cache: "no-store" });
+    const r = await fetch(url, { headers: H, cache: "no-store", signal });
     if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; }
     if (!r.ok) throw new Error(`GHL ${r.status} on ${url.split("?")[0].replace(BASE, "")}`);
     return (await r.json()) as T;
@@ -86,46 +88,129 @@ export async function getJson<T>(url: string, H: Record<string, string>): Promis
   throw new Error("GHL rate limit");
 }
 
-async function stageOpps(H: Record<string, string>, pipelineId: string, stageId: string, max = 1500): Promise<Opp[]> {
+async function stageOpps(H: Record<string, string>, pipelineId: string, stageId: string, max: number, signal: AbortSignal): Promise<Opp[]> {
   const out: Opp[] = [];
   let url: string | null = `${BASE}/opportunities/search?location_id=${LOC}&pipeline_id=${pipelineId}&pipeline_stage_id=${stageId}&status=open&limit=100`;
   while (url && out.length < max) {
-    const r: { opportunities?: Opp[]; meta?: { nextPageUrl?: string | null } } = await getJson(url, H);
+    const r: { opportunities?: Opp[]; meta?: { nextPageUrl?: string | null } } = await getJson(url, H, signal);
     out.push(...(r.opportunities ?? []));
     url = r.opportunities?.length ? (r.meta?.nextPageUrl ?? null) : null;
   }
   return out;
 }
 
-/** Recent call log (both directions) from the message export, newest first,
- *  stopping once calls are older than `days`. */
-async function recentCalls(H: Record<string, string>, days: number) {
-  const since = Date.now() - days * 86_400_000;
-  const calls: Array<{ contactId: string; at: string; outbound: boolean; talked: boolean }> = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < 40; page++) {
-    const r: { messages?: Array<{ contactId?: string; dateAdded?: string; direction?: string; messageType?: string; status?: string; meta?: { call?: { duration?: number } } }>; nextCursor?: string } =
-      await getJson(`${BASE}/conversations/messages/export?locationId=${LOC}&channel=Call&limit=100${cursor ? `&cursor=${cursor}` : ""}`, H);
-    const ms = r.messages ?? [];
+/** One call from GHL's call history (both directions). */
+type CallRec = { id: string; contactId: string; at: string; outbound: boolean; talked: boolean };
+const CALL_DAYS = 45;
+/** A call's length is written after it ends, so the newest few hours are
+ *  always read again (and replace the saved copy of those calls). */
+const CALL_OVERLAP_MS = 3 * 3_600_000;
+
+/** A signal that fires when `parent` does or after `ms`. `done()` clears the timer. */
+function withTimeout(parent: AbortSignal, ms: number): { signal: AbortSignal; done: () => void } {
+  const ctl = new AbortController();
+  const stop = () => ctl.abort(parent.reason);
+  if (parent.aborted) ctl.abort(parent.reason); else parent.addEventListener("abort", stop, { once: true });
+  const t = setTimeout(() => ctl.abort(new Error("GHL page took too long")), ms);
+  return { signal: ctl.signal, done: () => { clearTimeout(t); parent.removeEventListener("abort", stop); } };
+}
+/** A call-history page may run this long past the reading budget. */
+const PAGE_GRACE_MS = 45_000;
+
+/** Last 45 days of calls from GHL's message export (newest first).
+ *  GHL's export can take up to a minute for ONE page (seen 11/30/2026) and the
+ *  full 45 days is ~16 pages, so the history is kept in the saved copy:
+ *  1) newest pass: only the calls since the saved copy's newest one (minus
+ *     the overlap) — usually one page;
+ *  2) older pass: while the saved history does not yet reach back 45 days
+ *     (`from`), keep reading older pages (endDate = from) until it does or the
+ *     time runs out. Each refresh carries on where the last one stopped.
+ *  `from` = the oldest time the history is complete from. */
+async function syncCalls(
+  H: Record<string, string>, prev: CallRec[] | null, prevFrom: string | null, signal: AbortSignal, stopReadingAt: number,
+): Promise<{ calls: CallRec[]; from: string; complete: boolean }> {
+  const since = Date.now() - CALL_DAYS * 86_400_000;
+  type Msg = { id?: string; contactId?: string; dateAdded?: string; direction?: string; messageType?: string; meta?: { call?: { duration?: number } } };
+  const add = (into: Map<string, CallRec>, ms: Msg[]) => {
     for (const m of ms) {
-      if (!m.contactId || !m.dateAdded) continue;
+      if (!m.id || !m.contactId || !m.dateAdded) continue;
       if (m.messageType !== "TYPE_CALL" && m.messageType !== "TYPE_CAMPAIGN_CALL") continue;
-      calls.push({ contactId: m.contactId, at: m.dateAdded, outbound: m.direction === "outbound", talked: (m.meta?.call?.duration ?? 0) >= 60 });
+      into.set(m.id, { id: m.id, contactId: m.contactId, at: m.dateAdded, outbound: m.direction === "outbound", talked: (m.meta?.call?.duration ?? 0) >= 60 });
     }
-    const oldest = ms.length ? Date.parse(ms[ms.length - 1].dateAdded ?? "") : 0;
-    if (!ms.length || !r.nextCursor || oldest < since) break;
-    cursor = r.nextCursor;
+  };
+  /** Pages newest → older (optionally only up to `endIso`) until older than
+   *  `stopAt`, the end of the history, or out of time. */
+  const readBack = async (into: Map<string, CallRec>, stopAt: number, endIso: string | null) => {
+    let cursor: string | null = null;
+    let oldest = endIso ? Date.parse(endIso) : Date.now();
+    for (let page = 0; page < 40; page++) {
+      // Out of time: keep what was read; the next refresh carries on.
+      if (page > 0 && Date.now() > stopReadingAt) return { reached: false, oldest };
+      // Each page has its own time limit (ends well before the whole refresh's
+      // limit), so one very slow page can not cost the pages already read.
+      const page$ = withTimeout(signal, Math.max(15_000, stopReadingAt + PAGE_GRACE_MS - Date.now()));
+      let r: { messages?: Msg[]; nextCursor?: string };
+      try {
+        r = await getJson(
+          `${BASE}/conversations/messages/export?locationId=${LOC}&channel=Call&limit=100${endIso ? `&endDate=${encodeURIComponent(endIso)}` : ""}${cursor ? `&cursor=${cursor}` : ""}`, H, page$.signal);
+      } catch (e) {
+        if (page$.signal.aborted) return { reached: false, oldest };
+        throw e;
+      } finally { page$.done(); }
+      const ms = r.messages ?? [];
+      add(into, ms);
+      if (ms.length) oldest = Math.min(oldest, Date.parse(ms[ms.length - 1].dateAdded ?? "") || oldest);
+      if (!ms.length || !r.nextCursor) return { reached: true, oldest: Math.min(oldest, stopAt) }; // start of the history
+      if (oldest < stopAt) return { reached: true, oldest };
+      cursor = r.nextCursor;
+    }
+    return { reached: false, oldest };
+  };
+
+  const prevOk = (prev ?? []).filter((c) => c && typeof c.id === "string" && typeof c.at === "string" && Date.parse(c.at) >= since);
+  const newestPrev = prevOk.reduce((m, c) => Math.max(m, Date.parse(c.at)), 0);
+  const all = new Map<string, CallRec>();
+  let from: number;
+
+  // 1) Newest pass.
+  const fresh = new Map<string, CallRec>();
+  if (prevOk.length) {
+    const n = await readBack(fresh, Math.max(since, newestPrev - CALL_OVERLAP_MS), null);
+    if (n.reached || fresh.size === 0) {
+      // Saved calls stay; anything read again wins. (Nothing read at all = GHL
+      // too slow this time: keep the saved history, the next refresh reads
+      // the newest calls again.)
+      for (const c of prevOk) all.set(c.id, c);
+      from = prevFrom ? Math.max(since, Date.parse(prevFrom) || since) : since;
+    } else {
+      // Did not reach the saved part (unknown gap): start over from what was read.
+      from = n.oldest;
+    }
+  } else {
+    from = (await readBack(fresh, since, null)).oldest;
   }
-  return calls.filter((c) => Date.parse(c.at) >= since);
+  for (const [id, c] of fresh) all.set(id, c);
+
+  // 2) Older pass, while the history does not reach back 45 days yet.
+  if (from > since && Date.now() < stopReadingAt) {
+    const older = new Map<string, CallRec>();
+    const o = await readBack(older, since, new Date(from).toISOString());
+    for (const [id, c] of older) if (!all.has(id)) all.set(id, c);
+    from = o.oldest;
+  }
+
+  from = Math.max(from, since);
+  const calls = [...all.values()].filter((c) => Date.parse(c.at) >= since).sort((a, b) => b.at.localeCompare(a.at));
+  return { calls, from: new Date(from).toISOString(), complete: from <= since };
 }
 
 /** Latest demo appointment per contact over the last 120 days (Pacific). */
-async function demoTimes(H: Record<string, string>): Promise<Map<string, string>> {
+async function demoTimes(H: Record<string, string>, signal: AbortSignal): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const end = Date.now() + 30 * 86_400_000, start = Date.now() - 120 * 86_400_000;
   for (const cal of DEMO_CALENDARS) {
     const r = await getJson<{ events?: Array<{ contactId?: string; startTime?: string; appointmentStatus?: string; deleted?: boolean }> }>(
-      `${BASE}/calendars/events?locationId=${LOC}&calendarId=${cal}&startTime=${start}&endTime=${end}`, H);
+      `${BASE}/calendars/events?locationId=${LOC}&calendarId=${cal}&startTime=${start}&endTime=${end}`, H, signal);
     for (const e of r.events ?? []) {
       if (!e.contactId || !e.startTime || e.deleted || /cancel|invalid/i.test(e.appointmentStatus ?? "")) continue;
       const prev = out.get(e.contactId);
@@ -142,6 +227,19 @@ function nowPacific(): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
+/* Saved list (11/30/2026). Building the lists live took 30–130 s (GHL's call
+   history is slow), longer than the server limit, so Jennifer saw a raw error.
+   The built lists are now kept in `dialer_cache`: the page opens from that
+   copy at once, and a refresh runs in the background (on open when the copy is
+   older than 5 min, on ↻ Refresh, and every 10 min by the dialer-refresh job). */
+const CACHE_KEY = "lists";
+const FRESH_MS = 5 * 60_000;         // older than this → refresh in the background
+const LOCK_MS = 6 * 60_000;          // a refresh never runs longer (route limit 300 s)
+const BUILD_BUDGET_MS = 240_000;     // stop GHL reads after this, keep the old copy
+const CALLS_BUDGET_MS = 150_000;     // stop paging the call history after this (keeps what was read)
+const FAIL_BACKOFF_MS = 3 * 60_000;  // after a failed refresh, wait before trying again on page opens
+
+/** Last copy this server read or built (with when it read it). */
 let cache: { at: number; data: DialerData } | null = null;
 
 /** Just the GHL users of the agency account (id + name), cached 10 min —
@@ -157,15 +255,16 @@ export async function dialerUsers(): Promise<Array<{ id: string; name: string }>
   return users;
 }
 
-export async function buildDialerData(force = false): Promise<DialerData> {
-  if (!force && cache && Date.now() - cache.at < 5 * 60_000) return cache.data;
+/** Build every list from GHL (no saving). `prevCalls` = the saved call history. */
+async function buildLists(prevCalls: CallRec[] | null, prevFrom: string | null, signal: AbortSignal): Promise<{ data: DialerData; calls: CallRec[]; callsFrom: string; note: string | null }> {
   const H = await token();
-  const pipes = await getJson<{ pipelines?: Array<{ id: string; name: string; stages?: Array<{ id: string; name: string }> }> }>(`${BASE}/opportunities/pipelines?locationId=${LOC}`, H);
+  const callsUntil = Date.now() + CALLS_BUDGET_MS;
+  const pipes = await getJson<{ pipelines?: Array<{ id: string; name: string; stages?: Array<{ id: string; name: string }> }> }>(`${BASE}/opportunities/pipelines?locationId=${LOC}`, H, signal);
   const sales = (pipes.pipelines ?? []).find((p) => /sales pipeline/i.test(p.name));
   const journey = (pipes.pipelines ?? []).find((p) => /client journey/i.test(p.name));
   if (!sales) throw new Error("Sales pipeline not found in GHL");
 
-  const usersRes = await getJson<{ users?: Array<{ id: string; name?: string; firstName?: string; lastName?: string }> }>(`${BASE}/users/?locationId=${LOC}`, H);
+  const usersRes = await getJson<{ users?: Array<{ id: string; name?: string; firstName?: string; lastName?: string }> }>(`${BASE}/users/?locationId=${LOC}`, H, signal);
   const users = (usersRes.users ?? []).map((u) => ({ id: u.id, name: u.name || `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() }));
   const userName = new Map(users.map((u) => [u.id, u.name]));
 
@@ -174,16 +273,16 @@ export async function buildDialerData(force = false): Promise<DialerData> {
 
   // Everyone with a Client Journey deal is already a client — never dial them
   // from a sales list (any stage there, including paused clients).
-  const [oppsByKey, clientOpps, calls, demos] = await Promise.all([
-    Promise.all(keys.map(async (k) => { const st = stageFor(DIALER_LISTS[k].stage); return st ? stageOpps(H, sales.id, st.id) : []; })),
-    journey ? Promise.all((journey.stages ?? []).map((s) => stageOpps(H, journey.id, s.id, 3000))).then((x) => x.flat()) : Promise.resolve([] as Opp[]),
-    recentCalls(H, 45),
-    demoTimes(H),
+  const [oppsByKey, clientOpps, callSync, demos] = await Promise.all([
+    Promise.all(keys.map(async (k) => { const st = stageFor(DIALER_LISTS[k].stage); return st ? stageOpps(H, sales.id, st.id, 1500, signal) : []; })),
+    journey ? Promise.all((journey.stages ?? []).map((s) => stageOpps(H, journey.id, s.id, 3000, signal))).then((x) => x.flat()) : Promise.resolve([] as Opp[]),
+    syncCalls(H, prevCalls, prevFrom, signal, callsUntil),
+    demoTimes(H, signal),
   ]);
   const clients = new Set(clientOpps.map((o) => o.contactId).filter(Boolean) as string[]);
 
   const callInfo = new Map<string, { lastCallAt?: string; lastTalkAt?: string; calls45: number }>();
-  for (const c of calls) {
+  for (const c of callSync.calls) {
     const x = callInfo.get(c.contactId) ?? { calls45: 0 };
     if (c.outbound) { x.calls45++; if (!x.lastCallAt || c.at > x.lastCallAt) x.lastCallAt = c.at; }
     if (c.talked && (!x.lastTalkAt || c.at > x.lastTalkAt)) x.lastTalkAt = c.at;
@@ -226,9 +325,131 @@ export async function buildDialerData(force = false): Promise<DialerData> {
     lists[k] = rows;
   });
 
-  const data: DialerData = { lists, users, builtAt: new Date().toISOString() };
-  cache = { at: Date.now(), data };
-  return data;
+  const note = callSync.complete ? null : `Call history read back to ${callSync.from} so far (GHL slow); the next refreshes keep reading`;
+  return { data: { lists, users, builtAt: new Date().toISOString() }, calls: callSync.calls, callsFrom: callSync.from, note };
+}
+
+type SavedMeta = { built_at: string | null; building_since: string | null; last_error: string | null; last_error_at: string | null; calls_from: string | null };
+type Saved = { data: DialerData | null; buildingSince: string | null; failedAt: string | null; failure: string | null; callsFrom: string | null };
+
+/** The saved copy. The small status columns are read every time (so the
+ *  "being refreshed" / "last refresh failed" answers are never stale); the big
+ *  list is downloaded only when it is newer than this server's memory copy. */
+async function readSaved(): Promise<Saved> {
+  const svc = createServiceClient();
+  const { data: meta, error } = await svc.from("dialer_cache")
+    .select("built_at, building_since, last_error, last_error_at, calls_from").eq("key", CACHE_KEY).maybeSingle<SavedMeta>();
+  if (error) throw new Error(`Saved list could not be read: ${error.message}`);
+  if (!meta) {
+    await svc.from("dialer_cache").upsert({ key: CACHE_KEY }, { onConflict: "key", ignoreDuplicates: true });
+    return { data: null, buildingSince: null, failedAt: null, failure: null, callsFrom: null };
+  }
+  let data: DialerData | null = null;
+  if (meta.built_at) {
+    if (cache && Date.parse(cache.data.builtAt) === Date.parse(meta.built_at)) data = cache.data;
+    else {
+      const { data: row, error: e2 } = await svc.from("dialer_cache").select("data").eq("key", CACHE_KEY).maybeSingle<{ data: DialerData | null }>();
+      if (e2) throw new Error(`Saved list could not be read: ${e2.message}`);
+      data = row?.data && row.data.lists && row.data.builtAt ? row.data : null;
+      if (data) cache = { at: Date.now(), data };
+    }
+  }
+  // A refresh failed AFTER the last good copy. (A note saved together with a
+  // good copy carries that copy's own time, so it never counts as a failure.)
+  const failed = !!meta.last_error && !!meta.last_error_at && (!meta.built_at || Date.parse(meta.last_error_at) > Date.parse(meta.built_at));
+  return {
+    data, buildingSince: meta.building_since,
+    failedAt: failed ? meta.last_error_at : null, failure: failed ? meta.last_error : null,
+    callsFrom: meta.calls_from,
+  };
+}
+
+const building = (since: string | null) => !!since && Date.now() - Date.parse(since) < LOCK_MS;
+
+/** Take the refresh lock (one refresh at a time across all servers). */
+async function claimRefresh(): Promise<boolean> {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - LOCK_MS).toISOString();
+  const { data, error } = await createServiceClient().from("dialer_cache")
+    .update({ building_since: now.toISOString() })
+    .eq("key", CACHE_KEY)
+    .or(`building_since.is.null,building_since.lt.${staleBefore}`)
+    .select("key");
+  if (error) { console.error("dialer refresh lock:", error.message); return false; }
+  return (data?.length ?? 0) > 0;
+}
+
+/** Rebuild from GHL and save. Call only after claimRefresh() returned true.
+ *  On failure the old copy stays and the error is written down. */
+async function refreshSaved(): Promise<DialerData> {
+  const svc = createServiceClient();
+  try {
+    const { data: row, error: readErr } = await svc.from("dialer_cache").select("calls, calls_from").eq("key", CACHE_KEY).maybeSingle<{ calls: CallRec[] | null; calls_from: string | null }>();
+    // Never treat a failed read as "no saved history" (that would replace the
+    // full 45 days with whatever one slow read gets).
+    if (readErr) throw new Error(`Saved call history could not be read: ${readErr.message}`);
+    const built = await buildLists(Array.isArray(row?.calls) ? row.calls : null, row?.calls_from ?? null, AbortSignal.timeout(BUILD_BUDGET_MS));
+    const { error } = await svc.from("dialer_cache").update({
+      data: built.data, calls: built.calls, calls_from: built.callsFrom, built_at: built.data.builtAt, building_since: null,
+      last_error: built.note, last_error_at: built.note ? built.data.builtAt : null,
+    }).eq("key", CACHE_KEY);
+    if (error) throw new Error(`Saving the list failed: ${error.message}`);
+    cache = { at: Date.now(), data: built.data };
+    return built.data;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await svc.from("dialer_cache").update({ building_since: null, last_error: msg.slice(0, 500), last_error_at: new Date().toISOString() }).eq("key", CACHE_KEY);
+    throw e;
+  }
+}
+
+export type DialerServe = {
+  data: DialerData | null;
+  /** A newer copy is being built right now. */
+  refreshing: boolean;
+  /** The last refresh failed after this copy was built (null when fine). */
+  lastError: string | null;
+  /** False while the saved call history does not reach back the full 45 days yet. */
+  historyComplete: boolean;
+  /** The call history is complete from this time (ISO). */
+  callsFrom: string | null;
+};
+
+/** The call lists for a page or action.
+ *  - "auto": saved copy; refresh in the background when it is older than 5 min
+ *    (not again within 3 min of a failed refresh).
+ *  - "now":  saved copy; refresh in the background right away (↻ Refresh).
+ *  - "never": saved copy only (Start dialer: same rows the person is looking at).
+ *  With no saved copy at all (first run), the first refresh runs while waiting.
+ *  `data` is null only while that first build is still running elsewhere. */
+export async function getDialerData(mode: "auto" | "now" | "never" = "auto"): Promise<DialerServe> {
+  const saved = await readSaved();
+  const out = (data: DialerData | null, refreshing: boolean): DialerServe => ({
+    data, refreshing,
+    lastError: refreshing ? null : saved.failure,
+    historyComplete: !data || !saved.callsFrom || Date.parse(saved.callsFrom) <= Date.parse(data.builtAt) - CALL_DAYS * 86_400_000 + 3_600_000,
+    callsFrom: saved.callsFrom,
+  });
+  const old = !saved.data || Date.now() - Date.parse(saved.data.builtAt) > FRESH_MS;
+  const backoff = !!saved.failedAt && Date.now() - Date.parse(saved.failedAt) < FAIL_BACKOFF_MS;
+  const want = mode === "now" || (mode === "auto" && old && !backoff) || (mode === "never" && !saved.data);
+  if (!want) return out(saved.data, building(saved.buildingSince));
+  if (building(saved.buildingSince) || !(await claimRefresh())) return out(saved.data, true);
+  const job = refreshSaved();
+  if (!saved.data) return { ...out(await job, false), lastError: null };
+  waitUntil(job.catch((e) => console.error("dialer refresh failed:", e instanceof Error ? e.message : e)));
+  return out(saved.data, true);
+}
+
+/** For the 10-minute job: refresh unless one is already running. */
+export async function refreshDialerData(): Promise<{ ok: boolean; skipped?: boolean; builtAt?: string; error?: string }> {
+  if (!(await claimRefresh())) return { ok: true, skipped: true };
+  try {
+    const d = await refreshSaved();
+    return { ok: true, builtAt: d.builtAt };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** Enroll contacts into a GHL workflow (the person's Power Dialer workflow).

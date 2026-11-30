@@ -17,6 +17,15 @@ type Api = {
   builtAt: string; lists: List[]; windows: Array<{ label: string; start: string; end: string }>;
   localOk: [number, number]; me: { id: string; name: string } | null; isAdmin: boolean;
   dialers: Array<{ id: string; name: string }>; autopilotKey?: string | null; error?: string;
+  /** A newer list is being built right now (the page asks again soon). */
+  refreshing?: boolean;
+  /** No list saved yet; the very first one is still being built. */
+  building?: boolean;
+  /** The last update failed (the list shown is the older one). */
+  lastError?: string | null;
+  /** False while older calls are still being read (call counts may be low). */
+  historyComplete?: boolean;
+  callsFrom?: string | null;
 };
 
 const LOC = "SfpNMJ5YU9lBkxss47lK";
@@ -46,6 +55,10 @@ function ago(iso?: string): string {
   const d = Math.floor((Date.now() - Date.parse(iso)) / DAY);
   return d <= 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
 }
+function minsAgo(iso: string): string {
+  const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
+  return m < 1 ? "just now" : m === 1 ? "1 min ago" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+}
 function usDate(s?: string): string {
   if (!s) return "—";
   // Demo times are Pacific wall-clock strings; stage dates are UTC ISO.
@@ -70,20 +83,51 @@ export default function PowerDialer() {
   const [msg, setMsg] = useState<string | null>(null);
   const [, tick] = useState(0);
   const [mode, setMode] = useState<"list" | "activity">("list"); // owner 11/15: call list, or what the caller did
+  // 11/30/2026: the list comes from a saved copy at once; while a newer one is
+  // being built (`updating`) the page asks again every 15 s, for up to 5 min.
+  const [updating, setUpdating] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null); // last update did not finish
+  const polls = useRef(0);
+  const hasData = useRef(false);
+  hasData.current = !!data;
 
-  async function load(fresh = false) {
-    setLoading(true); setErr(null);
+  async function load(fresh = false, quiet = false) {
+    if (!quiet) { setLoading(true); setErr(null); polls.current = 0; }
     try {
       const r = await fetch(`/api/dialer${fresh ? "?fresh=1" : ""}`, { cache: "no-store" });
-      const j = (await r.json()) as Api;
+      // A server time-out answers with a plain-text page, not JSON — say so
+      // in plain words instead of showing "Unexpected token…".
+      const j = (await r.json().catch(() => null)) as Api | null;
+      if (!j) throw new Error("The list is slow to load right now. Wait a minute, then press Refresh.");
       if (!r.ok) throw new Error(j.error || "Could not load lists");
-      setData(j);
-      setListKey((k) => k || j.lists[0]?.key || "");
-      setSendTo((s) => s || j.me?.id || j.dialers[0]?.id || "");
-    } catch (e) { setErr(e instanceof Error ? e.message : "failed"); }
-    setLoading(false);
+      setUpdating(!!j.refreshing);
+      setFailed(j.refreshing ? null : j.lastError ?? null);
+      if (!j.building) {
+        setData(j);
+        setListKey((k) => k || j.lists[0]?.key || "");
+        setSendTo((s) => s || j.me?.id || j.dialers[0]?.id || "");
+      } else if (!j.refreshing && j.lastError) {
+        throw new Error("The list could not be built just now. Wait a minute, then reload the page.");
+      }
+      if (quiet) setErr(null);
+    } catch (e) {
+      // A failed background check keeps the list on screen and keeps checking
+      // (the 5-minute cap ends it); only a failed normal load shows red.
+      if (!quiet) setUpdating(false);
+      if (!quiet || !hasData.current) setErr(e instanceof Error ? e.message : "failed");
+    }
+    if (!quiet) setLoading(false);
   }
   useEffect(() => { load(); const t = setInterval(() => tick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    if (!updating) return;
+    const t = setInterval(() => {
+      if (polls.current >= 20) { setUpdating(false); return; }
+      polls.current++; load(false, true);
+    }, 15_000);
+    return () => clearInterval(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updating]);
 
   const list = data?.lists.find((l) => l.key === listKey);
   const [okFrom, okTo] = data?.localOk ?? [9, 20];
@@ -171,7 +215,17 @@ export default function PowerDialer() {
       )}
 
       {err && <div className="mt-3 text-sm text-red-600">{err}</div>}
-      {!data && !err && <div className="mt-4 text-sm text-[#697a91]">Loading lists from GHL… (about 30 seconds)</div>}
+      {data && failed && !updating && (
+        <div className="mt-3 text-xs text-[#8a5a00] bg-[#fff7e6] border border-[#f3dfb5] rounded-lg px-3 py-2">
+          The last update did not finish (GHL was slow). You see the list from {minsAgo(data.builtAt)}. Press ↻ Refresh to try again.
+        </div>
+      )}
+      {data && data.historyComplete === false && (
+        <div className="mt-2 text-xs text-[#697a91]">
+          Still loading older calls: calls before {data.callsFrom ? usDate(data.callsFrom) : "?"} are not counted yet.
+        </div>
+      )}
+      {!data && !err && <div className="mt-4 text-sm text-[#697a91]">{updating ? "Building the list for the first time… (1–2 minutes, this page updates by itself)" : "Loading lists…"}</div>}
 
       {data && (<>
         {/* Lists */}
@@ -181,7 +235,10 @@ export default function PowerDialer() {
               {l.label} <span className="opacity-75">{l.rows.length}</span>
             </button>
           ))}
-          <button onClick={() => load(true)} disabled={loading} className="ml-auto text-xs text-[#34568a] underline disabled:opacity-50">
+          <span className="ml-auto text-xs text-[#697a91]" title={new Date(data.builtAt).toLocaleString("en-US")}>
+            Updated {minsAgo(data.builtAt)}{updating ? " · updating now…" : ""}
+          </span>
+          <button onClick={() => load(true)} disabled={loading || updating} className="text-xs text-[#34568a] underline disabled:opacity-50">
             {loading ? "Refreshing…" : "↻ Refresh"}
           </button>
         </div>

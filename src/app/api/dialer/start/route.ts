@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildDialerData, startDialer, type DialerListKey } from "@/lib/power-dialer";
+import { getDialerData, startDialer, type DialerListKey } from "@/lib/power-dialer";
 import { dialerSeat } from "@/lib/power-dialer-seat";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
@@ -15,7 +15,9 @@ export async function POST(req: NextRequest) {
   const ids = [...new Set((body.contactIds ?? []).filter((x) => typeof x === "string" && /^[A-Za-z0-9]{10,40}$/.test(x)))];
   if (!ids.length) return NextResponse.json({ error: "Pick at least one lead" }, { status: 400 });
   if (ids.length > 300) return NextResponse.json({ error: "Max 300 leads at a time" }, { status: 400 });
-  const data = await buildDialerData();
+  // The saved list = the same rows the person is looking at (11/30/2026).
+  const { data } = await getDialerData("never");
+  if (!data) return NextResponse.json({ error: "The list is still loading. Try again in a minute." }, { status: 503 });
   const seat = await dialerSeat(data.users);
   if (!seat) return NextResponse.json({ error: "Admins and sales seats only" }, { status: 403 });
   // Sales seats always dial as themselves; admins may send to anyone set up.
