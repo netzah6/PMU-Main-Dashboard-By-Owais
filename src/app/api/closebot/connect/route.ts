@@ -7,7 +7,8 @@ import { latestCbConnect, queueCloseBotConnect, queueCloseBotDisconnect } from "
 export const fetchCache = "force-no-store";
 
 /* "Connect to CloseBot" on the client profile (owner, 11/23/2026): sends the
-   Mac Mini a task to connect this V3 client to the slay agent. Admin only.
+   Mac Mini a task to connect this V3 client to the slay agent. Admins and
+   Client Success Coaches (role "editor": Stephanie, Viridiana — owner 11/30/2026).
    The account comes from the last daily CloseBot check (its location id),
    never guessed from a name here.
    { action: "disconnect" } (owner, 11/23/2026): the way back — the Mac Mini
@@ -15,7 +16,7 @@ export const fetchCache = "force-no-store";
 export async function POST(req: NextRequest) {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (auth.role !== "admin") return NextResponse.json({ error: "Only an admin can do this" }, { status: 403 });
+  if (auth.role !== "admin" && auth.role !== "editor") return NextResponse.json({ error: "Only an admin or a coach can do this" }, { status: 403 });
   const body = (await req.json().catch(() => ({}))) as { owner?: string; business?: string; ownerName?: string; businessName?: string; version?: string; action?: string };
   const disconnect = body.action === "disconnect";
   if (!disconnect && !isV3(String(body.version ?? ""))) return NextResponse.json({ error: "Only V3 clients use CloseBot" }, { status: 400 });
