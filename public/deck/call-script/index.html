@@ -246,7 +246,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
 .foot span{margin-left:auto}
 
 @media (min-width:861px){
-  /* the 13 questions in two columns: 1 to 7 on the left, 8 to 13 on the right */
+  /* the 14 questions in two columns, about half on each side */
   .qs{display:block;column-count:2;column-gap:30px;column-rule:1px solid var(--line)}
   .qs>li:first-child{padding-top:7px}
   /* the chosen path: its facts on two columns, its steps flowing in two columns */
@@ -385,6 +385,13 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
       <li><div class="body"><p class="say">How long have things been this way?</p></div></li>
       <li><div class="body"><p class="say">How soon would you like to reach <span class="ph" data-ph="goal">YYY</span>?</p></div></li>
       <li><div class="body"><p class="say">Perfect <span class="ph" data-ph="name">NAME</span>. Before I move on to the next step, is there anything else you want to tell me about your business, or anything you think I missed?</p></div></li>
+      <li><div class="body">
+        <p class="say">Great. One last thing: what is your business zip code? I want to make sure your area is still open.</p>
+        <label class="field" for="f-zip">Her zip code
+          <input id="f-zip" type="text" inputmode="numeric" autocomplete="off" placeholder="33101">
+        </label>
+        <p class="note"><span class="tag">Note</span>Ask this before you tell her the next step. Both paths start with the good news that her area is open.</p>
+      </div></li>
     </ol>
   </section>
 
@@ -425,8 +432,9 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
           <li class="step">
             <h4>Tell her the good news</h4>
             <div class="lines">
-              <p class="say">Amazing <span class="ph" data-ph="name">NAME</span>. From everything you have told me, we can definitely help you get from <span class="ph" data-ph="now">XXX</span> to <span class="ph" data-ph="goal">YYY</span>.</p>
-              <p class="say">And I have good news for you. You are a great fit for our new Pay Per Appointment program.</p>
+              <p class="say">Good news <span class="ph" data-ph="name">NAME</span>, your area is still open.</p>
+              <p class="say">And from everything you have told me, we can definitely help you get from <span class="ph" data-ph="now">XXX</span> to <span class="ph" data-ph="goal">YYY</span>.</p>
+              <p class="say">I have more good news for you. You are a great fit for our new Pay Per Appointment program.</p>
               <p class="say">It is a brand new program, and our coaches can only start a limited number of new artists each week, because we build everything for you. So if you like what you hear, I want to save your spot today.</p>
             </div>
           </li>
@@ -465,12 +473,6 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
               <p class="say">So you only pay us after a new client came in and paid you. How does that sound, <span class="ph" data-ph="name">NAME</span>?</p>
               <p class="say">And are you comfortable investing $20 a day in your ads?</p>
               <p class="note"><span class="tag">Note</span>If she has a question, open Objections below, answer it, and come back here. If she cannot invest $20 a day, see Special cases.</p>
-            </div>
-          </li>
-          <li class="step">
-            <h4>Check her area</h4>
-            <div class="lines">
-              <p class="say">Perfect. What is your business zip code? I want to make sure your area is still open.</p>
             </div>
           </li>
           <li class="step">
@@ -524,15 +526,10 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
           <li class="step">
             <h4>Present the Demo Call</h4>
             <div class="lines">
-              <p class="say">Amazing <span class="ph" data-ph="name">NAME</span>. So, from everything you have told me, we can definitely help you reach the goal of <span class="ph" data-ph="goal">YYY</span>.</p>
+              <p class="say">Good news <span class="ph" data-ph="name">NAME</span>, your area is still open. We work with one permanent makeup artist per area, according to our exclusivity policy, and we don't already work with another artist in your area.</p>
+              <p class="say">And from everything you have told me, we can definitely help you reach the goal of <span class="ph" data-ph="goal">YYY</span>.</p>
               <p class="say">The next step is a 30 to 45 minute demo call with one of our specialists. They will walk you through the entire system and show you how we can help you get from <span class="ph" data-ph="now">XXX</span> to <span class="ph" data-ph="goal">YYY</span> without you being the bottleneck.</p>
               <p class="say">They will show you how we get potential clients to request appointments with you, how we qualify them, and how we connect them with you. I want to make sure you know everything and what to expect, ok?</p>
-            </div>
-          </li>
-          <li class="step">
-            <h4>Check her area</h4>
-            <div class="lines">
-              <p class="say">Ok. Now, we work with one permanent makeup artist per area, according to our exclusivity policy, and I want to make sure we don't already work with another artist in your area. What is your business zip code?</p>
             </div>
           </li>
           <li class="step">
@@ -707,7 +704,7 @@ td:first-child{font-weight:600;width:38%;min-width:150px}
   function $(s,r){return (r||document).querySelector(s);}
   function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));}
 
-  var fields={now:$("#f-now"),goal:$("#f-goal"),price:$("#f-price")};
+  var fields={now:$("#f-now"),goal:$("#f-goal"),price:$("#f-price"),zip:$("#f-zip")};
   var labels={now:"XXX",goal:"YYY"};
   var lanes=$("#lanes"), segBtns=$$(".seg button"), result=$("#fork-result"), show=$("#price-show");
   var IDLE="Type her price in question 7 and the right path lights up. Or pick a path here.";
