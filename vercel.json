@@ -265,6 +265,10 @@
       "destination": "/deck/launch-ppa/index.html"
     },
     {
+      "source": "/deck/call-script",
+      "destination": "/deck/call-script/index.html"
+    },
+    {
       "source": "/roi-calculator",
       "destination": "/roi-calculator/index.html"
     }
