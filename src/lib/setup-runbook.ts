@@ -91,6 +91,12 @@ export const RUNBOOK: RunbookStep[] = [
   { n: 30, key: "funnel_live", hidden: true, partOf: "funnel_create", section: "G · 🧲 Funnel", who: "api", label: "Check no client value is empty, then go live", how: "Stops red with the list of empty values (deposit, address, product ID, webhook, calendar ID… prices for V3 only) instead of going live with holes." },
   // H · CloseBot — every V3 client needs it, and it was never part of the run
   // (owner 11/04/2026). Before the last check: the funnel test needs the AI to answer.
+  /* Owner 11/30/2026: every studio answers from its OWN "CC - PMU Knowledge
+     (AI)" box. The snapshot may carry Demo's box (Demo's hours and prices),
+     so this step always writes the box from the values just filled and reads
+     it back; CloseBot is only connected after it (setup-run.ts gates
+     closebot_connect on it). Automatic — shown only if it fails or has gaps. */
+  { n: 49, key: "ai_knowledge", hidden: true, v3Only: true, section: "H · 🤖 CloseBot", who: "api", label: "Write the AI answer box \"CC - PMU Knowledge (AI)\" from the studio's own values (names, fee, prices, hours, touch-up, results, areas, address) and read it back", how: "The AI answers client questions from this box. It is rendered from this account's custom values — never copied from the Demo account (a copy the snapshot brought is overwritten here). Amber = some values were empty, so the box uses the approved fallback wording; fill them in GHL and the daily box job updates it by itself." },
   { n: 46, key: "closebot_connect", v3Only: true, section: "H · 🤖 CloseBot", who: "mini", label: "Connect the account to CloseBot on the slay agent, with the same settings as every V3 client", how: "Source with Bot Auto Shutoff on, follow-up hours, the artist's first name as Override Name, and the slay job flow on SMS for leads tagged (v3) and ai on. If the AI Agent can't do it, a person can do the same in CloseBot and approve the step manually." },
   // I · Last check — the funnel test is the AI Agent's LAST step (owner
   // 10/20/2026); once it passes the team sends the client the logins.
@@ -124,6 +130,16 @@ export const RUNBOOK: RunbookStep[] = [
   { n: 47, key: "status_live", afterRun: true, section: "J · 📣 Facebook", who: "api", label: "Set the client's status to \"Live\" on the dashboard", how: "Runs by itself once the Facebook campaign is published (the Facebook steps above are marked completed) and the deal is in First Cycle. The Clients tab and every report then show the client as Live; the Google Sheet row gets the same status." },
 ];
 
+/* Gates for the AI Agent's browser steps: a step's card is not queued before
+   these steps are settled (done / amber / skipped). closebot_connect waits for
+   ai_knowledge (owner 11/30/2026): the AI is never switched on for a studio
+   whose answer box is missing or still the Demo copy the snapshot brought. */
+export const MINI_STEP_NEEDS: Record<string, string[]> = {
+  webhook_url: ["account_take"], phone_a2p: ["phone_buy"], phone_cnam: ["phone_buy"], phone_optout: ["phone_buy"], phone_limit: ["phone_buy"], phone_recordings: ["phone_buy"], phone_forward: ["phone_buy"],
+  user_settings: ["user_create"], user_calendar: ["user_create"], wf_survey: ["user_create"], cal_hours: ["user_create"],
+  funnel_ig: ["funnel_create"], funnel_reviews: ["funnel_create"], funnel_redirect: ["funnel_create"], closebot_connect: ["funnel_live", "ai_knowledge"], funnel_test: ["funnel_live", "last_check", "product"], last_profile: ["funnel_live"],
+};
+
 /* Short names, shown bold on the setup card; the label stays as the
    description (owner, 10/17/2026: "include the name of every step"). */
 const STEP_TITLES: Record<string, string> = {
@@ -135,7 +151,7 @@ const STEP_TITLES: Record<string, string> = {
   wf_survey: "Funnel Survey workflow",
   cal_hours: "Calendar team, location & hours", cal_active: "Calendar on",
   funnel_create: "Set up the one-box funnel", funnel_pixel: "Meta pixel", funnel_ig: "Instagram grid", funnel_reviews: "Google reviews", funnel_redirect: "Old funnel redirect",
-  closebot_connect: "Connect to CloseBot", funnel_test: "Test the funnel", funnel_live: "Check values & go live",
+  ai_knowledge: "AI answer box", closebot_connect: "Connect to CloseBot", funnel_test: "Test the funnel", funnel_live: "Check values & go live",
   last_profile: "Final check, real test", last_check: "Account & funnel re-check", first_cycle: "Move to First Cycle", status_live: "Status → Live", later_hours: "Update hours later",
   fb_bm: "Business Manager", cnam_check: "CNAM approved", fb_campaign: "Campaign", fb_adset: "Ad set", fb_ad: "Ad & publish", fb_publish: "Publish the campaign", client_connect: "Help our client to connect their FB & IG",
 };

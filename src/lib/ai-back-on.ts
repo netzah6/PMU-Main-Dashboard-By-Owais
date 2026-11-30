@@ -7,6 +7,7 @@ import { firstName, hasPaidTag, leadTimezone, nextDaytime, readContact } from "@
 import { AUTOMATED_SOURCES, keepAiOn, lowerTags, smsSegments, type AiRestore } from "@/lib/pick-sms";
 import { CLIENTS_KEY, loadDirectory, type CbClients } from "@/lib/closebot-coverage";
 import { fileAlert } from "@/lib/alerts";
+import { AI_HANDOFF_TAG } from "@/lib/ai-handoff";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -209,7 +210,9 @@ export async function history(tok: string, locationId: string, contactId: string
    own texts handle her), touch-ups and past clients, cancelled, contract,
    paid. Normal ones pass: Very Hot Lead, Text, 2nd/3rd Attempt, Warm/Hot. */
 const STOP_STAGE = /later|declin|dnd|do not|deposit|session|complete|closed|star|book|appointment|confirm|show|reactiv|touch|retention|annual|training|student|cancel|contract|lost|not interested|\bwon\b|paid|payment|consult|video/i;
-const STOP_TAGS = ["goodbye sent", "declining", "stop nurturing", "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
+/* AI_HANDOFF_TAG ("ai handoff"): the AI handed her to the artist after a firm
+   cancel / refund ask (owner 11/30/2026) — her "ai off" must stay. */
+export const STOP_TAGS = ["goodbye sent", "declining", "stop nurturing", AI_HANDOFF_TAG, "opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "not interested", "unsubscribed"];
 
 type Pipes = Map<string, Map<string, string>>; // location → stage id → name
 async function stageNames(tok: string, locationId: string, cache: Pipes): Promise<Map<string, string> | null> {

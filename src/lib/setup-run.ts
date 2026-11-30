@@ -14,11 +14,12 @@ import { refreshReviews } from "@/lib/g-reviews";
 import { buildReplayPayload, isValidHookUrlForLocation, replayToClientHook } from "@/lib/payment-router";
 import { verifyOnboarding } from "@/lib/onboarding-verify";
 import { answersFromMainContact } from "@/lib/survey-answers";
+import { setupStepOutcome, syncKnowledgeBox } from "@/lib/knowledge-box";
 import { queueSnapshotLoad, snapshotConvId } from "@/lib/pool-snapshot";
 import { writeRowToSheet, getSheetEntryForTable } from "@/lib/sheets";
 import { confirmToOwner, dashboardUrl, proposalLink, textOwner } from "@/lib/agent-notify";
 import {
-  RUNBOOK, runSteps, stepByKey, stepState, isSettled, miniPlan, miniContext, batchPlan, missingFields, NO_PIXEL_RE,
+  RUNBOOK, MINI_STEP_NEEDS, runSteps, stepByKey, stepState, isSettled, miniPlan, miniContext, batchPlan, missingFields, NO_PIXEL_RE,
   type RunbookStep, type SetupState, type StepState, type SetupFacts,
 } from "@/lib/setup-runbook";
 
@@ -253,6 +254,8 @@ function prereqsMet(ob: Ob, s: RunbookStep): boolean {
     // Go-live comes BEFORE the funnel test now (owner 10/20/2026: the test is
     // the AI Agent's last step); the redirect decision (done / not needed) first.
     case "funnel_live": return done(ob, "funnel_create") && done(ob, "funnel_redirect");
+    // The AI answer box is rendered from the values the one-box step filled and go-live checked.
+    case "ai_knowledge": return done(ob, "funnel_live");
     case "last_check": return done(ob, "funnel_live") && done(ob, "last_profile") && done(ob, "user_settings");
     // Runs only after a person clicked Approve on the card (confirm step).
     case "first_cycle": return done(ob, "funnel_test") && !!stepState(ob.setup, "first_cycle").confirmed_by;
@@ -775,6 +778,16 @@ const API_STEPS: Record<string, StepFn> = {
     return { status: "failed", note: `STOPPED — ${pass} passed, ${fails.length + tzBad} to fix before the funnel test:\n${[...fails.map((f) => `✗ ${f.key}: ${f.detail}`), tzNote].join("\n")}` };
   },
 
+  /* 49 · The AI answer box (owner 11/30/2026): "CC - PMU Knowledge (AI)"
+     rendered from THIS account's values (same renderer as the daily box
+     job), created or overwritten, read back exactly. A copy of Demo's box
+     that the snapshot brought is replaced here, before CloseBot is
+     connected (closebot_connect waits for this step). New studios go on the
+     slay agent, so the slay wording; the daily job re-renders for the agent
+     the studio is really on. */
+  ai_knowledge: async (_svc, ob) =>
+    setupStepOutcome(await syncKnowledgeBox(ob.setup!.location_id, { bot: "slay", dryRun: false, name: ob.form.business_name })),
+
   /* 37 · Move the client's deal to "First Cycle" in the agency pipeline, then
      the summary text goes out (see settle). */
   first_cycle: async (_svc, ob) => {
@@ -852,11 +865,7 @@ async function ensureMiniCard(svc: Svc, onboardingId: string): Promise<void> {
   const next = browserSteps.find((s) => stepState(setup, s.key).status === "todo");
   if (!next) return;
   // Gates: a browser step cannot start before the API step it builds on.
-  const needs: Record<string, string[]> = {
-    webhook_url: ["account_take"], phone_a2p: ["phone_buy"], phone_cnam: ["phone_buy"], phone_optout: ["phone_buy"], phone_limit: ["phone_buy"], phone_recordings: ["phone_buy"], phone_forward: ["phone_buy"],
-    user_settings: ["user_create"], user_calendar: ["user_create"], wf_survey: ["user_create"], cal_hours: ["user_create"],
-    funnel_ig: ["funnel_create"], funnel_reviews: ["funnel_create"], funnel_redirect: ["funnel_create"], closebot_connect: ["funnel_live"], funnel_test: ["funnel_live", "last_check", "product"], last_profile: ["funnel_live"],
-  };
+  const needs = MINI_STEP_NEEDS;
   for (const k of needs[next.key] ?? []) {
     const st = stepState(setup, k);
     if (!isSettled(st)) {

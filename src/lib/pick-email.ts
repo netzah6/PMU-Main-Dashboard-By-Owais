@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { INTERNAL_FUNNELS } from "@/lib/funnel-freeze-server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { getSurveyFieldMap, liveAppointmentsOnCalendar, locationTimezone, parseReservedTime, wallToIso } from "@/lib/onebox";
+import { closedByTag } from "@/lib/ai-handoff";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -309,6 +310,21 @@ export async function readContact(tok: string, contactId: string): Promise<Conta
 export const hasPaidTag = (c: Record<string, unknown>) =>
   ((c.tags as string[] | undefined) ?? []).map((t) => String(t).toLowerCase()).some((t) => PAID_TAGS.includes(t));
 
+/* Her live contact says "no email" (checked before every send): a payer's
+   tag, a chat the AI already closed — handed to the artist ("ai handoff",
+   owner 11/30/2026) or said goodbye to ("goodbye sent") — no address, or
+   email Do Not Disturb. The value is the stop reason; null = go on. */
+export function emailStopFor(c: Record<string, unknown>): string | null {
+  if (hasPaidTag(c)) return "paid";
+  const closed = closedByTag(((c.tags as unknown[] | undefined) ?? []).map(String));
+  if (closed) return closed;
+  if (!String(c.email ?? "").trim()) return "no_email";
+  const dnd = (c.dndSettings ?? {}) as Record<string, { status?: string } | undefined>;
+  const emailDndStatus = String(dnd.Email?.status ?? "").toLowerCase();
+  if (c.dnd === true || (emailDndStatus && emailDndStatus !== "inactive")) return "email_dnd";
+  return null;
+}
+
 /** Paid with this email on the funnel's checkout since the pick (before GHL tags her)? */
 export async function paidOnCheckout(svc: Svc, email: string, productId: string, pickedAt: string): Promise<{ ok: true; paid: boolean } | { ok: false; why: string }> {
   if (!productId || !email) return { ok: true, paid: false };
@@ -468,12 +484,9 @@ export async function runPickEmail(svc: Svc, opts: { dryRun?: boolean; sinceIso?
       if (cr.kind === "gone") { await stop(p, "contact_gone"); continue; }
       if (cr.kind === "error") { await later(p, cr.why); continue; }
       const c = cr.c;
-      if (hasPaidTag(c)) { await stop(p, "paid"); continue; }
+      const contactStop = emailStopFor(c);
+      if (contactStop) { await stop(p, contactStop); continue; }
       const email = String(c.email ?? "").trim();
-      if (!email) { await stop(p, "no_email"); continue; }
-      const dnd = (c.dndSettings ?? {}) as Record<string, { status?: string } | undefined>;
-      const emailDndStatus = String(dnd.Email?.status ?? "").toLowerCase();
-      if (c.dnd === true || (emailDndStatus && emailDndStatus !== "inactive")) { await stop(p, "email_dnd"); continue; }
 
       // Paid with this email on the funnel's checkout since the pick (before GHL tags her)?
       const cfg = funnel.config ?? {};

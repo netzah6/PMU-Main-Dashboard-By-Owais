@@ -33,6 +33,7 @@ const STOP_LABEL: Record<string, string> = {
   no_email: "no email on file", invalid_email: "email address invalid", email_dnd: "opted out of email", contact_gone: "contact deleted",
   failed: "send failed 3×", booked: "booked in chat",
   funnel_off: "client paused", too_late: "too late to send", no_lead_row: "lead record gone", paused: "switched off mid-way",
+  ai_handoff: "AI handed her to the artist", goodbye_sent: "AI already said goodbye",
 };
 
 export function DepositEmailCard() {

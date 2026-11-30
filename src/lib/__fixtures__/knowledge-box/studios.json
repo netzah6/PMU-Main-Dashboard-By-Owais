@@ -1,0 +1,965 @@
+{
+ "note": "Synthetic studios (made-up names, numbers and ids). The .txt files are the 11/30 rollout generator's output for them (_wbdata/kb/rollout_1130/build_values.py run on this file); the TS renderer must give the same text byte for byte.",
+ "studios": [
+  {
+   "locationId": "fixtureA0000000000001",
+   "bot": "slay",
+   "filter": "(v3)&ai on",
+   "location": {
+    "name": "Brow Lab Studio",
+    "address": "500 Main Street, Suite 2 ",
+    "city": "Dallas",
+    "state": "TX ",
+    "postalCode": "75201"
+   },
+   "customValues": [
+    {
+     "id": "id0",
+     "name": "cc__owners_name",
+     "key": "{{ custom_values.cc__owners_name }}",
+     "value": "Jane (JJ) Doe"
+    },
+    {
+     "id": "id1",
+     "name": "business_name",
+     "key": "{{ custom_values.business_name }}",
+     "value": "Brow Lab Studio."
+    },
+    {
+     "id": "id2",
+     "name": "cc__deposit_amount_",
+     "key": "{{ custom_values.cc__deposit_amount_ }}",
+     "value": "$50.00"
+    },
+    {
+     "id": "id3",
+     "name": "cc__price_for_brows__v3",
+     "key": "{{ custom_values.cc__price_for_brows__v3 }}",
+     "value": "$297"
+    },
+    {
+     "id": "id4",
+     "name": "cc__original_price_for_brows__v3",
+     "key": "{{ custom_values.cc__original_price_for_brows__v3 }}",
+     "value": "$447"
+    },
+    {
+     "id": "id5",
+     "name": "cc__discounted_price_brows_had_pmu__v3",
+     "key": "{{ custom_values.cc__discounted_price_brows_had_pmu__v3 }}",
+     "value": "$347"
+    },
+    {
+     "id": "id6",
+     "name": "cc__original_price_brows_had_pmu__v3",
+     "key": "{{ custom_values.cc__original_price_brows_had_pmu__v3 }}",
+     "value": "$497"
+    },
+    {
+     "id": "id7",
+     "name": "cc__services_that_the_pmu_artist_offer",
+     "key": "{{ custom_values.cc__services_that_the_pmu_artist_offer }}",
+     "value": "Microblading, Ombre Brows, Lip Blush, Eyeliner, Scalp Micropigmentation, Scar Camouflage, Tattoo Removal"
+    },
+    {
+     "id": "id8",
+     "name": "cc__discounted_price_lips__v3",
+     "key": "{{ custom_values.cc__discounted_price_lips__v3 }}",
+     "value": "$350"
+    },
+    {
+     "id": "id9",
+     "name": "cc__original_price_lips__v3",
+     "key": "{{ custom_values.cc__original_price_lips__v3 }}",
+     "value": "$500"
+    },
+    {
+     "id": "id10",
+     "name": "cc__discounted_price_eyeliner__v3",
+     "key": "{{ custom_values.cc__discounted_price_eyeliner__v3 }}",
+     "value": "$300"
+    },
+    {
+     "id": "id11",
+     "name": "cc__original_price_eyeliner__v3",
+     "key": "{{ custom_values.cc__original_price_eyeliner__v3 }}",
+     "value": "$450"
+    },
+    {
+     "id": "id12",
+     "name": "offer",
+     "key": "{{ custom_values.offer }}",
+     "value": "🔴 $150 OFF (ads only) [limited]!"
+    },
+    {
+     "id": "id13",
+     "name": "cc__business_open_hours",
+     "key": "{{ custom_values.cc__business_open_hours }}",
+     "value": "Mon-Fri 9am-5pm\nSat  10am-2pm."
+    },
+    {
+     "id": "id14",
+     "name": "cc__when_is_the_first_touchup",
+     "key": "{{ custom_values.cc__when_is_the_first_touchup }}",
+     "value": "6 – 8 weeks"
+    },
+    {
+     "id": "id15",
+     "name": "cc__touchup_price_v3",
+     "key": "{{ custom_values.cc__touchup_price_v3 }}",
+     "value": "150"
+    },
+    {
+     "id": "id16",
+     "name": "cc__how_long_results_last_v3",
+     "key": "{{ custom_values.cc__how_long_results_last_v3 }}",
+     "value": "1 - 3 years"
+    },
+    {
+     "id": "id17",
+     "name": "cc__years_in_business",
+     "key": "{{ custom_values.cc__years_in_business }}",
+     "value": "7 years"
+    },
+    {
+     "id": "id18",
+     "name": "full_business_address",
+     "key": "{{ custom_values.full_business_address }}",
+     "value": "500 Main Street, Suite 2, Dallas, TX 75201"
+    },
+    {
+     "id": "id19",
+     "name": "ig_business_page_link",
+     "key": "{{ custom_values.ig_business_page_link }}",
+     "value": "https://instagram.com/browlab"
+    },
+    {
+     "id": "id20",
+     "name": "cc__extra_notes_v3",
+     "key": "{{ custom_values.cc__extra_notes_v3 }}",
+     "value": ""
+    },
+    {
+     "id": "id21",
+     "name": "cc__filler_0",
+     "key": "{{ custom_values.cc__filler_0 }}",
+     "value": "x0"
+    },
+    {
+     "id": "id22",
+     "name": "cc__filler_1",
+     "key": "{{ custom_values.cc__filler_1 }}",
+     "value": "x1"
+    },
+    {
+     "id": "id23",
+     "name": "cc__filler_2",
+     "key": "{{ custom_values.cc__filler_2 }}",
+     "value": "x2"
+    },
+    {
+     "id": "id24",
+     "name": "cc__filler_3",
+     "key": "{{ custom_values.cc__filler_3 }}",
+     "value": "x3"
+    },
+    {
+     "id": "id25",
+     "name": "cc__filler_4",
+     "key": "{{ custom_values.cc__filler_4 }}",
+     "value": "x4"
+    },
+    {
+     "id": "id26",
+     "name": "cc__filler_5",
+     "key": "{{ custom_values.cc__filler_5 }}",
+     "value": "x5"
+    },
+    {
+     "id": "id27",
+     "name": "cc__filler_6",
+     "key": "{{ custom_values.cc__filler_6 }}",
+     "value": "x6"
+    },
+    {
+     "id": "id28",
+     "name": "cc__filler_7",
+     "key": "{{ custom_values.cc__filler_7 }}",
+     "value": "x7"
+    },
+    {
+     "id": "id29",
+     "name": "cc__filler_8",
+     "key": "{{ custom_values.cc__filler_8 }}",
+     "value": "x8"
+    },
+    {
+     "id": "id30",
+     "name": "cc__filler_9",
+     "key": "{{ custom_values.cc__filler_9 }}",
+     "value": "x9"
+    }
+   ],
+   "expect": {
+    "coreGaps": [],
+    "softGaps": [],
+    "artist": "Jane",
+    "golden": "fixtureA0000000000001.txt"
+   }
+  },
+  {
+   "locationId": "fixtureB0000000000002",
+   "bot": "slay",
+   "filter": "(v3)&ai on",
+   "location": {
+    "name": "Ana's Studio - Ad Account",
+    "address": "",
+    "city": "Miami",
+    "state": "FL",
+    "postalCode": "33101"
+   },
+   "customValues": [
+    {
+     "id": "id0",
+     "name": "cc__owners_name",
+     "key": "{{ custom_values.cc__owners_name }}",
+     "value": ""
+    },
+    {
+     "id": "id1",
+     "name": "cc__owners_name_v3",
+     "key": "{{ custom_values.cc__owners_name_v3 }}",
+     "value": "Ana Lopez"
+    },
+    {
+     "id": "id2",
+     "name": "business_name",
+     "key": "{{ custom_values.business_name }}",
+     "value": "Different Name LLC"
+    },
+    {
+     "id": "id3",
+     "name": "cc__deposit_amount_",
+     "key": "{{ custom_values.cc__deposit_amount_ }}",
+     "value": "TBD"
+    },
+    {
+     "id": "id4",
+     "name": "cc__price_for_brows__v3",
+     "key": "{{ custom_values.cc__price_for_brows__v3 }}",
+     "value": "$399 includes 2 visits"
+    },
+    {
+     "id": "id5",
+     "name": "cc__original_price_for_brows__v3",
+     "key": "{{ custom_values.cc__original_price_for_brows__v3 }}",
+     "value": "$599"
+    },
+    {
+     "id": "id6",
+     "name": "cc__services_that_the_pmu_artist_offer",
+     "key": "{{ custom_values.cc__services_that_the_pmu_artist_offer }}",
+     "value": "Lip Blush"
+    },
+    {
+     "id": "id7",
+     "name": "cc__discounted_price_lips__v3",
+     "key": "{{ custom_values.cc__discounted_price_lips__v3 }}",
+     "value": "❓"
+    },
+    {
+     "id": "id8",
+     "name": "cc__original_price_lips__v3",
+     "key": "{{ custom_values.cc__original_price_lips__v3 }}",
+     "value": ""
+    },
+    {
+     "id": "id9",
+     "name": "offer",
+     "key": "{{ custom_values.offer }}",
+     "value": "Free Consultation + Free After care Kit"
+    },
+    {
+     "id": "id10",
+     "name": "cc__business_open_hours",
+     "key": "{{ custom_values.cc__business_open_hours }}",
+     "value": "Open 24 hours"
+    },
+    {
+     "id": "id11",
+     "name": "cc__when_is_the_first_touchup",
+     "key": "{{ custom_values.cc__when_is_the_first_touchup }}",
+     "value": "$250"
+    },
+    {
+     "id": "id12",
+     "name": "cc__touchup_price_v3",
+     "key": "{{ custom_values.cc__touchup_price_v3 }}",
+     "value": ""
+    },
+    {
+     "id": "id13",
+     "name": "cc__years_in_business",
+     "key": "{{ custom_values.cc__years_in_business }}",
+     "value": "Starting"
+    },
+    {
+     "id": "id14",
+     "name": "full_business_address",
+     "key": "{{ custom_values.full_business_address }}",
+     "value": "9 Ocean Dr, Miami, FL 33139"
+    },
+    {
+     "id": "id15",
+     "name": "ig_business_page_link",
+     "key": "{{ custom_values.ig_business_page_link }}",
+     "value": "https://forms.example.com/x"
+    },
+    {
+     "id": "id16",
+     "name": "cc__filler_0",
+     "key": "{{ custom_values.cc__filler_0 }}",
+     "value": "x0"
+    },
+    {
+     "id": "id17",
+     "name": "cc__filler_1",
+     "key": "{{ custom_values.cc__filler_1 }}",
+     "value": "x1"
+    },
+    {
+     "id": "id18",
+     "name": "cc__filler_2",
+     "key": "{{ custom_values.cc__filler_2 }}",
+     "value": "x2"
+    },
+    {
+     "id": "id19",
+     "name": "cc__filler_3",
+     "key": "{{ custom_values.cc__filler_3 }}",
+     "value": "x3"
+    },
+    {
+     "id": "id20",
+     "name": "cc__filler_4",
+     "key": "{{ custom_values.cc__filler_4 }}",
+     "value": "x4"
+    },
+    {
+     "id": "id21",
+     "name": "cc__filler_5",
+     "key": "{{ custom_values.cc__filler_5 }}",
+     "value": "x5"
+    },
+    {
+     "id": "id22",
+     "name": "cc__filler_6",
+     "key": "{{ custom_values.cc__filler_6 }}",
+     "value": "x6"
+    },
+    {
+     "id": "id23",
+     "name": "cc__filler_7",
+     "key": "{{ custom_values.cc__filler_7 }}",
+     "value": "x7"
+    },
+    {
+     "id": "id24",
+     "name": "cc__filler_8",
+     "key": "{{ custom_values.cc__filler_8 }}",
+     "value": "x8"
+    },
+    {
+     "id": "id25",
+     "name": "cc__filler_9",
+     "key": "{{ custom_values.cc__filler_9 }}",
+     "value": "x9"
+    }
+   ],
+   "expect": {
+    "coreGaps": [
+     "owner_name",
+     "studio_name",
+     "deposit",
+     "brows_price_new",
+     "hours",
+     "first_touchup_time",
+     "results_last",
+     "services",
+     "address"
+    ],
+    "softGaps": [
+     "lips_price",
+     "touchup_price",
+     "brows_price_had_pmu",
+     "years_in_business",
+     "ig_link"
+    ],
+    "artist": "Ana",
+    "golden": "fixtureB0000000000002.txt"
+   }
+  },
+  {
+   "locationId": "fixtureC0000000000003",
+   "bot": "nsp",
+   "filter": "(v3)&ai on",
+   "location": {
+    "name": "Quiet Brows",
+    "address": "7 Elm Rd",
+    "city": "Salem",
+    "state": "OR",
+    "postalCode": "97301"
+   },
+   "customValues": [
+    {
+     "id": "id0",
+     "name": "cc__owners_name",
+     "key": "{{ custom_values.cc__owners_name }}",
+     "value": "Mia Stone"
+    },
+    {
+     "id": "id1",
+     "name": "business_name",
+     "key": "{{ custom_values.business_name }}",
+     "value": "Quiet Brows"
+    },
+    {
+     "id": "id2",
+     "name": "cc__deposit_amount_",
+     "key": "{{ custom_values.cc__deposit_amount_ }}",
+     "value": "75"
+    },
+    {
+     "id": "id3",
+     "name": "cc__price_for_brows__v3",
+     "key": "{{ custom_values.cc__price_for_brows__v3 }}",
+     "value": "$450"
+    },
+    {
+     "id": "id4",
+     "name": "cc__original_price_for_brows__v3",
+     "key": "{{ custom_values.cc__original_price_for_brows__v3 }}",
+     "value": "$650"
+    },
+    {
+     "id": "id5",
+     "name": "cc__services_that_the_pmu_artist_offer",
+     "key": "{{ custom_values.cc__services_that_the_pmu_artist_offer }}",
+     "value": "Brows, Lips"
+    },
+    {
+     "id": "id6",
+     "name": "cc__discounted_price_lips__v3",
+     "key": "{{ custom_values.cc__discounted_price_lips__v3 }}",
+     "value": "$450"
+    },
+    {
+     "id": "id7",
+     "name": "cc__original_price_lips__v3",
+     "key": "{{ custom_values.cc__original_price_lips__v3 }}",
+     "value": "$650"
+    },
+    {
+     "id": "id8",
+     "name": "offer",
+     "key": "{{ custom_values.offer }}",
+     "value": "$200 off + free aftercare kit"
+    },
+    {
+     "id": "id9",
+     "name": "cc__business_open_hours",
+     "key": "{{ custom_values.cc__business_open_hours }}",
+     "value": "Tue-Sat 10-6"
+    },
+    {
+     "id": "id10",
+     "name": "cc__when_is_the_first_touchup",
+     "key": "{{ custom_values.cc__when_is_the_first_touchup }}",
+     "value": "4-6 weeks"
+    },
+    {
+     "id": "id11",
+     "name": "cc__touchup_price_v3",
+     "key": "{{ custom_values.cc__touchup_price_v3 }}",
+     "value": "$100"
+    },
+    {
+     "id": "id12",
+     "name": "cc__how_long_results_last_v3",
+     "key": "{{ custom_values.cc__how_long_results_last_v3 }}",
+     "value": "2-4 years"
+    },
+    {
+     "id": "id13",
+     "name": "cc__years_in_business",
+     "key": "{{ custom_values.cc__years_in_business }}",
+     "value": "12"
+    },
+    {
+     "id": "id14",
+     "name": "full_business_address",
+     "key": "{{ custom_values.full_business_address }}",
+     "value": "7 Elm Rd, Salem OR"
+    },
+    {
+     "id": "id15",
+     "name": "cc__filler_0",
+     "key": "{{ custom_values.cc__filler_0 }}",
+     "value": "x0"
+    },
+    {
+     "id": "id16",
+     "name": "cc__filler_1",
+     "key": "{{ custom_values.cc__filler_1 }}",
+     "value": "x1"
+    },
+    {
+     "id": "id17",
+     "name": "cc__filler_2",
+     "key": "{{ custom_values.cc__filler_2 }}",
+     "value": "x2"
+    },
+    {
+     "id": "id18",
+     "name": "cc__filler_3",
+     "key": "{{ custom_values.cc__filler_3 }}",
+     "value": "x3"
+    },
+    {
+     "id": "id19",
+     "name": "cc__filler_4",
+     "key": "{{ custom_values.cc__filler_4 }}",
+     "value": "x4"
+    },
+    {
+     "id": "id20",
+     "name": "cc__filler_5",
+     "key": "{{ custom_values.cc__filler_5 }}",
+     "value": "x5"
+    },
+    {
+     "id": "id21",
+     "name": "cc__filler_6",
+     "key": "{{ custom_values.cc__filler_6 }}",
+     "value": "x6"
+    },
+    {
+     "id": "id22",
+     "name": "cc__filler_7",
+     "key": "{{ custom_values.cc__filler_7 }}",
+     "value": "x7"
+    },
+    {
+     "id": "id23",
+     "name": "cc__filler_8",
+     "key": "{{ custom_values.cc__filler_8 }}",
+     "value": "x8"
+    },
+    {
+     "id": "id24",
+     "name": "cc__filler_9",
+     "key": "{{ custom_values.cc__filler_9 }}",
+     "value": "x9"
+    }
+   ],
+   "expect": {
+    "coreGaps": [],
+    "softGaps": [
+     "lips_price",
+     "brows_price_had_pmu",
+     "ig_link"
+    ],
+    "artist": "Mia",
+    "golden": "fixtureC0000000000003.txt"
+   }
+  },
+  {
+   "locationId": "fixtureD0000000000004",
+   "bot": "picute",
+   "filter": "(v3)&ai on",
+   "location": {
+    "name": "Placeholder Spa",
+    "address": "1 A St",
+    "city": "Reno",
+    "state": "NV",
+    "postalCode": "89501"
+   },
+   "customValues": [
+    {
+     "id": "id0",
+     "name": "cc__owners_name",
+     "key": "{{ custom_values.cc__owners_name }}",
+     "value": "👩 Owner's Name"
+    },
+    {
+     "id": "id1",
+     "name": "business_name",
+     "key": "{{ custom_values.business_name }}",
+     "value": "📍 Business Name"
+    },
+    {
+     "id": "id2",
+     "name": "cc__deposit_amount_",
+     "key": "{{ custom_values.cc__deposit_amount_ }}",
+     "value": "V3 ONLY"
+    },
+    {
+     "id": "id3",
+     "name": "cc__price_for_brows__v3",
+     "key": "{{ custom_values.cc__price_for_brows__v3 }}",
+     "value": "❓"
+    },
+    {
+     "id": "id4",
+     "name": "cc__original_price_for_brows__v3",
+     "key": "{{ custom_values.cc__original_price_for_brows__v3 }}",
+     "value": "🫴"
+    },
+    {
+     "id": "id5",
+     "name": "cc__services_that_the_pmu_artist_offer",
+     "key": "{{ custom_values.cc__services_that_the_pmu_artist_offer }}",
+     "value": "UNRESOLVED"
+    },
+    {
+     "id": "id6",
+     "name": "offer",
+     "key": "{{ custom_values.offer }}",
+     "value": "{{ custom_values.offer }}"
+    },
+    {
+     "id": "id7",
+     "name": "cc__business_open_hours",
+     "key": "{{ custom_values.cc__business_open_hours }}",
+     "value": "N/A"
+    },
+    {
+     "id": "id8",
+     "name": "cc__when_is_the_first_touchup",
+     "key": "{{ custom_values.cc__when_is_the_first_touchup }}",
+     "value": "none"
+    },
+    {
+     "id": "id9",
+     "name": "cc__touchup_price_v3",
+     "key": "{{ custom_values.cc__touchup_price_v3 }}",
+     "value": "null"
+    },
+    {
+     "id": "id10",
+     "name": "cc__how_long_results_last_v3",
+     "key": "{{ custom_values.cc__how_long_results_last_v3 }}",
+     "value": "-"
+    },
+    {
+     "id": "id11",
+     "name": "cc__years_in_business",
+     "key": "{{ custom_values.cc__years_in_business }}",
+     "value": "5"
+    },
+    {
+     "id": "id12",
+     "name": "cc__filler_0",
+     "key": "{{ custom_values.cc__filler_0 }}",
+     "value": "x0"
+    },
+    {
+     "id": "id13",
+     "name": "cc__filler_1",
+     "key": "{{ custom_values.cc__filler_1 }}",
+     "value": "x1"
+    },
+    {
+     "id": "id14",
+     "name": "cc__filler_2",
+     "key": "{{ custom_values.cc__filler_2 }}",
+     "value": "x2"
+    },
+    {
+     "id": "id15",
+     "name": "cc__filler_3",
+     "key": "{{ custom_values.cc__filler_3 }}",
+     "value": "x3"
+    },
+    {
+     "id": "id16",
+     "name": "cc__filler_4",
+     "key": "{{ custom_values.cc__filler_4 }}",
+     "value": "x4"
+    },
+    {
+     "id": "id17",
+     "name": "cc__filler_5",
+     "key": "{{ custom_values.cc__filler_5 }}",
+     "value": "x5"
+    },
+    {
+     "id": "id18",
+     "name": "cc__filler_6",
+     "key": "{{ custom_values.cc__filler_6 }}",
+     "value": "x6"
+    },
+    {
+     "id": "id19",
+     "name": "cc__filler_7",
+     "key": "{{ custom_values.cc__filler_7 }}",
+     "value": "x7"
+    },
+    {
+     "id": "id20",
+     "name": "cc__filler_8",
+     "key": "{{ custom_values.cc__filler_8 }}",
+     "value": "x8"
+    },
+    {
+     "id": "id21",
+     "name": "cc__filler_9",
+     "key": "{{ custom_values.cc__filler_9 }}",
+     "value": "x9"
+    },
+    {
+     "id": "id22",
+     "name": "cc__filler_10",
+     "key": "{{ custom_values.cc__filler_10 }}",
+     "value": "x10"
+    },
+    {
+     "id": "id23",
+     "name": "cc__filler_11",
+     "key": "{{ custom_values.cc__filler_11 }}",
+     "value": "x11"
+    }
+   ],
+   "expect": {
+    "coreGaps": [
+     "owner_name",
+     "studio_name",
+     "deposit",
+     "brows_price_new",
+     "offer",
+     "hours",
+     "first_touchup_time",
+     "results_last",
+     "services",
+     "address"
+    ],
+    "softGaps": [
+     "touchup_price",
+     "brows_price_had_pmu",
+     "years_in_business",
+     "ig_link"
+    ],
+    "artist": "your artist",
+    "golden": "fixtureD0000000000004.txt"
+   }
+  },
+  {
+   "locationId": "fixtureE0000000000005",
+   "bot": "slay",
+   "filter": "(v3)&ai on",
+   "location": {
+    "name": "Glow Beauty Bar",
+    "address": "22 Pine Ave",
+    "city": "Tacoma",
+    "state": "WA",
+    "postalCode": "98402"
+   },
+   "customValues": [
+    {
+     "id": "id0",
+     "name": "cc__owners_name",
+     "key": "{{ custom_values.cc__owners_name }}",
+     "value": "Rosa"
+    },
+    {
+     "id": "id1",
+     "name": "business_name",
+     "key": "{{ custom_values.business_name }}",
+     "value": "Glow Beauty Bar"
+    },
+    {
+     "id": "id2",
+     "name": "cc__deposit_amount_",
+     "key": "{{ custom_values.cc__deposit_amount_ }}",
+     "value": "$100"
+    },
+    {
+     "id": "id3",
+     "name": "cc__price_for_brows__v3",
+     "key": "{{ custom_values.cc__price_for_brows__v3 }}",
+     "value": "350"
+    },
+    {
+     "id": "id4",
+     "name": "cc__original_price_for_brows__v3",
+     "key": "{{ custom_values.cc__original_price_for_brows__v3 }}",
+     "value": "500"
+    },
+    {
+     "id": "id5",
+     "name": "cc__discounted_price_brows_had_pmu__v3",
+     "key": "{{ custom_values.cc__discounted_price_brows_had_pmu__v3 }}",
+     "value": "$350"
+    },
+    {
+     "id": "id6",
+     "name": "cc__original_price_brows_had_pmu__v3",
+     "key": "{{ custom_values.cc__original_price_brows_had_pmu__v3 }}",
+     "value": "$500"
+    },
+    {
+     "id": "id7",
+     "name": "cc__services_that_the_pmu_artist_offer",
+     "key": "{{ custom_values.cc__services_that_the_pmu_artist_offer }}",
+     "value": "Nano brows, lip blush, eyeliner"
+    },
+    {
+     "id": "id8",
+     "name": "cc__discounted_price_lips__v3",
+     "key": "{{ custom_values.cc__discounted_price_lips__v3 }}",
+     "value": "$350"
+    },
+    {
+     "id": "id9",
+     "name": "cc__original_price_lips__v3",
+     "key": "{{ custom_values.cc__original_price_lips__v3 }}",
+     "value": "$500"
+    },
+    {
+     "id": "id10",
+     "name": "cc__discounted_price_eyeliner__v3",
+     "key": "{{ custom_values.cc__discounted_price_eyeliner__v3 }}",
+     "value": "$280"
+    },
+    {
+     "id": "id11",
+     "name": "offer",
+     "key": "{{ custom_values.offer }}",
+     "value": "$100 OFF for models!"
+    },
+    {
+     "id": "id12",
+     "name": "cc__business_open_hours",
+     "key": "{{ custom_values.cc__business_open_hours }}",
+     "value": "By appointment"
+    },
+    {
+     "id": "id13",
+     "name": "cc__when_is_the_first_touchup",
+     "key": "{{ custom_values.cc__when_is_the_first_touchup }}",
+     "value": "6-8 weeks, $150-$275"
+    },
+    {
+     "id": "id14",
+     "name": "cc__touchup_price_v3",
+     "key": "{{ custom_values.cc__touchup_price_v3 }}",
+     "value": "$500"
+    },
+    {
+     "id": "id15",
+     "name": "cc__how_long_results_last_v3",
+     "key": "{{ custom_values.cc__how_long_results_last_v3 }}",
+     "value": "20"
+    },
+    {
+     "id": "id16",
+     "name": "cc__years_in_business",
+     "key": "{{ custom_values.cc__years_in_business }}",
+     "value": "20"
+    },
+    {
+     "id": "id17",
+     "name": "full_business_address",
+     "key": "{{ custom_values.full_business_address }}",
+     "value": "22 Pine Ave, Tacoma WA"
+    },
+    {
+     "id": "id18",
+     "name": "cc__extra_notes_v3",
+     "key": "{{ custom_values.cc__extra_notes_v3 }}",
+     "value": "Touch up included in price"
+    },
+    {
+     "id": "id19",
+     "name": "cc__filler_0",
+     "key": "{{ custom_values.cc__filler_0 }}",
+     "value": "x0"
+    },
+    {
+     "id": "id20",
+     "name": "cc__filler_1",
+     "key": "{{ custom_values.cc__filler_1 }}",
+     "value": "x1"
+    },
+    {
+     "id": "id21",
+     "name": "cc__filler_2",
+     "key": "{{ custom_values.cc__filler_2 }}",
+     "value": "x2"
+    },
+    {
+     "id": "id22",
+     "name": "cc__filler_3",
+     "key": "{{ custom_values.cc__filler_3 }}",
+     "value": "x3"
+    },
+    {
+     "id": "id23",
+     "name": "cc__filler_4",
+     "key": "{{ custom_values.cc__filler_4 }}",
+     "value": "x4"
+    },
+    {
+     "id": "id24",
+     "name": "cc__filler_5",
+     "key": "{{ custom_values.cc__filler_5 }}",
+     "value": "x5"
+    },
+    {
+     "id": "id25",
+     "name": "cc__filler_6",
+     "key": "{{ custom_values.cc__filler_6 }}",
+     "value": "x6"
+    },
+    {
+     "id": "id26",
+     "name": "cc__filler_7",
+     "key": "{{ custom_values.cc__filler_7 }}",
+     "value": "x7"
+    },
+    {
+     "id": "id27",
+     "name": "cc__filler_8",
+     "key": "{{ custom_values.cc__filler_8 }}",
+     "value": "x8"
+    },
+    {
+     "id": "id28",
+     "name": "cc__filler_9",
+     "key": "{{ custom_values.cc__filler_9 }}",
+     "value": "x9"
+    },
+    {
+     "id": "id29",
+     "name": "cc__original_price_eyeliner__v3",
+     "key": "{{ custom_values.cc__original_price_eyeliner__v3 }}",
+     "value": "$400"
+    }
+   ],
+   "expect": {
+    "coreGaps": [
+     "offer",
+     "hours"
+    ],
+    "softGaps": [
+     "lips_price",
+     "touchup_price",
+     "years_in_business",
+     "ig_link"
+    ],
+    "artist": "Rosa",
+    "golden": "fixtureE0000000000005.txt"
+   }
+  }
+ ]
+}
