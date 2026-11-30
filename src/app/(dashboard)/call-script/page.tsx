@@ -7,18 +7,25 @@ import { cn } from "@/lib/utils";
    script on one page. It opens the same for every artist, then splits in two
    on the price of her first brow session: under $400 → Quick Start Call with
    the client success coach (pay per appointment), $400 or more → Demo Call.
-   The script itself is one static page (public/team/discovery-call-script.html,
-   behind the dashboard login) so its wording can change without touching this
-   tab; it is shown here in a frame, full height. */
+   The script itself is one static page (public/deck/call-script/index.html)
+   so its wording can change without touching this tab; it is shown here in a
+   frame, full height.
 
-const SCRIPT = "/team/discovery-call-script.html";
+   Owner, 11/30/2026: "I need it to be a shareable link that I can share with
+   people outside that doesn't have access to our dashboard." So that page is
+   PUBLIC now (the /deck/ folder opens with no login) and the button here
+   copies its public link. */
+
+const SCRIPT = "/deck/call-script/index.html";
+// The link handed to people outside the team: no login needed.
+const SHARE = "https://book.pmu-care.com/deck/call-script";
 
 export default function CallScriptPage() {
   const [copied, setCopied] = useState(false);
 
-  // The link a team member opens: this tab, so it asks for their own login.
+  // The public link: anyone who has it can open the script, with no login.
   const copy = async () => {
-    const link = `${window.location.origin}/call-script`;
+    const link = SHARE;
     try {
       await navigator.clipboard.writeText(link);
     } catch {
@@ -40,7 +47,7 @@ export default function CallScriptPage() {
           )}
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "Copied" : "Copy link for the team"}
+          {copied ? "Copied" : "Copy share link"}
         </button>
         <a
           href={SCRIPT}
