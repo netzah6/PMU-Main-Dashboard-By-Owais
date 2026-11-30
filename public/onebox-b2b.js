@@ -219,6 +219,7 @@
 ".slotshim{height:44px;border-radius:11px;background:linear-gradient(90deg,#eef5f3 25%,#f7fbfa 50%,#eef5f3 75%);background-size:200% 100%;animation:obshim 1.1s infinite}" +
 "@keyframes obshim{from{background-position:200% 0}to{background-position:-200% 0}}" +
 ".tznote{color:var(--muted);font-size:12.5px;text-align:center;margin-top:12px}" +
+".morerow{text-align:center;margin-top:12px}" +
 ".donewrap{text-align:center}" +
 ".bigcheck{width:76px;height:76px;margin:6px auto 14px;border-radius:50%;background:var(--grad);display:grid;place-items:center;box-shadow:0 14px 30px -10px rgba(0,180,165,.55);animation:obpop .5s cubic-bezier(.34,1.56,.64,1)}" +
 ".bigcheck svg{width:38px;height:38px}" +
@@ -461,7 +462,7 @@
   var params = new URLSearchParams(location.search);
   var S = {
     step: 0, phase: "qa", answers: {}, area: "", name: "", phone: "", email: "",
-    partialSent: false, dayIdx: 0, slot: null, holdEnds: null, holdTimer: null,
+    partialSent: false, dayIdx: 0, slot: null, holdEnds: null, holdTimer: null, allTimes: false,
     booked: null, booking: false,
     utm_ad: params.get("utm_ad") || params.get("ad_name") || params.get("utm_content") || "",
     utm_adset: params.get("utm_adset") || params.get("adset_name") || params.get("utm_term") || "",
@@ -959,7 +960,7 @@
       var p = dayParts(d.date);
       h += '<button type="button" class="day' + (i === S.dayIdx ? " sel" : "") + '" data-i="' + i + '"><span class="dw">' + p.dw + '</span><span class="dn">' + p.dn + '</span><span class="dm">' + p.dm + "</span></button>";
     });
-    h += '</div><div class="slots" id="ob-slots"></div>';
+    h += '</div><div class="slots" id="ob-slots"></div><div class="morerow" id="ob-more"></div>';
     box.innerHTML = h;
     Array.prototype.forEach.call(box.querySelectorAll(".day"), function (b) {
       b.onclick = function () {
@@ -973,13 +974,48 @@
     });
     paintSlots();
   }
+  /* "Look busy" option (variant setting slotCap, e.g. "6"): show only a
+     few times per day, spread from morning to evening, plus a link that
+     opens every open time — busy artists can still always find one.
+     Display only; nothing is blocked. No slotCap = every time (default).
+     The day is cut into slotCap equal stretches and one time is taken near
+     the middle of each, nudged a step earlier or later by the date — so
+     the times are evenly spread but differ from day to day, and the
+     calendar doesn't look like a fixed template. */
+  var SLOT_CAP = parseInt(C.slotCap, 10) > 0 ? parseInt(C.slotCap, 10) : 0;
+  function pickSpread(list, cap, seed) {
+    if (!cap || list.length <= cap) return list;
+    function hash(str) {
+      var x = 2166136261;
+      for (var i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
+      return x;
+    }
+    var out = [];
+    for (var s = 0; s < cap; s++) {
+      var from = Math.floor(s * list.length / cap), to = Math.floor((s + 1) * list.length / cap);
+      var nudge = (hash(seed + "|" + s) % 3) - 1;
+      var idx = Math.min(to - 1, Math.max(from, from + Math.floor((to - from) / 2) + nudge));
+      out.push(list[idx]);
+    }
+    return out;
+  }
   function paintSlots() {
     var box = $("ob-slots");
     if (!box) return;
     box.innerHTML = "";
+    var more = $("ob-more");
+    if (more) more.innerHTML = "";
     var day = cal.days[S.dayIdx];
     if (!day) return;
-    day.slots.forEach(function (iso) {
+    var shown = S.allTimes ? day.slots : pickSpread(day.slots, SLOT_CAP, day.date);
+    /* A time the visitor already tapped stays visible (e.g. after a
+       "just taken" reload put the same day back on screen). */
+    if (S.slot && shown.indexOf(S.slot) < 0 && day.slots.indexOf(S.slot) >= 0) shown = shown.concat([S.slot]).sort();
+    if (more && shown.length < day.slots.length) {
+      more.innerHTML = '<button type="button" class="backlink" id="ob-moretimes">' + esc(C.slotMoreLabel || "None of these work? See more times") + "</button>";
+      $("ob-moretimes").onclick = function () { if (S.booking) return; S.allTimes = true; paintSlots(); };
+    }
+    shown.forEach(function (iso) {
       var b = document.createElement("button");
       b.type = "button";
       b.className = "slot" + (S.slot === iso ? " sel" : "");
