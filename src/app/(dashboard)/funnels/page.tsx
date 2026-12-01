@@ -2413,7 +2413,8 @@ export default function FunnelsPage() {
                 {f.template !== "b2b" && <Dot ok={f.hasWidget} label="results widget" />}
                 <Dot ok={f.hasPixel} label="pixel" />
                 <div className="flex-1" />
-                {isMediaBuyer && (
+                {/* Owner 12/01/2026: admins get the quick offer box too (was media buyer only). */}
+                {(isMediaBuyer || isAdmin) && (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-[#697a91]">Offer:</span>
                     <input
@@ -2715,7 +2716,8 @@ export default function FunnelsPage() {
                       ["fanbasisProductId", "Commas product ID"],
                       ["fanbasisHookUrl", "\"FanBasis to GHL workflow\" URL — open that workflow in the sub-account, click the Inbound Webhook box, copy the URL"],
                     ] as [string, string][])
-                      .filter(([k]) => setupVer !== "V1" || !["offer", "deposit", "calendarId", "fanbasisProductId", "fanbasisHookUrl"].includes(k))
+                      // V1 funnels DO show an offer ("Free Consultation – Limited Time Only!", Ink by Britt 12/01/2026) — only the deposit/booking fields are hidden.
+                      .filter(([k]) => setupVer !== "V1" || !["deposit", "calendarId", "fanbasisProductId", "fanbasisHookUrl"].includes(k))
                       .map(([k, label]) => {
                       const must = reqFor(setupVer, k);
                       const dim = false;
