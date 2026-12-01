@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { buildVerifyReport, executeChargeForRow, ChargeRefused } from "@/lib/ppa-verify";
 import { squareConfigured } from "@/lib/square";
 import { holdOwners, settleOpenLinks } from "@/lib/ppa-links";
+import { isDeclineError, scheduleRetry, RETRY_OFFSETS_DAYS } from "@/lib/ppa-retry";
 
 export const maxDuration = 300;
 
@@ -88,7 +89,21 @@ export async function GET(req: NextRequest) {
         detail: outcome.warning ?? `${outcome.card}${outcome.receiptUrl ? ` · ${outcome.receiptUrl}` : ""}`,
       });
     } catch (e) {
-      const msg = e instanceof ChargeRefused ? `Refused: ${e.message}` : (e instanceof Error ? e.message : "Charge failed");
+      let msg = e instanceof ChargeRefused ? `Refused: ${e.message}` : (e instanceof Error ? e.message : "Charge failed");
+      // The bank said no (owner, 12/01/2026: "make refused cards try again on
+      // their own"): start the same retry clock the Charge button starts
+      // (+1d, +3d, +3d). This charge was her whole ready row, so a retry
+      // can't collect more than this run would have. A loop that is already
+      // running keeps its own schedule.
+      if (!(e instanceof ChargeRefused) && isDeclineError(msg)) {
+        try {
+          const { data: cur } = await svc.from("ppa_charge_retries").select("status").eq("owner_key", row.ownerKey).maybeSingle();
+          if ((cur as { status?: string } | null)?.status !== "active") {
+            const next = await scheduleRetry(row.ownerKey, msg, "auto-charge (Monday cron)");
+            msg += ` — will try again ${next.toISOString().slice(0, 10)} (${RETRY_OFFSETS_DAYS.length} tries)`;
+          } else msg += " — retries already running";
+        } catch (re) { console.error("[pps-autocharge] retry schedule failed:", re); }
+      }
       log.push({ ...base, status: "failed", amount: row.amount, shows: row.readyToCharge, square_payment_id: null, detail: msg });
     }
   }
