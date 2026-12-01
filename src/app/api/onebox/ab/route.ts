@@ -27,13 +27,17 @@ export async function GET(req: NextRequest) {
   if (!slug) return NextResponse.json({ error: "slug required" }, { status: 400 });
 
   const svc = createServiceClient();
-  const { data: exp } = await svc
-    .from("onebox_experiments")
-    .select("id, name, status, created_at")
-    .eq("slug", slug)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  /* The RUNNING test first; only when none runs, the newest one. A test
+     prepared ahead (paused, created while another test still runs — the
+     B2B call-times test, 12/01/2026) must not hide the live test's numbers
+     or offer a one-click Resume next to them. */
+  type Exp = { id: number; name: string; status: string; created_at: string };
+  const newestExp = (running: boolean) => {
+    let q = svc.from("onebox_experiments").select("id, name, status, created_at").eq("slug", slug);
+    if (running) q = q.eq("status", "running");
+    return q.order("created_at", { ascending: false }).limit(1).maybeSingle();
+  };
+  const exp = ((await newestExp(true)).data ?? (await newestExp(false)).data) as Exp | null;
   if (!exp) return NextResponse.json({ experiment: null });
 
   /* PostgREST returns at most 1,000 rows per call. A running test soon has
@@ -49,13 +53,21 @@ export async function GET(req: NextRequest) {
     }
     return out;
   }
-  const [{ data: variants }, assigns, leads, { data: client }] = await Promise.all([
+  const [{ data: variants }, assigns, slugLeads, { data: client }] = await Promise.all([
     svc.from("onebox_variants").select("vkey, label, kind, target, weight, config_override").eq("experiment_id", exp.id).order("vkey"),
     allRows<{ vkey: string }>((from, to) => svc.from("onebox_assignments").select("vkey").eq("experiment_id", exp.id).gte("created_at", exp.created_at).order("created_at").range(from, to)),
-    allRows<{ variant_key: string | null; ghl_status: string | null; ghl_appointment_id: string | null; ghl_contact_id: string | null; picked_time_at: string | null; answers: unknown; created_at: string; phone: string | null; full_name: string | null }>(
-      (from, to) => svc.from("onebox_leads").select("variant_key, ghl_status, ghl_appointment_id, ghl_contact_id, picked_time_at, answers, created_at, phone, full_name").eq("slug", slug).gte("created_at", exp.created_at).order("created_at").range(from, to)),
+    allRows<{ experiment_id: number | null; variant_key: string | null; ghl_status: string | null; ghl_appointment_id: string | null; ghl_contact_id: string | null; picked_time_at: string | null; answers: unknown; created_at: string; phone: string | null; full_name: string | null }>(
+      (from, to) => svc.from("onebox_leads").select("experiment_id, variant_key, ghl_status, ghl_appointment_id, ghl_contact_id, picked_time_at, answers, created_at, phone, full_name").eq("slug", slug).gte("created_at", exp.created_at).order("created_at").range(from, to)),
     svc.from("onebox_clients").select("location_id, config, client_name, extras").eq("slug", slug).single(),
   ]);
+  /* When BOTH sides are one-box pages, a lead belongs to this test only if
+     it carries this test's number. Side letters repeat across tests (every
+     test has an "a" and a "b"), so a lead from an older test's link — e.g.
+     a saved ?ob_e=57&ob_v=b — would otherwise be counted on this test's
+     "b" side. Tests against the original funnel keep the old rule (slug +
+     start date), so their numbers don't move. */
+  const allOnebox = (variants ?? []).length > 0 && (variants ?? []).every((v) => v.kind === "onebox");
+  const leads = allOnebox ? slugLeads.filter((l) => String(l.experiment_id ?? "") === String(exp.id)) : slugLeads;
 
   const visitors: Record<string, number> = {};
   for (const a of assigns ?? []) visitors[a.vkey] = (visitors[a.vkey] ?? 0) + 1;
@@ -273,7 +285,9 @@ export async function GET(req: NextRequest) {
     direct?: number;
     people: { leads: B2BPerson[]; calls: B2BPerson[]; showed: B2BPerson[]; demo: B2BPerson[]; closed: B2BPerson[] };
   };
-  let b2bOutcomes: { external: B2BOutcome; onebox: B2BOutcome } | null = null;
+  /** onebox: one outcome per one-box side (by side letter) — a test of two
+      one-box pages (12/01/2026) needs each side's own calls and closes. */
+  let b2bOutcomes: { external: B2BOutcome; onebox: Record<string, B2BOutcome> } | null = null;
   const isTestName = (n: unknown) => /\btest\b/i.test(String(n ?? ""));
   const ONEBOX_TAGS = new Set(["b2b-onebox-survey", "b2b-pps-survey"]);
   const extrasAll = (client?.extras ?? {}) as { template?: string; b2b?: { calendarId?: string } };
@@ -285,6 +299,19 @@ export async function GET(req: NextRequest) {
         const H = { Authorization: `Bearer ${tok.token}`, Accept: "application/json" };
         const loc = encodeURIComponent(client.location_id as string);
         const startMs = new Date(exp.created_at as string).getTime();
+        /* GHL allows ~100 calls per 10 s per account. This panel makes one
+           call per lead, so a refresh soon after another got "too many
+           requests" for some people — they then counted as "no call / no
+           demo" and the steps read too LOW (checked 12/01/2026: one-box
+           "showed" 13 instead of 17 on a second run). Wait and try again. */
+        const ghl = async (url: string, init: RequestInit, ms: number): Promise<Response> => {
+          for (let attempt = 0; ; attempt++) {
+            const r = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+            if (r.status !== 429 || attempt >= 4) return r;
+            const wait = Number(r.headers.get("retry-after")) * 1000 || 1500 * (attempt + 1);
+            await new Promise((res) => setTimeout(res, Math.min(wait, 8000)));
+          }
+        };
 
         // Original-side leads: the B2B survey's contacts arrive with source
         // "Facebook Ads"; one-box contacts carry "One-Box Funnel". The GHL
@@ -293,8 +320,9 @@ export async function GET(req: NextRequest) {
         // carrying a one-box survey tag is left out here — they're counted
         // on the one-box side already.
         const extLeads: { id: string; n: string; d?: string }[] = [];
-        for (let page = 1; page <= 5; page++) {
-          const lr = await fetch("https://services.leadconnectorhq.com/contacts/search", {
+        // No original-funnel side → nothing to look up.
+        for (let page = 1; externalVariant && page <= 5; page++) {
+          const lr = await ghl("https://services.leadconnectorhq.com/contacts/search", {
             method: "POST",
             headers: { ...H, Version: "2021-07-28", "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -304,8 +332,7 @@ export async function GET(req: NextRequest) {
                 { field: "source", operator: "eq", value: "Facebook Ads" },
               ],
             }),
-            signal: AbortSignal.timeout(15000),
-          });
+          }, 15000);
           if (!lr.ok) break;
           const lj = (await lr.json()) as { contacts?: { id?: string; contactName?: string; firstNameLowerCase?: string; lastNameLowerCase?: string; dateAdded?: string; tags?: string[] }[] };
           for (const c of lj.contacts ?? []) {
@@ -315,25 +342,44 @@ export async function GET(req: NextRequest) {
           }
           if ((lj.contacts ?? []).length < 100) break;
         }
-        externalLeads = extLeads.length;
+        if (externalVariant) externalLeads = extLeads.length;
 
-        /* Only leads the splitter attributed to the one-box side — the same
-           set the Leads column counts — so no step can exceed the one
-           before it. Leads that reached the one-box without the test link
-           (plain URL) are reported separately, on neither side. */
-        const oneboxVkey = (variants ?? []).find((v) => v.kind === "onebox")?.vkey ?? "";
-        const oneboxLeads = (leads ?? []).filter((l) => !isTestName(l.full_name) && String(l.variant_key ?? "") === oneboxVkey);
+        /* Only leads the splitter attributed to each one-box side — the
+           same set the Leads column counts — so no step can exceed the one
+           before it. Each one-box side gets its OWN people (before
+           12/01/2026 only the first one-box side was read and its result
+           was shown on every one-box row). Leads that reached the one-box
+           without the test link (plain URL) are reported separately, on
+           neither side. */
+        const oneboxVkeys = (variants ?? []).filter((v) => v.kind === "onebox").map((v) => String(v.vkey));
+        /* With two one-box sides the same person can land on both (phone
+           first, laptop later = new coin flip, same GHL contact). Count her
+           ONCE, on the side of her first lead — the Leads column does the
+           same — so her call/demo/close isn't credited to both sides. */
+        const firstSide = new Map<string, string>();
+        const bookedContacts = new Set<string>();
+        for (const l of sorted) {
+          const cid = String(l.ghl_contact_id ?? "");
+          if (!cid || isTestName(l.full_name)) continue;
+          if (l.ghl_appointment_id) bookedContacts.add(cid);
+          if (l.variant_key && !firstSide.has(cid)) firstSide.set(cid, String(l.variant_key));
+        }
+        const sideLeads = (vkey: string) => (leads ?? []).filter((l) => !isTestName(l.full_name) && String(l.variant_key ?? "") === vkey
+          && (!l.ghl_contact_id || firstSide.get(String(l.ghl_contact_id)) === vkey));
         const directLeads = (leads ?? []).filter((l) => !isTestName(l.full_name) && !l.variant_key).length;
-        const oneboxCallIds = [...new Set(oneboxLeads
-          .filter((l) => l.ghl_appointment_id)
-          .map((l) => String((l as { ghl_contact_id?: string }).ghl_contact_id ?? ""))
-          .filter(Boolean))];
+        // Booked = any of her leads in this test picked a call time.
+        const callIdsOf = (ls: typeof leads) => new Set(ls
+          .map((l) => String(l.ghl_contact_id ?? ""))
+          .filter((cid) => cid && bookedContacts.has(cid)));
+        const peopleOf = (ls: typeof leads) => [...new Map(ls
+          .filter((l) => l.ghl_contact_id)
+          .map((l) => [String(l.ghl_contact_id), { id: String(l.ghl_contact_id), n: String(l.full_name ?? ""), d: String(l.created_at ?? "").slice(0, 10) }] as const)).values()];
 
         // Discovery-calendar bookings since the start, kept only for the
         // original side's own leads.
-        const evR = await fetch(
+        const evR = await ghl(
           `https://services.leadconnectorhq.com/calendars/events?locationId=${loc}&calendarId=${encodeURIComponent(calId)}&startTime=${startMs}&endTime=${Date.now() + 120 * 86400000}`,
-          { headers: { ...H, Version: "2021-04-15" }, signal: AbortSignal.timeout(20000) }
+          { headers: { ...H, Version: "2021-04-15" } }, 20000
         );
         const evJ = (await evR.json()) as { events?: { id?: string; contactId?: string; dateAdded?: string; appointmentStatus?: string }[] };
         const callDate = new Map<string, string>();
@@ -344,8 +390,11 @@ export async function GET(req: NextRequest) {
         }
 
         // Stage + pipeline names, classified by the team's own stages.
-        const pipeR = await fetch(`https://services.leadconnectorhq.com/opportunities/pipelines?locationId=${loc}`,
-          { headers: { ...H, Version: "2021-07-28" }, signal: AbortSignal.timeout(15000) });
+        const pipeR = await ghl(`https://services.leadconnectorhq.com/opportunities/pipelines?locationId=${loc}`,
+          { headers: { ...H, Version: "2021-07-28" } }, 15000);
+        // Without stage names every person would read "no call" — show
+        // dashes instead of wrong numbers.
+        if (!pipeR.ok) throw new Error(`pipelines ${pipeR.status}`);
         const pipeJ = (await pipeR.json()) as { pipelines?: { id?: string; name?: string; stages?: { id?: string; name?: string }[] }[] };
         const stageName = new Map<string, { stage: string; pipeline: string }>();
         for (const p of pipeJ.pipelines ?? [])
@@ -361,8 +410,8 @@ export async function GET(req: NextRequest) {
         };
         const classify = async (contactId: string): Promise<{ lvl: number; name: string }> => {
           try {
-            const r = await fetch(`https://services.leadconnectorhq.com/opportunities/search?location_id=${loc}&contact_id=${encodeURIComponent(contactId)}`,
-              { headers: { ...H, Version: "2021-07-28" }, signal: AbortSignal.timeout(10000) });
+            const r = await ghl(`https://services.leadconnectorhq.com/opportunities/search?location_id=${loc}&contact_id=${encodeURIComponent(contactId)}`,
+              { headers: { ...H, Version: "2021-07-28" } }, 10000);
             if (!r.ok) return { lvl: 1, name: "" };
             const j = (await r.json()) as { opportunities?: { pipelineStageId?: string; name?: string }[] };
             let lvl = 1, name = "";
@@ -396,13 +445,16 @@ export async function GET(req: NextRequest) {
           return out;
         };
         const extBooked = new Set(extLeads.filter((c) => callDate.has(c.id)).map((c) => c.id));
-        const oneboxPeople = [...new Map(oneboxLeads
-          .filter((l) => (l as { ghl_contact_id?: string }).ghl_contact_id)
-          .map((l) => [String((l as { ghl_contact_id?: string }).ghl_contact_id), { id: String((l as { ghl_contact_id?: string }).ghl_contact_id), n: String(l.full_name ?? ""), d: String(l.created_at ?? "").slice(0, 10) }] as const)).values()];
-        const [extOut, obOut] = await Promise.all([run(extLeads, extBooked), run(oneboxPeople, new Set(oneboxCallIds))]);
-        externalBooked = extOut.calls;
-        obOut.direct = directLeads;
-        b2bOutcomes = { external: extOut, onebox: obOut };
+        const [extOut, ...obOuts] = await Promise.all([
+          run(extLeads, extBooked),
+          ...oneboxVkeys.map((vk) => { const ls = sideLeads(vk); return run(peopleOf(ls), callIdsOf(ls)); }),
+        ]);
+        if (externalVariant) externalBooked = extOut.calls;
+        const byVkey: Record<string, B2BOutcome> = {};
+        oneboxVkeys.forEach((vk, i) => { byVkey[vk] = obOuts[i]; });
+        // Shown once (first one-box row), not repeated on every side.
+        if (oneboxVkeys.length) byVkey[oneboxVkeys[0]].direct = directLeads;
+        b2bOutcomes = { external: extOut, onebox: byVkey };
       }
     } catch { /* outcomes unavailable — panel shows dashes, never wrong numbers */ }
   }
@@ -462,7 +514,7 @@ export async function GET(req: NextRequest) {
       spend: spend == null ? null : +spend.toFixed(2),
       costPerBooking: spend != null && picked ? +(spend / picked).toFixed(2) : null,
       // B2B profit view: calls → showed → closed from the sales pipeline.
-      outcomes: b2bOutcomes ? (v.kind === "external" ? b2bOutcomes.external : b2bOutcomes.onebox) : null,
+      outcomes: b2bOutcomes ? (v.kind === "external" ? b2bOutcomes.external : (b2bOutcomes.onebox[String(v.vkey)] ?? null)) : null,
     };
   });
 
