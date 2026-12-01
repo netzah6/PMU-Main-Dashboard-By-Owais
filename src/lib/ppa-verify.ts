@@ -579,8 +579,11 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
         });
       }
     }
+    // Paused still pays for the appointments she already had (owner,
+    // 12/01/2026: "we can still charge them for the appointments they owe"),
+    // so it is a note, not something that stops Monday's charge.
     if (c.status === "paused") {
-      flags.push({ key: "paused", level: "warn", message: "Client is marked Paused in Clients Master." });
+      flags.push({ key: "paused", level: "info", message: "Client is marked Paused in Clients Master — still charged for the appointments she owes." });
     }
     if (pastDue >= 3) {
       flags.push({
