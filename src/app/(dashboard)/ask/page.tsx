@@ -751,6 +751,9 @@ export default function AskPage() {
     </>
   );
 
+  // Owner 12/01/2026: when no AI answers are shown above it, the open chat
+  // grows to fill the screen (no empty space at the bottom).
+  const fillBox = msgs.length === 0 && !busy;
   return (
     <div className="flex h-full w-full">
       {/* What the Mac Mini is doing with the tasks you approve here (owner, 2026-10-16). */}
@@ -853,7 +856,7 @@ export default function AskPage() {
           conversation, then a clearly-labelled note the AI reads before drafting.
           Scrolls itself when an agent card makes it taller than the screen. */}
       {pending && (
-        <div className="mb-2 min-h-0 overflow-y-auto rounded-xl border border-[#a7e3df] bg-[#f7fdfc] p-3">
+        <div className={cn("mb-2 min-h-0 overflow-y-auto rounded-xl border border-[#a7e3df] bg-[#f7fdfc] p-3 flex flex-col", fillBox && "flex-1")}>
           {/* One line (owner 12/01/2026): name, channel, their time and the task
               button used to wrap to two lines each on a phone. */}
           <div className="flex items-center justify-between gap-2 mb-2 whitespace-nowrap">
@@ -863,6 +866,22 @@ export default function AskPage() {
               {chatTz && <span className="shrink-0 font-medium text-[#697a91]" title={`${tzLabel(chatTz)} (${chatTz})`}>· 🕐 {tzShort(chatTz)}</span>}
             </span>
             <span className="shrink-0 flex items-center gap-2">
+              {/* Owner 12/01/2026: the AI agent button sits on this same line (it
+                  used to take a line of its own) — short label, full text on hover. */}
+              {agentOk && !agentOpen && (
+                <button onClick={() => showAgent(pending)}
+                  title={checkingHere ? "The AI is reading this chat…"
+                    : convCards.some((p) => p.status === "pending") ? "The AI has a plan — review"
+                    : convCards.length > 0 ? "See what the AI did" : "Let AI handle it"}
+                  className={cn("px-2 py-0.5 rounded-lg border text-[11px] font-semibold hover:border-[#15B7AE] hover:text-[#0e8f88] flex items-center gap-1",
+                    convCards.some((p) => p.status === "pending") ? "border-[#185fa5] bg-[#e3eefb] text-[#185fa5]" : "border-[#c9dbfb] bg-white text-[#34568a]")}>
+                  {checkingHere
+                    ? <><Loader2 size={11} className="animate-spin" /> AI…</>
+                    : convCards.some((p) => p.status === "pending") ? "🕵️ AI plan"
+                    : convCards.length > 0 ? "🕵️ AI did"
+                    : "🪄 Let AI"}
+                </button>
+              )}
               {/* Owner, 10/19/2026: turn this chat into a GHL task (Tasks tab) in one click. */}
               {pending.contactId && taskFor !== pending.id && (
                 <button onClick={() => void draftTask(pending)} title="Create this as a task"
@@ -893,16 +912,6 @@ export default function AskPage() {
           {/* The AI agent for this chat — admin only. Closed by default: one
               small button. Clicking it shows the plan (or asks the AI for one);
               nothing is sent or changed until Approve on the card. */}
-          {agentOk && !agentOpen && (
-            <button onClick={() => showAgent(pending)}
-              className="mb-2.5 px-2.5 py-1 rounded-lg border border-[#c9dbfb] bg-white text-[11px] font-semibold text-[#34568a] hover:border-[#15B7AE] hover:text-[#0e8f88] flex items-center gap-1.5">
-              {checkingHere
-                ? <><Loader2 size={11} className="animate-spin" /> The AI is reading this chat…</>
-                : convCards.some((p) => p.status === "pending") ? "🕵️ The AI has a plan — review"
-                : convCards.length > 0 ? "🕵️ See what the AI did"
-                : "🪄 Let AI handle it"}
-            </button>
-          )}
           {agentOpen && (
             <div className="mb-2.5 rounded-lg border border-[#c9dbfb] bg-[#f7faff] p-2">
               <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -938,7 +947,7 @@ export default function AskPage() {
           )}
 
           {/* Full conversation thread (shorter when the agent panel is open) */}
-          <div ref={threadRef} onScroll={(e) => { const el = e.currentTarget; threadStick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className={cn("mb-2.5 overflow-y-auto rounded-lg border border-[#e4ebf2] bg-white p-2 space-y-1.5", agentOpen && convCards.length > 0 ? "max-h-[30vh]" : msgs.length === 0 ? "max-h-[62vh]" : "max-h-[55vh]")}>
+          <div ref={threadRef} onScroll={(e) => { const el = e.currentTarget; threadStick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className={cn("mb-2.5 overflow-y-auto rounded-lg border border-[#e4ebf2] bg-white p-2 space-y-1.5", agentOpen && convCards.length > 0 ? "shrink-0 max-h-[30vh]" : fillBox ? "flex-1 min-h-[30vh]" : "shrink-0 max-h-[55vh]")}>
             {threadLoading && thread.length === 0 ? (
               <p className="text-[11px] text-[#8595a8] flex items-center gap-1.5 py-1"><Loader2 size={11} className="animate-spin" /> Loading conversation…</p>
             ) : thread.length === 0 ? (
