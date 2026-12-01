@@ -1,0 +1,21 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { scanBadNumbers } from "@/lib/bad-number";
+
+export const maxDuration = 300;
+
+// Every 30 min: signed clients whose texts stop arriving (wrong or dead phone
+// number) → GHL task for the contact's assigned user + 📵 box on the Alerts
+// tab. ?dry=1 lists who would be alerted without writing; &hours=N widens the
+// look-back (default 6). See src/lib/bad-number.ts.
+export async function GET(req: NextRequest) {
+  const authHeader = req.headers.get("authorization");
+  if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const dryRun = req.nextUrl.searchParams.get("dry") === "1";
+  const hours = Math.min(24 * 60, Math.max(1, Number(req.nextUrl.searchParams.get("hours")) || 6));
+  const t0 = Date.now();
+  const out = await scanBadNumbers(createServiceClient(), { dryRun, hours }).catch((e) => ({ error: String(e) }));
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun, hours, ...out });
+}
