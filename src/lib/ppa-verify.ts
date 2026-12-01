@@ -3,7 +3,7 @@ import { isChatAwaiting } from "@/lib/ppa-collected";
 import { createServiceClient } from "@/lib/supabase/server";
 import { creditBalances, consumeCredit } from "@/lib/credits";
 import { closeLinksForShows, linksByOwner, type OpenLinkInfo } from "@/lib/ppa-links";
-import { getPpaRoster, type V3Client } from "@/lib/ppa";
+import { getPpaRoster, notesHaveAmount, type V3Client } from "@/lib/ppa";
 import { failureGeneration, noteFailedAttempt } from "@/lib/ppa-retry";
 import {
   listCards,
@@ -595,7 +595,11 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
         message: `⚠ NOT ORGANIZED — ${pastDue} past appointments still sitting in "confirmed". Billed as shown by default, so double-check before charging.`,
       });
     }
-    if (c.sheetFee == null && shows.length > 0) {
+    // The dashboard fee is written in the sheet notes → they agree, nothing
+    // to check (owner, 12/01/2026: "$50 deposit + $50 per show" was flagged).
+    const dashFee = feeBy.get(c.ownerKey);
+    const sheetAgrees = dashFee != null && notesHaveAmount(c.sheetNotes, dashFee);
+    if (c.sheetFee == null && !sheetAgrees && shows.length > 0) {
       flags.push({
         key: "fee_not_in_sheet",
         level: "warn",

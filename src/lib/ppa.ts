@@ -46,6 +46,16 @@ export function feeFromNotes(notes: string | null | undefined): number | null {
   return distinct.length === 1 ? distinct[0] : null;
 }
 
+/** True when the notes write this exact amount somewhere ("$50 deposit +
+ *  $50 per show" has $50; "PPS $50 + $70" has $70). feeFromNotes can't tell a
+ *  $50 fee from the $50 deposit, or a $70 fee from a plan amount, but if the
+ *  fee typed in the dashboard is written in the sheet, the two agree
+ *  (owner, 12/01/2026). */
+export function notesHaveAmount(notes: string | null | undefined, amount: number): boolean {
+  return [...String(notes ?? "").matchAll(/\$\s*([\d,]+(?:\.\d+)?)/g)]
+    .some((m) => Number(m[1].replace(/,/g, "")) === amount);
+}
+
 // The PPA roster: clients marked "PPA" (pay-per-appointment) in the financing
 // sheet's latest month tab (synced to client_payments by the 15-min cron).
 // The Version column is NOT the signal — some PPA clients are (V2) and some
