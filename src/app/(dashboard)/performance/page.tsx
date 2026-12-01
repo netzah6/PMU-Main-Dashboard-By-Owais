@@ -14,6 +14,7 @@ import { ClientWorthBox, WorthCell, matchWorth, type Worth } from "@/components/
 import type { RecentFees } from "@/lib/worth-recent";
 import { sortedKey } from "@/lib/ltv-keys";
 import { CostPerDepositView } from "@/components/performance/CostPerDepositView";
+import { AdsPanel } from "@/components/performance/AdsPanel";
 
 interface PerfRow {
   sheet_row: number;
@@ -559,6 +560,9 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         <div className="sticky left-0 p-3" style={{ width: "min(1240px, 100vw - 2rem)" }}>
                           {/* Log on the left, this client's tasks on the right (stacks on small screens). */}
                           <div className="grid gap-3 lg:grid-cols-3">
+                            <div className="lg:col-span-3">
+                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} />
+                            </div>
                             <div className="lg:col-span-2">
                               <ActivityLog clientKey={(r.owner_name ?? "").toLowerCase().trim()} clientLabel={r.owner_name ?? undefined} />
                             </div>
