@@ -16,7 +16,7 @@ const GHL = "https://services.leadconnectorhq.com";
 const WINDOW_DAYS = 7;
 const PER_RUN = 150;
 const RECHECK_MIN = 25;
-const MODEL = "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
 
 type Rec = { id: string; job_id: string; contact_id: string; sent_at: string; name: string | null };
 

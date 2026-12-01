@@ -11,7 +11,7 @@ export const maxDuration = 120;
 // error, never a half-broken document. The model is told to change only what
 // was asked and leave every other word exactly as it is.
 
-const MODEL = "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
 
 const SYSTEM = `You edit a legal-style partner agreement for PMU Bookings On Demand, a marketing
 agency serving permanent-makeup artists. The owner tells you in plain English
