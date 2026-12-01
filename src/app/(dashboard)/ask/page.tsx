@@ -31,6 +31,20 @@ type ThreadMsg = { id: string; direction: "inbound" | "outbound"; body: string; 
 const AUDIO_URL = /\.(mp3|m4a|aac|amr|wav|ogg|oga|opus|3gp)(\?|$)/i;
 const IMAGE_URL = /\.(jpe?g|png|gif|webp|heic)(\?|$)/i;
 
+// "3:28 PM ET" — their local time, short enough for one line on a phone.
+function tzShort(tz: string): string {
+  try {
+    const now = new Date();
+    const time = now.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+    const abbr = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
+      .formatToParts(now).find((p) => p.type === "timeZoneName")?.value ?? "";
+    // EST/EDT → ET, PST/PDT → PT …; keep anything else (GMT+2) as is.
+    return `${time} ${abbr.replace(/^([A-Z])[SD]T$/, "$1T")}`.trim();
+  } catch {
+    return tz;
+  }
+}
+
 // "Eastern · 2:14 PM" — the zone's short name plus the client's local time now.
 function tzLabel(tz: string): string {
   try {
@@ -70,7 +84,9 @@ export default function AskPage() {
   const [filterUser, setFilterUser] = useState<string>("all");
   const [showChats, setShowChats] = useState(false); // mobile toggle
   // 🔁 Win-back: admin-only list of the former clients we're bringing back.
-  const [listView, setListView] = useState<"unread" | "winback">("unread");
+  const [listView, setListView] = useState<"unread" | "recent" | "winback">("unread");
+  // The list the next load fetches — read by loadConvs and the 25 s refresh.
+  const listViewRef = useRef<"unread" | "recent" | "winback">("unread");
   const [locationId, setLocationId] = useState<string>("");
   const [pending, setPending] = useState<Conv | null>(null); // chat awaiting a draft
   const [note, setNote] = useState("");                       // optional steer for the AI
@@ -102,11 +118,25 @@ export default function AskPage() {
   const [threadLoading, setThreadLoading] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   // Open conversations at the BOTTOM (latest message) — scrolling down from
-  // the top by hand on every chat was the #1 annoyance.
+  // the top by hand on every chat was the #1 annoyance. Photos load AFTER the
+  // first paint and pushed the newest messages back down (owner 12/01/2026),
+  // so the box keeps pinning to the bottom while things load, until the user
+  // scrolls up on purpose.
+  const threadStick = useRef(true);
   useEffect(() => {
     const el = threadRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const pin = () => { if (threadStick.current) el.scrollTop = el.scrollHeight; };
+    pin();
+    const raf = requestAnimationFrame(pin);
+    const t1 = setTimeout(pin, 300), t2 = setTimeout(pin, 1200);
+    el.addEventListener("load", pin, true); // <img>/<audio> inside finished loading
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(pin) : null;
+    if (ro) for (const ch of Array.from(el.children)) ro.observe(ch);
+    return () => { cancelAnimationFrame(raf); clearTimeout(t1); clearTimeout(t2); el.removeEventListener("load", pin, true); ro?.disconnect(); };
   }, [thread]);
+  // A new chat always opens at the bottom.
+  useEffect(() => { threadStick.current = true; }, [pending?.id]);
   // Manual send — YOU type it, YOU click Send; nothing automated.
   const [sendText, setSendText] = useState("");
   const [sending, setSending] = useState(false);
@@ -182,7 +212,7 @@ export default function AskPage() {
     convsInFlight.current = true;
     if (!opts?.silent) { setConvsLoading(true); setConvsError(null); }
     try {
-      const res = await fetch("/api/ghl/reply/conversations");
+      const res = await fetch(listViewRef.current === "recent" ? "/api/ghl/reply/conversations?view=recent" : "/api/ghl/reply/conversations");
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to load chats");
       setConvs(json.conversations ?? []);
@@ -196,6 +226,13 @@ export default function AskPage() {
       setConvsLoading(false);
     }
   }, []);
+
+  const switchList = useCallback((v: "unread" | "recent" | "winback") => {
+    const prev = listViewRef.current;
+    listViewRef.current = v;
+    setListView(v);
+    if (v !== "winback" && v !== prev) { setConvs([]); void loadConvs(); }
+  }, [loadConvs]);
 
   const loadProposals = useCallback(async (opts?: { silent?: boolean }) => {
     const req = ++proposalsReq.current;
@@ -611,20 +648,24 @@ export default function AskPage() {
   const chatList = (
     <>
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#eef3f8]">
-        {isAdmin ? (
-          <div className="flex items-center gap-0.5 text-xs font-bold">
-            <button onClick={() => setListView("unread")}
-              className={cn("px-1.5 py-0.5 rounded flex items-center gap-1", listView === "unread" ? "bg-[#e6f7f5] text-[#1f3559]" : "text-[#8595a8] hover:bg-[#f7fdfc]")}>
-              <MessageCircle size={13} className="text-[#15B7AE]" /> Unread {shownConvs.length > 0 && <span className="px-1.5 rounded-full bg-[#fde8ee] text-[#e11d48] text-[10px] font-bold">{shownConvs.length}</span>}
-            </button>
-            <button onClick={() => setListView("winback")} title="Former clients we're bringing back"
+        <div className="flex items-center gap-0.5 text-xs font-bold">
+          <button onClick={() => switchList("unread")}
+            className={cn("px-1.5 py-0.5 rounded flex items-center gap-1", listView === "unread" ? "bg-[#e6f7f5] text-[#1f3559]" : "text-[#8595a8] hover:bg-[#f7fdfc]")}>
+            <MessageCircle size={13} className="text-[#15B7AE]" /> Unread {listView === "unread" && shownConvs.length > 0 && <span className="px-1.5 rounded-full bg-[#fde8ee] text-[#e11d48] text-[10px] font-bold">{shownConvs.length}</span>}
+          </button>
+          {/* Owner 12/01/2026: like GHL's "Recent" — chats you already answered
+              stay here, so you can still open one and give the AI a task. */}
+          <button onClick={() => switchList("recent")} title="The newest chats, answered or not"
+            className={cn("px-1.5 py-0.5 rounded", listView === "recent" ? "bg-[#e6f7f5] text-[#1f3559]" : "text-[#8595a8] hover:bg-[#f7fdfc]")}>
+            🕘 Recent
+          </button>
+          {isAdmin && (
+            <button onClick={() => switchList("winback")} title="Former clients we're bringing back"
               className={cn("px-1.5 py-0.5 rounded", listView === "winback" ? "bg-[#e6f7f5] text-[#1f3559]" : "text-[#8595a8] hover:bg-[#f7fdfc]")}>
               🔁 Win-back
             </button>
-          </div>
-        ) : (
-          <span className="text-xs font-bold text-[#1f3559] flex items-center gap-1.5"><MessageCircle size={13} className="text-[#15B7AE]" /> Your unread chats {shownConvs.length > 0 && <span className="px-1.5 rounded-full bg-[#fde8ee] text-[#e11d48] text-[10px] font-bold">{shownConvs.length}</span>}</span>
-        )}
+          )}
+        </div>
         <div className="flex items-center gap-0.5">
           {agentOk && (
             // Where the old Agent tab's scan log, history and SMS settings live now.
@@ -660,7 +701,7 @@ export default function AskPage() {
         ) : convsLoading && convs.length === 0 ? (
           <p className="p-3 text-xs text-[#8595a8] flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Loading chats…</p>
         ) : shownConvs.length === 0 ? (
-          <p className="p-3 text-xs text-[#8595a8]">{role === "member" ? "No unread chats assigned to you 🎉" : "Inbox zero — no unread chats 🎉"}</p>
+          <p className="p-3 text-xs text-[#8595a8]">{listView === "recent" ? "No recent chats." : role === "member" ? "No unread chats assigned to you 🎉" : "Inbox zero — no unread chats 🎉"}</p>
         ) : (
           shownConvs.map((c) => (
             // No AI button on the row (owner, 2026-10-01: not a one-click
@@ -813,17 +854,20 @@ export default function AskPage() {
           Scrolls itself when an agent card makes it taller than the screen. */}
       {pending && (
         <div className="mb-2 min-h-0 overflow-y-auto rounded-xl border border-[#a7e3df] bg-[#f7fdfc] p-3">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-[#0e8f88] flex items-center gap-1.5">
-              <MessageCircle size={13} /> {pending.contactName}{pending.channel ? ` · ${pending.channel}` : ""}
-              {chatTz && <span className="font-medium text-[#697a91]" title={chatTz}>· 🕐 {tzLabel(chatTz)}</span>}
+          {/* One line (owner 12/01/2026): name, channel, their time and the task
+              button used to wrap to two lines each on a phone. */}
+          <div className="flex items-center justify-between gap-2 mb-2 whitespace-nowrap">
+            <span className="min-w-0 text-xs font-bold text-[#0e8f88] flex items-center gap-1.5">
+              <MessageCircle size={13} className="shrink-0" />
+              <span className="truncate">{pending.contactName}{pending.channel ? ` · ${pending.channel}` : ""}</span>
+              {chatTz && <span className="shrink-0 font-medium text-[#697a91]" title={`${tzLabel(chatTz)} (${chatTz})`}>· 🕐 {tzShort(chatTz)}</span>}
             </span>
-            <span className="flex items-center gap-2">
+            <span className="shrink-0 flex items-center gap-2">
               {/* Owner, 10/19/2026: turn this chat into a GHL task (Tasks tab) in one click. */}
               {pending.contactId && taskFor !== pending.id && (
-                <button onClick={() => void draftTask(pending)}
+                <button onClick={() => void draftTask(pending)} title="Create this as a task"
                   className="px-2 py-0.5 rounded-lg border border-[#c9dbfb] bg-white text-[11px] font-semibold text-[#34568a] hover:border-[#15B7AE] hover:text-[#0e8f88]">
-                  📋 Create this as a task
+                  📋 Task
                 </button>
               )}
               <button onClick={() => setPending(null)} title="Cancel" className="p-0.5 rounded text-[#8595a8] hover:text-[#e11d48]"><X size={14} /></button>
@@ -894,7 +938,7 @@ export default function AskPage() {
           )}
 
           {/* Full conversation thread (shorter when the agent panel is open) */}
-          <div ref={threadRef} className={cn("mb-2.5 overflow-y-auto rounded-lg border border-[#e4ebf2] bg-white p-2 space-y-1.5", agentOpen && convCards.length > 0 ? "max-h-[30vh]" : msgs.length === 0 ? "max-h-[62vh]" : "max-h-[55vh]")}>
+          <div ref={threadRef} onScroll={(e) => { const el = e.currentTarget; threadStick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className={cn("mb-2.5 overflow-y-auto rounded-lg border border-[#e4ebf2] bg-white p-2 space-y-1.5", agentOpen && convCards.length > 0 ? "max-h-[30vh]" : msgs.length === 0 ? "max-h-[62vh]" : "max-h-[55vh]")}>
             {threadLoading && thread.length === 0 ? (
               <p className="text-[11px] text-[#8595a8] flex items-center gap-1.5 py-1"><Loader2 size={11} className="animate-spin" /> Loading conversation…</p>
             ) : thread.length === 0 ? (
