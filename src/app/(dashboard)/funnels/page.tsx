@@ -537,11 +537,13 @@ function B2BSplitTable({ rows, ab }: { rows: Funnel[]; ab: Record<string, AbResu
           })}
         </tbody>
       </table>
-      {rows.some((f) => ab[f.slug]?.variants?.some((v) => v.kind === "external")) ? (
+      {/* The note describes the test, so it waits for the test's numbers —
+          while loading there is nothing to say which kind of test it is. */}
+      {!rows.some((f) => ab[f.slug]?.variants) ? null : rows.some((f) => ab[f.slug]?.variants?.some((v) => v.kind === "external")) ? (
         <p className="mt-2 text-[10px] text-[#697a91]">
           Original = your GoHighLevel funnel (visitors counted by our traffic splitter; leads and booked calls read
-          from GHL itself — contacts and calendar appointments). Pay-Per-Show = the one-box funnel. Closed = became a
-          paying client in the sales pipeline.
+          from GHL itself — contacts and calendar appointments). The other side = the one-box funnel. Closed = became
+          a paying client in the sales pipeline.
         </p>
       ) : (
         <p className="mt-2 text-[10px] text-[#697a91]">
@@ -827,39 +829,50 @@ const usDate = (iso: string | null | undefined) =>
 function B2bTestsDropdown({ funnels }: { funnels: Funnel[] }) {
   const [open, setOpen] = useState(false);
   const [tests, setTests] = useState<Record<string, B2bTest[]> | null>(null);
+  /* A failed list read must never look like "no test running". */
+  const [listErr, setListErr] = useState(false);
   /* Results per test, keyed "<slug>:<id>"; "error" = could not read. */
   const [results, setResults] = useState<Record<string, AbResult | "error">>({});
   const [openEnded, setOpenEnded] = useState<Set<string>>(new Set());
+  /* One read per test at a time: each read asks GHL about every lead, so a
+     second click while one is running waits for it instead of doubling the
+     load (and a slow old answer can't overwrite a newer one). */
+  const inFlight = useRef<Set<string>>(new Set());
   const slugs = funnels.map((f) => f.slug).join(",");
-  useEffect(() => {
-    let dead = false;
-    void Promise.all(slugs.split(",").filter(Boolean).map(async (slug) => {
-      try {
-        const r = await fetch(`/api/onebox/ab?slug=${encodeURIComponent(slug)}&list=1`);
-        const j = await r.json();
-        return [slug, r.ok ? ((j.experiments ?? []) as B2bTest[]) : []] as const;
-      } catch { return [slug, [] as B2bTest[]] as const; }
-    })).then((pairs) => { if (!dead) setTests(Object.fromEntries(pairs)); });
-    return () => { dead = true; };
-  }, [slugs]);
   const load = useCallback(async (slug: string, id: number) => {
     const key = `${slug}:${id}`;
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
     setResults((m) => { const n = { ...m }; delete n[key]; return n; });
     try {
       const r = await fetch(`/api/onebox/ab?slug=${encodeURIComponent(slug)}&exp=${id}`);
       const j = (await r.json()) as AbResult;
       setResults((m) => ({ ...m, [key]: r.ok && j.experiment?.id === id ? j : "error" }));
     } catch { setResults((m) => ({ ...m, [key]: "error" })); }
+    finally { inFlight.current.delete(key); }
   }, []);
+  /* The list of tests (cheap, database only) is read on load and again on
+     every open, so a test started or stopped since is shown right; then the
+     running test's numbers are read fresh. */
+  const refresh = useCallback(async (withNumbers: boolean) => {
+    const pairs = await Promise.all(slugs.split(",").filter(Boolean).map(async (slug) => {
+      try {
+        const r = await fetch(`/api/onebox/ab?slug=${encodeURIComponent(slug)}&list=1`);
+        const j = await r.json();
+        return r.ok && Array.isArray(j.experiments) ? ([slug, j.experiments as B2bTest[]] as const) : null;
+      } catch { return null; }
+    }));
+    const ok = pairs.filter((x): x is readonly [string, B2bTest[]] => x !== null);
+    setListErr(ok.length < pairs.length);
+    if (ok.length < pairs.length) return;
+    const next = Object.fromEntries(ok);
+    setTests(next);
+    if (withNumbers) for (const [slug, ts] of ok) for (const t of ts) if (t.status === "running") void load(slug, t.id);
+  }, [slugs, load]);
+  useEffect(() => { void refresh(false); }, [refresh]);
   const all = funnels.flatMap((f) => (tests?.[f.slug] ?? []).map((t) => ({ f, t })));
   const active = all.filter(({ t }) => t.status === "running");
   const ended = all.filter(({ t }) => t.status !== "running");
-  /* The running test reads its numbers when the box opens (and again on
-     every re-open, so they are never stale). */
-  useEffect(() => {
-    if (open) for (const { f, t } of active) void load(f.slug, t.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, tests]);
   const many = funnels.length > 1;
   const body = (f: Funnel, t: B2bTest) => {
     const res = results[`${f.slug}:${t.id}`];
@@ -872,18 +885,24 @@ function B2bTestsDropdown({ funnels }: { funnels: Funnel[] }) {
   };
   return (
     <div className="mb-4 border border-[#9fd8d4] rounded-xl bg-white">
-      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
+      <button onClick={() => { const o = !open; setOpen(o); if (o) void refresh(true); }} className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
         <span className="text-sm font-medium text-[#1c2b3a]">🧪 B2B A/B tests</span>
         <span className="text-xs text-[#697a91]">
-          {tests ? `${active.length} active · ${ended.length} ended` : "…"}
+          {tests ? `${active.length} active · ${ended.length} ended` : listErr ? "could not read" : "…"}
         </span>
         <span className="ml-auto text-[#697a91] text-xs">{open ? "▲" : "▼"}</span>
       </button>
       {open && (
         <div className="px-4 pb-3">
+          {listErr && (
+            <div className="mt-1 mb-2 text-[11px] text-[#b42318]">
+              Could not read the list of tests{tests ? " — showing the last one read" : ""}.{" "}
+              <button onClick={() => void refresh(true)} className="underline">Try again</button>
+            </div>
+          )}
           <div className="text-[11px] font-semibold uppercase tracking-wide text-[#15803d] mt-1 mb-2">Active</div>
           {!tests ? (
-            <div className="text-xs text-[#697a91]"><Loader2 className="w-3.5 h-3.5 animate-spin inline" /></div>
+            listErr ? null : <div className="text-xs text-[#697a91]"><Loader2 className="w-3.5 h-3.5 animate-spin inline" /></div>
           ) : active.length === 0 ? (
             <div className="text-xs text-[#697a91]">No B2B test is running right now.</div>
           ) : active.map(({ f, t }) => (
@@ -898,7 +917,7 @@ function B2bTestsDropdown({ funnels }: { funnels: Funnel[] }) {
             </div>
           ))}
           <div className="text-[11px] font-semibold uppercase tracking-wide text-[#697a91] mt-3 mb-2">Ended</div>
-          {tests && ended.length === 0 ? (
+          {!tests ? null : ended.length === 0 ? (
             <div className="text-xs text-[#697a91]">No ended B2B tests yet.</div>
           ) : (
             <div className="border border-[#e4ebf2] rounded-xl bg-[#fbfcfd]">
