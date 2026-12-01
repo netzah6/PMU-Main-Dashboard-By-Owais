@@ -12,6 +12,8 @@ export const maxDuration = 120;
 
 // Split tests for a one-box funnel (admin only).
 //   GET  ?slug=…                          → the test + per-variant results
+//   GET  ?slug=…&list=1                   → the tests worth reading (B2B tests box)
+//   GET  ?slug=…&exp=<id>                 → one test (an ended one: inside its own dates)
 //   POST {action:"create", slug, name, variants:[…]}
 //   POST {action:"status", id, status}    (running | paused)
 //   POST {action:"weights", id, weights:{a:50,b:50}}
@@ -27,18 +29,58 @@ export async function GET(req: NextRequest) {
   if (!slug) return NextResponse.json({ error: "slug required" }, { status: 400 });
 
   const svc = createServiceClient();
-  /* The RUNNING test first; only when none runs, the newest one. A test
+  type Exp = { id: number; name: string; status: string; created_at: string };
+  /* When did a stopped test end? Its updated_at is NOT reliable — older
+     tests were stopped straight in the database without stamping it (#56
+     reads 10/18/2026 but took visitors until 11/09/2026). The direct proof
+     is the splitter itself: it only puts visitors into a RUNNING test, so a
+     stopped test ended at its last visitor. Read from the visitor rows. */
+  const lastVisit = async (e: Exp): Promise<string | null> => {
+    if (e.status === "running") return null;
+    const { data } = await svc.from("onebox_assignments").select("created_at").eq("experiment_id", e.id)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    return (data?.created_at as string | undefined) ?? null;
+  };
+
+  /* ?list=1 → the tests on this slug worth reading, newest first, for the
+     Funnels tab's B2B tests box (owner, 12/01/2026: "a box like the B2C
+     one, so I can track the numbers from there"). Database only, no GHL
+     calls. Left out: a test prepared ahead but never started (no
+     visitors) and early tries too small to read (under 50 visitors). */
+  if (req.nextUrl.searchParams.get("list")) {
+    const { data: rows } = await svc.from("onebox_experiments").select("id, name, status, created_at").eq("slug", slug).order("created_at", { ascending: false });
+    const out = await Promise.all(((rows ?? []) as Exp[]).map(async (e) => {
+      const [{ count }, endedAt] = await Promise.all([
+        svc.from("onebox_assignments").select("vkey", { count: "exact", head: true }).eq("experiment_id", e.id).gte("created_at", e.created_at),
+        lastVisit(e),
+      ]);
+      return { id: e.id, name: e.name, status: e.status, startedAt: e.created_at, endedAt, visitors: count ?? 0 };
+    }));
+    return NextResponse.json({ experiments: out.filter((e) => e.status === "running" || (e.endedAt && e.visitors >= 50)) });
+  }
+
+  /* ?exp=<id> → that test (an ended one, from the list above). Otherwise
+     the RUNNING test first; only when none runs, the newest one. A test
      prepared ahead (paused, created while another test still runs — the
      B2B call-times test, 12/01/2026) must not hide the live test's numbers
      or offer a one-click Resume next to them. */
-  type Exp = { id: number; name: string; status: string; created_at: string };
+  const expParam = req.nextUrl.searchParams.get("exp");
   const newestExp = (running: boolean) => {
     let q = svc.from("onebox_experiments").select("id, name, status, created_at").eq("slug", slug);
     if (running) q = q.eq("status", "running");
     return q.order("created_at", { ascending: false }).limit(1).maybeSingle();
   };
-  const exp = ((await newestExp(true)).data ?? (await newestExp(false)).data) as Exp | null;
+  const exp = (expParam
+    ? (await svc.from("onebox_experiments").select("id, name, status, created_at").eq("slug", slug).eq("id", Number(expParam)).maybeSingle()).data
+    : ((await newestExp(true)).data ?? (await newestExp(false)).data)) as Exp | null;
   if (!exp) return NextResponse.json({ experiment: null });
+  /* Visitors and leads after a stopped test's last visitor belong to
+     whatever ran next, so an ended test is read inside its own window
+     only. Outcomes of its leads (calls, demos, closes) still count when
+     they come later — that is the lead's result, not a new lead. Only
+     applied with ?exp, so every existing card reads exactly as before. */
+  const until = expParam ? await lastVisit(exp) : null;
+  const untilMs = until ? new Date(until).getTime() : Infinity;
 
   /* PostgREST returns at most 1,000 rows per call. A running test soon has
      more visitors than that (the B2B test had 2,160 on 11/08/2026 and the
@@ -55,9 +97,17 @@ export async function GET(req: NextRequest) {
   }
   const [{ data: variants }, assigns, slugLeads, { data: client }] = await Promise.all([
     svc.from("onebox_variants").select("vkey, label, kind, target, weight, config_override").eq("experiment_id", exp.id).order("vkey"),
-    allRows<{ vkey: string }>((from, to) => svc.from("onebox_assignments").select("vkey").eq("experiment_id", exp.id).gte("created_at", exp.created_at).order("created_at").range(from, to)),
+    allRows<{ vkey: string }>((from, to) => {
+      let q = svc.from("onebox_assignments").select("vkey").eq("experiment_id", exp.id).gte("created_at", exp.created_at);
+      if (until) q = q.lte("created_at", until);
+      return q.order("created_at").range(from, to);
+    }),
     allRows<{ experiment_id: number | null; variant_key: string | null; ghl_status: string | null; ghl_appointment_id: string | null; ghl_contact_id: string | null; picked_time_at: string | null; answers: unknown; created_at: string; phone: string | null; full_name: string | null }>(
-      (from, to) => svc.from("onebox_leads").select("experiment_id, variant_key, ghl_status, ghl_appointment_id, ghl_contact_id, picked_time_at, answers, created_at, phone, full_name").eq("slug", slug).gte("created_at", exp.created_at).order("created_at").range(from, to)),
+      (from, to) => {
+        let q = svc.from("onebox_leads").select("experiment_id, variant_key, ghl_status, ghl_appointment_id, ghl_contact_id, picked_time_at, answers, created_at, phone, full_name").eq("slug", slug).gte("created_at", exp.created_at);
+        if (until) q = q.lte("created_at", until);
+        return q.order("created_at").range(from, to);
+      }),
     svc.from("onebox_clients").select("location_id, config, client_name, extras").eq("slug", slug).single(),
   ]);
   /* When BOTH sides are one-box pages, a lead belongs to this test only if
@@ -129,7 +179,7 @@ export async function GET(req: NextRequest) {
           const all = (j.events ?? []).filter((e) => {
             if (e.appointmentStatus === "cancelled") return false;
             const added = e.dateAdded ? new Date(e.dateAdded).getTime() : startMs;
-            return added >= startMs;
+            return added >= startMs && added <= untilMs;
           });
           const ext = all.filter((e) => !e.id || !ourApptIds.has(e.id));
           /* Only appointments whose CONTACT came through the original
@@ -251,7 +301,7 @@ export async function GET(req: NextRequest) {
             page: 1,
             pageLimit: 1,
             filters: [
-              { field: "dateAdded", operator: "range", value: { gte: new Date(exp.created_at as string).toISOString() } },
+              { field: "dateAdded", operator: "range", value: { gte: new Date(exp.created_at as string).toISOString(), ...(until ? { lte: new Date(until).toISOString() } : {}) } },
               { field: "source", operator: "contains", value: "PMU Survey" },
             ],
           }),
@@ -328,7 +378,7 @@ export async function GET(req: NextRequest) {
             body: JSON.stringify({
               locationId: client.location_id, page, pageLimit: 100,
               filters: [
-                { field: "dateAdded", operator: "range", value: { gte: new Date(startMs).toISOString() } },
+                { field: "dateAdded", operator: "range", value: { gte: new Date(startMs).toISOString(), ...(until ? { lte: new Date(until).toISOString() } : {}) } },
                 { field: "source", operator: "eq", value: "Facebook Ads" },
               ],
             }),
@@ -519,7 +569,7 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json({
-    experiment: { id: exp.id, name: exp.name, status: exp.status, startedAt: exp.created_at },
+    experiment: { id: exp.id, name: exp.name, status: exp.status, startedAt: exp.created_at, endedAt: until },
     spendWindow: spend7 == null ? null : "last 7 days",
     spendOwner,
     variants: rows,

@@ -43,7 +43,7 @@ type AbVariant = {
 };
 type B2BPerson = { n: string; d?: string; old?: boolean };
 type AbResult = {
-  experiment: { id: number; name: string; status: string; startedAt: string } | null;
+  experiment: { id: number; name: string; status: string; startedAt: string; endedAt?: string | null } | null;
   spendWindow: string | null;
   spendOwner?: string | null;
   variants: AbVariant[];
@@ -537,11 +537,20 @@ function B2BSplitTable({ rows, ab }: { rows: Funnel[]; ab: Record<string, AbResu
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-[10px] text-[#697a91]">
-        Original = your GoHighLevel funnel (visitors counted by our traffic splitter; leads and booked calls read
-        from GHL itself — contacts and calendar appointments). Pay-Per-Show = the one-box funnel. Closed = became a
-        paying client in the sales pipeline.
-      </p>
+      {/* The note describes the test, so it waits for the test's numbers —
+          while loading there is nothing to say which kind of test it is. */}
+      {!rows.some((f) => ab[f.slug]?.variants) ? null : rows.some((f) => ab[f.slug]?.variants?.some((v) => v.kind === "external")) ? (
+        <p className="mt-2 text-[10px] text-[#697a91]">
+          Original = your GoHighLevel funnel (visitors counted by our traffic splitter; leads and booked calls read
+          from GHL itself — contacts and calendar appointments). The other side = the one-box funnel. Closed = became
+          a paying client in the sales pipeline.
+        </p>
+      ) : (
+        <p className="mt-2 text-[10px] text-[#697a91]">
+          Both sides are the one-box funnel — only what this test changes is different. Calls, demos and closes are
+          read from the sales pipeline in GHL. Closed = became a paying client. Click a number to see who.
+        </p>
+      )}
     </div>
   );
 }
@@ -801,6 +810,147 @@ function B2cTestsDropdown({ active, ended, endedCount, clientTests }: { active: 
           {active}
           <div className="text-[11px] font-semibold uppercase tracking-wide text-[#697a91] mt-3 mb-2">Ended</div>
           <div className="border border-[#e4ebf2] rounded-xl bg-[#fbfcfd]">{ended}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* All B2B (agency funnel) A/B tests behind ONE collapsed row, right under
+   the B2C one (owner, 12/01/2026: "build the box in the Funnels main tab so
+   I can track the numbers from there, like the B2C A/B tests"). Active =
+   the running test, read when the box opens. Ended tests stay listed and
+   each reads its final numbers on click — every read asks GHL about each
+   lead, so they never all load at once. Replaces the old box that sat at
+   the bottom of the B2B section. */
+type B2bTest = { id: number; name: string; status: string; startedAt: string; endedAt: string | null; visitors: number };
+const usDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "";
+function B2bTestsDropdown({ funnels }: { funnels: Funnel[] }) {
+  const [open, setOpen] = useState(false);
+  const [tests, setTests] = useState<Record<string, B2bTest[]> | null>(null);
+  /* A failed list read must never look like "no test running". */
+  const [listErr, setListErr] = useState(false);
+  /* Results per test, keyed "<slug>:<id>"; "error" = could not read. */
+  const [results, setResults] = useState<Record<string, AbResult | "error">>({});
+  const [openEnded, setOpenEnded] = useState<Set<string>>(new Set());
+  /* One read per test at a time: each read asks GHL about every lead, so a
+     second click while one is running waits for it instead of doubling the
+     load (and a slow old answer can't overwrite a newer one). */
+  const inFlight = useRef<Set<string>>(new Set());
+  const slugs = funnels.map((f) => f.slug).join(",");
+  const load = useCallback(async (slug: string, id: number) => {
+    const key = `${slug}:${id}`;
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    setResults((m) => { const n = { ...m }; delete n[key]; return n; });
+    try {
+      const r = await fetch(`/api/onebox/ab?slug=${encodeURIComponent(slug)}&exp=${id}`);
+      const j = (await r.json()) as AbResult;
+      setResults((m) => ({ ...m, [key]: r.ok && j.experiment?.id === id ? j : "error" }));
+    } catch { setResults((m) => ({ ...m, [key]: "error" })); }
+    finally { inFlight.current.delete(key); }
+  }, []);
+  /* The list of tests (cheap, database only) is read on load and again on
+     every open, so a test started or stopped since is shown right; then the
+     running test's numbers are read fresh. */
+  const refresh = useCallback(async (withNumbers: boolean) => {
+    const pairs = await Promise.all(slugs.split(",").filter(Boolean).map(async (slug) => {
+      try {
+        const r = await fetch(`/api/onebox/ab?slug=${encodeURIComponent(slug)}&list=1`);
+        const j = await r.json();
+        return r.ok && Array.isArray(j.experiments) ? ([slug, j.experiments as B2bTest[]] as const) : null;
+      } catch { return null; }
+    }));
+    const ok = pairs.filter((x): x is readonly [string, B2bTest[]] => x !== null);
+    setListErr(ok.length < pairs.length);
+    if (ok.length < pairs.length) return;
+    const next = Object.fromEntries(ok);
+    setTests(next);
+    if (withNumbers) for (const [slug, ts] of ok) for (const t of ts) if (t.status === "running") void load(slug, t.id);
+  }, [slugs, load]);
+  useEffect(() => { void refresh(false); }, [refresh]);
+  const all = funnels.flatMap((f) => (tests?.[f.slug] ?? []).map((t) => ({ f, t })));
+  const active = all.filter(({ t }) => t.status === "running");
+  const ended = all.filter(({ t }) => t.status !== "running");
+  const many = funnels.length > 1;
+  const body = (f: Funnel, t: B2bTest) => {
+    const res = results[`${f.slug}:${t.id}`];
+    if (res === "error") return (
+      <div className="mt-2 text-[11px] text-[#b42318]">
+        Could not read the numbers. <button onClick={() => void load(f.slug, t.id)} className="underline">Try again</button>
+      </div>
+    );
+    return <B2BSplitTable rows={[f]} ab={res ? { [f.slug]: res } : {}} />;
+  };
+  return (
+    <div className="mb-4 border border-[#9fd8d4] rounded-xl bg-white">
+      <button onClick={() => { const o = !open; setOpen(o); if (o) void refresh(true); }} className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 B2B A/B tests</span>
+        <span className="text-xs text-[#697a91]">
+          {tests ? `${active.length} active · ${ended.length} ended` : listErr ? "could not read" : "…"}
+        </span>
+        <span className="ml-auto text-[#697a91] text-xs">{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div className="px-4 pb-3">
+          {listErr && (
+            <div className="mt-1 mb-2 text-[11px] text-[#b42318]">
+              Could not read the list of tests{tests ? " — showing the last one read" : ""}.{" "}
+              <button onClick={() => void refresh(true)} className="underline">Try again</button>
+            </div>
+          )}
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#15803d] mt-1 mb-2">Active</div>
+          {!tests ? (
+            listErr ? null : <div className="text-xs text-[#697a91]"><Loader2 className="w-3.5 h-3.5 animate-spin inline" /></div>
+          ) : active.length === 0 ? (
+            <div className="text-xs text-[#697a91]">No B2B test is running right now.</div>
+          ) : active.map(({ f, t }) => (
+            <div key={`${f.slug}:${t.id}`} className="mb-3 border border-[#e4ebf2] rounded-xl p-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="w-2 h-2 rounded-full bg-[#0e9c9c] animate-pulse" />
+                <span className="font-medium text-[#1c2b3a]">{t.name}</span>
+                {many && <span className="text-[#697a91]">· {f.clientName || f.slug}</span>}
+                <span className="text-[#697a91]">· since {usDate(t.startedAt)}</span>
+              </div>
+              {body(f, t)}
+            </div>
+          ))}
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#697a91] mt-3 mb-2">Ended</div>
+          {!tests ? null : ended.length === 0 ? (
+            <div className="text-xs text-[#697a91]">No ended B2B tests yet.</div>
+          ) : (
+            <div className="border border-[#e4ebf2] rounded-xl bg-[#fbfcfd]">
+              {ended.map(({ f, t }, i) => {
+                const key = `${f.slug}:${t.id}`;
+                const isOpen = openEnded.has(key);
+                return (
+                  <div key={key} className={cn("px-3 py-2", i > 0 && "border-t border-[#eef2f6]")}>
+                    <button
+                      onClick={() => {
+                        setOpenEnded((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+                        if (!isOpen && !results[key]) void load(f.slug, t.id);
+                      }}
+                      className="w-full flex flex-wrap items-center gap-2 text-xs text-left">
+                      <span className="font-medium text-[#1c2b3a]">{t.name}</span>
+                      {many && <span className="text-[#697a91]">· {f.clientName || f.slug}</span>}
+                      <span className="text-[#697a91]">· {usDate(t.startedAt)} – {usDate(t.endedAt)}</span>
+                      <span className="ml-auto text-[#697a91]">{isOpen ? "▲" : "▼"}</span>
+                    </button>
+                    {isOpen && (
+                      <>
+                        {body(f, t)}
+                        <p className="mt-1 text-[10px] text-[#697a91]">
+                          Visitors and leads count only between the test&apos;s start and end. Calls, demos and closes
+                          from those leads count even when they happened later.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1344,7 +1494,6 @@ export default function FunnelsPage() {
      button must never unlock from another card's passed check. */
   const [verifySlug, setVerifySlug] = useState<string | null>(null);
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [b2bOverviewOpen, setB2bOverviewOpen] = useState(false);
   const [startVerify, setStartVerify] = useState<{ loading?: boolean; ok?: boolean; adUrl?: string; namedRight?: boolean;
     checks?: { originalReady: boolean; originalNote: string; redirectLive: boolean; redirectNote: string;
       oneboxReady: boolean; oneboxNote: string };
@@ -1857,6 +2006,9 @@ export default function FunnelsPage() {
           endedCount={6}
         />
       )}
+      {isAdmin && funnels.some((f) => f.template === "b2b") && (
+        <B2bTestsDropdown funnels={funnels.filter((f) => f.template === "b2b")} />
+      )}
 
       {showAdd && (() => {
         /* One sub-account, one funnel: flag a location ID that already has
@@ -2157,30 +2309,8 @@ export default function FunnelsPage() {
                   <span className="text-[11px] font-semibold tracking-wide text-[#0b7f7f]">B2B — AGENCY FUNNEL</span>
                   <div className="h-px flex-1 bg-[#9fd8d4]" />
                 </div>
-                {funnels.some((x) => x.abStatus === "running" && x.template === "b2b") && (
-                  <div className="border border-[#9fd8d4] rounded-xl bg-white p-4">
-                    <button
-                      onClick={() => {
-                        const open = !b2bOverviewOpen;
-                        setB2bOverviewOpen(open);
-                        if (open) funnels.filter((x) => x.abStatus === "running" && x.template === "b2b").forEach((x) => void loadAb(x.slug));
-                      }}
-                      className="w-full flex items-center gap-2 text-sm font-medium text-[#1c2b3a]">
-                      <span className="w-2 h-2 rounded-full bg-[#0e9c9c] animate-pulse" />
-                      B2B split test — agency funnel
-                      <span className="text-xs text-[#697a91]">
-                        ({funnels.filter((x) => x.abStatus === "running" && x.template === "b2b").length} running)
-                      </span>
-                      <span className="ml-auto text-[#697a91]">{b2bOverviewOpen ? "▲" : "▼"}</span>
-                    </button>
-                    {b2bOverviewOpen && (
-                      <B2BSplitTable
-                        rows={funnels.filter((x) => x.abStatus === "running" && x.template === "b2b")}
-                        ab={ab}
-                      />
-                    )}
-                  </div>
-                )}
+                {/* The split-test box moved to the top of the tab, next to the B2C
+                    tests (owner, 12/01/2026) — see B2bTestsDropdown. */}
               </>
             )}
             <div className="border border-[#e4ebf2] rounded-xl bg-white px-4 py-1.5">
