@@ -27,7 +27,7 @@ import { notifyOwner, confirmToOwner, type NotifyItem } from "@/lib/agent-notify
 // Phase 1 execution = sending the approved reply; account changes are queued
 // for the (future) browser worker instead of failing silently.
 
-const MODEL = "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
 
 export type Proposal = {
   id: string;

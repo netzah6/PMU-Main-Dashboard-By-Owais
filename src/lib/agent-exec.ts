@@ -19,7 +19,7 @@ import { isProtectedLocation } from "@/lib/ghl-cleanup";
 const GHL = "https://services.leadconnectorhq.com";
 const V_LOC = "2021-07-28";
 const V_CAL = "2021-04-15";
-const MODEL = "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
 const AGENCY_LOCATION_ID = process.env.GHL_LOCATION_ID || "SfpNMJ5YU9lBkxss47lK";
 
 type Svc = SupabaseClient;

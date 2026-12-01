@@ -16,7 +16,7 @@ import { DEFAULT_TEMPLATE } from "@/lib/blast";
 // SQL the model writes runs through the ask_ai_query() RPC, which forces a
 // read-only transaction, single statement, 8s timeout, 500-row cap.
 
-const MODEL = "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
 const MAX_TOOL_ROUNDS = 12; // chat audits need: scan inbound, scan outbound, pipeline, answer
 
 const SCHEMA_DOC = `
