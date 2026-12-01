@@ -52,7 +52,7 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
       ) : data ? (
         <div className={cn(loading && "opacity-60")}>
           <div className="text-xs text-[#5b6b80] mb-2">
-            Since {usDate(data.since)}: <b>{data.leads}</b> leads, <b>{data.deposits}</b> paid a deposit. Every deposit counts, no matter how many days after the click.
+            Since {usDate(data.since)}: <b>{data.leads}</b> leads, <b>{data.deposits}</b> paid a deposit. Each person counts once. Every deposit counts, no matter how many days after the click.
           </div>
           {data.ads.length === 0 ? (
             <div className="text-xs text-[#8595a8]">No funnel leads in this time.</div>
@@ -71,11 +71,19 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
                   <tr key={a.adId ?? "none"} className="border-b border-[#f3f6fa] last:border-0">
                     <td className="py-1 pr-2 text-[#1f3559]">
                       {a.adId ? (
-                        <div title={`Ad number ${a.adId}${a.adsetId ? ` · ad set ${a.adsetId}` : ""}${a.campaignId ? ` · campaign ${a.campaignId}` : ""}`}>
-                          <div className="font-medium">{a.name ?? `Ad …${a.adId.slice(-6)}`}</div>
-                          {(a.campaignName || a.adsetName) && (
-                            <div className="text-[10px] text-[#8595a8]">{[a.campaignName, a.adsetName].filter(Boolean).join(" › ")}</div>
+                        <div className="flex items-center gap-2" title={`Ad number ${a.adId}${a.adsetId ? ` · ad set ${a.adsetId}` : ""}${a.campaignId ? ` · campaign ${a.campaignId}` : ""}`}>
+                          {a.picture && (
+                            <a href={a.picture} target="_blank" rel="noreferrer" className="shrink-0">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={a.picture} alt="" className="h-10 w-10 rounded object-cover border border-[#eef3f8]" />
+                            </a>
                           )}
+                          <div>
+                            <div className="font-medium">{a.name ?? `Ad …${a.adId.slice(-6)}`}</div>
+                            {(a.campaignName || a.adsetName) && (
+                              <div className="text-[10px] text-[#8595a8]">{[a.campaignName, a.adsetName].filter(Boolean).join(" › ")}</div>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-[#8595a8]" title="These leads did not come through an ad link (Instagram bio, old link, shared link, or before 11/10/2026)">No ad info</span>

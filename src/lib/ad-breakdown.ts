@@ -25,12 +25,12 @@ const email = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
 export type AdLine = {
   adId: string | null; adsetId: string | null; campaignId: string | null;
-  name: string | null; adsetName: string | null; campaignName: string | null;
+  name: string | null; adsetName: string | null; campaignName: string | null; picture?: string | null;
   leads: number; deposits: number;
 };
 export type AdBreakdown = { since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean };
 
-type Lead = { id: number; slug: string; created_at: string; full_name: string | null; answers: Record<string, unknown> | null; paid_at: string | null; click: Record<string, string> | null };
+type Lead = { id: number; slug: string; phone: string | null; created_at: string; full_name: string | null; answers: Record<string, unknown> | null; paid_at: string | null; click: Record<string, string> | null };
 
 async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = [];
@@ -55,7 +55,7 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
   const bizKeys = new Set([client?.client_name, (client?.config as Record<string, unknown> | null)?.biz, ...extraBiz].map(norm).filter(Boolean));
 
   const leads = await allRows<Lead>((a, b) => svc.from("onebox_leads")
-    .select("id, slug, created_at, full_name, answers, paid_at, click")
+    .select("id, slug, phone, created_at, full_name, answers, paid_at, click")
     .eq("slug", slug).gte("created_at", since).order("id").range(a, b));
 
   /* Deposits at this business, paid from the day before the window on. */
@@ -66,9 +66,26 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     .filter((d) => bizKeys.has(norm(d["Business Name"])))
     .map((d) => ({ email: email(d["Email"]), name: norm(d["Full Name"]), day: depDay(d["Date"]) }));
 
+  /* One person = one lead (12/01/2026): a woman who fills the form twice
+     has two rows, and the page's paid stamp lands on every row with her
+     phone, so counting rows counted her deposit twice (395 paid rows vs
+     347 people since 11/10). Keep one row per phone: the last form she
+     filled before paying, or her last form if she never paid. */
+  const person = new Map<string, Lead>();
+  for (const l of leads) {
+    const ph = String(l.phone ?? "").replace(/\D/g, "").slice(-10);
+    const k = ph || `id:${l.id}`;
+    const cur = person.get(k);
+    const paidAt = l.paid_at ?? cur?.paid_at ?? null;
+    const before = (x: Lead) => !paidAt || Date.parse(x.created_at) <= Date.parse(paidAt) + 60_000;
+    if (!cur || (before(l) && (!before(cur) || l.created_at > cur.created_at))) person.set(k, { ...l, paid_at: paidAt });
+    else if (paidAt && !cur.paid_at) cur.paid_at = paidAt;
+  }
+  const people = [...person.values()];
+
   const byAd = new Map<string, AdLine>();
   let paidTotal = 0;
-  for (const l of leads) {
+  for (const l of people) {
     const c = l.click ?? {};
     const adId = /^\d{6,}$/.test(c.utm_content ?? "") ? c.utm_content : null;
     const key = adId ?? "none";
@@ -92,44 +109,64 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
   const ads = [...byAd.values()];
   const namesFound = await fillAdNames(svc, ads);
   ads.sort((a, b) => (a.adId ? 0 : 1) - (b.adId ? 0 : 1) || b.deposits - a.deposits || b.leads - a.leads);
-  return { since, trackedSince: AD_TRACKING_SINCE, leads: leads.length, deposits: paidTotal, ads, namesFound };
+  return { since, trackedSince: AD_TRACKING_SINCE, leads: people.length, deposits: paidTotal, ads, namesFound };
 }
 
-/* Ad / ad set / campaign names from Meta, kept in app_settings forever (a
-   miss is retried after a day). Best effort: without a readable token the
-   panel shows the ad numbers instead. */
-type NameEntry = { n?: string; s?: string; c?: string; miss?: string };
+/* Ad / ad set / campaign names and the ad's picture from Meta, kept in
+   app_settings (a miss is retried after a day, or at once when a token is
+   added). The tracking tokens (META_CAPI_TOKEN…) only send events and can't
+   read ads (12/01/2026: 10 of 10 misses), so names need a token with
+   "read ads" access: META_ADS_TOKEN (…_2.._9), one per portfolio. Picture
+   links from Meta expire, so they are re-read after 2 days. */
+type NameEntry = { n?: string; s?: string; c?: string; p?: string; at?: string; miss?: string; k?: number };
+export function adsReadTokens(): string[] {
+  const out: string[] = [];
+  const add = (v: string | undefined) => { const t = (v ?? "").trim(); if (t && !out.includes(t)) out.push(t); };
+  add(process.env.META_ADS_TOKEN);
+  for (let i = 2; i <= 9; i++) add(process.env[`META_ADS_TOKEN_${i}`]);
+  for (const t of capiTokens(null)) add(t);
+  return out;
+}
 async function fillAdNames(svc: SupabaseClient, ads: AdLine[]): Promise<boolean> {
   const ids = ads.map((a) => a.adId).filter((x): x is string => !!x);
   if (!ids.length) return false;
   const { data } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
   const cache = ((data?.value ?? {}) as Record<string, NameEntry>);
-  const dayAgo = Date.now() - 86400_000;
-  const want = ids.filter((id) => !cache[id]?.n && !(cache[id]?.miss && Date.parse(cache[id].miss!) > dayAgo));
+  const tokens = adsReadTokens();
+  const now = Date.now();
+  const stale = (e: NameEntry | undefined) =>
+    !e ? true
+    : e.miss ? (e.k ?? 0) !== tokens.length || Date.parse(e.miss) < now - 86400_000
+    : !e.at || Date.parse(e.at) < now - 2 * 86400_000;
+  const want = ids.filter((id) => stale(cache[id]));
   let changed = false;
-  if (want.length && capiTokens(null).length) {
+  if (want.length && tokens.length) {
     /* One ad per call: Meta fails a whole multi-id call when any one id is
        unreadable for that token, and each portfolio's token sees only its
        own ad accounts. Capped so a big client can't stall the panel. */
-    const tokens = capiTokens(null);
     await Promise.all(want.slice(0, 40).map(async (id) => {
       for (const t of tokens) {
         try {
-          const r = await fetch(`${GRAPH}/${id}?fields=name,adset{name},campaign{name}&access_token=${encodeURIComponent(t)}`,
+          const r = await fetch(`${GRAPH}/${id}?fields=name,adset{name},campaign{name},creative{thumbnail_url,image_url}&thumbnail_width=160&thumbnail_height=160&access_token=${encodeURIComponent(t)}`,
             { cache: "no-store", signal: AbortSignal.timeout(6000) });
           if (!r.ok) continue;
-          const v = (await r.json().catch(() => ({}))) as { name?: string; adset?: { name?: string }; campaign?: { name?: string } };
-          if (v.name) { cache[id] = { n: v.name, s: v.adset?.name, c: v.campaign?.name }; changed = true; return; }
+          const v = (await r.json().catch(() => ({}))) as { name?: string; adset?: { name?: string }; campaign?: { name?: string }; creative?: { thumbnail_url?: string; image_url?: string } };
+          if (v.name) {
+            cache[id] = { n: v.name, s: v.adset?.name, c: v.campaign?.name, p: v.creative?.thumbnail_url ?? v.creative?.image_url, at: new Date().toISOString() };
+            changed = true; return;
+          }
         } catch { /* timeout / network: try the next token */ }
       }
-      cache[id] = { miss: new Date().toISOString() }; changed = true;
+      /* Keep a name we already had when only the refresh failed. */
+      if (cache[id]?.n) return;
+      cache[id] = { miss: new Date().toISOString(), k: tokens.length }; changed = true;
     }));
   }
   if (changed) await svc.from("app_settings").upsert({ key: NAMES_KEY, value: cache, updated_at: new Date().toISOString() });
   let any = false;
   for (const a of ads) {
     const e = a.adId ? cache[a.adId] : undefined;
-    if (e?.n) { a.name = e.n; a.adsetName = e.s ?? null; a.campaignName = e.c ?? null; any = true; }
+    if (e?.n) { a.name = e.n; a.adsetName = e.s ?? null; a.campaignName = e.c ?? null; a.picture = e.p ?? null; any = true; }
   }
   return any;
 }
