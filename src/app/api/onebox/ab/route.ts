@@ -352,12 +352,25 @@ export async function GET(req: NextRequest) {
            without the test link (plain URL) are reported separately, on
            neither side. */
         const oneboxVkeys = (variants ?? []).filter((v) => v.kind === "onebox").map((v) => String(v.vkey));
-        const sideLeads = (vkey: string) => (leads ?? []).filter((l) => !isTestName(l.full_name) && String(l.variant_key ?? "") === vkey);
+        /* With two one-box sides the same person can land on both (phone
+           first, laptop later = new coin flip, same GHL contact). Count her
+           ONCE, on the side of her first lead — the Leads column does the
+           same — so her call/demo/close isn't credited to both sides. */
+        const firstSide = new Map<string, string>();
+        const bookedContacts = new Set<string>();
+        for (const l of sorted) {
+          const cid = String(l.ghl_contact_id ?? "");
+          if (!cid || isTestName(l.full_name)) continue;
+          if (l.ghl_appointment_id) bookedContacts.add(cid);
+          if (l.variant_key && !firstSide.has(cid)) firstSide.set(cid, String(l.variant_key));
+        }
+        const sideLeads = (vkey: string) => (leads ?? []).filter((l) => !isTestName(l.full_name) && String(l.variant_key ?? "") === vkey
+          && (!l.ghl_contact_id || firstSide.get(String(l.ghl_contact_id)) === vkey));
         const directLeads = (leads ?? []).filter((l) => !isTestName(l.full_name) && !l.variant_key).length;
+        // Booked = any of her leads in this test picked a call time.
         const callIdsOf = (ls: typeof leads) => new Set(ls
-          .filter((l) => l.ghl_appointment_id)
           .map((l) => String(l.ghl_contact_id ?? ""))
-          .filter(Boolean));
+          .filter((cid) => cid && bookedContacts.has(cid)));
         const peopleOf = (ls: typeof leads) => [...new Map(ls
           .filter((l) => l.ghl_contact_id)
           .map((l) => [String(l.ghl_contact_id), { id: String(l.ghl_contact_id), n: String(l.full_name ?? ""), d: String(l.created_at ?? "").slice(0, 10) }] as const)).values()];
