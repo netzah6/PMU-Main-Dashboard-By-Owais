@@ -33,6 +33,10 @@
       "schedule": "*/10 0,1,11-23 * * *"
     },
     {
+      "path": "/api/cron/bad-number",
+      "schedule": "5,35 * * * *"
+    },
+    {
       "path": "/api/cron/sms-limit",
       "schedule": "15,45 * * * *"
     },
