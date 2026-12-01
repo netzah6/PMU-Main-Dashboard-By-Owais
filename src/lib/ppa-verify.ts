@@ -555,11 +555,14 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
           `${k.brand} ••${k.last4} (${!k.enabled ? "disabled" : `expired ${String(k.expMonth ?? "?").padStart(2, "0")}/${k.expYear ?? "?"}`})`).join(", ");
         flags.push({ key: "no_usable_card", level: "block", message: `${cards.length} card(s) on file, none usable: ${why}. Checked her duplicate Square profiles too. Add a current card in Square or send a payment link.` });
       } else if (usable.length > 1 && !charging?.isChosenDefault) {
+        // Owner, 12/01/2026: with no card picked, always charge the one she
+        // last paid with (newest if she never paid) — several cards must never
+        // stop Monday's charge. It stays visible as a note.
         const how = charging?.lastUsedAt ? "the one they last paid with" : "the newest";
         flags.push({
           key: "multiple_cards",
-          level: "warn",
-          message: `${usable.length} usable cards (${usable.map((k) => `${k.brand} ••${k.last4}`).join(", ")}). Square has no default — this would charge ${how}, ${charging?.brand} ••${charging?.last4}. Pick one to silence this.`,
+          level: "info",
+          message: `${usable.length} usable cards (${usable.map((k) => `${k.brand} ••${k.last4}`).join(", ")}). No card picked — charging ${how}, ${charging?.brand} ••${charging?.last4}. Pick one on her row to use a different card.`,
         });
       }
       const expiring = usable.find((k) => k.expiringSoon);
