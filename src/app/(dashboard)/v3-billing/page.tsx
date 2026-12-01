@@ -1,4 +1,5 @@
 "use client";
+import { failedNext, failedReason, skippedTodo } from "@/lib/autocharge-plain";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, RefreshCw, Search, ChevronDown, ChevronRight, Check, DollarSign, CalendarClock, Ban, RotateCcw, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -909,8 +910,8 @@ function AutoRunBanner({ onSummary }: { onSummary?: (s: { failed: number; charge
         <span className="font-bold">⚡ Last auto-charge run</span>
         <span>{new Date(run.runAt).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
         <span>· {charged.length} charged ({money(total)})</span>
-        {skipped.length > 0 && <span>· {skipped.length} skipped</span>}
-        {failed.length > 0 && <span className="font-bold">· {failed.length} FAILED</span>}
+        {failed.length > 0 && <span className="font-bold">· {failed.length} card{failed.length === 1 ? "" : "s"} refused</span>}
+        {skipped.length > 0 && <span className="font-bold">· {skipped.length} need you</span>}
         <span className="ml-auto text-[10px]">{open ? "hide" : "details"}</span>
       </button>
       <button
@@ -924,16 +925,49 @@ function AutoRunBanner({ onSummary }: { onSummary?: (s: { failed: number; charge
         ×
       </button>
       {open && (
-        <div className="mt-1.5 space-y-0.5">
-          {run.rows.map((r, i) => (
-            <div key={i} className="flex items-start gap-2">
-              <span className={cn("font-bold w-[60px] shrink-0", r.status === "charged" ? "text-[#15803d]" : r.status === "failed" ? "text-[#be123c]" : "text-[#b45309]")}>{r.status}</span>
-              <span className="font-semibold w-[150px] shrink-0 truncate">{r.owner_name ?? r.owner_key}</span>
-              <span>{r.amount != null ? `${money(Number(r.amount))} (${r.shows} shows)` : ""} {r.detail ?? ""}</span>
-            </div>
-          ))}
+        <div className="mt-2 space-y-2 text-[#1e2a3a]">
+          {failed.length > 0 && (
+            <RunGroup tone="#be123c" title={`❌ Card refused — ${failed.length} (${money(failed.reduce((s, r) => s + (Number(r.amount) || 0), 0))})`}>
+              {failed.map((r, i) => (
+                <RunLine key={i} r={r} what={failedReason(r.detail)} next={failedNext(r.detail)} />
+              ))}
+            </RunGroup>
+          )}
+          {skipped.length > 0 && (
+            <RunGroup tone="#b45309" title={`⏸ Not charged — needs you — ${skipped.length} (${money(skipped.reduce((s, r) => s + (Number(r.amount) || 0), 0))})`}
+              note="The system did not try these cards. Fix the item, then press Charge on her row.">
+              {skipped.map((r, i) => <RunLine key={i} r={r} what={skippedTodo(r.detail)} />)}
+            </RunGroup>
+          )}
+          {charged.length > 0 && (
+            <RunGroup tone="#15803d" title={`✅ Charged — ${charged.length} (${money(total)})`}>
+              <div className="pl-1">{charged.map((r) => `${r.owner_name ?? r.owner_key} ${money(Number(r.amount) || 0)}`).join(" · ")}</div>
+            </RunGroup>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+function RunGroup({ tone, title, note, children }: { tone: string; title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg bg-white/70 px-2 py-1.5">
+      <div className="font-bold" style={{ color: tone }}>{title}</div>
+      {note && <div className="text-[11px] text-[#5b6b80] mb-0.5">{note}</div>}
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+/** One client: name, amount, what happened in plain words. The full system
+ *  note stays in the tooltip for whoever needs the detail. */
+function RunLine({ r, what, next }: { r: AutoLogRow; what: string; next?: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 pl-1" title={r.detail ?? ""}>
+      <span className="font-semibold w-[150px] shrink-0 truncate">{r.owner_name ?? r.owner_key}</span>
+      <span className="w-[60px] shrink-0 tabular-nums">{r.amount != null ? money(Number(r.amount)) : ""}</span>
+      <span>{what}{next ? <span className="text-[#5b6b80]"> · {next}</span> : null}</span>
     </div>
   );
 }
