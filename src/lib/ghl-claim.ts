@@ -1,3 +1,5 @@
+import { areasFromServiceList } from "@/lib/treated-area";
+import { offerOnly } from "@/lib/offer-text";
 import { getAppLocationToken, getAppAgencyToken } from "@/lib/ghl-app";
 import { AREA_STATE, STATE_TZ } from "@/lib/onboarding-verify";
 import { checkAddress, clean, sameCity, splitTypedAddress } from "@/lib/address-format";
@@ -279,15 +281,12 @@ export async function setUserPassword(userId: string, password: string): Promise
 // ── Treated-areas custom field ──────────────────────────────────────────────
 // The funnel survey asks "Which Area(s) Would You Like Treated?" — its answer
 // options are derived from the services chosen on the onboarding form:
-// brow services collapse to "Eyebrows", Lip Blush → "Lips", everything else
-// keeps its own name.
-const BROW_SERVICES = new Set(["powder brows", "microblading", "microshading", "nano brows"]);
+// every brow style collapses to "Eyebrows" (lib/treated-area — any spelling:
+// "Microshading Only", "Ombre Brows", "Nano"…), Lip Blush → "Lips",
+// everything else keeps its own name. The old list knew four exact words, so
+// "Microshading Only" (Beauty in the Brows, 11/16/2026) became her area.
 export function areasFromServices(services: string): string[] {
-  const out: string[] = [];
-  for (const raw of services.split(",").map((s) => s.trim()).filter(Boolean)) {
-    const area = BROW_SERVICES.has(raw.toLowerCase()) ? "Eyebrows" : raw.toLowerCase() === "lip blush" ? "Lips" : raw;
-    if (!out.includes(area)) out.push(area);
-  }
+  const out = areasFromServiceList(services);
   // Eyebrows first, Lips second, the rest in selection order.
   return out.sort((a, b) => (a === "Eyebrows" ? -1 : b === "Eyebrows" ? 1 : a === "Lips" ? -1 : b === "Lips" ? 1 : 0));
 }
@@ -433,6 +432,8 @@ export async function fillAccountValues(poolLocationId: string, form: Record<str
     // Computed values from the funnel URL convention (not on the form).
     const paths = funnelPaths(businessName);
     const computed: Record<string, string> = { deposit_funnel_url: opts.depositUrl === undefined ? `${FUNNEL_DOMAIN}/${paths.deposit}` : (opts.depositUrl ?? "") };
+    // The offer only — no "(Best for services over $500)" sign-up note (lib/offer-text, owner 12/02/2026).
+    if (String(form.offer ?? "").trim()) computed.offer = offerOnly(String(form.offer));
     const FULL_MAP = [
       ...CV_MAP,
       { formKey: "deposit_funnel_url", match: (n: string) => n.includes("depositfunnelurl"), label: "Deposit funnel URL" },

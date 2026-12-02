@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { scanComplianceSynced, scanComplianceDeep, scanMakeScenarios, scanOnboardingPipeline, scanDuplicateLeads, scanIngestHealth, scanAgreementMissing, scanLeadsWhileNotLive, scanSilentLeads, scanDoubleBookings, scanLiveNoPayDate, scanOneboxNotifyMissing, scanPaidNets } from "@/lib/alerts";
+import { scanComplianceSynced, scanComplianceDeep, scanMakeScenarios, scanOnboardingPipeline, scanDuplicateLeads, scanIngestHealth, scanAgreementMissing, scanLeadsWhileNotLive, scanSilentLeads, scanDoubleBookings, scanLiveNoPayDate, scanOneboxNotifyMissing, scanPaidNets, scanFunnelWords } from "@/lib/alerts";
 import { autoMergeClientDuplicates } from "@/lib/client-dupes";
 import { scanFirstCycleLogins } from "@/lib/first-cycle";
 import { scanServiceHealth } from "@/lib/service-health";
@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
   };
   // First, and on its own: are the paid-booking safety nets still running? (Must not wait behind the long scans.)
   const paidNets = await timed("scanPaidNets", () => scanPaidNets(svc));
+  // 🔴 Owner's red alert (wrong words on a booking page): a cheap DB-only read, so it never waits behind the long scans.
+  const funnelWords = await timed("scanFunnelWords", () => scanFunnelWords(svc));
   // Outside services (Apify, Claude, Google, GHL, Square…) — owner 11/27/2026.
   const serviceHealth = await timed("scanServiceHealth", () => scanServiceHealth(svc));
   // Merge exact duplicate Clients Master rows first, so the scans below see one row per client.
@@ -44,5 +46,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords });
 }

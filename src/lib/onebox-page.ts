@@ -1,4 +1,6 @@
 import { parseFaqs, buildFanbasisBlock } from "@/lib/onebox";
+import { surveyWithAreas } from "@/lib/treated-area";
+import { offerOnly } from "@/lib/offer-text";
 import { signLogoUrl } from "@/lib/logo-sign";
 import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
 import type { GReviews } from "@/lib/g-reviews";
@@ -157,6 +159,8 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
   const { expId, expVkey, isPay } = req;
   const cfg: Record<string, string> = {
     ...row.config,
+    // The offer only, never the sign-up form's "(Best for …)" note (lib/offer-text).
+    offer: offerOnly(row.config.offer || ""),
     ...(row.extras.address?.trim() ? { address: row.extras.address.trim() } : {}),
     slug: row.slug,
     locationId: row.location_id,
@@ -194,7 +198,9 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
     resultImgs: row.config.resultImgs || row.extras.resultImgs || "",
     studioImgs: row.config.studioImgs || "",
     metaPixelId: (row.config.metaPixelId || row.extras.metaPixelId || "").replace(/\D/g, ""),
-    surveyRaw: row.config.surveyRaw || "",
+    /* Areas, not brow styles, whatever the stored text says (a hand edit in
+       GHL or an older setup): lib/treated-area. Other lines stay exact. */
+    surveyRaw: surveyWithAreas(row.config.surveyRaw || ""),
     consultMode: row.extras.consultMode || "",
     freeBooking: row.extras.freeBooking ? "1" : "",
     bigOffer: row.extras.bigOffer ? "1" : "",
@@ -307,6 +313,11 @@ export function lockFunnelPage(page: FunnelPage, frozen: FrozenPage): void {
   for (const [k, v] of Object.entries(frozen.cfg)) {
     if (!LIVE_KEYS.has(k)) page.cfg[k] = v;
   }
+  /* A frozen copy (Freeze, or Timeline "Go back" to an older day) still
+     shows areas, never brow styles, and the offer without the sign-up note —
+     the same rules as a live page (lib/treated-area, lib/offer-text). */
+  if ("surveyRaw" in page.cfg) page.cfg.surveyRaw = surveyWithAreas(page.cfg.surveyRaw || "");
+  if ("offer" in page.cfg) page.cfg.offer = offerOnly(page.cfg.offer || "");
   /* Same logo, re-signed on each render: a stored signature would break the
      picture the day the signing secret changes. */
   const logo = funnelLogo(frozen.source.logo ?? "");

@@ -1,3 +1,4 @@
+import { areasOf } from "@/lib/treated-area";
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -112,9 +113,10 @@ export function checkInText(first: string, service: string): string {
 
 /** "Eyebrows" / ["Eyebrows","Lips"] → "Eyebrows and Lips". Junk or too long → "". */
 export function areaWords(v: unknown): string {
-  const parts = (Array.isArray(v) ? v : String(v ?? "").split(/\s*,\s*/))
+  // A brow style saved by older code ("Microshading") is said as "Eyebrows" (lib/treated-area).
+  const parts = areasOf((Array.isArray(v) ? v : String(v ?? "").split(/\s*,\s*/))
     .map((s) => String(s ?? "").replace(/[^\p{L}\p{N} &'’/-]/gu, " ").replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+    .filter(Boolean));
   if (!parts.length) return "";
   const s = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return s.length <= 40 ? s : "";

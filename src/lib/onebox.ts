@@ -1,3 +1,4 @@
+import { areasOf } from "@/lib/treated-area";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
@@ -499,7 +500,9 @@ export async function getAreaFieldOptions(locationId: string): Promise<string[]>
     const opts = raw
       .map((o) => typeof o === "string" ? o : String((o as { label?: unknown }).label ?? (o as { name?: unknown }).name ?? (o as { value?: unknown }).value ?? ""))
       .map((x) => x.trim()).filter(Boolean);
-    return [...new Set(opts)];
+    /* Areas, not brow styles: a field listing "Ombre Powder Brows; Combo
+       Brows" seeds one "Eyebrows" answer (lib/treated-area). */
+    return areasOf(opts);
   } catch { return []; }
 }
 

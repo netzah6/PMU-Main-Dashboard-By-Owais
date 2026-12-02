@@ -5,6 +5,8 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 import { getThread } from "@/lib/ghl-conversations";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 import { makeFinancingMatcher } from "@/lib/financing-match";
+import { mentionsBrowStyle } from "@/lib/treated-area";
+import { offerHasNote, offerOnly } from "@/lib/offer-text";
 
 // ── Alerts center ────────────────────────────────────────────────────────────
 // High-signal problems the CEO wants pushed at him instead of hunted for:
@@ -39,7 +41,7 @@ export type AlertRow = {
 type Svc = ReturnType<typeof createServiceClient>;
 
 export type NewAlert = {
-  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number";
+  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number" | "funnel_words";
   severity?: "high" | "medium";
   title: string;
   detail?: string;
@@ -929,6 +931,80 @@ export async function scanOneboxNotifyMissing(svc: Svc): Promise<{ checked: numb
     await svc.from("alerts").update({ status: "resolved", resolved_by: "system (notify workflow published)", resolved_at: new Date().toISOString() }).in("id", toClose);
   }
   return { checked: checked.size, filed, resolved: toClose.length };
+}
+
+
+/* 🔴 Wrong words on a live booking page (owner, 12/02/2026): "the potential
+   clients don't know what ombre brows, microblading, nano brows are — we
+   should only say eyebrows, lips, eyeliner. If that happens it's a red alert:
+   let me or the client success coach know." Same for an offer that carries
+   the sign-up form's "(Best for services over $500)" note. Reads the stored
+   page settings only (no outside calls), every scan. The page already SHOWS
+   the clean words where it can (lib/onebox-page), but the studio's saved
+   text — which the AI and the texts also read — must be fixed by the team. Goes to
+   the assigned coach (meta.csm); closes itself once the saved text is clean. */
+export async function scanFunnelWords(svc: Svc): Promise<{ checked: number; filed: number; resolved: number; error?: string }> {
+  // Only the few values read here — the full config/extras JSON is megabytes per scan.
+  const { data: rows, error } = await svc.from("onebox_clients")
+    .select("slug, client_name, survey:config->>surveyRaw, offer:config->>offer, b2b:extras->b2b->>tag, frozen_engine, fsurvey:frozen_page->cfg->>surveyRaw, foffer:frozen_page->cfg->>offer")
+    .eq("status", "live");
+  if (error) return { checked: 0, filed: 0, resolved: 0, error: error.message };
+  let teamFor: Awaited<ReturnType<typeof loadTeamLookup>> | null = null; // loaded only when something is wrong
+  const flagged = new Set<string>();
+  let checked = 0;
+  let filed = 0;
+  type Row = { slug: string; client_name: string | null; survey: string | null; offer: string | null; b2b: unknown; frozen_engine: unknown; fsurvey: string | null; foffer: string | null };
+  for (const r of (rows ?? []) as unknown as Row[]) {
+    if (r.b2b) continue; // B2B funnels (agency's own pages) are not studio booking pages
+    checked++;
+    /* The saved settings, and — on a frozen page (Freeze, Timeline "Go back")
+       — the frozen copy leads really see. */
+    const sources: Array<[string, string, string]> = [["", r.survey ?? "", r.offer ?? ""]];
+    if (r.frozen_engine != null && (r.fsurvey != null || r.foffer != null)) sources.push([" (frozen copy)", r.fsurvey ?? "", r.foffer ?? ""]);
+    const problems: string[] = [];
+    const styleWords = new Set<string>();
+    let badOffer = "";
+    for (const [where, survey, offer] of sources) {
+      for (const line of survey.split(/\r?\n/)) {
+        const bar = line.indexOf("|");
+        if (bar < 0 || /^\s*\/\//.test(line)) continue; // a paused question is never shown
+        const styles = line.slice(bar + 1).split(";").map((o) => o.trim()).filter(mentionsBrowStyle);
+        if (!styles.length) continue;
+        styles.forEach((w) => styleWords.add(w));
+        const q = line.slice(0, bar).trim();
+        problems.push(/which\s*area/i.test(q)
+          ? `the question "${q}"${where} lists brow styles (${styles.join(", ")}) — leads don't know these words; it must say Eyebrows (or Lips, Eyeliner…)`
+          : `the question "${q}"${where} lists brow styles (${styles.join(", ")}) — leads don't know these words; change them by hand to plain words`);
+      }
+      if (offerHasNote(offer)) {
+        badOffer = offer;
+        problems.push(`the offer${where} carries a note for the client, not the lead: "${offer}" — it must be the offer only ("${offerOnly(offer)}")`);
+      }
+    }
+    if (!problems.length) continue;
+    const key = `funnel-words:${r.slug}`;
+    flagged.add(key);
+    const name = r.client_name || r.slug;
+    teamFor ??= await loadTeamLookup(svc);
+    const team = teamFor(name);
+    const ok = await fileAlert(svc, {
+      type: "funnel_words",
+      severity: "high",
+      title: `🔴 ${name}: wrong words on the booking page`,
+      detail: `On ${name}'s booking page, ${[...new Set(problems)].join("; and ")}. Open Funnels → ${name} → fix it → Save (a frozen page: Freeze screen → take the new values). The AI and the texts read the same saved words. This box closes by itself once it is clean.`,
+      source_key: key,
+      // ?preview: the team's look never fires the studio's pixel or joins a page test.
+      meta: { slug: r.slug, styles: [...styleWords], offer: badOffer || null, link: `https://book.pmu-care.com/f/${r.slug}?preview=booking`, ...(team ? { csm: team.assigned, media_buyer: team.mediaBuyer } : {}) },
+      resurfaceAfterDays: 1,
+    });
+    if (ok) filed++;
+  }
+  const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "funnel_words").eq("status", "open");
+  const toClose = (open ?? []).filter((o) => !flagged.has(o.source_key)).map((o) => o.id);
+  if (toClose.length) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (page words fixed)", resolved_at: new Date().toISOString() }).in("id", toClose);
+  }
+  return { checked, filed, resolved: toClose.length };
 }
 
 

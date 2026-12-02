@@ -2,6 +2,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken, getAppAgencyToken } from "@/lib/ghl-app";
 import { listCheckoutTransactions, getProductCheckoutUrl } from "@/lib/fanbasis";
 import { ONBOARDING_STEPS } from "@/lib/onboarding-steps";
+import { areasFromServiceList } from "@/lib/treated-area";
 
 // Auto-verify an onboarding's technical setup. For each checklist step we CAN
 // inspect programmatically (funnel pages, Fanbasis product, GHL custom values,
@@ -713,7 +714,8 @@ export async function verifyOnboarding(form: Record<string, unknown>, opts: { lo
         const expected = new Set<string>();
         const unmapped: string[] = [];
         for (const s of svcList) {
-          const a = AREA_OF[s.toLowerCase()];
+          // Any brow-style spelling ("Microshading Only", "Both", "Form - Both") maps too (lib/treated-area).
+          const a = AREA_OF[s.toLowerCase()] ?? (() => { const m = areasFromServiceList(s); return m.length === 1 && m[0] !== s ? m[0] : undefined; })();
           if (a) expected.add(a);
           else unmapped.push(s);
         }

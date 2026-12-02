@@ -4,6 +4,7 @@ import { INTERNAL_FUNNELS } from "@/lib/funnel-freeze-server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { getSurveyFieldMap, liveAppointmentsOnCalendar, locationTimezone, parseReservedTime, wallToIso } from "@/lib/onebox";
 import { closedByTag } from "@/lib/ai-handoff";
+import { areaOf } from "@/lib/treated-area";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -68,7 +69,8 @@ export type EmailVars = { first: string; biz: string; when: string | null; depos
     "" when the answer is missing or isn't a service we know (some funnels store
     a city there) — the email then just says "your appointment". */
 export function serviceWords(area: string | null | undefined): string {
-  const a = String(area ?? "").toLowerCase();
+  // A brow style saved before 12/01/2026 ("Microshading", "Nano Brows") still means eyebrows.
+  const a = areaOf(String(area ?? "")).toLowerCase();
   if (/scalp|\bsmp\b/.test(a)) return "scalp micropigmentation";
   if (/removal/.test(a)) return "tattoo removal";
   if (/fine\s*line/.test(a)) return "fine line tattoo";

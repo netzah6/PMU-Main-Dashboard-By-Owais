@@ -1,5 +1,6 @@
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { getSurveyFieldMap, fmtReservedTime } from "@/lib/onebox";
+import { areaOf } from "@/lib/treated-area";
 import { lookBeforePaidBooking } from "@/lib/paid-booking";
 
 /* The one-box → GHL contact push (upsert + custom fields + tag + survey
@@ -55,7 +56,10 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
     const fieldMap = inp.isB2B ? (inp.b2bFieldMap ?? {}) : await getSurveyFieldMap(inp.locationId, tok.token);
     const customFields = Object.entries(inp.answers)
       .filter(([k, v]) => v && fieldMap[k])
-      .map(([k, v]) => ({ id: fieldMap[k], value: k === "services" ? v.split(/,\s*/) : v }));
+      /* The area answer is read back to the lead in texts ("pictures of your
+         {{area}}"), so it is always a body area — a brow style picked on an
+         older or hand-edited page is saved as "Eyebrows" (lib/treated-area). */
+      .map(([k, v]) => ({ id: fieldMap[k], value: k === "services" ? v.split(/,\s*/) : k === "area" && !inp.isB2B ? areaOf(v) : v }));
     const upsert = (withEmail: boolean) =>
       fetch("https://services.leadconnectorhq.com/contacts/upsert", {
         method: "POST",
