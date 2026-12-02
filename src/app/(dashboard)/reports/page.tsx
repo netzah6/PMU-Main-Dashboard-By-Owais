@@ -110,6 +110,7 @@ const ACTION_OPTIONS = [
   "Power PMU Arrtist 🙋🏻‍♀️",
   "Offer switch to V3 🔵",
   "Offer switch to V2.3 🟣",
+  "Drop Price 🏷️",
 ];
 const ACTION_INCREASE_BUDGET = "Increase Budget 💰";
 const ACTION_GMB = "GMB ⭐️";
@@ -894,8 +895,8 @@ export default function ReportsPage() {
                     <tr style={{ background: "linear-gradient(180deg,#34568a,#26416b)" }} className="text-white">
                       <th className="px-3 py-0.5 text-left text-[10px] font-bold uppercase tracking-wider sticky left-0 z-10" style={{ background: "#2d4c79" }}>Metric</th>
                       {tableReps.map((r, i) => (
-                        <th key={i} className={cn("px-3 py-0.5 text-center text-[10px] font-bold uppercase whitespace-nowrap", i < divAt && "opacity-60", i === divAt && divAt > 0 && "border-l-4 border-l-[#fb7185]")}>
-                          {i === divAt && divAt > 0 && <span className="block normal-case text-[10px] font-bold text-[#fecdd3]">🔄 {current.startLabel} · {formatUs(current.startMs!)}</span>}
+                        <th key={i} className={cn("px-3 py-0.5 text-center text-[10px] font-bold uppercase whitespace-nowrap", i < divAt && "opacity-60", i === divAt && divAt > 0 && "border-l-4 border-l-[#1d4ed8]")}>
+                          {i === divAt && divAt > 0 && <span className="block normal-case text-[10px] font-bold text-[#bfdbfe]">🔄 {current.startLabel} · {formatUs(current.startMs!)}</span>}
                           #{i < divAt ? i + 1 : i - divAt + 1}<br /><span className="font-medium opacity-80" title={r.date === r.label ? undefined : `Sheet value: ${r.date}`}>{r.label}</span>
                         </th>
                       ))}
@@ -967,7 +968,7 @@ function FreshStartChip({ name, startMs, label, hidden, isAdmin, showOld, onShow
     <span className="inline-flex items-center gap-1">
       {startMs != null ? (
         <span title="Reports, leads and deposits before this day are left out (old sub-account or old program)."
-          className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[#fff1f2] text-[#be123c] border border-[#fecdd3]">
+          className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[#1d4ed8] text-white border border-[#1d4ed8]">
           🔄 {label} {formatUs(startMs)}{hidden > 0 ? ` · ${hidden} older report${hidden === 1 ? "" : "s"} before the line` : ""}
         </span>
       ) : null}
@@ -997,12 +998,12 @@ function ChartCard({ title, color, values, dates, yFmt }: { title: string; color
 const TodayBlank = () => <td className="px-3 py-0.5 text-center text-[#a6b3c4] bg-[#f2fbfa]">–</td>;
 
 // Old reports (before the fresh start) look muted; the first new one gets the divider.
-const divCls = (i: number, divAt?: number) => cn(divAt != null && divAt > 0 && i < divAt && "opacity-50", divAt != null && divAt > 0 && i === divAt && "border-l-4 border-l-[#fb7185]");
+const divCls = (i: number, divAt?: number) => cn(divAt != null && divAt > 0 && i < divAt && "opacity-50", divAt != null && divAt > 0 && i === divAt && "border-l-4 border-l-[#1d4ed8]");
 
 function SectionRow({ label, span }: { label: string; span: number }) {
   return (
     <tr className="bg-[#eef2f7]">
-      <td colSpan={span + 1} className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#34568a] sticky left-0 bg-[#eef2f7]">{label}</td>
+      <td colSpan={span + 1} className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#34568a] sticky left-0 z-10 bg-[#eef2f7]">{label}</td>
     </tr>
   );
 }
@@ -1016,7 +1017,7 @@ function NumRow({ label, reps, get, fmt, higherBetter, today, divAt }: {
   const td = today != null && lastV != null ? today - lastV : null;
   return (
     <tr className="border-b border-[#eef3f8]">
-      <td className="px-3 py-0.5 font-medium text-[#1f3559] whitespace-nowrap sticky left-0 bg-white">{label}</td>
+      <td className="px-3 py-0.5 font-medium text-[#1f3559] whitespace-nowrap sticky left-0 z-10 bg-white">{label}</td>
       {reps.map((r, i) => {
         const v = get(r);
         const prev = i > 0 && i !== divAt ? get(reps[i - 1]) : null;
@@ -1050,7 +1051,7 @@ function NumRow({ label, reps, get, fmt, higherBetter, today, divAt }: {
 function BehaviourRow({ label, bkey, reps, today, divAt }: { label: string; bkey: string; reps: Report[]; today?: boolean; divAt?: number }) {
   return (
     <tr className="border-b border-[#eef3f8]">
-      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 bg-white">{label}</td>
+      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 z-10 bg-white">{label}</td>
       {reps.map((r, i) => {
         const raw = r.raw[bkey];
         const on = onState(raw);
@@ -1073,7 +1074,7 @@ function BehaviourRow({ label, bkey, reps, today, divAt }: { label: string; bkey
 function ContextRow({ label, reps, get, today, divAt }: { label: string; reps: Report[]; get: (r: Report) => string; today?: boolean; divAt?: number }) {
   return (
     <tr className="border-b border-[#eef3f8]">
-      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 bg-white">{label}</td>
+      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 z-10 bg-white">{label}</td>
       {reps.map((r, i) => <td key={i} className={cn("px-3 py-0.5 text-center whitespace-nowrap text-[#34568a]", divCls(i, divAt))}>{get(r)}</td>)}
       {today && <TodayBlank />}
     </tr>
@@ -1089,7 +1090,7 @@ function ActionRow({ reps, edits, onSave, today, divAt }: {
 }) {
   return (
     <tr className="border-b border-[#eef3f8]">
-      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 bg-white">Action</td>
+      <td className="px-3 py-0.5 font-medium text-[#34568a] whitespace-nowrap sticky left-0 z-10 bg-white">Action</td>
       {reps.map((r, i) => <ActionCell key={i} report={r} edits={edits} onSave={onSave} cls={divCls(i, divAt)} />)}
       {today && <TodayBlank />}
     </tr>
