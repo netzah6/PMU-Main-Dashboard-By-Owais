@@ -1071,7 +1071,7 @@ export default function AskPage() {
                   {sending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send to {pending.contactName}
                 </button>
                 {pending.contactId && pending.channel !== "Email" && pending.channel !== "Call" && (
-                  <ScheduleControl contactId={pending.contactId} contactName={pending.contactName} channel={pending.channel}
+                  <ScheduleControl contactId={pending.contactId} contactName={pending.contactName} channel={pending.channel} tz={chatTz}
                     text={sendText} disabled={!sendText.trim() || sending}
                     onScheduled={() => { setSendText(""); setSchedTick((t) => t + 1); }} onBusyChange={setComposerSchedBusy} />
                 )}
@@ -1081,7 +1081,7 @@ export default function AskPage() {
                   onSent={() => { reloadThread(); loadConvs(); }} />
               </div>
             )}
-            {pending.contactId && <ScheduledList contactId={pending.contactId} refreshKey={schedTick} />}
+            {pending.contactId && <ScheduledList contactId={pending.contactId} refreshKey={schedTick} tz={chatTz} />}
           </div>
         </div>
       )}
@@ -1545,22 +1545,79 @@ const localInput = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-const whenText = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+/* Owner 12/02/2026: schedule in the CLIENT's time, not the viewer's (he is in
+   GMT+2, clients are in the US). Picking 10:00 means 10 AM her time, and every
+   scheduled time is shown in her time zone. Default: today, next full hour. */
+const whenText = (iso: string, tz?: string | null) => {
+  const o: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+  try { return new Date(iso).toLocaleString("en-US", tz ? { ...o, timeZone: tz } : o); } catch { return new Date(iso).toLocaleString("en-US", o); }
+};
+// "YYYY-MM-DDTHH:mm" for this moment as the clock reads in that zone.
+function inputInTz(d: Date, tz: string): string {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const g = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${g.year}-${g.month}-${g.day}T${g.hour}:${g.minute}`;
+}
+// The real moment when the clock in that zone shows this wall time.
+function wallToDate(wall: string, tz: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(wall);
+  if (!m) return new Date(NaN);
+  const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let t = asUtc;
+  for (let i = 0; i < 2; i++) {
+    const shown = inputInTz(new Date(t), tz);
+    const s2 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(shown)!;
+    const shownUtc = Date.UTC(+s2[1], +s2[2] - 1, +s2[3], +s2[4], +s2[5]);
+    t += asUtc - shownUtc;
+  }
+  return new Date(t);
+}
+// Today, at the next full hour (clock of that zone, or this device's).
+function defaultWhen(tz: string | null): string {
+  const d = new Date(Date.now() + 60 * 60_000);
+  d.setMinutes(0, 0, 0);
+  return tz ? inputInTz(d, tz) : localInput(d);
+}
+const tzName = (tz: string) => {
+  try { return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? tz; } catch { return tz; }
+};
+// The client's time zone, read once per contact (same lookup as the chat header).
+const tzCache = new Map<string, string | null>();
+function useClientTz(contactId: string | null | undefined, name: string, known?: string | null): string | null {
+  const key = `${contactId ?? ""}|${name}`;
+  const [tz, setTz] = useState<string | null>(known ?? tzCache.get(key) ?? null);
+  useEffect(() => {
+    if (known) { setTz(known); return; }
+    if (tzCache.has(key)) { setTz(tzCache.get(key) ?? null); return; }
+    if (!contactId && !name) return;
+    let off = false;
+    fetch(`/api/ghl/contact-tz?contactId=${encodeURIComponent(contactId ?? "")}&name=${encodeURIComponent(name)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { const z = (j?.timezone as string | null) ?? null; tzCache.set(key, z); if (!off) setTz(z); })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [key, known, contactId, name]);
+  return tz;
+}
 
-function ScheduleControl({ contactId, contactName, channel, text, disabled, onScheduled, onBusyChange }: {
-  contactId: string; contactName: string; channel: string; text: string; disabled?: boolean;
+function ScheduleControl({ contactId, contactName, channel, text, disabled, onScheduled, onBusyChange, tz: knownTz }: {
+  contactId: string; contactName: string; channel: string; text: string; disabled?: boolean; tz?: string | null;
   onScheduled: (s: { id: string | null; scheduledFor: string; cancellable: boolean }) => void;
   // The parent locks its Send while a schedule is in flight (and passes
   // disabled while a Send is) — doing both would text the client twice.
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState(() => { const d = new Date(Date.now() + 86_400_000); d.setHours(9, 0, 0, 0); return localInput(d); });
+  const tz = useClientTz(contactId, contactName, knownTz);
+  const [at, setAt] = useState(() => defaultWhen(knownTz ?? null));
+  const touched = useRef(false);
+  // The zone may arrive after the box opened: move the default, never a pick.
+  useEffect(() => { if (tz && !touched.current) setAt(defaultWhen(tz)); }, [tz, open]);
   const [busy, setBusyState] = useState(false);
   const setBusy = (b: boolean) => { setBusyState(b); onBusyChange?.(b); };
   const schedule = async () => {
     if (busy || disabled || !text.trim()) return;
-    const t = new Date(at);
+    const t = tz ? wallToDate(at, tz) : new Date(at);
     if (isNaN(t.getTime()) || t.getTime() < Date.now() + 60_000) { toast.error("Pick a time at least a minute from now"); return; }
     setBusy(true);
     try {
@@ -1570,7 +1627,7 @@ function ScheduleControl({ contactId, contactName, channel, text, disabled, onSc
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Couldn't schedule it");
-      toast.success(`Scheduled for ${whenText(j.scheduledFor)}`);
+      toast.success(`Scheduled for ${whenText(j.scheduledFor, tz)}`);
       setOpen(false);
       onScheduled({ id: j.id ?? null, scheduledFor: j.scheduledFor, cancellable: !!j.cancellable });
     } catch (e) {
@@ -1588,8 +1645,12 @@ function ScheduleControl({ contactId, contactName, channel, text, disabled, onSc
   }
   return (
     <span className="flex items-center gap-1.5 flex-wrap">
-      <input type="datetime-local" value={at} min={localInput(new Date(Date.now() + 2 * 60_000))} onChange={(e) => setAt(e.target.value)}
+      <input type="datetime-local" value={at} min={tz ? inputInTz(new Date(Date.now() + 2 * 60_000), tz) : localInput(new Date(Date.now() + 2 * 60_000))}
+        onChange={(e) => { touched.current = true; setAt(e.target.value); }}
         className="px-2 py-1 rounded-lg border border-[#c9dbfb] text-xs text-[#1f3559] bg-white" />
+      <span className="text-[11px] font-semibold text-[#34568a]" title={tz ?? "Her time zone is not known — this is your own time"}>
+        {tz ? `her time (${tzName(tz)})` : "your time"}
+      </span>
       <button onClick={() => void schedule()} disabled={busy || disabled || !at}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#34568a] hover:bg-[#1f3559] text-white text-xs font-semibold disabled:opacity-60">
         {busy ? <Loader2 size={12} className="animate-spin" /> : "🕒"} Schedule
@@ -1601,7 +1662,7 @@ function ScheduleControl({ contactId, contactName, channel, text, disabled, onSc
 
 // Texts already scheduled for this contact — shown in the open chat, with Cancel.
 type ScheduledMsg = { id: string; message: string; scheduled_for: string; created_by: string; ghl_message_id: string | null };
-function ScheduledList({ contactId, refreshKey }: { contactId: string; refreshKey: number }) {
+function ScheduledList({ contactId, refreshKey, tz }: { contactId: string; refreshKey: number; tz?: string | null }) {
   const [items, setItems] = useState<ScheduledMsg[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -1613,7 +1674,7 @@ function ScheduledList({ contactId, refreshKey }: { contactId: string; refreshKe
   }, [contactId]);
   useEffect(() => { void load(); }, [load, refreshKey]);
   const cancel = async (m: ScheduledMsg) => {
-    if (!window.confirm(`Cancel the text scheduled for ${whenText(m.scheduled_for)}?`)) return;
+    if (!window.confirm(`Cancel the text scheduled for ${whenText(m.scheduled_for, tz)}?`)) return;
     setBusy(m.id);
     try {
       const r = await fetch("/api/ghl/reply/scheduled", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id }) });
@@ -1633,7 +1694,7 @@ function ScheduledList({ contactId, refreshKey }: { contactId: string; refreshKe
         {items.map((m) => (
           <li key={m.id} className="flex items-start gap-2 text-[12px]">
             <div className="flex-1 min-w-0">
-              <span className="font-semibold text-[#1f3559]">{whenText(m.scheduled_for)}</span>
+              <span className="font-semibold text-[#1f3559]">{whenText(m.scheduled_for, tz)}</span>
               <span className="text-[#8595a8]"> · by <TeamName name={m.created_by} label={m.created_by.split("@")[0]} /></span>
               <p className="text-[#697a91] whitespace-pre-wrap break-words">{m.message}</p>
             </div>
@@ -1654,6 +1715,7 @@ function DraftCard({ d, busy, onEdit }: { d: Draft; busy?: boolean; onEdit?: (d:
   const [editNote, setEditNote] = useState("");
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent">("idle");
   const [scheduled, setScheduled] = useState<{ id: string | null; scheduledFor: string; cancellable: boolean } | null>(null);
+  const draftTz = useClientTz(d.contactId ?? null, d.contactName);
   const [unscheduling, setUnscheduling] = useState(false);
   const [schedBusy, setSchedBusy] = useState(false);
   // Manual text editing: `text` is the live draft — Send/Copy/AI-edit all use
@@ -1731,7 +1793,7 @@ function DraftCard({ d, busy, onEdit }: { d: Draft; busy?: boolean; onEdit?: (d:
       <div className="flex items-center gap-2 mt-2.5 flex-wrap">
         {canSend && scheduled ? (
           <span className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#eef6ff] border border-[#c9dbfb] text-xs font-semibold text-[#185fa5]">
-            🕒 Scheduled · {whenText(scheduled.scheduledFor)}
+            🕒 Scheduled · {whenText(scheduled.scheduledFor, draftTz)}
             {scheduled.id && scheduled.cancellable && (
               <button disabled={unscheduling} onClick={async () => {
                   if (!window.confirm("Cancel this scheduled text?")) return;
@@ -1756,7 +1818,7 @@ function DraftCard({ d, busy, onEdit }: { d: Draft; busy?: boolean; onEdit?: (d:
               {sendState === "sent" ? "Sent ✓" : `Send to ${d.contactName}`}
             </button>
             {sendState === "idle" && d.contactId && (
-              <ScheduleControl contactId={d.contactId} contactName={d.contactName} channel={d.channel} text={text}
+              <ScheduleControl contactId={d.contactId} contactName={d.contactName} channel={d.channel} text={text} tz={draftTz}
                 disabled={sendState !== "idle"} onScheduled={setScheduled} onBusyChange={setSchedBusy} />
             )}
           </>

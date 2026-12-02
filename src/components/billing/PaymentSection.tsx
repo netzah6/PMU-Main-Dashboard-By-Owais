@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { Loader2, ShieldCheck, ShieldAlert, CreditCard, Mail, Phone, User, Star, Zap, Link2, Search, PieChart } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 // ── Payment-method pieces of the merged PPS Billing card ─────────────────────
 // Rendered inside each client card: PaymentCluster (header — status, Charge
@@ -432,22 +433,37 @@ export function ActionsCell({ v, onMsg, onReload }: {
   // stay in Ready until she pays and the admin marks them charged.
   const makePaymentLink = async (apptIds?: string[]) => {
     setBusy(true); onMsg(null);
-    try {
-      const res = await fetch("/api/ppa/payment-link", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner_key: v.ownerKey, ...(apptIds ? { appt_ids: apptIds } : {}) }),
-      });
+    /* Owner 12/02/2026: one tap makes the link AND copies it. On a phone a copy
+       after the server answers is refused (the tap is "used up" by then), so
+       the copy starts in the same tap with the link still on its way. */
+    const req = fetch("/api/ppa/payment-link", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ owner_key: v.ownerKey, ...(apptIds ? { appt_ids: apptIds } : {}) }),
+    }).then(async (res) => {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Payment link failed");
-      try { await navigator.clipboard.writeText(json.url); } catch { /* copy is best-effort */ }
+      return json;
+    });
+    let copied: Promise<boolean>;
+    try {
+      copied = navigator.clipboard.write([new ClipboardItem({ "text/plain": req.then((j) => new Blob([String(j.url)], { type: "text/plain" })) })])
+        .then(() => true)
+        .catch(async () => { try { await navigator.clipboard.writeText(String((await req).url)); return true; } catch { return false; } });
+    } catch {
+      copied = req.then(async (j) => { try { await navigator.clipboard.writeText(String(j.url)); return true; } catch { return false; } });
+    }
+    try {
+      const json = await req;
+      const ok = await copied.catch(() => false);
+      if (ok) toast.success("Payment link copied — paste it in a text");
       setPartialOpen(false);
       onReload();
       const who = Array.isArray(json.names) && json.names.length ? `: ${json.names.join(", ")}` : "";
       onMsg({
         ok: true,
         text: json.warning
-          ? `Payment link for ${money(json.amount)} copied to clipboard. ⚠ ${json.warning}`
-          : `Payment link for ${money(json.amount)} (${json.shows} show${json.shows === 1 ? "" : "s"}${who}) copied to clipboard — text it to ${v.ownerName}. When she pays, ${apptIds ? "those" : "the"} shows mark themselves paid within 10 minutes.`,
+          ? `Payment link for ${money(json.amount)} ${ok ? "copied" : "made (tap the link chip to copy it)"}. ⚠ ${json.warning}`
+          : `Payment link for ${money(json.amount)} (${json.shows} show${json.shows === 1 ? "" : "s"}${who}) ${ok ? "copied" : "made — tap the link chip to copy it"} — text it to ${v.ownerName}. When she pays, ${apptIds ? "those" : "the"} shows mark themselves paid within 10 minutes.`,
         receiptUrl: json.url,
       });
     } catch (e) {
@@ -563,9 +579,7 @@ export function ActionsCell({ v, onMsg, onReload }: {
         const day = new Date(l.createdAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" });
         const names = l.shows.map((s) => s.name ?? "?").join(", ");
         const review = l.status === "paid_review";
-        return (
-          <button key={l.id} disabled={busy}
-            onClick={async () => {
+        const cancelOrCheck = async () => {
               if (!review && !confirm(`Cancel the ${money(l.amount)} payment link sent ${day}? She won't be able to pay it any more.`)) return;
               setBusy(true); onMsg(null);
               try {
@@ -580,14 +594,26 @@ export function ActionsCell({ v, onMsg, onReload }: {
               } catch (e) {
                 onMsg({ ok: false, text: `${e}`.replace("Error: ", "") });
               } finally { setBusy(false); }
-            }}
-            title={review
-              ? `Paid by link — check by hand. ${l.reviewNote ?? ""} Click once checked.`
-              : `Link for ${money(l.amount)} sent ${day} (${names}). Waiting for her to pay — the shows mark themselves paid when she does. Click to cancel the link.`}
-            className={cn("flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border",
-              review ? "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]" : "bg-[#eef6ff] text-[#34568a] border-[#cfe0f5] hover:border-[#34568a]")}>
-            <Link2 size={11} /> {review ? "link paid · check" : `link ${money(l.amount)} · ${day}`}
+        };
+        if (review) return (
+          <button key={l.id} disabled={busy} onClick={() => void cancelOrCheck()}
+            title={`Paid by link — check by hand. ${l.reviewNote ?? ""} Click once checked.`}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]">
+            <Link2 size={11} /> link paid · check
           </button>
+        );
+        // Owner 12/02/2026: tapping an open link copies it; the × cancels it.
+        return (
+          <span key={l.id} className="flex items-center rounded-lg text-[11px] font-bold border bg-[#eef6ff] text-[#34568a] border-[#cfe0f5]">
+            <button disabled={busy}
+              onClick={() => { navigator.clipboard.writeText(l.url).then(() => toast.success("Payment link copied"), () => toast.error("Couldn't copy — long-press to copy")); }}
+              title={`Link for ${money(l.amount)} sent ${day} (${names}). Tap to copy it again. The shows mark themselves paid when she pays.`}
+              className="flex items-center gap-1 pl-2 pr-1 py-0.5 hover:text-[#0e8f88]">
+              <Link2 size={11} /> {`copy link ${money(l.amount)} · ${day}`}
+            </button>
+            <button disabled={busy} onClick={() => void cancelOrCheck()} title="Cancel this link — she can't pay it any more"
+              aria-label="Cancel this payment link" className="px-1.5 py-0.5 border-l border-[#cfe0f5] text-[#8595a8] hover:text-[#e11d48]">×</button>
+          </span>
         );
       })}
 

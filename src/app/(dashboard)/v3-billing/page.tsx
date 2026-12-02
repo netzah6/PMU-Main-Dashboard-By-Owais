@@ -1216,9 +1216,11 @@ function AdminBilling() {
       {/* One short line: title, the two counters, the Panels dropdown and a
           Refresh icon — nothing stacks above the client table. */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <h1 className="text-xl font-bold text-[#1f3559] mr-1.5">PPA Billing</h1>
-        <span className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#eef2f7] text-[#34568a] border border-[#e4ebf2]">{totals.count} clients</span>
-        {verify && verify.totals.blocked > 0 && <span className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#fde8ee] text-[#be123c] border border-[#f5c2cf]" title="Money waiting but something needs your eyes first">{verify.totals.blocked} need review</span>}
+        {/* Owner 12/02/2026: on a phone this header took 4 lines — now 2
+            (smaller title + chips here, search and both filters on one line). */}
+        <h1 className="text-lg sm:text-xl font-bold text-[#1f3559] mr-0.5 sm:mr-1.5">PPA Billing</h1>
+        <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold bg-[#eef2f7] text-[#34568a] border border-[#e4ebf2]">{totals.count} clients</span>
+        {verify && verify.totals.blocked > 0 && <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold bg-[#fde8ee] text-[#be123c] border border-[#f5c2cf]" title="Money waiting but something needs your eyes first">{verify.totals.blocked}<span className="hidden sm:inline"> need</span> review</span>}
         <PanelMenu open={openPanels} onToggle={togglePanel} items={[
           ...(autoRun ? [{ k: "auto" as const, label: "Auto-charge run", icon: "⚡", alert: autoRun.failed > 0,
             badge: autoRun.failed > 0 ? `${autoRun.failed} failed` : `${autoRun.charged} charged` }] : []),
@@ -1299,20 +1301,20 @@ function AdminBilling() {
       </div>
       )}
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search client or business…"
-            className="w-full pl-8 pr-3 py-2 bg-[#eef2f7] border border-[#e4ebf2] rounded-lg text-sm text-[#1f3559] focus:outline-none focus:border-[#15B7AE]" />
+      <div className="flex items-center gap-1.5 sm:gap-2 sm:flex-wrap">
+        <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
+          <Search size={13} className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…"
+            className="w-full pl-7 sm:pl-8 pr-2 sm:pr-3 py-1.5 sm:py-2 bg-[#eef2f7] border border-[#e4ebf2] rounded-lg text-base sm:text-sm text-[#1f3559] focus:outline-none focus:border-[#15B7AE]" />
         </div>
         <select value={coach} onChange={(e) => setCoach(e.target.value)}
           title="Show only the clients one Client Success Coach looks after"
-          className="px-3 py-2 text-sm rounded-lg border border-[#e4ebf2] bg-white text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+          className="shrink-0 max-w-[30%] sm:max-w-none px-1.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm rounded-lg border border-[#e4ebf2] bg-white text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
           <option value="">All coaches</option>
           {coaches.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
-          className="px-3 py-2 text-sm rounded-lg border border-[#e4ebf2] bg-white text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+          className="shrink-0 max-w-[30%] sm:max-w-none px-1.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm rounded-lg border border-[#e4ebf2] bg-white text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
           <option value="all">All clients</option>
           <option value="ready">Ready to charge</option>
           <option value="issues">Needs review</option>
