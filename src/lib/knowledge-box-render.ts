@@ -517,7 +517,7 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
     warnings.push(`payment plans '${ppRaw.slice(0, 60)}': too long or has brackets — the AI keeps "never promise one"; write a short list like "Afterpay, Klarna"`);
   }
   /* Owner 12/02: never name WHICH plans — only that plans are available. */
-  if (pp) t = rep(t, T.payplan, "- Payment plans, Afterpay, Klarna, financing: this studio offers payment plans. Say: 'Yes! We have payment plans available for the rest at your appointment, so you can pay it over time. To book, you only need the fee today.' Never name a plan or company, even if she asks about one; say the options are shown at her appointment.");
+  if (pp) t = rep(t, T.payplan, "- Payment plans, Afterpay, Klarna, financing: this studio offers payment plans. Say only: 'Yes, we have payment plans available! You'll get all the details at your appointment.' If she asks more (which company, how it works), keep it short: every detail is explained at her appointment. Never name a plan or company.");
 
   t = rep(t, T.otherhdr, `OTHER SERVICES (this studio's areas: ${areas.map((a) => NICE[a]).join(", ")}. These are areas only, and technique questions follow the technique rule)`);
   t = rep(t, T.notlisted, rep(T.notlisted, "[artist name]", an));
