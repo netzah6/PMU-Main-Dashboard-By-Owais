@@ -226,6 +226,12 @@ export const SALES_STATS_SHEET = "11lqrr8C-GdrqAhMJ5cNU9lRMfFP3dqyJQle2pxaMH9s";
 export const SALES_SETTER_SHEET = "1apft0hfTVVKMB5eOevRNsqAYR3FMt4r21STvFF6pg3c"; // Appointment Setter Tracker
 export const SALES_CLOSER_SHEET = "1uywuehWsF10zdMANnKHgtC_Gp6_FcQBwcjZXXfVT6Zs"; // Closer Tracker
 
+// Coach reports sheet (owner 12/02/2026). The old copy belongs to a former
+// developer's Google account and stopped accepting saves on 11/25 ("The caller
+// does not have permission" even though the dashboard is an editor). This is
+// the owner-owned copy, made 12/02 with every report up to 11/24.
+export const REPORTS_SHEET_ID = "1vV3CLIFWjjvqDnPLcnAdM737FBpZKX9klAi6rvl8UsM";
+
 export const SHEET_MAP: Array<{
   spreadsheetId: string;
   sheetName: string;
@@ -248,7 +254,7 @@ export const SHEET_MAP: Array<{
   { spreadsheetId: process.env.SHEET_DATA_ID!, sheetName: "Signed Agreements",    table: "signed_agreements",    fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET2_ID!, sheetName: "Sheet1",                   table: "ltv_sheet1",           fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET2_ID!, sheetName: "Sheet2",                   table: "ltv_sheet2",           fallbackIndex: 1 },
-  { spreadsheetId: process.env.SHEET3_ID!, sheetName: "Add Data - Tracking",      table: "performance_tracking", fallbackIndex: 0 },
+  { spreadsheetId: REPORTS_SHEET_ID, sheetName: "Add Data - Tracking",      table: "performance_tracking", fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "7 Days CPL",               table: "cpl_7days",            fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "14 Days CPL",              table: "cpl_14days",           fallbackIndex: 1 },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "30 Days CPL",              table: "cpl_30days",           fallbackIndex: 2 },

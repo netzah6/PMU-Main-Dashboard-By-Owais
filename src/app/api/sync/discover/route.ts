@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getSheetsClient } from "@/lib/sheets";
+import { getSheetsClient, REPORTS_SHEET_ID } from "@/lib/sheets";
 import { createClient } from "@/lib/supabase/server";
 
 const SPREADSHEET_IDS = {
   SHEET1: process.env.SHEET1_ID!,
   SHEET2: process.env.SHEET2_ID!,
-  SHEET3: process.env.SHEET3_ID!,
+  SHEET3: REPORTS_SHEET_ID,
   SHEET4: process.env.SHEET4_ID!,
 };
 
