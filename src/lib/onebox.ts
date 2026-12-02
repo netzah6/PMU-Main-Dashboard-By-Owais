@@ -36,6 +36,10 @@ const pickers: [key: string, ...names: string[]][] = [
      The AI's global prompt + price reply now read this value (empty =
      2-3 years), so one field per account changes what the AI says. */
   ["resultsLast", "CC - How Long Results Last (V3)🔵"],
+  /* Payment plans (owner, 12/02/2026): what the studio accepts for the
+     rest of the price (Afterpay, Klarna, Cherry…). The AI's knowledge box
+     says yes only when this is filled; empty = "never promise one". */
+  ["paymentPlans", "CC - Payment Plans (V3)🔵"],
   ["otherLocations", "CC - Other Locations (V3)🔵"],
   /* Per-service prices (owner, 2026-10-08). The two brows values were
      renamed "… New Brows …" in every sub-account (GHL kept their keys, so
@@ -368,6 +372,8 @@ export const ONEBOX_NEW_CVS = [
   "CC - Discounted Price Eyeliner - (V3)🔵",
   // Created under this exact name, so GHL gives it the key the AI reads (cc__how_long_results_last_v3).
   "CC - How Long Results Last (V3)🔵",
+  // Same: key cc__payment_plans_v3, read by the AI knowledge box.
+  "CC - Payment Plans (V3)🔵",
 ];
 
 export async function ensureOneboxCustomValues(locationId: string): Promise<{ created: string[]; error?: string }> {
@@ -460,6 +466,7 @@ export const ONEBOX_EDITABLE_CVS: Record<string, string> = {
   services: "CC - Permanent Makeup Services (V3 ONLY)🔵",
   firstTouchup: "CC - When is the first touch-up? (V3)🔵",
   resultsLast: "CC - How Long Results Last (V3)🔵",
+  paymentPlans: "CC - Payment Plans (V3)🔵",
   otherLocations: "CC - Other Locations (V3)🔵",
   discountedPrice: "CC - Discounted Price New Brows - (V3)🔵",
   originalPrice: "CC - Original Price New Brows - (V3)🔵",

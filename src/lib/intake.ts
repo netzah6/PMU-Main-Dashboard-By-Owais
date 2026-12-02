@@ -42,6 +42,7 @@ export const INTAKE_FIELDS: IntakeField[] = [
   { k: "originalPriceEyeliner", label: "Regular price for eyeliner ($)", hint: "Leave empty if you don't offer eyeliner", type: "text", v3Only: true },
   { k: "discountedPriceEyeliner", label: "Discounted price for eyeliner ($)", hint: "Leave empty if you don't offer eyeliner", type: "text", v3Only: true },
   { k: "touchupPrice", label: "Touch-up price ($)", type: "text", v3Only: true },
+  { k: "paymentPlans", label: "Payment plans you accept (Afterpay, Klarna, Cherry…)", hint: "Leave empty if you don't offer payment plans", type: "text", v3Only: true },
 ];
 
 export function missingIntakeFields(cfg: Record<string, string>, isV3: boolean): IntakeField[] {

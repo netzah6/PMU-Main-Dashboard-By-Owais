@@ -152,6 +152,7 @@ export const TEMPLATE_LINES = {
   hours: "- Hours: Tuesday to Saturday, 10 AM to 6 PM. Give them, then offer times.",
   touch: '- Touch-up, only if asked: "The touch-up is a separate quick visit about 6-8 weeks after your first session. It isn\'t in the price, but it\'s a quick way to perfect your look!" Give its price only if the prompt has a real one.',
   price: "- Price: the brows price for both brows (normally the original price). Had PMU before: use a 'had PMU' price only if the prompt gives one.",
+  payplan: "- Payment plans, Afterpay, Klarna, financing: never promise one. 'To book, you only need the fee today, and the rest is paid at your appointment, so you have time to plan for it.'",
   lips: "- Lips or eyeliner: the exact price is set at her free consultation, before anything starts, and the fee goes toward it.",
   cheaper: "- Found cheaper: 'I hear you. I guess we're chatting because you love my brow style, right? My brows last [how long results last] and I stand behind my results.'",
   adprice: "- Ad showed another price: give today's brows price (normally the original price).",
@@ -505,6 +506,17 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
       : `- Touch-up: a separate quick visit about ${ttUsed} after the first session, once healed, not in the price; she gets its price at her first visit. Always add that it's a quick way to perfect her look.`);
   t = rep(t, T.lasts, `- Lasts: always say ${rl}; a quick refresh when it fades. It doesn't wash off and fades slowly.`);
 
+  /* Payment plans (owner, 12/02/2026; Valeria Vidal asked 11/28): the AI
+     says yes ONLY where the studio's own "CC - Payment Plans (V3)🔵" value
+     names what it accepts (Afterpay, Klarna, Cherry…). Empty, "no", "none"
+     or a placeholder → the approved "never promise one" line stays. */
+  const pp = paymentPlansOf(c);
+  const ppRaw = Object.keys(c).filter((k) => /^cc__payment_plans/.test(k)).map((k) => clean(c[k])).find((v) => statusBasic(v)[0] === "OK") ?? "";
+  if (!pp && ppRaw && !/^(no|none|nope|not offered|not available|we don'?t|do not|don'?t)\b/i.test(ppRaw)) {
+    warnings.push(`payment plans '${ppRaw.slice(0, 60)}': too long or has brackets — the AI keeps "never promise one"; write a short list like "Afterpay, Klarna"`);
+  }
+  if (pp) t = rep(t, T.payplan, `- Payment plans, Afterpay, Klarna, financing: this studio accepts ${pp}. Say: 'Yes! We accept ${pp} for the rest at your appointment, so you can pay it over time. To book, you only need the fee today.' Name only what is listed here; never promise any other plan.`);
+
   t = rep(t, T.otherhdr, `OTHER SERVICES (this studio's areas: ${areas.map((a) => NICE[a]).join(", ")}. These are areas only, and technique questions follow the technique rule)`);
   t = rep(t, T.notlisted, rep(T.notlisted, "[artist name]", an));
   t = rep(t, T.removal, areas.includes("removal")
@@ -531,6 +543,26 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
     t = lines.join("\n");
   }
   return { text: t, artist, studio, fields, coreGaps, softGaps, warnings, unsafe: unsafe ?? unsafeReason(t, studio) };
+}
+
+/* The studio's payment-plan value ("cc__payment_plans_v3", the key GHL
+   gives "CC - Payment Plans (V3)🔵"; any key starting cc__payment_plans is
+   read, the first non-empty wins) as a short list for the AI, or null when
+   the studio offers none. "Yes - Klarna" → "Klarna"; a bare "yes" →
+   "payment plans". Over 120 characters → null (a sentence, not a list;
+   the team shortens it). */
+export function paymentPlansOf(values: KbValues): string | null {
+  const keys = Object.keys(values).filter((k) => /^cc__payment_plans/.test(k)).sort();
+  for (const k of keys) {
+    const raw = clean(values[k]);
+    if (statusBasic(raw)[0] !== "OK") continue;
+    if (/^(no|none|nope|not offered|not available|we don'?t|do not|don'?t)\b/i.test(raw)) return null;
+    let v = rstrip(raw.replace(/^yes\b[\s,:;.!-]*/i, ""), ".!?;, ");
+    if (!v) v = "payment plans";
+    if (v.length > 120 || /\{\{|\[|\]/.test(v)) return null;
+    return v;
+  }
+  return null;
 }
 
 /** Line-level change summary: lines only in the new text (+) and only in the old one (-). */
