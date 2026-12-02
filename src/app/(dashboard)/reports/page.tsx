@@ -5,6 +5,7 @@ import { useTableData } from "@/lib/hooks/useTableData";
 import { usePayments, lookupPayment, programOf } from "@/lib/hooks/usePayments";
 import { createClient } from "@/lib/supabase/client";
 import { formatDate, cn } from "@/lib/utils";
+import { decliningTone } from "@/lib/declining-tone";
 import { buildDateIndex, dateLabel, dateShort, msFromIndex } from "@/lib/report-dates";
 import { Search, Sparkles, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -916,7 +917,7 @@ export default function ReportsPage() {
                     <NumRow label="Booking %" reps={tableReps} divAt={divAt} today={showToday ? (liveNow && liveNow.leads ? (liveNow.sessions / liveNow.leads) * 100 : null) : undefined} get={(r) => (r.booking == null ? null : r.booking * 100)} fmt={(v) => `${v.toFixed(2)}%`} higherBetter />
                     <NumRow label="Sessions Booked" reps={tableReps} divAt={divAt} today={showToday ? liveNow?.sessions ?? null : undefined} get={(r) => r.sessions} fmt={(v) => String(v)} higherBetter />
                     <NumRow label="Deposits (total, after refunds)" reps={tableReps} divAt={divAt} today={showToday ? depositsNow : undefined} get={(r) => depositCum[reps.indexOf(r)] ?? null} fmt={(v) => String(v)} higherBetter />
-                    <NumRow label="Declining %" reps={tableReps} divAt={divAt} today={showToday ? null : undefined} get={(r) => (r.declining == null ? null : r.declining * 100)} fmt={(v) => `${v.toFixed(2)}%`} higherBetter={false} />
+                    <NumRow label="Declining %" reps={tableReps} divAt={divAt} today={showToday ? null : undefined} get={(r) => (r.declining == null ? null : r.declining * 100)} fmt={(v) => `${v.toFixed(2)}%`} higherBetter={false} tone={decliningTone} />
 
                     <SectionRow label="Behaviours & Process" span={tableReps.length + (showToday ? 1 : 0)} />
                     {BEHAVIOURS.map((b) => <BehaviourRow key={b.key} label={b.label} bkey={b.key} reps={tableReps} divAt={divAt} today={showToday} />)}
@@ -1008,8 +1009,11 @@ function SectionRow({ label, span }: { label: string; span: number }) {
   );
 }
 
-function NumRow({ label, reps, get, fmt, higherBetter, today, divAt }: {
+const TONE_CLS = { red: "bg-[#fde8ee] text-[#be123c] font-bold", orange: "bg-[#fff1e0] text-[#c2410c] font-bold" } as const;
+function NumRow({ label, reps, get, fmt, higherBetter, today, divAt, tone }: {
   label: string; reps: Report[]; get: (r: Report) => number | null; fmt: (v: number) => string; higherBetter: boolean; divAt?: number;
+  /** Colors a cell by its value (Declining %: red ≥ 20, orange 15–19.9 — owner 12/02/2026). */
+  tone?: (v: number | null) => "red" | "orange" | null;
   // undefined = no Today column; null = Today column with nothing to show
   today?: number | null;
 }) {
@@ -1024,7 +1028,7 @@ function NumRow({ label, reps, get, fmt, higherBetter, today, divAt }: {
         const d = v != null && prev != null ? v - prev : null;
         const good = d == null ? null : higherBetter ? d >= 0 : d <= 0;
         return (
-          <td key={i} className={cn("px-3 py-0.5 text-center whitespace-nowrap text-[#1e2a3a]", divCls(i, divAt))}>
+          <td key={i} className={cn("px-3 py-0.5 text-center whitespace-nowrap text-[#1e2a3a]", tone?.(v) && TONE_CLS[tone(v)!], divCls(i, divAt))}>
             {v == null ? <span className="text-[#a6b3c4]">–</span> : fmt(v)}
             {d != null && Math.abs(d) > 0.001 && (
               <span className={cn("ml-1 text-[10px] font-semibold", good ? "text-[#0e8f88]" : "text-[#e11d48]")}>
@@ -1035,7 +1039,7 @@ function NumRow({ label, reps, get, fmt, higherBetter, today, divAt }: {
         );
       })}
       {today !== undefined && (
-        <td className="px-3 py-0.5 text-center whitespace-nowrap font-semibold text-[#0e8f88] bg-[#f2fbfa]">
+        <td className={cn("px-3 py-0.5 text-center whitespace-nowrap font-semibold text-[#0e8f88] bg-[#f2fbfa]", tone?.(today ?? null) && TONE_CLS[tone(today ?? null)!])}>
           {today == null ? <span className="text-[#a6b3c4]">–</span> : fmt(today)}
           {td != null && Math.abs(td) > 0.001 && (
             <span className={cn("ml-1 text-[10px] font-semibold", (higherBetter ? td >= 0 : td <= 0) ? "text-[#0e8f88]" : "text-[#e11d48]")}>
