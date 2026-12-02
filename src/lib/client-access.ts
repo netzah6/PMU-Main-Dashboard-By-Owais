@@ -90,8 +90,12 @@ export async function clientLogins(locationId: string): Promise<GhlUser[]> {
   return Promise.all(list.map((u) => getUser(u.id)));
 }
 
+/* Old switches GHL still returns but no longer shows on the permissions
+   screen, so nobody can turn them off there (seen 12/02/2026: Leah Payne
+   after a full "Off" still read these 4 as on). They are not access. */
+const HIDDEN_FLAGS = new Set(["customMenuLinkReadOnly", "customMenuLinkWrite", "adPublishingReadOnly", "affiliateManagerEnabled", "phoneCallEnabled", "reportingEnabled"]);
 const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
-  Object.values(u.permissions ?? {}).filter((v) => v === true).length + (u.scopes ?? []).length;
+  Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k)).length + (u.scopes ?? []).length;
 const view = (u: GhlUser): LoginView => ({ name: String(u.name ?? "").trim(), email: String(u.email ?? ""), role: String(u.roles?.role ?? ""), on: onCount(u) });
 
 /* Plain names of what a login has on: GHL's permission switches, plus the
@@ -103,8 +107,7 @@ const SCOPE_MODULES: Array<[RegExp, string]> = [
   [/^reputation/, "Reputation"], [/^integrations?/, "Integrations"], [/^social/, "Social planner"],
 ];
 export function onNames(l: { permissions: Record<string, boolean>; scopes: string[] }): string[] {
-  // Custom menu link keys don't show in the permissions screen.
-  const out = Object.entries(l.permissions).filter(([k, v]) => v === true && !k.startsWith("customMenuLink")).map(([k]) => PERM_LABELS[k] ?? k);
+  const out = Object.entries(l.permissions).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k)).map(([k]) => PERM_LABELS[k] ?? k);
   for (const s of l.scopes) for (const [re, name] of SCOPE_MODULES) if (re.test(s) && !out.includes(name)) out.push(name);
   return out;
 }
