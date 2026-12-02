@@ -31,7 +31,7 @@ const TABS: Tab[] = [
   // Quick Start Call (brows under $400) or Demo Call (owner, 11/27/2026). Sales
   // seats get it on their bar right after Sales; admins and coaches can open
   // it too, under "⋯ More".
-  { label: "📞 Call Script", href: "/call-script", adminOnly: true, collapsed: true, alsoRoles: ["sales", "closer", "setter", "editor"] },
+  { label: "📞 Call Script", href: "/call-script", adminOnly: true, collapsed: true, alsoRoles: ["sales", "closer", "setter"] }, // owner 12/02/2026: not for Client Success Coaches
   { label: "🔄 Subs", href: "/subscriptions", adminOnly: true }, // Square + dashboard billing — admins only
   // Hidden from the menu (page still exists at /payment-check) — owner request 2026-10-30.
   { label: "✅ Tasks", href: "/tasks" },
