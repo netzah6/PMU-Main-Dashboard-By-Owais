@@ -1020,7 +1020,7 @@ function PanelMenu({ items, open, onToggle }: { items: PanelItem[]; open: Set<Pa
       <button ref={btn} onClick={toggleMenu} aria-expanded={show} aria-haspopup="true"
         title={alerts ? `${alerts} panel${alerts === 1 ? "" : "s"} need a look` : "Show or hide the panels"}
         className={cn(
-          "relative flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+          "relative shrink-0 flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
           show ? "bg-[#e6f7f5] text-[#0e8f88] border-[#15B7AE]" : "bg-white text-[#34568a] border-[#e4ebf2] hover:border-[#15B7AE]",
         )}>
         Panels
@@ -1215,12 +1215,12 @@ function AdminBilling() {
     <div className="p-3 sm:p-4 space-y-3">
       {/* One short line: title, the two counters, the Panels dropdown and a
           Refresh icon — nothing stacks above the client table. */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center gap-1 sm:gap-1.5 sm:flex-wrap">
         {/* Owner 12/02/2026: on a phone this header took 4 lines — now 2
             (smaller title + chips here, search and both filters on one line). */}
-        <h1 className="text-lg sm:text-xl font-bold text-[#1f3559] mr-0.5 sm:mr-1.5">PPA Billing</h1>
-        <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold bg-[#eef2f7] text-[#34568a] border border-[#e4ebf2]">{totals.count} clients</span>
-        {verify && verify.totals.blocked > 0 && <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold bg-[#fde8ee] text-[#be123c] border border-[#f5c2cf]" title="Money waiting but something needs your eyes first">{verify.totals.blocked}<span className="hidden sm:inline"> need</span> review</span>}
+        <h1 className="text-base sm:text-xl font-bold text-[#1f3559] mr-0.5 sm:mr-1.5 whitespace-nowrap">PPA Billing</h1>
+        <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-[#eef2f7] text-[#34568a] border border-[#e4ebf2]">{totals.count} clients</span>
+        {verify && verify.totals.blocked > 0 && <span className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-[#fde8ee] text-[#be123c] border border-[#f5c2cf]" title="Money waiting but something needs your eyes first">{verify.totals.blocked}<span className="hidden sm:inline"> need</span> review</span>}
         <PanelMenu open={openPanels} onToggle={togglePanel} items={[
           ...(autoRun ? [{ k: "auto" as const, label: "Auto-charge run", icon: "⚡", alert: autoRun.failed > 0,
             badge: autoRun.failed > 0 ? `${autoRun.failed} failed` : `${autoRun.charged} charged` }] : []),
@@ -1234,7 +1234,7 @@ function AdminBilling() {
           ...(missing.length > 0 ? [{ k: "missing" as const, label: "No GHL account found", icon: "⚠️", alert: true, badge: String(missing.length) }] : []),
         ]} />
         <button onClick={() => { load(true); loadVerify(); }} disabled={loading} title="Refresh" aria-label="Refresh"
-          className="flex items-center px-2 py-1.5 text-xs font-semibold rounded-lg bg-[#f1f5f9] hover:bg-[#e6f7f5] text-[#34568a] border border-[#e4ebf2]">
+          className="shrink-0 flex items-center px-1.5 sm:px-2 py-1.5 text-xs font-semibold rounded-lg bg-[#f1f5f9] hover:bg-[#e6f7f5] text-[#34568a] border border-[#e4ebf2]">
           <RefreshCw size={13} className={loading || verifyLoading ? "animate-spin" : ""} />
         </button>
       </div>
