@@ -24,9 +24,9 @@ export const maxDuration = 300;
 
 // ?cards=1 is a second, slower pass (~2 Square reads per client). The table
 // renders without it and fills the column in when it lands.
-async function cardStatus(ownerKeys: Set<string>) {
+async function cardStatus(ownerKeys: Set<string>, me: string) {
   if (!squareConfigured() || ownerKeys.size === 0) return [];
-  const report = await buildVerifyReport(ownerKeys);
+  const [report, skipped] = await Promise.all([buildVerifyReport(ownerKeys), notCharging(ownerKeys, me)]);
   return report.clients.map((v) => {
     const card = v.cards.find((c) => c.wouldCharge) ?? null;
     return {
@@ -35,8 +35,11 @@ async function cardStatus(ownerKeys: Set<string>) {
       // button uses (owner, 11/11/2026), with how each one was booked.
       owed: {
         amount: v.amount, gross: v.grossAmount, creditApplied: v.creditApplied, fee: v.fee,
-        shows: v.shows.map((s) => ({ name: s.contactName, date: s.apptDate, how: s.chargeStatus })),
+        shows: v.shows.map((s) => ({ apptId: s.apptId, name: s.contactName, date: s.apptDate, how: s.chargeStatus })),
       },
+      /* Contacts taken off the bill in the last 60 days (owner 12/02/2026:
+         coaches can take off a no-show or a contact we shouldn't charge). */
+      skipped: skipped.get(v.ownerKey) ?? [],
       hasCard: !!card,
       brand: card?.brand ?? null,
       last4: card?.last4 ?? null,
@@ -45,6 +48,29 @@ async function cardStatus(ownerKeys: Set<string>) {
       reason: card ? null : !v.match ? "No Square customer" : v.cards.length ? "No usable card" : "No card on file",
     };
   });
+}
+
+const REASON_WORDS: Record<string, string> = { no_show: "No-show", cancelled: "Cancelled", not_a_fit: "Not a fit", refunded: "Refunded", test: "Test", ai_check: "Moved to a later date", other: "Other" };
+async function notCharging(ownerKeys: Set<string>, me: string) {
+  const out = new Map<string, Array<{ apptId: string; name: string | null; reason: string; by: string; at: string | null; mine: boolean }>>();
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  const { data } = await createServiceClient().from("ppa_charges")
+    .select("appt_id, owner_key, exclude_reason, excluded_by, excluded_at, note")
+    .eq("excluded", true).eq("charged", false).gte("excluded_at", since).in("owner_key", [...ownerKeys]);
+  for (const r of (data ?? []) as Array<{ appt_id: string; owner_key: string; exclude_reason: string | null; excluded_by: string | null; excluded_at: string | null; note: string | null }>) {
+    const list = out.get(r.owner_key) ?? [];
+    const by = String(r.excluded_by ?? "");
+    list.push({
+      apptId: r.appt_id,
+      name: r.note?.includes("— ") ? r.note.split("— ").pop()!.trim() : null,
+      reason: REASON_WORDS[r.exclude_reason ?? ""] ?? "Other",
+      by: by.split("@")[0] || "admin",
+      at: r.excluded_at,
+      mine: !!me && by.toLowerCase() === me.toLowerCase(),
+    });
+    out.set(r.owner_key, list.sort((a, b) => String(b.at).localeCompare(String(a.at))));
+  }
+  return out;
 }
 
 export async function GET(req: NextRequest) {
@@ -67,7 +93,7 @@ export async function GET(req: NextRequest) {
 
   if (req.nextUrl.searchParams.get("cards") === "1") {
     try {
-      return NextResponse.json({ cards: await cardStatus(ownerKeySet) });
+      return NextResponse.json({ cards: await cardStatus(ownerKeySet, auth.email ?? "") });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : "Card check failed" }, { status: 502 });
     }
