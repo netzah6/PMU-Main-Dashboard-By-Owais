@@ -138,7 +138,7 @@ const offsetOf = (tz: string): { sig: string; now: string } | null => {
 // Sub-account user permission template (from the team's screenshots): ONLY
 // these may be ON — everything else must be OFF. Keys are GHL's classic
 // permission booleans; labels are the plain-English names shown in reports.
-const PERM_LABELS: Record<string, string> = {
+export const PERM_LABELS: Record<string, string> = {
   appointmentsEnabled: "Calendars & appointments", contactsEnabled: "Contacts",
   conversationsEnabled: "Conversations", dashboardStatsEnabled: "Dashboard (view)",
   mediaStorageEnabled: "Medias", onlineListingsEnabled: "Listings",

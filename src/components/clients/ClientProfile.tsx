@@ -7,6 +7,7 @@ import { Badge, statusVariant } from "@/components/ui/Badge";
 import { StepTracker } from "./StepTracker";
 import { AppointmentFeedback } from "./AppointmentFeedback";
 import { CloseBotBadge } from "./CloseBotBadge";
+import { LoginAccessBadge } from "./LoginAccessBadge";
 import { ActivityTabs, RangePicker, type Range } from "./ActivityTabs";
 import { formatCurrency, formatPercent, userColor, cn } from "@/lib/utils";
 import type { ClientRecord, PaymentRecord, UserRole } from "@/lib/types";
@@ -684,6 +685,7 @@ export function ClientProfile({
             )}
             <CloseBotBadge owner={setupOwner} business={tzBusiness}
               version={String(localClient.version ?? "")} status={String(localClient.status ?? "")} />
+            {(role === "admin" || role === "editor") && <LoginAccessBadge owner={setupOwner} business={tzBusiness} />}
             {/* Was "Campaign" (Campaign Status from the master sheet) — that
                 column is empty for every client, so the badge only ever read
                 "—". Replaced with the plan the client is actually on. */}
