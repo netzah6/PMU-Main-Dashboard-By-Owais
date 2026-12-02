@@ -85,17 +85,18 @@ describe("renderer: payment plans (owner 12/02/2026)", () => {
       assert.deepEqual(r.warnings.filter((w) => w.startsWith("payment plans")), [], String(v));
     }
   });
-  it("filled → the AI says yes and names only that list", () => {
+  it("filled → the AI says plans are available and never names which (owner 12/02)", () => {
     const values = { ...base(), cc__payment_plans_v3: "Yes - Afterpay, Klarna and Cherry." };
     const r = renderKnowledgeBox({ values, location: loc(), bot: "slay" });
     assert.ok(!r.text.includes(NEVER));
-    assert.match(r.text, /this studio accepts Afterpay, Klarna and Cherry\. Say: 'Yes! We accept Afterpay, Klarna and Cherry for the rest at your appointment/);
-    assert.match(r.text, /never promise any other plan\./);
+    assert.match(r.text, /this studio offers payment plans\. Say: 'Yes! We have payment plans available for the rest at your appointment/);
+    assert.match(r.text, /Never name a plan or company/);
+    assert.doesNotMatch(r.text, /Cherry/);
     assert.equal(r.unsafe, null);
   });
-  it("a bare 'yes' → 'payment plans'; a long sentence → kept off + a warning", () => {
+  it("a bare 'yes' works; a long sentence → kept off + a warning", () => {
     const yes = renderKnowledgeBox({ values: { ...base(), cc__payment_plans_v3: "yes" }, location: loc(), bot: "slay" });
-    assert.match(yes.text, /We accept payment plans for the rest/);
+    assert.match(yes.text, /We have payment plans available/);
     const long = renderKnowledgeBox({ values: { ...base(), cc__payment_plans_v3: "x".repeat(130) }, location: loc(), bot: "slay" });
     assert.ok(long.text.includes(NEVER));
     assert.equal(long.warnings.filter((w) => w.startsWith("payment plans")).length, 1);

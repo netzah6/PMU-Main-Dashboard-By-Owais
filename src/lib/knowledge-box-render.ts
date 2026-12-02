@@ -507,15 +507,17 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   t = rep(t, T.lasts, `- Lasts: always say ${rl}; a quick refresh when it fades. It doesn't wash off and fades slowly.`);
 
   /* Payment plans (owner, 12/02/2026; Valeria Vidal asked 11/28): the AI
-     says yes ONLY where the studio's own "CC - Payment Plans (V3)🔵" value
-     names what it accepts (Afterpay, Klarna, Cherry…). Empty, "no", "none"
+     says "we have payment plans available" ONLY where the studio's own
+     "CC - Payment Plans (V3)🔵" value is filled (the team may list what it
+     accepts there, but the AI never names a plan — owner 12/02). Empty, "no", "none"
      or a placeholder → the approved "never promise one" line stays. */
   const pp = paymentPlansOf(c);
   const ppRaw = Object.keys(c).filter((k) => /^cc__payment_plans/.test(k)).map((k) => clean(c[k])).find((v) => statusBasic(v)[0] === "OK") ?? "";
   if (!pp && ppRaw && !/^(no|none|nope|not offered|not available|we don'?t|do not|don'?t)\b/i.test(ppRaw)) {
     warnings.push(`payment plans '${ppRaw.slice(0, 60)}': too long or has brackets — the AI keeps "never promise one"; write a short list like "Afterpay, Klarna"`);
   }
-  if (pp) t = rep(t, T.payplan, `- Payment plans, Afterpay, Klarna, financing: this studio accepts ${pp}. Say: 'Yes! We accept ${pp} for the rest at your appointment, so you can pay it over time. To book, you only need the fee today.' Name only what is listed here; never promise any other plan.`);
+  /* Owner 12/02: never name WHICH plans — only that plans are available. */
+  if (pp) t = rep(t, T.payplan, "- Payment plans, Afterpay, Klarna, financing: this studio offers payment plans. Say: 'Yes! We have payment plans available for the rest at your appointment, so you can pay it over time. To book, you only need the fee today.' Never name a plan or company, even if she asks about one; say the options are shown at her appointment.");
 
   t = rep(t, T.otherhdr, `OTHER SERVICES (this studio's areas: ${areas.map((a) => NICE[a]).join(", ")}. These are areas only, and technique questions follow the technique rule)`);
   t = rep(t, T.notlisted, rep(T.notlisted, "[artist name]", an));
