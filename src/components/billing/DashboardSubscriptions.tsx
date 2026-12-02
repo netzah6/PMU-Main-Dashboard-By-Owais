@@ -602,14 +602,27 @@ export function DashboardSubscriptions() {
 
                   <div className="ml-auto flex items-center gap-1.5">
                     {s.status !== "active" && (
-                      <button onClick={() => {
+                      <button onClick={async () => {
                           const today = new Date().toISOString().slice(0, 10);
+                          /* Owner 12/02/2026: a new draft already has its date and
+                             "every month / one time" from when it was created —
+                             Activate switches it on with those, no second date step.
+                             The date panel only opens when that date can't be used
+                             (in the past, or day 29–31 for monthly), and for
+                             Resume / Activate again. */
+                          const okDate = s.next_charge_on >= today && !(s.cadence === "monthly" && Number(s.next_charge_on.slice(8, 10)) > 28);
+                          if (s.status === "draft" && okDate) {
+                            if (s.next_charge_on === today && !window.confirm(`${s.client_label || s.owner_key}: the first charge (${money(s.amount_cents)}) is TODAY. Start now?`)) return;
+                            const ok = await act({ action: "activate", id: s.id, nextChargeOn: s.next_charge_on, cadence: s.cadence }, `on:${s.id}`);
+                            if (ok) { setStartEdit(null); setMsg(`${s.client_label || s.owner_key}: on — first charge ${fmt(s.next_charge_on)}${s.cadence === "monthly" ? `, then the ${Number(s.next_charge_on.slice(8, 10))}th of every month` : ", one time"}.`); }
+                            return;
+                          }
                           setStartEdit(startEdit?.id === s.id ? null : { id: s.id, date: s.next_charge_on < today ? today : s.next_charge_on, cadence: s.cadence });
                         }}
                         disabled={busy === `on:${s.id}`}
-                        title="Choose when it starts and how often it bills, then switch it on"
+                        title={s.status === "draft" ? "Switch it on with the date and plan already set (change the date first if needed)" : "Choose when it starts and how often it bills, then switch it on"}
                         className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-[#e6f7ee] text-[#15803d] border-[#c7edd4]">
-                        <Play size={10} /> {s.status === "draft" ? "Activate" : s.status === "paused" ? "Resume" : "Activate again"}
+                        {busy === `on:${s.id}` ? <Loader2 size={10} className="animate-spin" /> : <Play size={10} />} {s.status === "draft" ? "Activate" : s.status === "paused" ? "Resume" : "Activate again"}
                       </button>
                     )}
                     {s.status === "active" && (
