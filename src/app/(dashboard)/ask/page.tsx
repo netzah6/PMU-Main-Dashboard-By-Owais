@@ -87,6 +87,26 @@ export default function AskPage() {
   const [listView, setListView] = useState<"unread" | "recent" | "winback">("unread");
   // The list the next load fetches — read by loadConvs and the 25 s refresh.
   const listViewRef = useRef<"unread" | "recent" | "winback">("unread");
+  /* Find any contact (owner, 12/02/2026): a name, phone or email searches every
+     chat AND every contact — also people with no chat yet — so a message can be
+     sent to someone who is not in Unread or Recent. */
+  const [searchQ, setSearchQ] = useState("");
+  const [searchHits, setSearchHits] = useState<Conv[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const q = searchQ.trim();
+    if (q.length < 2) { setSearchHits(null); setSearching(false); return; }
+    let cancelled = false;
+    setSearching(true);
+    const t = setTimeout(() => {
+      fetch(`/api/ghl/reply/conversations?q=${encodeURIComponent(q)}`)
+        .then((r) => r.json())
+        .then((j) => { if (!cancelled) setSearchHits(j.conversations ?? []); })
+        .catch(() => { if (!cancelled) setSearchHits([]); })
+        .finally(() => { if (!cancelled) setSearching(false); });
+    }, 400);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [searchQ]);
   const [locationId, setLocationId] = useState<string>("");
   const [pending, setPending] = useState<Conv | null>(null); // chat awaiting a draft
   const [note, setNote] = useState("");                       // optional steer for the AI
@@ -347,6 +367,8 @@ export default function AskPage() {
     // A reload of the same chat keeps showing it; another chat starts empty.
     setThreadLoading(true);
     if (threadFor.current !== pending.id) { setThread([]); threadFor.current = pending.id; }
+    // A contact found by search with no chat yet: nothing to load.
+    if (pending.id.startsWith("contact:")) { setThreadLoading(false); return; }
     fetch(`/api/ghl/reply/thread?conversationId=${encodeURIComponent(pending.id)}`)
       .then((r) => r.json())
       .then((j) => { if (!cancelled) setThread(j.messages ?? []); })
@@ -618,9 +640,11 @@ export default function AskPage() {
   }, [busy]);
 
   // Admin-only client-side filter (members are already server-filtered).
-  const shownConvs = role === "admin" && filterUser !== "all"
-    ? convs.filter((c) => (filterUser === "__none" ? !c.assignedTo : c.assignedTo === filterUser))
-    : convs;
+  const isSearching = searchQ.trim().length >= 2;
+  const baseConvs = isSearching ? (searchHits ?? []) : convs;
+  const shownConvs = role === "admin" && filterUser !== "all" && !isSearching
+    ? baseConvs.filter((c) => (filterUser === "__none" ? !c.assignedTo : c.assignedTo === filterUser))
+    : baseConvs;
 
   // Agent view-model — empty for members, so none of the agent UI renders.
   const isAdmin = role === "admin";
@@ -685,7 +709,15 @@ export default function AskPage() {
       {isAdmin && listView === "winback" ? (
         <WinbackList activeId={pending?.id ?? null} disabled={busy} onOpen={(c) => clickConv(c)} />
       ) : (<>
-      {role === "admin" && (
+      <div className="px-3 py-1.5 border-b border-[#eef3f8] relative">
+        <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="🔎 Find anyone — name, phone or email"
+          className="w-full text-xs border border-[#e4ebf2] rounded-lg pl-2 pr-6 py-1 bg-white text-[#1f3559] placeholder:text-[#8595a8]" />
+        {searchQ && (
+          <button onClick={() => setSearchQ("")} title="Clear search" aria-label="Clear search"
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8595a8] hover:text-[#0e8f88]"><X size={12} /></button>
+        )}
+      </div>
+      {role === "admin" && !isSearching && (
         <div className="px-3 py-1.5 border-b border-[#eef3f8]">
           <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)}
             className="w-full text-xs border border-[#e4ebf2] rounded-lg px-2 py-1 bg-white text-[#1f3559]">
@@ -698,6 +730,10 @@ export default function AskPage() {
       <div className="flex-1 overflow-y-auto">
         {convsError ? (
           <p className="p-3 text-xs text-[#e11d48]">{convsError}</p>
+        ) : isSearching && (searching || searchHits === null) ? (
+          <p className="p-3 text-xs text-[#8595a8] flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Searching…</p>
+        ) : isSearching && shownConvs.length === 0 ? (
+          <p className="p-3 text-xs text-[#8595a8]">No one found for &ldquo;{searchQ.trim()}&rdquo;.</p>
         ) : convsLoading && convs.length === 0 ? (
           <p className="p-3 text-xs text-[#8595a8] flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Loading chats…</p>
         ) : shownConvs.length === 0 ? (

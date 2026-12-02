@@ -84,6 +84,55 @@ export async function getRecentConversations(
   return list;
 }
 
+/* Search the whole inbox by name, phone or email (owner, 12/02/2026: "I can't
+   search for a specific contact if she is not in my unread or recent tab").
+   Chats first (GHL's conversation search), then contacts that match but have
+   no chat yet — those come back with id "contact:<contactId>" so the page can
+   still open them and send the first message. */
+export async function searchConversations(acct: PmuAccount, q: string, limit = 25): Promise<ConvSummary[]> {
+  const query = q.trim();
+  if (query.length < 2) return [];
+  const H = authHeaders(acct.token, CONV_VERSION);
+  const [cr, pr] = await Promise.all([
+    fetch(`${GHL_BASE}/conversations/search?locationId=${acct.locationId}&query=${encodeURIComponent(query)}&limit=${limit}&sortBy=last_message_date&sort=desc`, { headers: H }).catch(() => null),
+    fetch(`${GHL_BASE}/contacts/?locationId=${acct.locationId}&query=${encodeURIComponent(query)}&limit=${limit}`, { headers: authHeaders(acct.token, "2021-07-28") }).catch(() => null),
+  ]);
+  const convs: ConvSummary[] = [];
+  if (cr?.ok) {
+    const j = (await cr.json()) as { conversations?: Array<Record<string, unknown>> };
+    for (const c of j.conversations ?? []) convs.push({
+      id: String(c.id),
+      contactId: (c.contactId as string) ?? null,
+      contactName: String(c.fullName ?? c.contactName ?? "").trim() || String(c.email ?? c.phone ?? "Unknown").trim(),
+      lastMessageBody: String(c.lastMessageBody ?? "").trim(),
+      lastMessageDirection: (c.lastMessageDirection as string) ?? null,
+      lastMessageDate: c.lastMessageDate != null ? new Date(Number(c.lastMessageDate)).toISOString() : null,
+      unreadCount: typeof c.unreadCount === "number" ? (c.unreadCount as number) : 0,
+      channel: channelFromType(c.lastMessageType as string | undefined),
+      assignedTo: (c.assignedTo as string) ?? null,
+      assignedToName: "",
+    });
+  }
+  if (pr?.ok) {
+    const j = (await pr.json()) as { contacts?: Array<Record<string, unknown>> };
+    const have = new Set(convs.map((c) => c.contactId).filter(Boolean));
+    for (const k of j.contacts ?? []) {
+      const id = String(k.id ?? "");
+      if (!id || have.has(id)) continue;
+      // A contact the conversation search missed may still have a chat.
+      const convId = await findConversationByContact(acct, id).catch(() => null);
+      const name = String(k.contactName ?? `${k.firstName ?? ""} ${k.lastName ?? ""}`).trim() || String(k.email ?? k.phone ?? "Unknown").trim();
+      convs.push({
+        id: convId ?? `contact:${id}`, contactId: id, contactName: name,
+        lastMessageBody: convId ? "" : "No messages yet", lastMessageDirection: null, lastMessageDate: null,
+        unreadCount: 0, channel: "SMS", assignedTo: (k.assignedTo as string) ?? null, assignedToName: "",
+      });
+      have.add(id);
+    }
+  }
+  return convs;
+}
+
 /** The conversation with one contact in this account, or null when there is none yet. */
 export async function findConversationByContact(acct: PmuAccount, contactId: string): Promise<string | null> {
   const url = `${GHL_BASE}/conversations/search?locationId=${acct.locationId}&contactId=${encodeURIComponent(contactId)}&limit=1`;
@@ -184,6 +233,8 @@ export type ThreadMessage = {
    a media-only message reads as "[voice note]" / "[photo]" instead of
    vanishing — a client answered with a voice note must not look unanswered. */
 export async function getThread(acct: PmuAccount, conversationId: string, opts: { signal?: AbortSignal; withAttachments?: boolean; labelMedia?: boolean; limit?: number } = {}): Promise<ThreadMessage[]> {
+  // A contact found by search with no chat yet ("contact:<id>") has no messages.
+  if (conversationId.startsWith("contact:")) return [];
   const url = `${GHL_BASE}/conversations/${conversationId}/messages?limit=${opts.limit ?? 100}`;
   const r = await fetchWithBackoff(url, { headers: authHeaders(acct.token, CONV_VERSION), signal: opts.signal });
   if (!r.ok) return [];
