@@ -30,12 +30,21 @@ type Client = {
   upcoming: number; readyToCharge: number; readyOwed: number; owes: number;
   selfBooked: number; selfBookedReady: number; noAppt: number; billingExempt: boolean;
 };
-type OwedShow = { name: string | null; date: string | null; how: string };
+type OwedShow = { apptId?: string; name: string | null; date: string | null; how: string };
+type Skipped = { apptId: string; name: string | null; reason: string; by: string; at: string | null; mine: boolean };
 type Card = {
   ownerKey: string; hasCard: boolean; brand: string | null; last4: string | null; reason: string | null;
   /** Same list + amount as the admin's Charge button. */
   owed?: { amount: number; gross: number; creditApplied: number; fee: number; shows: OwedShow[] };
+  skipped?: Skipped[];
 };
+/* What a coach may pick when taking a contact off the bill (owner 12/02/2026). */
+const SKIP_REASONS: { key: string; label: string }[] = [
+  { key: "no_show", label: "No-show" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "not_a_fit", label: "Not a fit" },
+  { key: "other", label: "Other (shouldn't charge)" },
+];
 /* How the show was booked, in plain words (owner, 11/11/2026). */
 const HOW: Record<string, { label: string; cls: string }> = {
   served: { label: "Deposit booking", cls: "bg-[#e6f7ee] text-[#15803d] border-[#c7edd4]" },
@@ -236,10 +245,35 @@ function ActivityLog({ ownerKey }: { ownerKey: string }) {
 
 /* Who the client still owes for, and how each was booked — the same list
    the admin charges from (owner, 11/11/2026). */
-function StillOwed({ client, card, cardsLoading }: { client: Client; card?: Card; cardsLoading: boolean }) {
-  if (client.billingExempt || client.readyToCharge === 0) return null;
+function StillOwed({ client, card, cardsLoading, preview, onChanged }: { client: Client; card?: Card; cardsLoading: boolean; preview: boolean; onChanged: () => Promise<void> }) {
+  /* Take a contact off the bill, or put back one you took off (owner
+     12/02/2026). Only contacts not charged yet; a charged one goes through
+     "Ask for credit". */
+  const [menu, setMenu] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const setSkip = async (apptId: string, name: string | null, excluded: boolean, reason?: string) => {
+    setMenu(null);
+    if (preview) { setMsg({ ok: false, text: "Preview only. Nothing was changed." }); return; }
+    setBusy(apptId); setMsg(null);
+    try {
+      const r = await fetch("/api/ppa/charge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appt_id: apptId, owner_key: client.ownerKey, excluded, exclude_reason: reason, contact_name: name ?? "", client_label: client.ownerName }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Could not save");
+      setMsg({ ok: true, text: excluded ? `${name || "This contact"} will not be charged.` : `${name || "This contact"} is back on the bill.` });
+      await onChanged();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save" });
+    } finally { setBusy(null); }
+  };
+  const skipped = card?.skipped ?? [];
+  if (client.billingExempt || (client.readyToCharge === 0 && !skipped.length)) return null;
   const owed = card?.owed;
-  return (
+  return (<>
+    {client.readyToCharge > 0 && (
     <div className="mb-3 rounded-lg border border-[#fcd9a8] bg-[#fffdf7] px-3 py-2">
       <p className="flex items-center gap-1 flex-wrap text-sm font-bold text-[#b45309]">
         {client.ownerName} owes {money2(owed?.amount ?? client.owes)}
@@ -263,13 +297,53 @@ function StillOwed({ client, card, cardsLoading }: { client: Client; card?: Card
                 <span className={cn("px-1.5 py-0.5 rounded text-[10px] font-semibold border", how.cls)}>{how.label}</span>
                 <span className="text-[#8595a8]">{sh.how === "chat_booked" ? "billed " : ""}{fmtDate(sh.date)}</span>
                 <span className="ml-auto font-semibold text-[#1f3559]">{money(owed.fee)}</span>
+                {sh.apptId && (
+                  <span className="relative">
+                    <button type="button" onClick={() => setMenu(menu === sh.apptId ? null : sh.apptId!)} disabled={busy === sh.apptId}
+                      title="Don't charge for this contact (no-show, cancelled…)"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#e2e8f0] bg-white text-[10px] font-semibold text-[#64748b] hover:bg-[#f1f5f9] disabled:opacity-50">
+                      {busy === sh.apptId ? <Loader2 size={10} className="animate-spin" /> : null} Don&apos;t charge
+                    </button>
+                    {menu === sh.apptId && (
+                      <span className="absolute right-0 top-full mt-1 z-20 w-48 bg-white border border-[#e4ebf2] rounded-lg p-1 flex flex-col" style={{ boxShadow: "var(--shadow-md)" }}>
+                        <span className="px-2 py-1 text-[10px] text-[#697a91]">Why not charge for {sh.name || "this contact"}?</span>
+                        {SKIP_REASONS.map((r) => (
+                          <button key={r.key} type="button" onClick={() => void setSkip(sh.apptId!, sh.name, true, r.key)}
+                            className="text-left px-2 py-1 rounded text-[11px] text-[#1f3559] hover:bg-[#f1f5f9]">{r.label}</button>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                )}
               </li>
             );
           })}
         </ul>
       )}
     </div>
-  );
+    )}
+    {msg && <p className={cn("mb-2 text-[11px] font-semibold", msg.ok ? "text-[#0e8f88]" : "text-[#e11d48]")}>{msg.text}</p>}
+    {skipped.length > 0 && (
+      <div className="mb-3 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2">
+        <p className="text-xs font-bold text-[#64748b]">Not charging ({skipped.length}) <span className="font-normal text-[#94a3b8]">· last 60 days</span></p>
+        <ul className="mt-1">
+          {skipped.map((k) => (
+            <li key={k.apptId} className="flex items-center gap-2 py-0.5 text-xs text-[#64748b]">
+              <span className="font-medium min-w-[140px] line-through">{k.name ?? "(no name)"}</span>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-[#f1f5f9] border-[#e2e8f0]">{k.reason}</span>
+              <span className="text-[#94a3b8]">by {k.by}{k.at ? ` · ${fmtDate(k.at)}` : ""}</span>
+              {k.mine && (
+                <button type="button" onClick={() => void setSkip(k.apptId, k.name, false)} disabled={busy === k.apptId}
+                  className="ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#a7e3df] bg-white text-[10px] font-semibold text-[#0e8f88] hover:bg-[#e6f7f5] disabled:opacity-50">
+                  {busy === k.apptId ? <Loader2 size={10} className="animate-spin" /> : null} Put back
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+  </>);
 }
 
 /* Credit of any amount, not tied to one charged contact (owner 12/02/2026):
@@ -340,9 +414,9 @@ function OtherCreditAsk({ ownerKey, clientLabel, onRequested, preview }: {
   );
 }
 
-function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsError, credits, onRequested, preview }: {
+function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsError, credits, onRequested, onBillChanged, preview }: {
   client: Client; card?: Card; cardsLoading: boolean; runs: Run[] | null; runsLoading: boolean; runsError: string | null;
-  credits: Credit[]; onRequested: () => Promise<void>; preview: boolean;
+  credits: Credit[]; onRequested: () => Promise<void>; onBillChanged: () => Promise<void>; preview: boolean;
 }) {
   const charges = (runs ?? []).flatMap((run) => run.clients
     .filter((c) => c.ownerKey === client.ownerKey)
@@ -365,7 +439,7 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
 
   return (
     <div className="px-4 py-3 bg-[#f8fafc]">
-      <StillOwed client={client} card={card} cardsLoading={cardsLoading} />
+      <StillOwed client={client} card={card} cardsLoading={cardsLoading} preview={preview} onChanged={onBillChanged} />
       <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
         <div>
           <p className="text-sm font-bold text-[#1f3559]">Contacts we charged {client.ownerName} for</p>
@@ -476,8 +550,8 @@ export function CoachBilling() {
     }
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const r = await fetch("/api/ppa/coach");
@@ -521,6 +595,8 @@ export function CoachBilling() {
   };
   /* After a request: the new row must show Pending, and the Credit column with it. */
   const onRequested = async () => { await loadCredits(); };
+  /* After a contact is taken off (or put back): new totals and the new list, without closing the row. */
+  const onBillChanged = async () => { await load(true); };
   const pendingFor = (ownerKey: string) => credits
     .filter((c) => c.owner_key === ownerKey && c.status === "pending")
     .reduce((t, c) => t + Number(c.amount), 0);
@@ -675,7 +751,7 @@ export function CoachBilling() {
                   {isOpen && (
                     <tr className="border-b border-[#e4ebf2]">
                       <td colSpan={12} className="p-0">
-                        <ClientCharges client={c} card={card} cardsLoading={cardsLoading} runs={runs} runsLoading={runsLoading} runsError={runsError} credits={credits} onRequested={onRequested} preview={preview} />
+                        <ClientCharges client={c} card={card} cardsLoading={cardsLoading} runs={runs} runsLoading={runsLoading} runsError={runsError} credits={credits} onRequested={onRequested} onBillChanged={onBillChanged} preview={preview} />
                       </td>
                     </tr>
                   )}

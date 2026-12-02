@@ -2313,10 +2313,12 @@ export default function FunnelsPage() {
                     tests (owner, 12/01/2026) — see B2bTestsDropdown. */}
               </>
             )}
-            <div className="border border-[#e4ebf2] rounded-xl bg-white px-4 py-1.5">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="border border-[#e4ebf2] rounded-xl bg-white px-3 sm:px-4 py-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* Phone (owner 12/02/2026): tighter gaps, short chip words, the
+                      link without "https://", the sub-account chip hidden. */}
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span className="font-medium text-[#1c2b3a]">{f.clientName || f.slug}</span>
                     <span className={cn("text-[11px] font-semibold rounded-full px-2 py-0.5 border",
                       f.status === "live" ? "bg-[#e7f6ec] text-[#15803d] border-[#bfe3cd]" : "bg-[#fff3e6] text-[#c2410c] border-[#fdba74]")}>
@@ -2374,8 +2376,8 @@ export default function FunnelsPage() {
                         trafficFor === f.slug ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-[#f0fbfa] text-[#0b7f7f] border-[#bfe6e2] hover:bg-[#e2f6f4]")}>
                       🚦 {trafficSummary(f.traffic)}
                     </button>
-                    <a href={f.url} target="_blank" rel="noopener" className="text-xs text-[#0e9c9c] hover:underline inline-flex items-center gap-1">
-                      {f.url} <ExternalLink className="w-3 h-3" />
+                    <a href={f.url} target="_blank" rel="noopener" className="text-xs text-[#0e9c9c] hover:underline inline-flex items-center gap-1 min-w-0 max-w-full">
+                      <span className="truncate"><span className="hidden sm:inline">{f.url}</span><span className="sm:hidden">{f.url.replace(/^https?:\/\//, "")}</span></span> <ExternalLink className="w-3 h-3 shrink-0" />
                     </a>
                     {/* Read-only previews: no lead, no notification, nothing booked. A V1
                         funnel is survey → thank-you only, so it has no booking page to
@@ -2383,14 +2385,14 @@ export default function FunnelsPage() {
                     {(f.template === "b2b" || f.program?.version !== "(V1)" || !!f.frozenAt) && (
                       <a href={`${f.url}?preview=booking`} target="_blank" rel="noopener" title="Open the booking page without filling the survey (no lead is created)"
                         className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">
-                        👁 Booking page
+                        👁 Booking<span className="hidden sm:inline"> page</span>
                       </a>
                     )}
                     {/* The thank-you page in one click (owner, 11/17/2026), every program: V1, V2.3, V3. */}
                     {f.template !== "b2b" && (
                       <a href={`${f.url}?preview=thankyou`} target="_blank" rel="noopener" title="Open the thank-you page without filling the survey or booking (no lead is created, nothing is booked)"
                         className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">
-                        🎉 Thank-you page
+                        🎉 Thank-you<span className="hidden sm:inline"> page</span>
                       </a>
                     )}
                     {/* Coaches add the artist's note / website / picture / video themselves (owner, 11/25/2026). */}
@@ -2398,7 +2400,7 @@ export default function FunnelsPage() {
                       <button onClick={() => setTyFor(tyFor === f.slug ? null : f.slug)} title="Add a note, a website button, a picture or a video to this client's thank-you page"
                         className={cn("text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1",
                           tyFor === f.slug ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]")}>
-                        ✏️ Edit thank-you{f.tyExtra ? " ✓" : ""}
+                        ✏️ Edit<span className="hidden sm:inline"> thank-you</span>{f.tyExtra ? " ✓" : ""}
                       </button>
                     )}
                     {f.frozenAt && (
@@ -2408,7 +2410,7 @@ export default function FunnelsPage() {
                     )}
                     {/* The GHL sub-account behind this funnel, checkable without
                         asking (owner, 2026-09-24) — click copies the ID. */}
-                    <CopyChip text={f.locationId} label={`sub-account: ${f.locationId}`} onCopied={() => setToast("Sub-account ID copied ✓")} />
+                    <span className="hidden sm:inline-flex"><CopyChip text={f.locationId} label={`sub-account: ${f.locationId}`} onCopied={() => setToast("Sub-account ID copied ✓")} /></span>
                   </div>
                   {f.oldFunnelUrl && (
                     <div className="text-[11px] text-[#697a91]">
@@ -2423,8 +2425,8 @@ export default function FunnelsPage() {
                       onSaved={(t) => setFunnels((prev) => prev.map((x) => (x.slug === f.slug ? { ...x, tyExtra: t } : x)))} />
                   )}
                 </div>
-                <div className="flex-1" />
-                <div className="text-right text-xs text-[#697a91] whitespace-nowrap">
+                <div className="flex-1 hidden sm:block" />
+                <div className="text-left sm:text-right text-xs text-[#697a91] sm:whitespace-nowrap">
                   <b className="text-[#1c2b3a] text-sm">{f.visitors}</b> visitors ·{" "}
                   <button className="hover:underline" onClick={() => { setLeadsFor(leadsFor === f.slug ? null : f.slug); setLeadFilter("all"); void loadLeads(f.slug); }}>
                     <b className="text-[#0e9c9c] text-sm">{f.leads}</b> leads
@@ -2545,13 +2547,14 @@ export default function FunnelsPage() {
                 <div className="flex-1" />
                 {/* Owner 12/01/2026: admins get the quick offer box too (was media buyer only). */}
                 {(isMediaBuyer || isAdmin) && (
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#697a91]">Offer:</span>
+                  <span className="flex sm:inline-flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                    <span className="flex items-center gap-1.5 w-full sm:w-auto">
+                    <span className="text-[11px] text-[#697a91] w-9 sm:w-auto shrink-0">Offer:</span>
                     <input
                       value={offerDraft[f.slug] ?? f.cv.offer ?? ""}
                       onChange={(e) => setOfferDraft((x) => ({ ...x, [f.slug]: e.target.value }))}
                       placeholder="$200 OFF All Packages"
-                      className="text-xs border border-[#e4ebf2] rounded-lg px-2 py-1 w-56 focus:outline-none focus:border-[#0e9c9c]"
+                      className="text-xs border border-[#e4ebf2] rounded-lg px-2 py-1 flex-1 min-w-0 sm:flex-none sm:w-56 focus:outline-none focus:border-[#0e9c9c]"
                     />
                     <button
                       onClick={() => void act("cvs", f.slug, { values: JSON.stringify({ offer: (offerDraft[f.slug] ?? f.cv.offer ?? "").trim() }) })}
@@ -2559,20 +2562,21 @@ export default function FunnelsPage() {
                       className="text-xs bg-[#0e9c9c] text-white rounded-lg px-2.5 py-1 hover:bg-[#0b8383] disabled:opacity-50 inline-flex items-center gap-1">
                       {busy === `cvs:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : null} Save
                     </button>
+                    </span>
                     {f.template !== "b2b" && (() => {
                       const draft = pixelDraft[f.slug] ?? "";
                       const other = !!pixelOtherRow[f.slug];
                       const selVal = other ? "__other" : !draft ? "__keep" : pixelOptions.some((o) => o.id === draft && draft !== f.pixelId) ? draft : "__other";
                       const canSave = draft.length >= 10 && draft !== (f.pixelId ?? "");
-                      return (<>
-                        <span className="text-[11px] text-[#697a91] ml-1.5">Pixel:</span>
+                      return (<span className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                        <span className="text-[11px] text-[#697a91] w-9 sm:w-auto shrink-0 sm:ml-1.5">Pixel:</span>
                         <select value={selVal}
                           onChange={(e) => {
                             const v = e.target.value;
                             if (v === "__other") { setPixelOtherRow((x) => ({ ...x, [f.slug]: true })); setPixelDraft((x) => ({ ...x, [f.slug]: "" })); }
                             else { setPixelOtherRow((x) => ({ ...x, [f.slug]: false })); setPixelDraft((x) => ({ ...x, [f.slug]: v === "__keep" ? "" : v })); }
                           }}
-                          className="text-xs border border-[#e4ebf2] rounded-lg px-2 py-1 max-w-[260px] bg-white focus:outline-none focus:border-[#0e9c9c]">
+                          className="text-xs border border-[#e4ebf2] rounded-lg px-2 py-1 flex-1 min-w-0 sm:flex-none sm:max-w-[260px] bg-white focus:outline-none focus:border-[#0e9c9c]">
                           <option value="__keep">{f.pixelId ? `Keep current — ${pixelLabel(f.pixelId)}` : "— pick a pixel —"}</option>
                           {pixelOptions.filter((o) => o.id !== f.pixelId).map((o) => (
                             <option key={o.id} value={o.id}>{o.label}</option>
@@ -2596,7 +2600,7 @@ export default function FunnelsPage() {
                           className="text-xs bg-[#0e9c9c] text-white rounded-lg px-2.5 py-1 hover:bg-[#0b8383] disabled:opacity-50 inline-flex items-center gap-1">
                           {busy === `extras:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : null} Save
                         </button>
-                      </>);
+                      </span>);
                     })()}
                   </span>
                 )}
@@ -2604,7 +2608,7 @@ export default function FunnelsPage() {
                 {isAdmin && f.template !== "b2b" && (<>
                 <button onClick={() => void act("resync", f.slug)} disabled={busy === `resync:${f.slug}`}
                   className="text-[11px] border border-[#e4ebf2] rounded-lg px-2 py-0.5 hover:bg-[#f6f9fc] inline-flex items-center gap-1">
-                  {busy === `resync:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} Sync Custom Values From GHL
+                  {busy === `resync:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} Sync<span className="hidden sm:inline"> Custom Values</span> From GHL
                 </button>
                 </>)}
                 {canEdit && (
@@ -2660,7 +2664,7 @@ export default function FunnelsPage() {
                   disabled={busy === `intakeLink:${f.slug}`}
                   title="Copy this client's unique link: a form asking ONLY for their missing setup info; answers fill the funnel automatically"
                   className="text-[11px] border border-[#e9d5ff] text-[#7e22ce] bg-[#faf5ff] rounded-lg px-2 py-0.5 hover:bg-[#f3e8ff] font-medium inline-flex items-center gap-1">
-                  {busy === `intakeLink:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : null} 📩 Info-request link
+                  {busy === `intakeLink:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : null} 📩 Info-request<span className="hidden sm:inline"> link</span>
                 </button>
                 )}
                 {/* Coaches publish their own onboardings — Go live is not admin-gated.
