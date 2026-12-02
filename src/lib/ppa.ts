@@ -241,7 +241,42 @@ export async function ingestAppointments(ownerKeys?: string[]): Promise<IngestRe
   });
   if (report.failed.length) console.warn("[ppa-appointments] failures", JSON.stringify(report.failed));
   await backfillAppointmentContacts(svc, locs);
+  await backfillContactOrigins(svc);
   return report;
+}
+
+/* 12/02/2026 owner rule: clients the artist adds herself (her own returning
+   clients, typed into the GHL phone or web app) are not ours to bill. GHL keeps
+   that in contact.createdBy.source (MOBILE_USER / WEB_USER), which the contact
+   search we ingest leaves out — so fetch it once per contact on calendar or
+   done-stage rows from 12/03 on and keep it in ghl_contact_origin. The billing
+   views skip those contacts (supabase/pps-skip-artist-added.sql). A contact we
+   could not read stays billable, as before. */
+async function backfillContactOrigins(svc: ReturnType<typeof createServiceClient>): Promise<void> {
+  const { data: missing } = await svc.rpc("ppa_contact_origin_missing").select("*");
+  const rows = (missing ?? []) as Array<{ contact_id: string; location_id: string }>;
+  if (!rows.length) return;
+  const tokens = new Map<string, string | null>();
+  let saved = 0;
+  await mapWithConcurrency(rows.slice(0, 300), 6, async (r) => {
+    try {
+      if (!tokens.has(r.location_id)) tokens.set(r.location_id, (await getAppLocationToken(r.location_id)).token ?? null);
+      const tok = tokens.get(r.location_id);
+      if (!tok) return;
+      const res = await fetch(`${BASE}/contacts/${r.contact_id}`, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json" } });
+      if (!res.ok) return;
+      const c = ((await res.json()) as { contact?: { id?: string; createdBy?: { source?: string; sourceName?: string } } }).contact;
+      if (!c?.id) return;
+      const { error } = await svc.from("ghl_contact_origin").upsert({
+        contact_id: String(c.id), location_id: r.location_id,
+        created_by_source: c.createdBy?.source ?? null,
+        created_by_name: c.createdBy?.sourceName ?? null,
+        checked_at: new Date().toISOString(),
+      }, { onConflict: "contact_id" });
+      if (!error) saved++;
+    } catch { /* best effort */ }
+  });
+  if (saved) console.log(`[ppa-appointments] saved who-made-it for ${saved} contacts`);
 }
 
 /* 11/09/2026: a deposit links to its appointment only through ghl_contacts
