@@ -325,7 +325,8 @@ export async function buildClientReport(nameQuery: string): Promise<Record<strin
   const decliningN = stageSum(/declin|dead/i);
   const decliningPct = totalLeads > 0 ? Math.round((decliningN / totalLeads) * 100) : 0;
   const bookingEmoji = bookingPct >= 10 ? "🟢" : bookingPct >= 5 ? "⚠️" : "🔴";
-  const decliningEmoji = decliningPct >= 40 ? "🔴" : decliningPct >= 25 ? "⚠️" : "🟢";
+  // Owner 12/02/2026: red at 20%+, orange 15–19.9% (same rule as the Reports tab + Alerts).
+  const decliningEmoji = decliningPct >= 20 ? "🔴" : decliningPct >= 15 ? "🟠" : "🟢";
 
   // "Dashboard organized" = leads aren't piling up in one open stage.
   const openStages = pipeline.filter((p) => String(p.status).toLowerCase() === "open" && p.leads > 0);
