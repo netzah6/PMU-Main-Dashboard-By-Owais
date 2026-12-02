@@ -2358,6 +2358,8 @@ export default function FunnelsPage() {
                         A/B PAUSED
                       </span>
                     )}
+                    {/* Phone (owner 12/02): traffic chip + link share one line (link shortens). */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto">
                     <button
                       title={f.traffic?.status === "running"
                         ? "Where this funnel's ad traffic goes right now — click to change"
@@ -2372,13 +2374,16 @@ export default function FunnelsPage() {
                             [v.vkey, f.traffic!.status === "running" ? v.weight : (v.kind === "external" ? 0 : 100)])));
                         }
                       }}
-                      className={cn("text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1",
+                      className={cn("text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 shrink-0",
                         trafficFor === f.slug ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-[#f0fbfa] text-[#0b7f7f] border-[#bfe6e2] hover:bg-[#e2f6f4]")}>
                       🚦 {trafficSummary(f.traffic)}
                     </button>
-                    <a href={f.url} target="_blank" rel="noopener" className="text-xs text-[#0e9c9c] hover:underline inline-flex items-center gap-1 min-w-0 max-w-full">
+                    <a href={f.url} target="_blank" rel="noopener" className="text-xs text-[#0e9c9c] hover:underline inline-flex items-center gap-1 min-w-0 flex-1 sm:flex-none">
                       <span className="truncate"><span className="hidden sm:inline">{f.url}</span><span className="sm:hidden">{f.url.replace(/^https?:\/\//, "")}</span></span> <ExternalLink className="w-3 h-3 shrink-0" />
                     </a>
+                    </div>
+                    {/* Phone (owner 12/02): Booking, Thank-you and Edit on one line. */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                     {/* Read-only previews: no lead, no notification, nothing booked. A V1
                         funnel is survey → thank-you only, so it has no booking page to
                         show (a frozen funnel keeps the page it was frozen on). */}
@@ -2403,6 +2408,7 @@ export default function FunnelsPage() {
                         ✏️ Edit<span className="hidden sm:inline"> thank-you</span>{f.tyExtra ? " ✓" : ""}
                       </button>
                     )}
+                    </div>
                     {f.frozenAt && (
                       <span title={`This funnel's page is locked: edits reach GHL and the AI but not the page, except the calendar, checkout, deposit, phone, address and Meta pixel, which stay live.${isAdmin ? " Take new values or undo on the Freeze screen." : ""}`} className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-[#eef6ff] text-[#1d4ed8] border-[#bfdbfe]">
                         🧊 Frozen since {new Date(f.frozenAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/Los_Angeles" })}
@@ -2966,7 +2972,27 @@ export default function FunnelsPage() {
                         {T("businessHours", "Business hours", "Mon–Fri 9 AM–6 PM, Sat 10 AM–3 PM")}
                         {T("firstTouchup", "When is the first touch-up?", "6–8 weeks after the first session")}
                         {T("resultsLast", "How long results last (the AI says exactly this)", "2-3 years")}
-                        {T("paymentPlans", "Payment plans (if filled, the AI says \"we have payment plans, details at your appointment\")", "Afterpay, Klarna — empty if none")}
+                        {(() => {
+                          /* Owner 12/02: a plain Yes / No. Yes → the AI says only "we have payment plans, details at your appointment". */
+                          const v = (cvForm.paymentPlans ?? "").trim();
+                          const isNo = /^(no|none|nope|not offered|not available|we don'?t|do not|don'?t)\b/i.test(v);
+                          const cur = !v ? "" : isNo ? "No" : "Yes";
+                          return (
+                            <div key="paymentPlans" className="grid gap-0.5">
+                              {Lbl("paymentPlans", "Do they offer payment plans?")}
+                              <div className="flex gap-1.5">
+                                {(["Yes", "No"] as const).map((o) => (
+                                  <button key={o} type="button"
+                                    onClick={() => setCvForm((x) => ({ ...x, paymentPlans: o }))}
+                                    className={cn("text-xs rounded-lg px-4 py-1.5 border",
+                                      cur === o ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-white border-[#e4ebf2] text-[#475569] hover:bg-[#f6f9fc]")}>
+                                    {o}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {T("otherLocations", "Other locations", "none")}
                         <label className="grid gap-0.5 md:col-span-2">
                           {Lbl("extraNotes", "Extra notes for the AI")}
