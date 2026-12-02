@@ -34,8 +34,17 @@ export const SNAPSHOT_KEY = "closebot_sources";
 export const CLIENTS_KEY = "closebot_clients"; // per-client state for the Clients tab box
 export const isCloseBotCheck = (conversationId: string | null | undefined) => conversationId === CB_CONV_ID;
 const DEMO_LOCATION = "asaIf2fxizaCNJ71iywk"; // Demo (V3) — protected test account, always connected
+/* AI names the owner chose on purpose that are not part of the owner's name
+   on the Clients sheet (checked 12/02/2026). Location id → allowed names (lowercase). */
+const AI_NAME_OK: Record<string, string[]> = {
+  LgiH6Lx0CtRxIopzFNVA: ["danilo"],   // JHON-JHON Medspa — owner wants "Danilo"
+  HT0uEO8KdLN4KuT5FnOH: ["destiny"],  // Beauty By Size — Destiny = Denise's assistant (GHL user)
+  LqMGUcFzQjMRWoxdNGv4: ["morgan"],   // Annie Eyelash — set 10/14 with owner OK
+  IA1ZnIL1ednAz0Q9BII3: ["sidney"],   // Sidney le beauty (Hang Le) — set 10/14 with owner OK
+  "8xBA4WG6LJ84Tl1aiaQt": ["vicky"],  // Nu You Spa By Vicky Le (Vui Bybee)
+};
 
-export type CbFlow = { a: string; on: boolean; t: string[] };
+export type CbFlow = { a: string; on: boolean; t: string[]; p?: string }; // p = the name the AI calls itself ("" = CloseBot's default "Shannon")
 export type CbSource = { id: string; k: string; n: string; c: boolean; f: CbFlow[] };
 export type CbSnapshot = { at: string; task: string; total: number; sources: CbSource[] };
 /* on = a connected source with a job flow switched on; the rest say why not. */
@@ -114,7 +123,7 @@ export function sourcesScript(postUrl: string, opts: { probe?: boolean } = {}): 
     for (let i = 0; i < 60; i++) {
       if (Date.now() - started > DEADLINE) { timedOut = true; break; }
       const d = await settle(prev);
-      if (d) { for (const s of d) all.set(s.sourceId, { id: s.sourceId, k: s.key, n: s.name, c: !!s.connected, f: (s.bots || []).map((b) => ({ a: b.botName, on: !!b.enabled, t: (b.tags || []).map((t) => t.name) })) }); prev = d[0].sourceId; }
+      if (d) { for (const s of d) all.set(s.sourceId, { id: s.sourceId, k: s.key, n: s.name, c: !!s.connected, f: (s.bots || []).map((b) => ({ a: b.botName, on: !!b.enabled, t: (b.tags || []).map((t) => t.name), p: String(b.personaNameOverride || "") })) }); prev = d[0].sourceId; }
       else missed.push(label() || "page " + (i + 1));
       if (passes > 1 && all.size >= total) break;
       const nx = btn(/next/i);
@@ -296,7 +305,7 @@ export async function loadDirectory(svc: Svc): Promise<{ byLocation: Map<string,
 }
 
 /* ── Compare + alerts ────────────────────────────────────────────────────── */
-type Finding = { type: "closebot_missing" | "closebot_not_v3"; key: string; severity: "high" | "medium"; title: string; detail: string; meta: Record<string, unknown> };
+type Finding = { type: "closebot_missing" | "closebot_not_v3" | "closebot_ai_name"; key: string; severity: "high" | "medium"; title: string; detail: string; meta: Record<string, unknown> };
 
 const flowNames = (fl: CbFlow[]) => [...new Set(fl.map((f) => f.a))].join(", ");
 const working = (s: CbSource) => s.c && s.f.some((f) => f.on);
@@ -368,6 +377,37 @@ export function compareCoverage(snap: CbSnapshot, dir: Awaited<ReturnType<typeof
       meta: { ...base, sources: srcs.map((s) => ({ name: s.n, connected: s.c, flows: s.f })) } });
   }
 
+  /* AI name (owner 12/02/2026): every live source must carry the artist's
+     first name as Override Name. Blank = the AI signs as CloseBot's default
+     "Shannon" (Devon Crawford, 12/02: publishing a new agent version wiped it
+     on 7 studios). A name that is not part of the owner's name is flagged too
+     (a recycled sub-account kept the old artist: Beautyandbrowsbykim = "Devon"),
+     except the names the owner chose on purpose (AI_NAME_OK). */
+  for (const c of dir.v3) {
+    if (c.status.toLowerCase() !== "live" || !c.locationId || c.locationId === DEMO_LOCATION) continue;
+    const srcs = (byLoc.get(c.locationId) ?? []).filter(working);
+    const flows = srcs.flatMap((s) => s.f.filter((f) => f.on && typeof f.p === "string").map((f) => ({ src: s.n, p: f.p as string })));
+    if (!flows.length) continue;
+    const base = { business: c.business, owner: c.owner, location_id: c.locationId, sources: srcs.map((s) => s.n), names: flows.map((f) => f.p) };
+    const first = c.owner.split(/\s+/)[0] || c.owner;
+    const blank = flows.find((f) => !f.p);
+    if (blank) {
+      out.push({ type: "closebot_ai_name", key: `cb-ai-name:${c.locationId}`, severity: "high",
+        title: `${c.business}: the AI calls itself "Shannon" — no artist name set`,
+        detail: `CloseBot source "${blank.src}" has no Override Name, so the AI uses CloseBot's default name "Shannon" with ${c.business}'s leads. Fix: CloseBot → Sources → "${blank.src}" → Variables → switch Override Name ON → type "${first}" → Save changes. (Publishing a new agent version can wipe it — set it AFTER any Publish.) Clears itself on the next daily check once fixed.`,
+        meta: base });
+      continue;
+    }
+    const owner = c.owner.toLowerCase();
+    const odd = flows.find((f) => !owner.includes(f.p.toLowerCase()) && !(AI_NAME_OK[c.locationId!] ?? []).includes(f.p.toLowerCase()));
+    if (odd) {
+      out.push({ type: "closebot_ai_name", key: `cb-ai-name:${c.locationId}`, severity: "medium",
+        title: `${c.business}: the AI calls itself "${odd.p}" — owner is ${c.owner}`,
+        detail: `CloseBot source "${odd.src}" has Override Name "${odd.p}", which is not part of the owner's name (${c.owner}). A recycled sub-account can keep the old artist's name. If "${odd.p}" is wrong: CloseBot → Sources → "${odd.src}" → Variables → Override Name → "${first}" → Save changes. If it is right on purpose, ask to add it to the allowed names. Clears itself on the next daily check once fixed.`,
+        meta: base });
+    }
+  }
+
   for (const [loc, srcs] of byLoc) {
     const live = srcs.filter(working);
     if (!live.length || loc === DEMO_LOCATION) continue;
@@ -418,7 +458,7 @@ export async function scanCloseBotCoverage(svc: Svc, snap: CbSnapshot): Promise<
     catch { /* the alert stays open; tomorrow's check tries again */ }
   }
   const keep = new Set(findings.map((f) => `${f.type}|${f.key}`));
-  const { data: openAll } = await svc.from("alerts").select("id, type, source_key").in("type", ["closebot_missing", "closebot_not_v3"]).eq("status", "open");
+  const { data: openAll } = await svc.from("alerts").select("id, type, source_key").in("type", ["closebot_missing", "closebot_not_v3", "closebot_ai_name"]).eq("status", "open");
   const close = ((openAll ?? []) as Array<{ id: string; type: string; source_key: string }>).filter((a) => !keep.has(`${a.type}|${a.source_key}`)).map((a) => a.id);
   if (close.length) {
     await svc.from("alerts").update({ status: "resolved", resolved_by: `system (CloseBot check ${usDate(snap.at)})`, resolved_at: now() }).in("id", close);
@@ -448,7 +488,8 @@ export async function ingestCloseBotSources(svc: Svc, taskId: string, raw: unkno
     if (!/^[A-Za-z0-9]{10,40}$/.test(k) || !id) return { ok: false, error: "a source is missing its location id" };
     const flows = Array.isArray(s.f) ? (s.f as Array<Record<string, unknown>>) : [];
     sources.push({ id: id.slice(0, 60), k, n: String(s.n ?? "").slice(0, 120), c: !!s.c,
-      f: flows.slice(0, 20).map((f) => ({ a: String(f?.a ?? "").slice(0, 120), on: !!f?.on, t: Array.isArray(f?.t) ? (f.t as unknown[]).map((t) => String(t).slice(0, 60)).slice(0, 20) : [] })) });
+      f: flows.slice(0, 20).map((f) => ({ a: String(f?.a ?? "").slice(0, 120), on: !!f?.on, t: Array.isArray(f?.t) ? (f.t as unknown[]).map((t) => String(t).slice(0, 60)).slice(0, 20) : [],
+        ...(typeof f?.p === "string" ? { p: f.p.trim().slice(0, 60) } : {}) })) });
   }
   if (sources.length !== total) return { ok: false, error: `got ${sources.length} of ${total} sources — page again` };
 
