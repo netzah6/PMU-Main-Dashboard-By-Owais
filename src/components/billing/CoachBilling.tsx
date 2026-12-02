@@ -270,6 +270,74 @@ function StillOwed({ client, card, cardsLoading }: { client: Client; card?: Card
   );
 }
 
+/* Credit of any amount, not tied to one charged contact (owner 12/02/2026):
+   a deal made with the client on a call, a goodwill gesture, a birthday gift.
+   Same rule as every coach credit: it waits for an admin to approve it. */
+function OtherCreditAsk({ ownerKey, clientLabel, onRequested, preview }: {
+  ownerKey: string; clientLabel: string; onRequested: () => Promise<void>; preview: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const n = Number(amount.replace(/[^0-9.]/g, ""));
+  const ready = Number.isFinite(n) && n > 0 && !!why.trim();
+
+  const send = async () => {
+    if (busy || !ready) return;
+    if (preview) { setMsg({ ok: false, text: "Preview only. Nothing was sent. A coach's request goes to the admin." }); return; }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/credits/request", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ownerKey, clientLabel, amount: n, reason: `Other credit: ${why.trim()}` }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Request failed");
+      await onRequested();
+      setOpen(false); setAmount(""); setWhy("");
+      setMsg({ ok: true, text: j.credit?.status === "approved" ? `${money2(n)} credit added.` : `Sent — ${money2(n)} waits for an admin to approve.` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Request failed" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-2">
+      {!open ? (
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => { setOpen(true); setMsg(null); }}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#1d4ed8] border border-[#bfdbfe] hover:bg-[#eff6ff]">
+            + Ask for credit — any amount
+          </button>
+          {msg && <span className={`text-[11px] font-semibold ${msg.ok ? "text-[#15803d]" : "text-[#e11d48]"}`}>{msg.text}</span>}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-[#bfdbfe] bg-white p-2 flex items-center gap-2 flex-wrap">
+          <div className="relative w-24 shrink-0">
+            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-[#697a91]">$</span>
+            <input autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount"
+              className="w-full pl-5 pr-2 py-1.5 bg-white border border-[#e4ebf2] rounded-lg text-base sm:text-xs text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
+          </div>
+          <input value={why} onChange={(e) => setWhy(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void send(); }}
+            placeholder="Why? For example: agreed on the call / birthday gift"
+            className="flex-1 min-w-[200px] px-2.5 py-1.5 bg-white border border-[#e4ebf2] rounded-lg text-base sm:text-xs text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
+          <button onClick={() => void send()} disabled={busy || !ready}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#1d4ed8] text-white disabled:opacity-50">
+            {busy && <Loader2 size={11} className="animate-spin" />} Send to admin
+          </button>
+          <button onClick={() => { setOpen(false); setMsg(null); }} disabled={busy} className="px-2 py-1.5 text-xs text-[#697a91] hover:underline">Cancel</button>
+          {msg && !msg.ok && <span className="text-[11px] text-[#e11d48]">{msg.text}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsError, credits, onRequested, preview }: {
   client: Client; card?: Card; cardsLoading: boolean; runs: Run[] | null; runsLoading: boolean; runsError: string | null;
   credits: Credit[]; onRequested: () => Promise<void>; preview: boolean;
@@ -286,7 +354,7 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
       <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
         <div>
           <p className="text-sm font-bold text-[#1f3559]">Contacts we charged {client.ownerName} for</p>
-          <p className="text-[11px] text-[#697a91]">Charged for a booking that was not right, or the service did not go ahead? Ask an admin for credit.</p>
+          <p className="text-[11px] text-[#697a91]">Charged for a booking that was not right, or the service did not go ahead? Ask an admin for credit on that contact — or for any amount (a deal on a call, a gift).</p>
         </div>
         <div className="rounded-lg border border-[#c7edd4] bg-white px-3 py-1.5 text-right">
           <p className="text-[10px] font-bold uppercase tracking-wide text-[#8595a8]">Credit for {client.ownerName}</p>
@@ -294,6 +362,8 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
           {pending > 0 && <p className="text-[11px] font-semibold text-[#b45309]">{money2(pending)} pending approval</p>}
         </div>
       </div>
+      <OtherCreditAsk ownerKey={client.ownerKey} onRequested={onRequested} preview={preview}
+        clientLabel={`${client.ownerName}${client.business ? ` — ${client.business}` : ""}`} />
       {runsError ? (
         <p className="text-xs text-[#e11d48]">{runsError}</p>
       ) : runsLoading && !runs ? (
