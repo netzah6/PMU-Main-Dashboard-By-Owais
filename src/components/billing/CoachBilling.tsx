@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, ExternalLink, Loader2, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyOwedButton } from "@/components/billing/CopyOwedButton";
 import { useUser } from "@/lib/hooks/useUser";
@@ -82,8 +82,8 @@ function NumCell({ value, sub, tone = "gray", title, className }: {
 }
 
 /* One charged contact, and the coach's way to ask for credit on it. */
-function ChargeRow({ ownerKey, clientLabel, charge, credit, onRequested, preview }: {
-  ownerKey: string; clientLabel: string; preview: boolean;
+function ChargeRow({ ownerKey, clientLabel, charge, credit, onRequested, preview, checked, onCheck }: {
+  ownerKey: string; clientLabel: string; preview: boolean; checked: boolean; onCheck: (on: boolean) => void;
   charge: { day: string; name: string; amount: number; source: string; receiptUrl: string | null };
   credit?: Credit; onRequested: () => Promise<void>;
 }) {
@@ -117,6 +117,8 @@ function ChargeRow({ ownerKey, clientLabel, charge, credit, onRequested, preview
   return (
     <li className="py-1.5 border-b border-[#eef3f8] last:border-b-0">
       <div className="flex items-center gap-3 flex-wrap text-xs">
+        <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Pick ${charge.name} to copy`}
+          className="w-3.5 h-3.5 shrink-0 accent-[#0e8f88] cursor-pointer" />
         <span className="w-[86px] shrink-0 text-[#697a91] tabular-nums">{fmtDay(charge.day)}</span>
         <span className="font-medium text-[#1f3559] min-w-[140px]">{charge.name}</span>
         <span className="font-semibold text-[#34568a] tabular-nums">{money2(charge.amount)}</span>
@@ -347,6 +349,19 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
     .flatMap((c) => c.lines.map((l) => ({ day: run.day, name: l.name, amount: l.amount, source: l.source, receiptUrl: c.receiptUrl }))));
   const mine = credits.filter((c) => c.owner_key === client.ownerKey);
   const pending = mine.filter((c) => c.status === "pending").reduce((t, c) => t + Number(c.amount), 0);
+  /* Copy only the contacts you tick (owner 12/02/2026) — to paste to the artist. */
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [copied, setCopied] = useState<"idle" | "done" | "error">("idle");
+  const pick = (i: number, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(i); else n.delete(i); return n; });
+  const allOn = charges.length > 0 && picked.size === charges.length;
+  const copyPicked = async () => {
+    const rows = charges.filter((_, i) => picked.has(i));
+    if (!rows.length) return;
+    const total = rows.reduce((t, c) => t + c.amount, 0);
+    const text = [`Charged (${rows.length}):`, ...rows.map((c, i) => `${i + 1}. ${c.name} — ${fmtDay(c.day)} — ${money2(c.amount)}${c.source ? ` (${c.source.toLowerCase()})` : ""}`), "", `Total: ${money2(total)}`].join("\n");
+    try { await navigator.clipboard.writeText(text); setCopied("done"); } catch { setCopied("error"); }
+    setTimeout(() => setCopied("idle"), 2500);
+  };
 
   return (
     <div className="px-4 py-3 bg-[#f8fafc]">
@@ -362,8 +377,25 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
           {pending > 0 && <p className="text-[11px] font-semibold text-[#b45309]">{money2(pending)} pending approval</p>}
         </div>
       </div>
-      <OtherCreditAsk ownerKey={client.ownerKey} onRequested={onRequested} preview={preview}
-        clientLabel={`${client.ownerName}${client.business ? ` — ${client.business}` : ""}`} />
+      <div className="flex items-start gap-2 flex-wrap">
+        <OtherCreditAsk ownerKey={client.ownerKey} onRequested={onRequested} preview={preview}
+          clientLabel={`${client.ownerName}${client.business ? ` — ${client.business}` : ""}`} />
+        {charges.length > 0 && (
+          <div className="ml-auto mb-2 flex items-center gap-2">
+            <label className="inline-flex items-center gap-1 text-[11px] text-[#34568a] cursor-pointer">
+              <input type="checkbox" checked={allOn} onChange={(e) => setPicked(e.target.checked ? new Set(charges.map((_, i) => i)) : new Set())}
+                className="w-3.5 h-3.5 accent-[#0e8f88] cursor-pointer" /> Select all
+            </label>
+            <button onClick={() => void copyPicked()} disabled={!picked.size}
+              title="Copy the names you ticked — to paste to the artist"
+              className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold disabled:opacity-50",
+                copied === "done" ? "bg-[#e6f7ee] border-[#c7edd4] text-[#15803d]" : copied === "error" ? "bg-[#fde8ee] border-[#f5c2cf] text-[#e11d48]" : "bg-white border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5]")}>
+              {copied === "done" ? <Check size={11} /> : <Copy size={11} />}
+              {copied === "done" ? "Copied" : copied === "error" ? "Copy failed" : `Copy selected (${picked.size})`}
+            </button>
+          </div>
+        )}
+      </div>
       {runsError ? (
         <p className="text-xs text-[#e11d48]">{runsError}</p>
       ) : runsLoading && !runs ? (
@@ -375,7 +407,8 @@ function ClientCharges({ client, card, cardsLoading, runs, runsLoading, runsErro
           {charges.map((ch, i) => (
             <ChargeRow key={`${ch.day}-${ch.name}-${i}`} ownerKey={client.ownerKey}
               clientLabel={`${client.ownerName}${client.business ? ` — ${client.business}` : ""}`}
-              charge={ch} credit={mine.find((c) => isForContact(c.reason, ch.name))} onRequested={onRequested} preview={preview} />
+              charge={ch} credit={mine.find((c) => isForContact(c.reason, ch.name))} onRequested={onRequested} preview={preview}
+              checked={picked.has(i)} onCheck={(on) => pick(i, on)} />
           ))}
         </ul>
       )}
