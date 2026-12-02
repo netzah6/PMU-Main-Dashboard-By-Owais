@@ -1,3 +1,4 @@
+import { offerOnly } from "@/lib/offer-text";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { resolveClientLocation } from "@/lib/agent-exec";
@@ -68,7 +69,8 @@ function prefill(row: Record<string, unknown>): Record<string, string> {
     version,
     assigned: g("Assigned"),
     media_buyer: g("Media Buyer"),
-    offer: g("Offer"),
+    // The offer only — the sign-up choice's "(Best for services over $500)" note is for the client, not her leads.
+    offer: offerOnly(g("Offer")),
     original_price: g("Original Price"),
     discounted_price: g("Discounted Price"),
     // Hours live in their own column on newer rows, in Notes on older ones

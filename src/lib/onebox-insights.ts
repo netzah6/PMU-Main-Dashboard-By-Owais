@@ -1,3 +1,4 @@
+import { offerOnly } from "@/lib/offer-text";
 import { FROZEN_NO_TEST, isFrozen } from "@/lib/funnel-freeze";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PERSON_DEDUPE_MS, personKeys, refreshOneboxConfig, setOneboxCustomValues } from "@/lib/onebox";
@@ -313,7 +314,7 @@ const PAGE1_MIN_VISITORS = 400; // per side, before a verdict is offered
 export function buildPage1Override(cfg: Record<string, string>): Record<string, string> {
   const parts = String(cfg.address ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   const city = parts.length >= 3 ? parts[parts.length - 2].replace(/[0-9]/g, "").trim() : "";
-  const offer = String(cfg.offer ?? "").trim() || "$150 OFF";
+  const offer = offerOnly(String(cfg.offer ?? "")).trim() || "$150 OFF";
   /* Each element says ONE thing, once (Netzah 2026-09-15: the first cut
      repeated the offer and "30 seconds", and named a single service on a
      quiz that offers several): the top line carries city + offer + urgency,

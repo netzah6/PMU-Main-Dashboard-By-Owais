@@ -1,3 +1,4 @@
+import { offerOnly } from "@/lib/offer-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkStudioIfNew } from "@/lib/address-check";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -170,7 +171,8 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
     for (const [k, sk] of fromSheet) {
       const v = String(sheet[sk] ?? "").trim();
       if (v && !String(cfgNow[k] ?? "").trim() && ONEBOX_EDITABLE_CVS[k]) {
-        entries.push({ name: ONEBOX_EDITABLE_CVS[k], value: v.slice(0, 500) });
+        // The offer only — the sheet's offer carries the sign-up "(Best for …)" note (lib/offer-text).
+        entries.push({ name: ONEBOX_EDITABLE_CVS[k], value: (k === "offer" ? offerOnly(v) : v).slice(0, 500) });
         filled.push(k);
       }
     }

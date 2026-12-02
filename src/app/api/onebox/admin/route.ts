@@ -1,3 +1,5 @@
+import { surveyWithAreas } from "@/lib/treated-area";
+import { offerOnly } from "@/lib/offer-text";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
@@ -607,7 +609,11 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     const entries: { name: string; value: string; noCreate?: boolean; onlyIfEmpty?: boolean }[] = [];
     for (const [key, cvName] of Object.entries(ONEBOX_EDITABLE_CVS)) {
       if (key in values && typeof values[key] === "string") {
-        entries.push({ name: cvName, value: (values[key] as string).trim().slice(0, 2000), ...(edited && !edited.includes(key) ? { noCreate: true } : {}), ...(defaults.includes(key) ? { onlyIfEmpty: true } : {}) });
+        /* The survey's "Which area" answers are saved as body areas, never
+           brow styles (lib/treated-area) — the lead's pick is texted back to
+           her; the offer is saved without a "(Best for …)" note (lib/offer-text). */
+        const typed = (values[key] as string).trim().slice(0, 2000);
+        entries.push({ name: cvName, value: key === "surveyRaw" ? surveyWithAreas(typed) : key === "offer" ? offerOnly(typed) : typed, ...(edited && !edited.includes(key) ? { noCreate: true } : {}), ...(defaults.includes(key) ? { onlyIfEmpty: true } : {}) });
       }
     }
     if (!entries.length) return NextResponse.json({ error: "no values" }, { status: 400 });

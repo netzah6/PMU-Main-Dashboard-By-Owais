@@ -41,6 +41,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   address_fix: { label: "Studio address", icon: "📍", chip: "bg-teal-50 text-teal-700 border-teal-200" },
   client_change: { label: "Client wants to cancel / move", icon: "🗓️", chip: "bg-orange-50 text-orange-700 border-orange-200" },
   knowledge_box: { label: "AI answer box", icon: "📚", chip: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  funnel_words: { label: "Wrong words on booking page", icon: "🔴", chip: "bg-red-50 text-red-700 border-red-200" },
 };
 
 type AlertAction = "resolve" | "mute" | "reopen" | "apply";
