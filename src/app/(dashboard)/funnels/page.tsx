@@ -2962,6 +2962,7 @@ export default function FunnelsPage() {
                         {T("businessHours", "Business hours", "Mon–Fri 9 AM–6 PM, Sat 10 AM–3 PM")}
                         {T("firstTouchup", "When is the first touch-up?", "6–8 weeks after the first session")}
                         {T("resultsLast", "How long results last (the AI says exactly this)", "2-3 years")}
+                        {T("paymentPlans", "Payment plans (if filled, the AI says \"we have payment plans, details at your appointment\")", "Afterpay, Klarna — empty if none")}
                         {T("otherLocations", "Other locations", "none")}
                         <label className="grid gap-0.5 md:col-span-2">
                           {Lbl("extraNotes", "Extra notes for the AI")}
