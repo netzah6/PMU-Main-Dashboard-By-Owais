@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getReplyAccount, getRecentConversations, getRoster, keepWaitingChats } from "@/lib/ghl-conversations";
+import { getReplyAccount, getRecentConversations, getRoster, keepWaitingChats, searchConversations } from "@/lib/ghl-conversations";
 
 export const maxDuration = 60;
 
@@ -11,6 +11,8 @@ export async function GET(req: NextRequest) {
   // "Recent" — after replying to a client the chat left the unread list, so the
   // AI could no longer be given a task for it).
   const recent = req.nextUrl.searchParams.get("view") === "recent";
+  // ?q=… → search every chat and contact by name, phone or email (owner 12/02/2026).
+  const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -27,7 +29,7 @@ export async function GET(req: NextRequest) {
   // Default: only conversations that are unread in GHL (mirrors GHL's "Unread" tab).
   const [roster, conversations] = await Promise.all([
     getRoster(acct),
-    recent ? getRecentConversations(acct, 60) : getRecentConversations(acct, 100, { unreadOnly: true }),
+    q ? searchConversations(acct, q) : recent ? getRecentConversations(acct, 60) : getRecentConversations(acct, 100, { unreadOnly: true }),
   ]);
 
   const meUser = roster.find((u) => u.email && u.email === email) ?? null;
@@ -51,7 +53,7 @@ export async function GET(req: NextRequest) {
   const isAdmin = roleName === "admin";
   const shown = isAdmin ? enriched : me.ghlUserId ? enriched.filter((c) => c.assignedTo === me.ghlUserId) : [];
   // Drop chats the team already answered — GHL's search lags (see keepWaitingChats).
-  const visible = recent ? shown : await keepWaitingChats(acct, shown);
+  const visible = recent || q ? shown : await keepWaitingChats(acct, shown);
 
   // The assignee filter should list only DASHBOARD team members (admin +
   // coaches), not every GHL user on the sub-account — match by email.
