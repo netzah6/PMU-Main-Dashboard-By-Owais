@@ -406,9 +406,20 @@ export default function ReportsPage() {
       // A report is new only if it is dated on/after the fresh start AND sits
       // below every older report on the sheet: old blocks carry year typos
       // (Sharmila's 2024 block has "10/24/2026"), which must stay old.
+      // 12/02/2026 (Jessica Mosher): a typo row can also sit at the END of the
+      // old block ("9/27/2026" right after her 10/9/2024 row), so every row
+      // touching the old block on the sheet (≤ 2 rows apart) is old too.
       const rowOf = (r: Report) => Number(r.raw["_row_number"] ?? r.raw["row_number"]) || 0;
-      const lastOldRow = startMs == null ? 0 : Math.max(0, ...reps.filter((r) => r.ms < startMs).map(rowOf));
-      const isOld = (r: Report) => startMs != null && (r.ms < startMs || rowOf(r) <= lastOldRow);
+      const oldRows = new Set(startMs == null ? [] : reps.filter((r) => r.ms < startMs).map(rowOf).filter((n) => n > 0));
+      for (let grew = oldRows.size > 0; grew;) {
+        grew = false;
+        for (const r of reps) {
+          const n = rowOf(r);
+          if (n > 0 && !oldRows.has(n) && [...oldRows].some((o) => Math.abs(o - n) <= 2)) { oldRows.add(n); grew = true; }
+        }
+      }
+      const lastOldRow = oldRows.size ? Math.max(...oldRows) : 0;
+      const isOld = (r: Report) => startMs != null && (r.ms < startMs || oldRows.has(rowOf(r)) || rowOf(r) <= lastOldRow);
       const oldReports = startMs != null && !showOld ? reps.filter(isOld) : [];
       const hiddenOld = oldReports.length;
       if (hiddenOld) reps = reps.filter((r) => !isOld(r));
