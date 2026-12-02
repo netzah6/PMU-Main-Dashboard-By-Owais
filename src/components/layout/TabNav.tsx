@@ -15,6 +15,8 @@ import type { UserRole } from "@/lib/types";
 // `hidden` tabs never show on the bar but still gate their page (who may open it).
 type Tab = { label: string; href: string; adminOnly?: boolean; collapsed?: boolean; hidden?: boolean; alsoRoles?: NonNullable<UserRole>[] };
 
+// Owner 12/02/2026: Coach Report, Presentations, Blast, Instagram, Reports and
+// Upcoming moved under "⋯ More" ("too many tabs, it makes me confused").
 const TABS: Tab[] = [
   // Order set by the user (2026-10-05): AI, Clients, CEO, then the rest as before.
   // Hidden from the menu (page still exists at /overview): Overview
@@ -66,26 +68,26 @@ const TABS: Tab[] = [
   { label: "🧾 PPA Billing", href: "/v3-billing", adminOnly: true, alsoRoles: ["editor"] },
   // Monthly Managed Accounts Accountability Report — replaces the GHL form
   // (user request 2026-09-21). Coaches file it; admin reviews it in Alerts.
-  { label: "📋 Coach Report", href: "/coach-report", adminOnly: true, alsoRoles: ["editor"] },
+  { label: "📋 Coach Report", href: "/coach-report", adminOnly: true, alsoRoles: ["editor"], collapsed: true },
   // Every deck and tool a coach shows on a client call + her profile picture
   // for the Launch Call decks (owner, 11/26/2026). Admins + coaches.
-  { label: "🎬 Presentations", href: "/presentations", adminOnly: true, alsoRoles: ["editor"] },
+  { label: "🎬 Presentations", href: "/presentations", adminOnly: true, alsoRoles: ["editor"], collapsed: true },
   { label: "🚀 Onboarding", href: "/onboarding" }, // setup checklist + Check Setup — whole team runs their own checks
   { label: "🧪 Funnels", href: "/funnels", adminOnly: true, alsoRoles: ["editor"] }, // one-box funnels — coaches see the client funnels read-only (user request 2026-09-14)
   // Our Instagram follows + engages with every client via the Mac Mini (owner 2026-10-30).
-  { label: "📸 Instagram", href: "/instagram", adminOnly: true },
+  { label: "📸 Instagram", href: "/instagram", adminOnly: true, collapsed: true },
   // Removed 2026-09-26 (user request "we don't need it anymore on the dashboard"):
   // Pixel Checking — the tab, the /pixel-checking page and the /api/pixel-check
   // route are all gone. The pixel_checks table still holds the audit rows.
   // Cleanup is no longer a tab (owner, 2026-09-29): the wipe + pool tools sit
   // inside Onboarding as an admin-only section; /cleanup redirects there.
   { label: "🕵️ Logs", href: "/activity", adminOnly: true, collapsed: true }, // team-member change log
-  { label: "📣 Blast", href: "/blast" }, // text blasts — human-confirmed; admins + coaches (user request 2026-08-27)
+  { label: "📣 Blast", href: "/blast", collapsed: true }, // text blasts — human-confirmed; admins + coaches (user request 2026-08-27)
   { label: "🗺️ Map", href: "/map" },
-  { label: "📊 Reports", href: "/reports" },
+  { label: "📊 Reports", href: "/reports", collapsed: true },
   // Every planned launch, test readout and open decision by date (owner, 2026-11-03).
   // Last main tab, right after Reports (owner, 2026-11-09).
-  { label: "🗓️ Upcoming", href: "/upcoming", adminOnly: true },
+  { label: "🗓️ Upcoming", href: "/upcoming", adminOnly: true, collapsed: true },
 ];
 
 // Strict per-role allowlists — these roles see ONLY the listed tabs.
