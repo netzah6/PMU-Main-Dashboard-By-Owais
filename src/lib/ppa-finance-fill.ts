@@ -11,12 +11,17 @@
  *   - No rows are added; a client with no row stays out (listed in the report).
  *   - A client with no charges that month is left as it is (no 0 written).
  *   - Account credits are not new money, so they don't count.
+ *   - Refunds made in Square come off (owner 12/03/2026): each charge keeps
+ *     its Square payment; that payment's refunded amount is subtracted, never
+ *     more than what the dashboard counted for it. If Square can't be read,
+ *     that month is not written (no wrong totals).
  *   - If the same client has two PPA rows, only the first gets the amount.
  *   - The current month and the month before (late charges) are updated.
  */
 import type { createServiceClient } from "@/lib/supabase/server";
 import { getSheetsClient } from "@/lib/sheets";
 import { FINANCE_SHEET_ID } from "@/lib/ceo-finance";
+import { listPaymentsBetween } from "@/lib/square";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -86,6 +91,8 @@ export interface FillMonth {
   noCharges: string[];
   duplicates: string[];
   chargedNoRow: Array<{ client: string; amount: number }>;
+  refunds: Array<{ client: string; amount: number }>;
+  error?: string;
 }
 
 export async function fillPpaFinance(svc: Svc, opts: { dryRun: boolean; now?: Date }): Promise<{ months: FillMonth[] }> {
@@ -104,21 +111,46 @@ export async function fillPpaFinance(svc: Svc, opts: { dryRun: boolean; now?: Da
     // 2026 tabs have no year; 2027 tabs may ("January V2 2027").
     const candidates = [`${label} V2 ${y}`, `${label} ${y} V2`, `${short} V2 ${y}`, `${label} V2`, `${short} V2`];
     const tab = candidates.find((t) => have.has(t)) ?? null;
-    const res: FillMonth = { tab, month: `${y}-${String(m).padStart(2, "0")}`, ppaRows: 0, updated: [], unchanged: 0, noCharges: [], duplicates: [], chargedNoRow: [] };
+    const res: FillMonth = { tab, month: `${y}-${String(m).padStart(2, "0")}`, ppaRows: 0, updated: [], unchanged: 0, noCharges: [], duplicates: [], chargedNoRow: [], refunds: [] };
     out.push(res);
     if (!tab) continue;
 
     const { from, to } = monthBounds(y, m);
     const { data: ch, error } = await svc.from("ppa_charges")
-      .select("owner_key, amount, note, excluded")
+      .select("owner_key, amount, note, excluded, square_payment_id")
       .eq("charged", true).gte("charged_at", from).lt("charged_at", to);
     if (error) throw new Error(`ppa_charges: ${error.message}`);
     const totals = new Map<string, { amount: number; n: number }>();
-    for (const c of (ch ?? []) as Array<{ owner_key: string; amount: number | null; note: string | null; excluded: boolean | null }>) {
+    const byPayment = new Map<string, { owner: string; amount: number }>();
+    for (const c of (ch ?? []) as Array<{ owner_key: string; amount: number | null; note: string | null; excluded: boolean | null; square_payment_id: string | null }>) {
       if (c.excluded || /account credit/i.test(c.note ?? "")) continue;
       const t = totals.get(c.owner_key) ?? { amount: 0, n: 0 };
       t.amount += Number(c.amount ?? 0); t.n += 1;
       totals.set(c.owner_key, t);
+      if (c.square_payment_id) {
+        const b = byPayment.get(c.square_payment_id) ?? { owner: c.owner_key, amount: 0 };
+        b.amount += Number(c.amount ?? 0);
+        byPayment.set(c.square_payment_id, b);
+      }
+    }
+    // Square refunds on those payments (a refund made later still shows on
+    // the original payment). Window padded a day each side.
+    if (byPayment.size) {
+      try {
+        const pad = 24 * 3600 * 1000;
+        const pays = await listPaymentsBetween(new Date(Date.parse(from) - pad).toISOString(), new Date(Date.parse(to) + pad).toISOString());
+        const refunded = new Map(pays.filter((p) => p.refundedCents > 0).map((p) => [p.id, p.refundedCents / 100]));
+        for (const [pid, b] of byPayment) {
+          const r = Math.min(refunded.get(pid) ?? 0, b.amount);
+          if (r <= 0) continue;
+          const t = totals.get(b.owner);
+          if (t) t.amount -= r;
+          res.refunds.push({ client: b.owner, amount: Math.round(r * 100) / 100 });
+        }
+      } catch (e) {
+        res.error = `Square refunds not read, month not written: ${String(e instanceof Error ? e.message : e).slice(0, 160)}`;
+        continue;
+      }
     }
 
     const got = await sheets.spreadsheets.values.get({ spreadsheetId: FINANCE_SHEET_ID, range: `'${tab}'!A1:H1000`, valueRenderOption: "FORMATTED_VALUE" });
