@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { refreshPoolCleanliness } from "@/lib/ghl-cleanup";
+import { getAppAgencyToken } from "@/lib/ghl-app";
 
 /* ── Snapshot reload for recycled pool accounts (owner, 10/15/2026) ─────────
    The Cleanup wipe deletes a sub-account's custom values, custom fields and
@@ -29,14 +30,43 @@ export function parseSnapshotConvId(conversationId: string | null | undefined): 
   return locationId && key === SNAPSHOT_KEY ? { locationId } : null;
 }
 
+/* The team renames the template snapshot every time they update it (12/03/2026:
+   "Demo (V2/V3) Snapshop 5/11/26" became "Snapshot details - Demo (V2/V3)
+   Snapshop 3/12/26", and GHL's picker shows it as "Own - Snapshot details - …").
+   A "starts with" rule made the AI Agent refuse it and Kelsey Goode's setup
+   stopped. So read the agency's snapshots live and hand the AI Agent the exact
+   current name; match on "Demo (V2/V3)" anywhere in the name, any date. */
+const SNAPSHOT_MATCH = /demo\s*\(v2\s*\/\s*v3\)/i;
+export async function currentSnapshotNames(): Promise<string[]> {
+  try {
+    const a = await getAppAgencyToken();
+    if (!a) return [];
+    const r = await fetch(`https://services.leadconnectorhq.com/snapshots/?companyId=${a.companyId}`, {
+      headers: { Authorization: `Bearer ${a.token}`, Version: "2021-07-28", Accept: "application/json" },
+    });
+    if (!r.ok) return [];
+    const j = (await r.json()) as { snapshots?: Array<{ name?: string }> };
+    return (j.snapshots ?? []).map((s) => String(s.name ?? "")).filter((n) => SNAPSHOT_MATCH.test(n));
+  } catch {
+    return [];
+  }
+}
+
+function pickSnapshotStep(names: string[]): string {
+  const common = `GHL may show extra words in front of the name (e.g. "Own -", "Snapshot details -") and the date at the end changes every time the team updates it — that is normal, not a reason to stop. Keep the default options, confirm/Proceed. Screenshot the picker with the chosen snapshot name visible, and the confirmation.`;
+  if (names.length === 1) return `In the snapshot picker choose the snapshot "${names[0]}" (search the picker for "Demo"). It is the only template snapshot in the agency right now. ${common}`;
+  if (names.length > 1) return `In the snapshot picker search for "Demo". The agency has these template snapshots: ${names.map((n) => `"${n}"`).join(", ")}. Choose the one with the NEWEST date (the most recently updated). ${common}`;
+  return `In the snapshot picker search for "Demo" and choose the snapshot whose name contains "${SNAPSHOT_NAME_HINT}" (if there are several, the one with the newest date). ${common}`;
+}
+
 // The Mac Mini's steps — read-only verification apart from the load itself.
-export function snapshotLoadPlan(locationId: string, poolName: string): string[] {
+export function snapshotLoadPlan(locationId: string, poolName: string, snapshotNames: string[] = []): string[] {
   return [
     `Switch to the AGENCY view (top-left account switcher → agency "PMU Bookings On Demand"), then open Sub-Accounts: https://app.gohighlevel.com/agency_dashboard/ → left menu Sub-Accounts.`,
     `Find the sub-account named "${poolName}" (location id ${locationId}). Open its Actions (⋮ or the Manage/Actions menu on the row) and choose "Load Snapshot".`,
-    `In the snapshot picker choose the NEWEST snapshot whose name starts with "${SNAPSHOT_NAME_HINT}" (date suffix varies, e.g. 3/7/26). Keep the default options, confirm/Proceed. Screenshot the picker with the chosen snapshot name visible, and the confirmation.`,
+    pickSnapshotStep(snapshotNames),
     `Once GHL says the snapshot is being pushed, you are done with the load. Do NOT load it a second time. GHL applies it over several minutes, and the account is only usable once ALL of it is in (Brows by Susan, 10/22/2026: a half-applied load had no calendar). Wait 3 minutes, then open Calendars: https://app.gohighlevel.com/v2/location/${locationId}/settings/calendars and check that a calendar named "Permanent Makeup Transformation" is listed. If it is not there yet, wait 3 more minutes and look again, up to 4 looks in all. Take ONE screenshot of the final look ("after-1.png"). Calendar listed → report status done. Still missing after the 4th look → report status done with the summary "load triggered, GHL still applying it" — the dashboard verifies the account itself.`,
-    `If "Load Snapshot" is not offered to this user or the snapshot name is not found, stop and report exactly what the screen shows (status needs_teammate).`,
+    `If "Load Snapshot" is not offered to this user, or NO snapshot with "Demo (V2/V3)" in its name is in the picker, stop and report exactly what the screen shows (status needs_teammate).`,
   ];
 }
 
@@ -57,6 +87,7 @@ export async function queueSnapshotLoad(svc: Svc, args: { locationId: string; po
   const { count } = await svc.from("agent_proposals").select("id", { count: "exact", head: true }).eq("conversation_id", conversationId);
   const attempt = (count ?? 0) + 1;
   const reason = args.reason ?? "was wiped by the Cleanup and renamed into the clean-account pool";
+  const snapshotNames = await currentSnapshotNames();
   const { data: ins, error } = await svc.from("agent_proposals").insert({
     conversation_id: conversationId,
     message_id: `${SNAPSHOT_KEY}#${attempt}`,
@@ -68,7 +99,7 @@ export async function queueSnapshotLoad(svc: Svc, args: { locationId: string; po
     action_type: "account_change",
     proposed_reply: null,
     action_detail: `This sub-account (${args.poolName}) ${reason} and has no snapshot. Load the current ${SNAPSHOT_NAME_HINT} snapshot onto it so the custom values, custom fields, workflows, funnels and calendars exist again. The dashboard offers it for a new client setup only after this is done.`.slice(0, 1500),
-    action_plan: snapshotLoadPlan(args.locationId, args.poolName).map((what) => ({ type: "manual", what })),
+    action_plan: snapshotLoadPlan(args.locationId, args.poolName, snapshotNames).map((what) => ({ type: "manual", what })),
     location_id: args.locationId,
     status: "queued_browser",
     decided_by: `${args.by} (cleanup finalize)`,
