@@ -22,6 +22,8 @@ type Svc = ReturnType<typeof createServiceClient>;
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const TZ = "America/Los_Angeles";
+/** First month this may touch (YYYYMM). */
+export const FIRST_MONTH = 202612;
 
 /** Lowercase, no parenthetical alias, letters/digits only. */
 export function baseKey(s: string): string {
@@ -95,7 +97,8 @@ export async function fillPpaFinance(svc: Svc, opts: { dryRun: boolean; now?: Da
   const have = new Set((meta.data.sheets ?? []).map((x) => String(x.properties?.title ?? "")));
 
   const out: FillMonth[] = [];
-  for (const { y, m } of [prev, cur]) {
+  // Owner 12/03/2026: December 2026 onward only — earlier months stay as typed.
+  for (const { y, m } of [prev, cur].filter((x) => x.y * 100 + x.m >= FIRST_MONTH)) {
     const label = MONTH_FULL[m - 1];
     const short = label.slice(0, 3);
     // 2026 tabs have no year; 2027 tabs may ("January V2 2027").
