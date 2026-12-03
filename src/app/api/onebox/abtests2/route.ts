@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { DEP_ASK_START, depAskEndedAt, depAskSlugs } from "@/lib/dep-ask";
 import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, compAbSeventyFrom, compAbFiftyAgainFrom, compAbEndAt, compExpected } from "@/lib/compliment-ab";
+import { wordsAbSummary, type WordsSummary } from "@/lib/words-ab";
 
 export const fetchCache = "force-no-store";
 
@@ -179,6 +180,16 @@ export async function GET() {
     };
     const compChecked = compRows.filter((x) => x.expected);
     const compAccounts = (await compAbLocations(sb)).length;
+    /* AI sales words test (owner, 12/03/2026): one row per tagged slay lead
+       in words_ab_results, filled hourly by /api/cron/words-ab. Hidden until
+       app_settings words_ab_start exists. Read on its own: a failed read
+       shows on its card and never takes the other cards down with it. */
+    let words: WordsSummary | { error: string } | undefined;
+    try {
+      words = (await wordsAbSummary(sb)) ?? undefined;
+    } catch (e) {
+      words = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
+    }
     return NextResponse.json({
       since: TEST_START,
       started: true,
@@ -190,6 +201,7 @@ export async function GET() {
       dep: { a: depSide("a"), b: depSide("b"), since: DEP_ASK_START, funnels: depSlugs?.length, endedAt: depEnded },
       comp: { a: compSide("old"), b: compSide("new"), since: COMP_AB_START, fifty: fiftyFrom ?? undefined, seventy: seventyFrom ?? undefined, fiftyAgain: fiftyAgainFrom ?? undefined, ended: endAt ?? undefined, accounts: compAccounts, checked: compChecked.length, wrong: compChecked.filter((x) => x.expected !== x.line).length,
         round1: { a: compSide("old", r1Rows), b: compSide("new", r1Rows), since: COMP_AB_ROUND1_START, until: COMP_AB_START } },
+      words,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });
