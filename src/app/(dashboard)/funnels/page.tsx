@@ -962,7 +962,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type Pair = { a: Side; b: Side; since?: string; visitorsPerArm?: number };
   type DepSide = { picked: number; pagePaid: number; reached: number; paid: number };
   type CompSide = { sent: number; replied: number; happy: number; putdown: number; booked: number; paid: number };
-  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } } } | null>(null);
+  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } } } | null>(null);
   useEffect(() => {
     fetch("/api/onebox/abtests2").then(async (r) => { const j = await r.json(); if (r.ok) setD(j); }).catch(() => {});
   }, []);
@@ -1131,6 +1131,8 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
               title="The side each lead got (the AI's actual text) checked against her phone's last digit">
               {d.comp.wrong ? `⚠ split check: ${d.comp.wrong} of ${d.comp.checked} on the wrong side` : `✓ split check: ${d.comp.checked} of ${d.comp.checked} right`}
             </span>
+            {/* Owner ended the test (12/03/2026): the numbers and the split check stop at the end, so this says why they no longer grow. */}
+            {d.comp.ended && <span className="text-xs font-medium text-[#475569] bg-[#f1f5f9] rounded px-1.5 py-0.5" title="The owner ended the test: every lead now gets the new line (B). Only compliments sent before the end count here; leads from before the end still have their 8 days to book or pay.">Test ended {usDate(d.comp.ended)} — new line kept for everyone</span>}
           </div>
           <table className="w-full text-xs">
             <thead><tr className="text-left text-[#697a91]">

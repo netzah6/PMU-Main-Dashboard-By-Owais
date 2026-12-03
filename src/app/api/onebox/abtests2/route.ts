@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { DEP_ASK_START, depAskEndedAt, depAskSlugs } from "@/lib/dep-ask";
-import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, compAbSeventyFrom, compAbFiftyAgainFrom, compExpected } from "@/lib/compliment-ab";
+import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, compAbSeventyFrom, compAbFiftyAgainFrom, compAbEndAt, compExpected } from "@/lib/compliment-ab";
 
 export const fetchCache = "force-no-store";
 
@@ -148,6 +148,7 @@ export async function GET() {
     const fiftyFrom = await compAbFiftyFrom(sb);
     const seventyFrom = await compAbSeventyFrom(sb); // 70/30 (11/18): phones ending 5 and 6 join the new line
     const fiftyAgainFrom = await compAbFiftyAgainFrom(sb); // 50/50 again (11/22): phones ending 5 and 6 back to the old line
+    const endAt = await compAbEndAt(sb); // ended (12/03): every lead gets the new line
     for (let from = 0; ; from += 1000) {
       const { data, error } = await sb.from("compliment_ab_results").select("line, phone_last, sent_at, reply_at, reply_kind, booked, paid").order("conv_id").range(from, from + 999);
       if (error) throw new Error(error.message);
@@ -157,7 +158,11 @@ export async function GET() {
     /* Round 2 (11/13): B changed, so the card counts from COMP_AB_START only;
        round 1 (B = "Omg I love this!!…") stays as one history line. */
     const r2Ms = Date.parse(COMP_AB_START);
-    const compRows = allComp.filter((x) => Date.parse(x.sent_at) >= r2Ms);
+    /* Test ended (12/03): only compliments sent before the end count, so
+       the numbers stay the final result and the split check never flags a
+       lead the switch sent to the new line on purpose after the end. */
+    const endMs = endAt ? Date.parse(endAt) : Infinity;
+    const compRows = allComp.filter((x) => Date.parse(x.sent_at) >= r2Ms && Date.parse(x.sent_at) < endMs);
     const r1Rows = allComp.filter((x) => Date.parse(x.sent_at) >= Date.parse(COMP_AB_ROUND1_START) && Date.parse(x.sent_at) < r2Ms);
     /* Only leads with a phone digit count: a lead with no phone (some IG / FB
        threads) can only ever get the old line, so she'd tilt side A. */
@@ -183,7 +188,7 @@ export async function GET() {
       offer: { a: offerA, b: offerB, c: offerC, since: offerSince ?? undefined, until: OFFER_END, funnels: offerSlugs.length },
       igw: { a: igwA, b: igwB, since: igwSince ?? undefined, until: IGW_END, funnels: igwFunnels },
       dep: { a: depSide("a"), b: depSide("b"), since: DEP_ASK_START, funnels: depSlugs?.length, endedAt: depEnded },
-      comp: { a: compSide("old"), b: compSide("new"), since: COMP_AB_START, fifty: fiftyFrom ?? undefined, seventy: seventyFrom ?? undefined, fiftyAgain: fiftyAgainFrom ?? undefined, accounts: compAccounts, checked: compChecked.length, wrong: compChecked.filter((x) => x.expected !== x.line).length,
+      comp: { a: compSide("old"), b: compSide("new"), since: COMP_AB_START, fifty: fiftyFrom ?? undefined, seventy: seventyFrom ?? undefined, fiftyAgain: fiftyAgainFrom ?? undefined, ended: endAt ?? undefined, accounts: compAccounts, checked: compChecked.length, wrong: compChecked.filter((x) => x.expected !== x.line).length,
         round1: { a: compSide("old", r1Rows), b: compSide("new", r1Rows), since: COMP_AB_ROUND1_START, until: COMP_AB_START } },
     });
   } catch (e) {
