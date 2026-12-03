@@ -43,6 +43,17 @@ export async function POST(req: NextRequest) {
   const pick = rows.find((r) => r.created_by !== ONBOARDING_CREATOR) ?? rows[0];
   if (pick) return NextResponse.json({ token: pick.token }, { headers: noStoreHeaders() });
 
+  // 1b) Sales already made AND the client already signed it (e.g. a custom
+  //     price from the closer, owner 12/02/2026) → show that signed one,
+  //     never a second agreement with the standard numbers.
+  const { data: done } = await svc.from("agreement_signatures")
+    .select("token, created_by")
+    .eq("template", "ppa").ilike("partner_email", email).eq("status", "signed")
+    .neq("created_by", ONBOARDING_CREATOR)
+    .gte("created_at", since).order("created_at", { ascending: false }).limit(1);
+  const signedPick = ((done ?? []) as Array<{ token: string }>)[0];
+  if (signedPick) return NextResponse.json({ token: signedPick.token }, { headers: noStoreHeaders() });
+
   // 2) A safety cap so a bot can't fill the table.
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
   const { count } = await svc.from("agreement_signatures").select("id", { count: "exact", head: true })

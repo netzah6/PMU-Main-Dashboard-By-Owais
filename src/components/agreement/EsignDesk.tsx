@@ -7,6 +7,7 @@ import { AgreementView } from "@/components/agreement/AgreementView";
 import type { Agreement, Block } from "@/lib/agreement";
 import {
   TEMPLATE_IDS, TEMPLATE_LABELS, defaultFields, fieldLabel, validateFields, renderAgreement, placeholderValues, usDate, usDateTime,
+  SPECIAL_TERMS_ROLES, SPECIAL_TERMS_MAX, withSpecialTerms,
   type EsignTemplateId, type FieldDef, type FieldValues,
 } from "@/lib/esign";
 
@@ -68,9 +69,10 @@ function StatusChip({ r }: { r: Row }) {
 function fieldSummary(t: EsignTemplateId, v: FieldValues): string {
   try {
     const p = placeholderValues(t, v);
-    return t === "ppa"
+    const extra = v.special_terms ? " · + special terms" : "";
+    return (t === "ppa"
       ? `${p.fee} fee + ${p.deposit} deposit (total ${p.total}) · ads ${p.ad_spend}`
-      : `${p.program_length} · ${p.price_terms} · ads ${p.ad_spend}/mo · ${p.guarantee_bookings} bookings ${p.guarantee_period}`;
+      : `${p.program_length} · ${p.price_terms} · ads ${p.ad_spend}/mo · ${p.guarantee_bookings} bookings ${p.guarantee_period}`) + extra;
   } catch { return ""; }
 }
 
@@ -132,6 +134,7 @@ export function EsignDesk() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [special, setSpecial] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [serverFieldErrs, setServerFieldErrs] = useState<Record<string, string>>({});
@@ -164,10 +167,11 @@ export function EsignDesk() {
     if (!data) return null;
     // Invalid fields fall back to the default in the preview only.
     const merged = { ...defaultFields(t), ...values };
-    return renderAgreement(data.templates[t].template, t, merged);
-  }, [data, t, values]);
+    return withSpecialTerms(renderAgreement(data.templates[t].template, t, merged), special);
+  }, [data, t, values, special]);
 
   const fieldErrs = { ...serverFieldErrs, ...errors };
+  const canSpecial = !!data && SPECIAL_TERMS_ROLES.has(data.role);
   const canCreate = name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && Object.keys(errors).length === 0;
 
   async function create() {
@@ -176,12 +180,12 @@ export function EsignDesk() {
     try {
       const r = await fetch("/api/esign", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", template: t, name, email, phone, fields: vals[t] }),
+        body: JSON.stringify({ action: "create", template: t, name, email, phone, fields: vals[t], specialTerms: canSpecial ? special : "" }),
       });
       const j = await r.json();
       if (!r.ok) { setServerFieldErrs(j.fieldErrors ?? {}); throw new Error(j.error || "Could not create the link"); }
       setCreated({ link: j.link, name: name.trim() });
-      setName(""); setEmail(""); setPhone("");
+      setName(""); setEmail(""); setPhone(""); setSpecial("");
       await load();
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not create the link"); }
     finally { setBusy(null); }
@@ -290,6 +294,14 @@ export function EsignDesk() {
                 <p className="col-span-2 text-[11px] text-[#697a91]">Total per booking: <b>{placeholderValues("ppa", values).total}</b> (fee + deposit)</p>
               )}
             </div>
+            {canSpecial && (
+              <label className="block pt-1 border-t border-[#eef3f8]">
+                <span className="text-[11px] font-semibold text-[#34568a]">Special terms (optional)</span>
+                <textarea value={special} onChange={(e) => setSpecial(e.target.value.slice(0, SPECIAL_TERMS_MAX))} rows={3}
+                  placeholder="Only for a custom deal. Shows as its own section in the client's Scope of Service."
+                  className={`${input} resize-y`} />
+              </label>
+            )}
             {err && <p className="text-[12px] text-[#e11d48] bg-[#fde8ee] border border-[#f5c2cf] rounded-lg px-2.5 py-1.5">{err}</p>}
             <button type="button" onClick={create} disabled={!canCreate || busy === "create"}
               className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-bold bg-[#15B7AE] text-white disabled:opacity-50">

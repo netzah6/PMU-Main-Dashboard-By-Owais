@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import {
   TEMPLATE_IDS, TEMPLATE_FIELDS, TEMPLATE_LABELS, DEFAULT_TEMPLATES, validateFields, renderAgreement, checkTemplate, settingsKey,
+  SPECIAL_TERMS_ROLES, cleanSpecialTerms, withSpecialTerms,
   type EsignTemplateId,
 } from "@/lib/esign";
 import { ESIGN_ROLES, SELECT_LIST, SIGNED_LIST, loadTemplate, newToken, contentHash, cleanText, EMAIL_RE, linkOrigin } from "@/lib/esign-server";
@@ -84,11 +85,15 @@ export async function POST(req: NextRequest) {
     if (phone && !/^[+\d\s().-]{7,30}$/.test(phone)) return NextResponse.json({ error: "Phone looks wrong" }, { status: 400 });
     const { values, errors } = validateFields(t, (body.fields ?? {}) as Record<string, unknown>);
     if (Object.keys(errors).length) return NextResponse.json({ error: "Some numbers need fixing", fieldErrors: errors }, { status: 400 });
+    // Special terms (closers + admins only): their own section in the text,
+    // frozen and hashed with the rest. Kept in fields for the record.
+    const special = cleanSpecialTerms(body.specialTerms);
+    if (special && !SPECIAL_TERMS_ROLES.has(auth.role ?? "")) return NextResponse.json({ error: "Only a closer or an admin can add special terms" }, { status: 403 });
     const { template } = await loadTemplate(svc, t);
-    const content = renderAgreement(template, t, values);
+    const content = withSpecialTerms(renderAgreement(template, t, values), special);
     const token = newToken();
     const { data, error } = await svc.from("agreement_signatures").insert({
-      token, template: t, fields: values, content, content_sha256: contentHash(content),
+      token, template: t, fields: special ? { ...values, special_terms: special } : values, content, content_sha256: contentHash(content),
       partner_name: name, partner_email: email, partner_phone: phone || null,
       created_by: auth.email, status: "sent",
     }).select(SELECT_LIST).single();
