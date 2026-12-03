@@ -100,6 +100,8 @@ export async function resolveClientLocation(
   let row =
     (contactId && rows.find((d) => String(d["Contact ID"] ?? "").trim() === contactId)) ||
     rows.find((d) => norm(d["Owner Full Name"]) === norm(contactName)) ||
+    // Same letters, different spacing ("Fatima Alzeheri" vs "Fatima Al-Zeheri", 12/03/2026).
+    (norm(contactName).replace(/ /g, "").length >= 6 && rows.find((d) => norm(d["Owner Full Name"]).replace(/ /g, "") === norm(contactName).replace(/ /g, ""))) ||
     null;
   if (!row) {
     // Loose: every token of the shorter name inside the longer one ("Tammy
