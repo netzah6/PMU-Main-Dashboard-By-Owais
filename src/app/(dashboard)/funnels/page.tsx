@@ -792,15 +792,39 @@ function IntakeReviewCards() {
    dropdown with the active and the ended tests, so they don't open on my
    screen"). Active = the fleet coins + per-client page tests; ended tests
    share one box, each still expandable for its final numbers. */
+/* One shared read of /api/onebox/abtests2 for the header counts and both
+   card lists (they mount together), so the page asks once, not three times.
+   Kept 30 s only, so a later open of the tab reads fresh numbers. */
+let abtests2Req: { at: number; p: Promise<Abtests2 | null> } | null = null;
+type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string }; words?: unknown } & Record<string, unknown>;
+function loadAbtests2(): Promise<Abtests2 | null> {
+  if (abtests2Req && Date.now() - abtests2Req.at < 30_000) return abtests2Req.p;
+  const p = fetch("/api/onebox/abtests2")
+    .then(async (r) => { const j = await r.json(); return r.ok ? (j as Abtests2) : null; })
+    .catch(() => null);
+  abtests2Req = { at: Date.now(), p };
+  return p;
+}
+
 function B2cTestsDropdown({ active, ended, endedCount, clientTests }: { active: React.ReactNode; ended: React.ReactNode; endedCount: number; clientTests: number }) {
   const [open, setOpen] = useState(false);
-  const fleetActive = 1; // deposit ask (AI) — scarcity ended 10/26 (B locked), Instagram grid ended 10/26 (ours for everyone), shorter survey + calendar urgency ended 11/02 (A kept)
+  const [t, setT] = useState<Abtests2 | null>(null);
+  useEffect(() => { void loadAbtests2().then(setT); }, []);
+  /* Owner 12/03/2026: "why does it show 2 tests active if we ended them?" —
+     the counts follow the tests' own end dates now. endedCount = the 6 page
+     tests that ended before 11/22 (scarcity, Instagram grid, shorter survey,
+     calendar urgency, deposit-ask wording, phone bar); the deposit ask (AI,
+     ended 11/22) and the photo compliment (AI, ended 12/03) add themselves. */
+  const depEnded = !!(t?.dep?.since && t.dep.endedAt);
+  const compEnded = !!t?.comp?.ended;
+  const fleetActive = (t?.words ? 1 : 0) + (t?.dep?.since && !depEnded ? 1 : 0) + (t?.comp && !compEnded ? 1 : 0);
+  const endedAll = endedCount + (depEnded ? 1 : 0) + (compEnded ? 1 : 0);
   return (
     <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white">
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
         <span className="text-sm font-medium text-[#1c2b3a]">🧪 B2C A/B tests</span>
         <span className="text-xs text-[#697a91]">
-          {fleetActive} fleet{clientTests > 0 ? ` + ${clientTests} client` : ""} active · {endedCount} ended
+          {t ? `${fleetActive} fleet${clientTests > 0 ? ` + ${clientTests} client` : ""} active · ${endedAll} ended` : "…"}
         </span>
         <span className="ml-auto text-[#697a91] text-xs">{open ? "▲" : "▼"}</span>
       </button>
@@ -966,7 +990,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; lopsided: { side: "A" | "B"; n: number; of: number } | null; gap: { diff: number; lo: number; hi: number } | null };
   const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string } } | null>(null);
   useEffect(() => {
-    fetch("/api/onebox/abtests2").then(async (r) => { const j = await r.json(); if (r.ok) setD(j); }).catch(() => {});
+    void loadAbtests2().then((j) => { if (j) setD(j as unknown as NonNullable<typeof d>); });
   }, []);
   if (!d) return null;
   if (!d.started) return (
@@ -1036,7 +1060,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
      deposits — 74 from 2,069 leads vs 53 from 2,167 — so it lives in the
      Ended list with its final numbers (leads after 10/26 all carry scar:"b"
      and no longer count as a test). */
-  if (show === "ended") return (<>
+  const endedOlder = (<>
     {d.shortq && table("🧪 Shorter survey — all funnels, 50/50", d.shortq, SHORTQ_COLS, "Full survey (kept): area · had PMU · age · commutable · seriousness · aftercare kit", "Same survey minus the commutable + aftercare-kit questions (2 fewer taps)", { until: d.shortq.until ?? "2026-11-02T12:00:00Z", verdict: `A kept on every funnel — tie on deposits (A ${d.shortq.a.paid} · B ${d.shortq.b.paid}); commutable keeps far-away leads out` })}
     {d.offer && d.offer.since && (
       <div className="border-t border-[#f0f4f8] px-4 py-2.5">
@@ -1157,14 +1181,19 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
             : <>Too few 8-day-old leads to compare yet (30 a side needed). Paid so far, all leads: A {w.a.paidSoFar} · B {w.b.paidSoFar}</>}
         </div>
       </div>;
-  return (<>
-    {wordsCard}
-    {d.dep && (d.dep.since
-      ? <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
+  /* Owner 12/03/2026: ended tests belong in the Ended list, not under Active.
+     The deposit ask ended 11/22 and the photo compliment 12/03; each card is
+     drawn as a plain row when it sits inside the shared Ended box. */
+  const CARD = "mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5";
+  const ENDED_ROW = "border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5";
+  const depEnded = !!(d.dep && d.dep.since && d.dep.endedAt);
+  const compEnded = !!(d.comp && d.comp.ended && d.comp.a.sent + d.comp.b.sent > 0);
+  const depCard = d.dep && (d.dep.since
+      ? <div className={depEnded ? ENDED_ROW : CARD}>
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="text-sm font-medium text-[#1c2b3a]">🧪 Deposit ask (AI) — {d.dep.funnels ?? "all"} funnels on the slay flow, 50/50 by phone</span>
-            <span className="text-xs text-[#697a91]">since {new Date(d.dep.since).toLocaleDateString("en-US")}</span>
-            {d.dep.endedAt && <span className="text-xs font-medium text-[#475569] bg-[#f1f5f9] rounded px-1.5 py-0.5" title="Owner 11/22/2026: every lead gets the normal conversation (A). Leads already in B keep their chat. The numbers below are the final result (tie).">Ended {new Date(d.dep.endedAt).toLocaleDateString("en-US")} — all leads on A now</span>}
+            <span className="text-xs text-[#697a91]">{d.dep.endedAt ? `ENDED · ${usDate(d.dep.since)} – ${usDate(d.dep.endedAt)}` : `since ${new Date(d.dep.since).toLocaleDateString("en-US")}`}</span>
+            {d.dep.endedAt && <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5" title="Owner 11/22/2026: every lead gets the normal conversation (A). Leads already in B keep their chat. The numbers below are the final result.">A kept — paid A {d.dep.a.paid} · B {d.dep.b.paid}; all leads on A now</span>}
           </div>
           <table className="w-full text-xs">
             <thead><tr className="text-left text-[#697a91]">
@@ -1180,16 +1209,16 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
             </tbody>
           </table>
         </div>
-      : <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>Deposit ask (AI)</b> (A: today&rsquo;s conversation vs B: confirm the picked time + reservation link) — starts reporting with the first picker.</div>)}
-    {d.comp && (d.comp.a.sent + d.comp.b.sent > 0
-      ? <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
+      : <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>Deposit ask (AI)</b> (A: today&rsquo;s conversation vs B: confirm the picked time + reservation link) — starts reporting with the first picker.</div>);
+  const compCard = d.comp && (d.comp.a.sent + d.comp.b.sent > 0
+      ? <div className={compEnded ? ENDED_ROW : CARD}>
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="text-sm font-medium text-[#1c2b3a]" title={d.comp.fiftyAgain
               ? `From ${new Date(d.comp.since).toLocaleDateString("en-US")} 40% got the new line (phone ends 0–3)${d.comp.fifty ? `, from ${new Date(d.comp.fifty).toLocaleDateString("en-US")} 50% (0–4)` : ""}${d.comp.seventy ? `, from ${new Date(d.comp.seventy).toLocaleDateString("en-US")} 70% (0–6)` : ""}, now 50% again (phone ends 0–4).`
               : d.comp.seventy
               ? `From ${new Date(d.comp.since).toLocaleDateString("en-US")} 40% got the new line (phone ends 0–3)${d.comp.fifty ? `, from ${new Date(d.comp.fifty).toLocaleDateString("en-US")} 50% (0–4)` : ""}, now 70% (phone ends 0–6).`
               : d.comp.fifty ? "Until then 40% got the new line (phone ends 0–3); now phone ends 0–4." : undefined}>🧪 Photo compliment (AI) — {d.comp.accounts ?? ""} slay accounts, {d.comp.fiftyAgain ? (d.comp.ended ? `50/50 by phone ${usDate(d.comp.fiftyAgain)} – ${usDate(d.comp.ended)}` : `50/50 by phone since ${new Date(d.comp.fiftyAgain).toLocaleDateString("en-US")} (phone ends 0–4 get the new line)`) : d.comp.seventy ? `70/30 by phone since ${new Date(d.comp.seventy).toLocaleDateString("en-US")} (phone ends 0–6 get the new line)` : d.comp.fifty ? `50/50 by phone since ${new Date(d.comp.fifty).toLocaleDateString("en-US")}` : "phone ends 0–3 get the new line"}</span>
-            <span className="text-xs text-[#697a91]">{d.comp.ended ? `${usDate(d.comp.since)} – ${usDate(d.comp.ended)}` : `since ${new Date(d.comp.since).toLocaleDateString("en-US")}`}</span>
+            <span className="text-xs text-[#697a91]">{d.comp.ended ? `ENDED · ${usDate(d.comp.since)} – ${usDate(d.comp.ended)}` : `since ${new Date(d.comp.since).toLocaleDateString("en-US")}`}</span>
             <span className={`text-[11px] font-semibold rounded-full border px-2 py-0.5 ${d.comp.wrong ? "border-[#f5c2c7] bg-[#fdecee] text-[#b42318]" : "border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d]"}`}
               title="The side each lead got (the AI's actual text) checked against her phone's last digit">
               {d.comp.wrong ? `⚠ split check: ${d.comp.wrong} of ${d.comp.checked} on the wrong side` : `✓ split check: ${d.comp.checked} of ${d.comp.checked} right`}
@@ -1226,7 +1255,19 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
           </table>
           {compRound1}
         </div>
-      : <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>Photo compliment (AI), round 2</b> (A: &ldquo;Omg you are so beautiful… slay…&rdquo; vs B: &ldquo;Omg you&rsquo;re going to look so beautiful…&rdquo;, phone ends 0–3) — starts reporting with the first compliment.{compRound1}</div>)}
+      : <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>Photo compliment (AI), round 2</b> (A: &ldquo;Omg you are so beautiful… slay…&rdquo; vs B: &ldquo;Omg you&rsquo;re going to look so beautiful…&rdquo;, phone ends 0–3) — starts reporting with the first compliment.{compRound1}</div>);
+  // Newest ended first, then the older page tests.
+  if (show === "ended") return (<>
+    {compEnded && compCard}
+    {depEnded && depCard}
+    {endedOlder}
+  </>);
+  const anyActive = !!wordsCard || (!!depCard && !depEnded) || (!!compCard && !compEnded);
+  return (<>
+    {wordsCard}
+    {!depEnded && depCard}
+    {!compEnded && compCard}
+    {!anyActive && <div className="mb-3 text-xs text-[#697a91]">No AI test running right now.</div>}
   </>);
 }
 
