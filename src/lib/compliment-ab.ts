@@ -95,9 +95,9 @@ const OLD_RX = /you are so beautiful,? i can.?t wait to slay|can.?t wait to slay
 const PUTDOWN_RX = /too old|i'?m old|i am old|old lol|old haha|\bnot me\b|that'?s not me|eye ?bags|wrinkle|ugly|not (that |so )?(beautiful|pretty|cute)|no make ?up|excuse (my|the) (face|eyes?|bags|skin|look|mess|messy|pic|picture|photo|hair)|don'?t look (good|great|my best|like)|bad (pic|picture|photo|angle|lighting)|i look (tired|old|bad|terrible|awful|rough)/i;
 const HAPPY_RX = /thank|thx|\bty\b|\baww+|so sweet|(you'?re|your|ur) (so )?(sweet|kind)|so kind|appreciate|\byay\b|you too|❤|♥|💕|💖|🥰|😍|😊|☺|🙏|🤗|😘|😁|🤭/i;
 const LAUGH_RX = /\blol\b|\bhaha|\bomg\b|😂/i; // happy only when she isn't asking something
-const BOOKED_RX = /i have you (down|booked|scheduled)|you'?re (all set|booked)|booked you|got you (down|booked|scheduled)|see you (on|then)/i;
-const CONFIRMED_RX = /has been confirmed/i; // appointment confirmed (by a payment OR by hand) = booked, not proof of a deposit
-const PAID_TAG = "fanbasis buyer"; // added only by a real payment
+export const BOOKED_RX = /i have you (down|booked|scheduled)|you'?re (all set|booked)|booked you|got you (down|booked|scheduled)|see you (on|then)/i;
+export const CONFIRMED_RX = /has been confirmed/i; // appointment confirmed (by a payment OR by hand) = booked, not proof of a deposit
+export const PAID_TAG = "fanbasis buyer"; // added only by a real payment
 
 type Msg = { t: number; dir: string; type: string; body: string };
 type Row = { conv_id: string; location_id: string; contact_id: string; line: string; phone_last: string | null; expected: string | null; sent_at: string; checked_at: string; final: boolean };

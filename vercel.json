@@ -93,6 +93,10 @@
       "schedule": "40 * * * *"
     },
     {
+      "path": "/api/cron/words-ab",
+      "schedule": "47 * * * *"
+    },
+    {
       "path": "/api/cron/ppa-appointments",
       "schedule": "0 */12 * * *"
     },
