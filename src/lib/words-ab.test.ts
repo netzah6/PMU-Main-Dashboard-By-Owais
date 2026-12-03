@@ -3,7 +3,7 @@
    Run: npx tsx --test src/lib/words-ab.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { wordsArm, wordsEnteredAt, wordsExpected, wordsOutcome, WORDS_WINDOW_MS } from "@/lib/words-ab";
+import { wordsArm, wordsEnteredAt, wordsExpected, wordsGap, wordsLopsided, wordsMature, wordsOutcome, WORDS_WINDOW_MS } from "@/lib/words-ab";
 
 const H = 3600_000;
 const T0 = Date.parse("2026-12-05T18:00:00Z");
@@ -62,5 +62,30 @@ describe("Paid = confirmation inside 8 days AND the fanbasis buyer tag", () => {
   it("an inbound 'has been confirmed' (her own words) is not a confirmation", () => {
     const r = wordsOutcome([{ t: joined + H, dir: "inbound", body: "my appt has been confirmed?" }], joined, ["fanbasis buyer"]);
     assert.equal(r.paid, false);
+  });
+});
+
+describe("card numbers", () => {
+  it("0/30 vs 4/30 is not a clear win (range crosses zero)", () => {
+    const g = wordsGap({ mature: 30, paid: 0 }, { mature: 30, paid: 4 })!;
+    assert.equal(g.diff, 13.3);
+    assert.ok(g.lo < 0 && g.hi > 0);
+  });
+  it("no gap until 30 mature a side", () => {
+    assert.equal(wordsGap({ mature: 29, paid: 1 }, { mature: 50, paid: 3 }), null);
+  });
+  it("a big real gap is still clear", () => {
+    assert.ok(wordsGap({ mature: 200, paid: 4 }, { mature: 200, paid: 30 })!.lo > 0);
+  });
+  it("split balance: one side missing is flagged, a normal wobble is not", () => {
+    assert.deepEqual(wordsLopsided(44, 6), { side: "B", n: 6, of: 50 });
+    assert.equal(wordsLopsided(23, 17), null);
+    assert.equal(wordsLopsided(30, 0), null); // under 40 leads: too early
+  });
+  it("mature = 8 days old AND closed", () => {
+    const old = new Date(T0 - WORDS_WINDOW_MS - H).toISOString();
+    assert.equal(wordsMature({ entered_at: old, final: false }, T0), false);
+    assert.equal(wordsMature({ entered_at: old, final: true }, T0), true);
+    assert.equal(wordsMature({ entered_at: new Date(T0 - H).toISOString(), final: true }, T0), false);
   });
 });

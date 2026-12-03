@@ -963,7 +963,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type DepSide = { picked: number; pagePaid: number; reached: number; paid: number };
   type CompSide = { sent: number; replied: number; happy: number; putdown: number; booked: number; paid: number };
   type WordsSide = { leads: number; mature: number; booked: number; paid: number; paidSoFar: number };
-  type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; gap: { diff: number; lo: number; hi: number } | null };
+  type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; lopsided: { side: "A" | "B"; n: number; of: number } | null; gap: { diff: number; lo: number; hi: number } | null };
   const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string } } | null>(null);
   useEffect(() => {
     fetch("/api/onebox/abtests2").then(async (r) => { const j = await r.json(); if (r.ok) setD(j); }).catch(() => {});
@@ -1102,32 +1102,39 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
      words. Group = the lead's words-a / words-b tag; see src/lib/words-ab.ts.
      The API sends nothing until app_settings words_ab_start exists, so the
      card stays hidden until the test goes live. Deposit % counts only leads
-     8+ days old, so every lead has had her full 8 days to pay. */
+     8+ days old (and read after their 8 days), so every lead has had her
+     full 8 days to pay; it shows "—" until that side has 30 of them. */
   const w = d.words;
-  const wPct = (s: WordsSide) => (s.mature ? `${Math.round((s.paid / s.mature) * 1000) / 10}%` : "—");
+  const wRaw = (s: WordsSide) => (s.mature ? `${Math.round((s.paid / s.mature) * 1000) / 10}%` : "—");
+  const wPct = (s: WordsSide) => (s.mature >= 30 ? wRaw(s) : "—");
+  // "Clearly" needs the 95% range clear of zero AND 10+ paid in all: a few payments alone can swing it.
+  const wPaidAll = w && !("error" in w) ? w.a.paid + w.b.paid : 0;
+  const wSplit = w && !("error" in w)
+    ? [w.wrong ? `${w.wrong} of ${w.checked} on the wrong side` : "", w.lopsided ? `${w.lopsided.side} has only ${w.lopsided.n} of ${w.lopsided.of} leads` : ""].filter(Boolean).join(" · ")
+    : "";
   const wSigned = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}`;
   const wordsCard = !w ? null
     : "error" in w
-    ? <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]">🧪 <b>AI sales words test</b> — the numbers could not be read right now ({w.error}).</div>
-    : w.a.leads + w.b.leads === 0
-    ? <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>AI sales words test: &ldquo;special offer / complimentary / investment&rdquo; vs today&rsquo;s words</b> — 50/50 by phone since {usDate(w.since)}. Starts reporting with the first tagged lead.</div>
+    ? <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]" title={w.error}>🧪 <b>AI sales words test</b>: numbers not available right now, will retry.</div>
+    : w.checked + w.noPhone === 0
+    ? <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>AI sales words test: &ldquo;special offer / complimentary / investment&rdquo; vs today&rsquo;s words</b> — 50/50 by phone since {usDate(w.since)}. Shows numbers once the first new lead is in the test.</div>
     : <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
         <div className="flex items-center gap-2 mb-1 flex-wrap">
           <span className="text-sm font-medium text-[#1c2b3a]" title="New slay leads only. The AI tags each new chat words-a or words-b by the phone's last digit (0–4 = B).">🧪 AI sales words test: &ldquo;special offer / complimentary / investment&rdquo; vs today&rsquo;s words — {w.studios} slay studios</span>
           <span className="text-xs text-[#697a91]">50/50 by phone since {usDate(w.since)}</span>
-          <span className={`text-[11px] font-semibold rounded-full border px-2 py-0.5 ${w.wrong ? "border-[#f5c2c7] bg-[#fdecee] text-[#b42318]" : "border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d]"}`}
-            title="Each lead's words tag checked against her phone's last digit (0–4 = B, 5–9 = A)">
-            {w.wrong ? `⚠ split check: ${w.wrong} of ${w.checked} on the wrong side` : `✓ split check: ${w.checked} of ${w.checked} right`}
+          <span className={`text-[11px] font-semibold rounded-full border px-2 py-0.5 ${wSplit ? "border-[#f5c2c7] bg-[#fdecee] text-[#b42318]" : "border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d]"}`}
+            title="Each lead's words tag checked against her phone's last digit (0–4 = B, 5–9 = A), and, from 40 leads, the two sides checked for a close-to-even split">
+            {wSplit ? `⚠ split check: ${wSplit}` : `✓ split check: ${w.checked} of ${w.checked} right`}
           </span>
         </div>
         <table className="w-full text-xs">
           <thead><tr className="text-left text-[#697a91]">
             <th className="py-1 font-medium">Side</th>
             <th className="py-1 font-medium" title={`New slay leads with this tag since the start${w.noPhone ? ` (${w.noPhone} with no phone left out)` : ""}`}>Leads</th>
-            <th className="py-1 font-medium" title="Leads who joined 8+ days ago. Only these count below, so every lead had her full 8 days to pay.">8+ days old</th>
-            <th className="py-1 font-medium" title="Of the 8+ day leads: booked or confirmed within 8 days (a booking the artist confirmed by hand counts here)">Booked</th>
-            <th className="py-1 font-medium" title="Of the 8+ day leads: a real payment within 8 days — the appointment was confirmed after she joined and she has the &quot;fanbasis buyer&quot; tag">Paid</th>
-            <th className="py-1 font-medium" title="Paid ÷ 8+ days old">Deposit %</th>
+            <th className="py-1 font-medium" title="Leads who joined 8+ days ago and were checked after their 8 days ended (or already paid). Only these count in the next columns, so every lead had her full 8 days to pay.">8+ days old</th>
+            <th className="py-1 font-medium" title="Of the 8+ day leads: booked or confirmed within 8 days (a booking the artist confirmed by hand counts here)">Booked (8+ days)</th>
+            <th className="py-1 font-medium" title="Of the 8+ day leads: a real payment within 8 days — the appointment was confirmed after she joined and she has the &quot;fanbasis buyer&quot; tag">Paid (8+ days)</th>
+            <th className="py-1 font-medium" title="Paid ÷ 8+ days old. Shows once that side has 30 leads 8+ days old.">Deposit %</th>
           </tr></thead>
           <tbody>
             {([["A — today's words", "\u201Cpromo\u201D, \u201Cfree\u201D, \u201Cprice\u201D (no change)", w.a], ["B — new words", "\u201Cspecial offer\u201D, \u201Ccomplimentary\u201D, \u201Cinvestment\u201D", w.b]] as [string, string, WordsSide][]).map(([name, note, s]) => (
@@ -1137,14 +1144,14 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
                 <td className="py-1.5">{s.mature}</td>
                 <td className="py-1.5">{s.booked}</td>
                 <td className="py-1.5" title={`Paid so far, all leads: ${s.paidSoFar}`}>{s.paid}</td>
-                <td className="py-1.5 font-semibold">{wPct(s)}</td>
+                <td className="py-1.5 font-semibold" title={s.mature && s.mature < 30 ? `${wRaw(s)} so far — fewer than 30 leads 8+ days old, too early to read` : undefined}>{wPct(s)}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <div className="mt-1.5 text-[11px] text-[#8595a8]">
           {w.gap
-            ? <>B vs A: <b className="text-[#475569]">{wSigned(w.gap.diff)} points</b> (95% range {wSigned(w.gap.lo)} to {wSigned(w.gap.hi)}) — {w.gap.lo > 0 ? "B clearly ahead" : w.gap.hi < 0 ? "B clearly behind" : "no clear difference yet"}</>
+            ? <>B vs A: <b className="text-[#475569]">{wSigned(w.gap.diff)} points</b> (95% range {wSigned(w.gap.lo)} to {wSigned(w.gap.hi)}) — {wPaidAll >= 10 && w.gap.lo > 0 ? "B clearly ahead" : wPaidAll >= 10 && w.gap.hi < 0 ? "B clearly behind" : "no clear difference yet"}</>
             : w.a.mature + w.b.mature === 0
             ? <>Deposit % starts once leads are 8 days old ({usDate(new Date(Date.parse(w.since) + 8 * 86400_000).toISOString())}). Paid so far: A {w.a.paidSoFar} · B {w.b.paidSoFar}</>
             : <>Too few 8-day-old leads to compare yet (30 a side needed). Paid so far, all leads: A {w.a.paidSoFar} · B {w.b.paidSoFar}</>}

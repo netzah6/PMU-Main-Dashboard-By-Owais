@@ -21,15 +21,22 @@ type Svc = ReturnType<typeof createServiceClient>;
    a split check (a tag that doesn't match the digit means the switch broke).
 
    Start: the moment the slay version went live (T0) is kept in app_settings
-   `words_ab_start` ({ at: ISO }), set by hand right after the CloseBot
-   publish. Until it exists the cron does nothing and the card stays hidden.
+   `words_ab_start` ({ at: ISO }), written by hand at the CloseBot go-live.
+   `at` must be the PUBLISH moment (read the time off the CloseBot publish,
+   or a minute or two before it), not the time the key is typed: no join time
+   is ever earlier than `at`, so a later `at` would push the join time of
+   leads tagged in between to their first sighting and drop a deposit they
+   made before it. Until the key exists the cron does nothing and the card
+   stays hidden.
 
    When she joined: the tag carries no date. The switch runs when her new
    chat starts, which is her text back, so the row's `entered_at` is her
    first text at or after the last full read of her studio (minus 2 hours for
-   GHL's search delay), capped at the moment we first saw the tag (`seen_at`,
-   the fallback). Using the first sighting alone would miss a lead who paid
-   in the hour between the tag and the next read.
+   GHL's search delay, and never more than 26 hours before the sighting, so
+   one stuck contact cannot hold the look-back open for days), capped at the
+   moment we first saw the tag (`seen_at`, the fallback). Using the first
+   sighting alone would miss a lead who paid in the hour between the tag and
+   the next read.
 
    Paid = a REAL payment, same rule as the photo-compliment test (owner,
    11/17/2026, PR #1301): the "has been confirmed" text inside 8 days of
@@ -39,9 +46,11 @@ type Svc = ReturnType<typeof createServiceClient>;
    A payment from before she joined (paid on the page, texted later) is not
    counted: the words could not have moved it.
 
-   The main number counts a lead only once she is 8 days old, so every lead
-   has had the same time to pay. Leads with no phone are left out (they can
-   only ever land in A). */
+   The main number counts a lead only once she is 8 days old AND her row is
+   closed (paid, read after her 8 days ended, or given up two days later),
+   so every lead has had the same time to pay and a late deposit is not read
+   as "not paid". Leads with no phone are left out (they can only ever land
+   in A). */
 
 export const WORDS_AB_START_KEY = "words_ab_start"; // { at: ISO } — when the slay version with the split went live (T0)
 const CURSOR_KEY = "words_ab_cursor"; // { at: { [locationId]: ISO } } — start of the last run that read the studio's whole tag list
@@ -51,6 +60,7 @@ const OFFER_TAG = "offer made"; // the AI sent the promo text (kept for a later 
 const TEST_TAG = "claude-test";
 export const WORDS_WINDOW_MS = 8 * 86400_000;
 const LAG_MS = 2 * 3600_000; // GHL's contact search can trail a tag by a while
+const MAX_LOOKBACK_MS = 26 * 3600_000; // a new lead's first text is looked for at most this long before we first saw her tag
 const GHL = "https://services.leadconnectorhq.com";
 
 export type WordsArm = "a" | "b" | "both";
@@ -88,6 +98,36 @@ export function wordsOutcome(msgs: WordsMsg[], enteredMs: number, tags: string[]
     paid: !!confirmed && tags.includes(PAID_TAG),
     confirmedAt: confirmed ? confirmed.t : null,
   };
+}
+
+/** A lead counts in the main number once she is 8 days old AND her row is
+    closed: paid, read after her 8 days ended, or given up unread. (checked_at
+    alone is no proof: a failed read moves it too.) */
+export function wordsMature(r: { entered_at: string; final: boolean }, now: number): boolean {
+  return r.final && now - Date.parse(r.entered_at) >= WORDS_WINDOW_MS;
+}
+
+/** Deposit % gap, B minus A, in points, with a 95% range (null until each side has 30 mature leads).
+    The range is Agresti-Caffo (one paid and one not-paid added to each side):
+    the plain formula reads a side with 0 paid as having no spread and calls
+    0/30 vs 4/30 a clear win, which an exact test does not (p≈0.11). */
+export function wordsGap(a: { mature: number; paid: number }, b: { mature: number; paid: number }): { diff: number; lo: number; hi: number } | null {
+  if (a.mature < 30 || b.mature < 30) return null;
+  const r1 = (v: number) => Math.round(v * 1000) / 10;
+  const diff = b.paid / b.mature - a.paid / a.mature;
+  const pa = (a.paid + 1) / (a.mature + 2), pb = (b.paid + 1) / (b.mature + 2);
+  const se = Math.sqrt((pa * (1 - pa)) / (a.mature + 2) + (pb * (1 - pb)) / (b.mature + 2));
+  return { diff: r1(diff), lo: r1(pb - pa - 1.96 * se), hi: r1(pb - pa + 1.96 * se) };
+}
+
+/** Split balance: once 40+ leads are in, the smaller side when the split is
+    far off 50/50 (p<0.01). Catches a branch that never adds its tag, which
+    the tag-vs-phone check cannot see (those leads never reach the table). */
+export function wordsLopsided(aLeads: number, bLeads: number): { side: "A" | "B"; n: number; of: number } | null {
+  const of = aLeads + bLeads;
+  if (of < 40) return null;
+  const n = Math.min(aLeads, bLeads);
+  return (of / 2 - n) / Math.sqrt(of / 4) > 2.576 ? { side: aLeads < bLeads ? "A" : "B", n, of } : null;
 }
 
 /** When the test went live (null = not started: no key, or not a full time with a zone). Throws on a failed read. */
@@ -154,7 +194,8 @@ async function taggedContacts(tok: string, loc: string, tag: string): Promise<st
   for (let page = 1; page <= 20; page++) {
     const r = await ghl(tok, "/contacts/search", {
       version: "2021-07-28",
-      body: { locationId: loc, page, pageLimit: 100, filters: [{ field: "tags", operator: "eq", value: tag }] },
+      // Oldest first: a contact added during the scan lands on the last page, so earlier pages don't shift.
+      body: { locationId: loc, page, pageLimit: 100, filters: [{ field: "tags", operator: "eq", value: tag }], sort: [{ field: "dateAdded", direction: "asc" }] },
     });
     if (!r.ok) return null;
     const cs = ((r.json?.contacts ?? []) as { id?: string }[]);
@@ -231,7 +272,9 @@ export async function checkWords(svc: Svc, deadlineMs = 250_000) {
         for (const id of lists.flat() as string[]) {
           if (known.has(id) || freshIds.has(id)) continue;
           freshIds.add(id);
-          fresh.push({ loc, contact: id, seenMs: Date.now(), lowerMs: lowerFor(loc) });
+          const seenMs = Date.now();
+          // Bounded per lead: a studio held back by one stuck contact must not stretch every later lead's look-back.
+          fresh.push({ loc, contact: id, seenMs, lowerMs: Math.max(lowerFor(loc), seenMs - MAX_LOOKBACK_MS) });
         }
       } catch (e) {
         scanFailed++;
@@ -327,14 +370,19 @@ export async function checkWords(svc: Svc, deadlineMs = 250_000) {
      far enough to find her first text. */
   let moved = 0;
   for (const loc of readOk) if (!pendingLocs.has(loc)) { cursor[loc] = new Date(started).toISOString(); moved++; }
-  if (moved) await svc.from("app_settings").upsert({ key: CURSOR_KEY, value: { at: cursor } });
-  return { since: startAt, locations: locations.length, listFailed: scanFailed, fresh: fresh.length, rechecks: recheck.length, checked, saved, skipped, failed, partial };
+  let cursorSaveFailed = false;
+  if (moved) {
+    const { error } = await svc.from("app_settings").upsert({ key: CURSOR_KEY, value: { at: cursor } });
+    if (error) { cursorSaveFailed = true; console.error("[words-ab] read marker save failed:", error.message); }
+  }
+  return { since: startAt, cursorSaveFailed, locations: locations.length, listFailed: scanFailed, fresh: fresh.length, rechecks: recheck.length, checked, saved, skipped, failed, partial };
 }
 
 export type WordsSide = { leads: number; mature: number; booked: number; paid: number; paidSoFar: number };
 export type WordsSummary = {
   since: string; a: WordsSide; b: WordsSide; studios: number;
   checked: number; wrong: number; noPhone: number;
+  lopsided: { side: "A" | "B"; n: number; of: number } | null;
   gap: { diff: number; lo: number; hi: number } | null;
 };
 
@@ -343,33 +391,26 @@ export async function wordsAbSummary(svc: Svc): Promise<WordsSummary | null> {
   const since = await wordsAbStart(svc);
   if (!since) return null;
   const startMs = Date.parse(since);
-  const rows = (await allRows<Pick<Row, "location_id" | "arm" | "phone_last" | "entered_at" | "booked" | "paid">>((f, t) => svc.from("words_ab_results")
-    .select("location_id, arm, phone_last, entered_at, booked, paid").order("contact_id").range(f, t)))
+  const rows = (await allRows<Pick<Row, "arm" | "phone_last" | "entered_at" | "booked" | "paid" | "final">>((f, t) => svc.from("words_ab_results")
+    .select("arm, phone_last, entered_at, booked, paid, final").order("contact_id").range(f, t)))
     .filter((r) => Date.parse(r.entered_at) >= startMs);
   const now = Date.now();
   // Only leads with a phone digit count: a lead with no phone can only ever land in A.
   const withPhone = rows.filter((r) => wordsExpected(r.phone_last));
   const side = (arm: "a" | "b"): WordsSide => {
     const r = withPhone.filter((x) => x.arm === arm);
-    const m = r.filter((x) => now - Date.parse(x.entered_at) >= WORDS_WINDOW_MS);
+    const m = r.filter((x) => wordsMature(x, now));
     return { leads: r.length, mature: m.length, booked: m.filter((x) => x.booked).length, paid: m.filter((x) => x.paid).length, paidSoFar: r.filter((x) => x.paid).length };
   };
   const a = side("a"), b = side("b");
-  /* Gap in deposit % (B minus A) with a 95% range, once each side has 30
-     leads that are 8+ days old (fewer reads as noise). */
-  let gap: WordsSummary["gap"] = null;
-  if (a.mature >= 30 && b.mature >= 30) {
-    const pa = a.paid / a.mature, pb = b.paid / b.mature;
-    const se = Math.sqrt((pa * (1 - pa)) / a.mature + (pb * (1 - pb)) / b.mature);
-    const r1 = (v: number) => Math.round(v * 1000) / 10;
-    gap = { diff: r1(pb - pa), lo: r1(pb - pa - 1.96 * se), hi: r1(pb - pa + 1.96 * se) };
-  }
   return {
     since, a, b,
-    studios: new Set(rows.map((r) => r.location_id)).size,
+    // Every studio the test runs in (same list the cron reads), not only those with a lead so far.
+    studios: (await wordsAbLocations(svc)).length,
     checked: withPhone.length,
     wrong: withPhone.filter((x) => x.arm !== wordsExpected(x.phone_last)).length,
     noPhone: rows.length - withPhone.length,
-    gap,
+    lopsided: wordsLopsided(a.leads, b.leads),
+    gap: wordsGap(a, b),
   };
 }
