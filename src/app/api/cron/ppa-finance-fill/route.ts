@@ -27,3 +27,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: String(e instanceof Error ? e.message : e), dryRun }, { status: 500 });
   }
 }
+
+// A signed-in admin can run the real fill now (POST, so a shared link can't
+// write). Same rules as the daily run.
+export async function POST() {
+  const auth = await getAuth().catch(() => null);
+  if (auth?.role !== "admin") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const t0 = Date.now();
+  try {
+    const out = await fillPpaFinance(createServiceClient(), { dryRun: false });
+    return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun: false, by: auth.email, ...out });
+  } catch (e) {
+    return NextResponse.json({ error: String(e instanceof Error ? e.message : e), dryRun: false }, { status: 500 });
+  }
+}
