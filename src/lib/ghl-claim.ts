@@ -95,6 +95,18 @@ export async function setExistingCustomValue(locationId: string, name: string, v
   await setCustomValue(locationId, tok.token, cv, value);
 }
 
+export const PAYMENT_PLANS_CV = "CC - Payment Plans (V3)🔵";
+async function createCustomValue(locationId: string, token: string, name: string, value: string): Promise<CustomValue> {
+  assertNotProtected(locationId);
+  const r = await fetch(`${GHL}/locations/${locationId}/customValues`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Version: VERSION, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ name, value }),
+  });
+  if (!r.ok) throw new Error(`create customValue "${name}" HTTP ${r.status}: ${(await r.text()).slice(0, 150)}`);
+  return ((await r.json()) as { customValue: CustomValue }).customValue;
+}
+
 async function setCustomValue(locationId: string, token: string, cv: CustomValue, value: string): Promise<void> {
   assertNotProtected(locationId);
   const r = await fetch(`${GHL}/locations/${locationId}/customValues/${cv.id}`, {
@@ -155,6 +167,8 @@ const CV_MAP: Array<{ formKey: string; match: (n: string) => boolean; label: str
   { formKey: "business_hours", match: (n) => n.includes("businesshours"), label: "Business hours" },
   { formKey: "first_touchup", match: (n) => n.includes("firsttouchup"), label: "First touch-up timing" },
   { formKey: "other_locations", match: (n) => n.includes("otherlocations"), label: "Other locations" },
+  /* Yes / No from the onboarding form (owner 12/02/2026) → "CC - Payment Plans (V3)🔵". The AI box reads it. */
+  { formKey: "payment_plans", match: (n) => n.includes("paymentplans"), label: "Payment plans" },
   { formKey: "logo_url", match: (n) => n.includes("funnellogo"), label: "Funnel logo" },
   { formKey: "studio_pic_1", match: (n) => n.includes("pictureofstudio1"), label: "Studio picture 1" },
   { formKey: "studio_pic_2", match: (n) => n.includes("pictureofstudio2"), label: "Studio picture 2" },
@@ -441,7 +455,11 @@ export async function fillAccountValues(poolLocationId: string, form: Record<str
     for (const m of FULL_MAP) {
       const value = (computed[m.formKey] ?? String(form[m.formKey] ?? "")).trim();
       if (!value) continue;
-      const cv = cvs.find((c) => m.match(norm(c.name)));
+      let cv = cvs.find((c) => m.match(norm(c.name)));
+      /* The template has no payment-plans value yet → create it (owner 12/02/2026). */
+      if (!cv && m.formKey === "payment_plans") {
+        try { cv = await createCustomValue(poolLocationId, tok.token, PAYMENT_PLANS_CV, value); } catch { /* reported below */ }
+      }
       if (!cv) {
         actions.push({ action: `${m.label}`, ok: false, detail: "custom value missing — create it manually in GHL, then re-run" });
         continue;

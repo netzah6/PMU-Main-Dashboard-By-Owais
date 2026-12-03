@@ -8,7 +8,8 @@ const MAIN_LOC = process.env.GHL_LOCATION_ID || "SfpNMJ5YU9lBkxss47lK";
    for them (AI onward is the monthly tracker), so read them from the
    contact by its Contact ID. Only fills what the card doesn't have yet. */
 export async function answersFromMainContact(contactId: string, form: Record<string, string>): Promise<Record<string, string>> {
-  const want: Record<string, string> = { business_hours: "contact.cc__business_hours", years_in_business: "contact.cc__years_in_business" };
+  /* payment_plans (owner 12/02/2026): the onboarding forms' Yes / No "Do you offer payment plans?". */
+  const want: Record<string, string> = { business_hours: "contact.cc__business_hours", years_in_business: "contact.cc__years_in_business", payment_plans: "contact.cc__payment_plans" };
   const need = Object.keys(want).filter((k) => !String(form[k] ?? "").trim());
   if (!contactId || !need.length) return {};
   try {
