@@ -80,9 +80,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       }
     }
     const missing = missingFields(form).map((f) => f.key);
-    if (missing.includes("business_hours") || missing.includes("years_in_business")) {
+    const wantPlans = form.version === "V3" && !String(form.payment_plans ?? "").trim();
+    if (missing.includes("business_hours") || missing.includes("years_in_business") || wantPlans) {
       const extra = await answersFromMainContact(String(form.master_contact_id ?? ""), form).catch(() => ({}));
-      const add = Object.fromEntries(Object.entries(extra).filter(([k]) => missing.includes(k)));
+      const add = Object.fromEntries(Object.entries(extra).filter(([k]) => missing.includes(k) || (k === "payment_plans" && wantPlans)));
       if (Object.keys(add).length) {
         await svc.from("onboardings").update({ form: { ...form, ...add } }).eq("id", params.id);
         autofilled.push(...Object.keys(add));
