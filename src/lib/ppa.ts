@@ -33,15 +33,19 @@ export interface V3Client {
 }
 
 // The per-show fee lives in the financing sheet's free-text notes ("$50
-// deposit + $40 per show", "$45 + $50 - PPS", "V3 - $50 for deposit + $30").
-// $50 is always the client deposit and anything over $60 is a retainer/plan
-// amount, so after dropping those, the one amount left is the fee. Two
-// different leftovers (or none) = the sheet doesn't clearly state it → null,
-// and callers fall back to the dashboard-entered fee.
+// deposit + $40 per show", "PPA $50 + $80", "V3 - $50 for deposit + $30").
+// One $50 is the client deposit; amounts over $100 are plans/retainers
+// ("$897 -> PPA $50 + $80"); a "phone bill" amount isn't a fee. The one amount
+// left is the fee ("$50 + $50" → 50). Two different leftovers (or none) = the
+// sheet doesn't clearly state it → null, and callers fall back to the
+// dashboard-entered fee. (Owner 12/03/2026: $80 / $65 / $75 fees were being
+// dropped as "plan amounts" when the cut-off was $60.)
 export function feeFromNotes(notes: string | null | undefined): number | null {
-  const amounts = [...String(notes ?? "").matchAll(/\$\s*([\d,]+(?:\.\d+)?)/g)]
+  const amounts = [...String(notes ?? "").matchAll(/(?:\$|\+)\s*\$?\s*([\d,]+(?:\.\d+)?)(?![\d,.]*\s*phone)/gi)]
     .map((m) => Number(m[1].replace(/,/g, "")))
-    .filter((n) => n > 0 && n <= 60 && n !== 50);
+    .filter((n) => n > 0 && n <= 100);
+  const i = amounts.indexOf(50);
+  if (i >= 0) amounts.splice(i, 1);
   const distinct = [...new Set(amounts)];
   return distinct.length === 1 ? distinct[0] : null;
 }
