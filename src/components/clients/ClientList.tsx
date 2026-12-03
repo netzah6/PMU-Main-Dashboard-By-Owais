@@ -93,10 +93,11 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
   const hasFilters = statusFilter !== "All" || assignedFilter !== "All" || mediaBuyerFilter !== "All" || versionFilter !== "All" || search;
 
   const statusCounts = useMemo(() => {
-    const counts: Record<string, number> = { live: 0, paused: 0, lost: 0, offboarded: 0, other: 0 };
+    const counts: Record<string, number> = { live: 0, paused: 0, lost: 0, offboarded: 0, onboarding: 0, other: 0 };
     clients.forEach((c) => {
       const s = String(c.status ?? "").toLowerCase();
       if (s === "live") counts.live++;
+      else if (s === "onboarding") counts.onboarding++;
       else if (s === "paused") counts.paused++;
       else if (s === "lost") counts.lost++;
       else if (s === "offboarded") counts.offboarded++;
@@ -146,8 +147,9 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
             className="px-2 py-1.5 bg-white border border-[#d7e0ea] rounded text-xs text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             <option value="All">All Status</option>
-            {["Live", "Paused", "Lost", "Offboarded"].map((s) => (
-              <option key={s} value={s}>{s}</option>
+            {/* Onboarding = filled the form, not Live yet (owner, 12/03/2026). */}
+            {["Onboarding", "Live", "Paused", "Lost", "Offboarded"].map((s) => (
+              <option key={s} value={s}>{s}{s === "Onboarding" ? ` (${statusCounts.onboarding})` : ""}</option>
             ))}
           </select>
           <select value={versionFilter} onChange={(e) => setVersionFilter(e.target.value)}
@@ -214,6 +216,7 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
                     <Badge variant={
                       status === "live" ? "green" :
                       status === "paused" ? "yellow" :
+                      status === "onboarding" ? "blue" :
                       status === "lost" ? "red" : "gray"
                     }>
                       {c.status || "—"}

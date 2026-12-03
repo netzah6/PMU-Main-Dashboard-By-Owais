@@ -19,6 +19,8 @@ const GHL = "https://services.leadconnectorhq.com";
 const TAB = "Clients Master";
 const sheetId = () => process.env.SHEET1_ID!;
 
+export const NEW_CLIENT_STATUS = "Onboarding";
+
 export type IntakeVersion = "V2.3" | "V1" | "V3";
 export const INTAKE_VERSIONS: IntakeVersion[] = ["V2.3", "V1", "V3"];
 
@@ -114,9 +116,12 @@ export async function addNewClient(svc: SupabaseClient, contactId: string, versi
   if (existing) return { ok: true as const, skipped: "already in the dashboard", sheet_row: existing };
   if (opts.dryRun) return { ok: true as const, dryRun: true, values };
   const s = await getSheetsClient();
+  // Column A is the status. A client who filled the onboarding form is
+  // "Onboarding" from that moment (owner, 12/03/2026), not blank until the
+  // account setup starts, so the Clients filter can list everyone in process.
   const res = await s.spreadsheets.values.append({
     spreadsheetId: sheetId(), range: `'${TAB}'!A:AH`, valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS",
-    requestBody: { values: [["", ...values]] },
+    requestBody: { values: [[NEW_CLIENT_STATUS, ...values]] },
   });
   const m = String(res.data.updates?.updatedRange ?? "").match(/![A-Z]+(\d+)/);
   if (!m) throw new Error(`sheet append gave no row (${res.data.updates?.updatedRange})`);
