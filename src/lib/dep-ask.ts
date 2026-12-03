@@ -51,7 +51,10 @@ export async function depAskSlugs(svc: Svc): Promise<string[] | undefined> {
    the normal conversation. Leads already tagged keep their side. Remove
    `endedAt` to run the test again. Null = test running. */
 export async function depAskEndedAt(svc: Svc): Promise<string | null> {
-  const { data } = await svc.from("app_settings").select("value").eq("key", DEP_ASK_KEY).maybeSingle();
+  const { data, error } = await svc.from("app_settings").select("value").eq("key", DEP_ASK_KEY).maybeSingle();
+  /* A failed read must not look like "not ended": callers catch it and pick
+     their safe side (submit: no split tag; abtests2: the whole read fails). */
+  if (error) throw new Error(error.message);
   const v = (data?.value as { endedAt?: string } | null)?.endedAt;
   return v && !Number.isNaN(Date.parse(v)) ? v : null;
 }
