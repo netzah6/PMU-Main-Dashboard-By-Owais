@@ -148,10 +148,12 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
       const capped = new Promise<{ contactId: string | null; note: string }>((res) => {
         timer = setTimeout(() => res({ contactId: null, note: "GHL timed out (30 s) - check the Slack channel" }), GHL_CAP_MS);
       });
+      const { data: fr } = await svc.from("agreement_signatures").select("fields").eq("id", row.id).maybeSingle();
       const r = await Promise.race([
         ghlAfterSigning({
           id: row.id, template: row.template, partner_name: row.partner_name, partner_email: row.partner_email, partner_phone: row.partner_phone,
           signer_name: signerName, signer_email: signerEmail, signed_at: now,
+          fields: (fr?.fields ?? null) as Record<string, string | number> | null,
         }),
         capped,
       ]);

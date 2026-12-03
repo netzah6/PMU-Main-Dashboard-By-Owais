@@ -314,6 +314,21 @@ export function placeholderValues(t: EsignTemplateId, v: FieldValues): Record<st
   };
 }
 
+/** One short line of the main numbers, for the Slack "just signed" line
+ *  (owner 12/03/2026). Like "Pay Per Appointment: $80 per booking + $50
+ *  deposit · ads $20/day". Empty when the values can't be read. */
+export function shortTerms(t: EsignTemplateId, v: FieldValues | null | undefined): string {
+  if (!v) return "";
+  try {
+    const p = placeholderValues(t, v);
+    const special = String(v.special_terms ?? "").trim() ? " · + special terms" : "";
+    if (t === "ppa") return `Pay Per Appointment: ${p.fee} per booking + ${p.deposit} deposit · ads ${p.ad_spend}${special}`;
+    return `Standard: ${p.price_terms} · ${p.program_length} · ads ${p.ad_spend}/mo · ${p.guarantee_bookings} bookings ${p.guarantee_period}${special}`;
+  } catch {
+    return "";
+  }
+}
+
 function fill(text: string, map: Record<string, string>): string {
   return text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => (k in map ? map[k] : m));
 }

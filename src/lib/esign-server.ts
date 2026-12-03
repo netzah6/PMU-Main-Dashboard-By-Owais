@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "crypto";
 import type { NextRequest } from "next/server";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { type Agreement } from "@/lib/agreement";
-import { DEFAULT_TEMPLATES, checkTemplate, settingsKey, fingerprintText, type EsignTemplateId, TEMPLATE_LABELS, usDate } from "@/lib/esign";
+import { DEFAULT_TEMPLATES, checkTemplate, settingsKey, fingerprintText, type EsignTemplateId, type FieldValues, TEMPLATE_LABELS, usDate, shortTerms } from "@/lib/esign";
 import { token as ghlToken, BASE, LOC, enrollInWorkflow } from "@/lib/power-dialer";
 import { dashboardUrl } from "@/lib/agent-notify";
 
@@ -159,15 +159,19 @@ export const SIGNED_SLACK_WORKFLOW_ID = "6504035d-832a-4924-857c-59f3bc2e4d32";
    the signer has no GHL contact, or the workflow could not be started, so
    EVERY signing reaches Slack (owner, 11/26/2026). Same line as the workflow. */
 export const SIGNED_SLACK_CHANNEL_ID = "C05NR4JV91T";
+/* Agency contact field "Agreement Short Terms" (contact.agreement_short_terms).
+   Filled right before the workflow starts; the workflow's Slack line shows it
+   under "<name> just signed the agreement!" (owner 12/03/2026). */
+export const AGREEMENT_TERMS_FIELD_ID = "qbBt8i1ZVwKv5vRYt6UM";
 
-export async function postSignedToSlack(name: string): Promise<string> {
+export async function postSignedToSlack(name: string, terms = ""): Promise<string> {
   const token = process.env.SLACK_BOT_TOKEN;
   if (!token) return "Slack not sent (no bot token)";
   try {
     const r = await fetch("https://slack.com/api/chat.postMessage", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify({ channel: SIGNED_SLACK_CHANNEL_ID, text: `${name} just signed the agreement! 🤝📄` }),
+      body: JSON.stringify({ channel: SIGNED_SLACK_CHANNEL_ID, text: `${name} just signed the agreement! 🤝📄${terms ? `\n${terms}` : ""}` }),
       signal: AbortSignal.timeout(8000),
     });
     const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
@@ -189,9 +193,10 @@ function e164(phone: string | null | undefined): string {
  *  emails the client. */
 export async function ghlAfterSigning(row: {
   id: string; template: string; partner_name: string; partner_email: string; partner_phone: string | null;
-  signer_name: string; signer_email: string; signed_at: string;
+  signer_name: string; signer_email: string; signed_at: string; fields?: FieldValues | null;
 }): Promise<{ contactId: string | null; note: string }> {
   const steps: string[] = [];
+  const terms = shortTerms(row.template as EsignTemplateId, row.fields);
   let contactId: string | null = null;
   try {
     const H = await ghlToken();
@@ -214,7 +219,7 @@ export async function ghlAfterSigning(row: {
        and those were not checked (owner rule: no client messages without
        approval). The team sees this note and can add the contact by hand. */
     if (!contactId) {
-      const slackNote = await postSignedToSlack((row.signer_name || row.partner_name).trim());
+      const slackNote = await postSignedToSlack((row.signer_name || row.partner_name).trim(), terms);
       return { contactId: null, note: `No GHL contact with this email/phone · ${slackNote}` };
     }
 
@@ -231,23 +236,35 @@ export async function ghlAfterSigning(row: {
       steps.push(r.ok ? "Note added" : `Note failed (${r.status})`);
     } catch (e) { steps.push(`Note failed: ${String(e instanceof Error ? e.message : e).slice(0, 80)}`); }
 
+    // Short terms on the contact, so the workflow's Slack line shows them.
+    // Always written (empty clears an older signing's terms).
+    try {
+      const r = await fetch(`${BASE}/contacts/${encodeURIComponent(contactId)}`, {
+        method: "PUT",
+        headers: { ...H, "Content-Type": "application/json" },
+        body: JSON.stringify({ customFields: [{ id: AGREEMENT_TERMS_FIELD_ID, field_value: terms }] }),
+        signal: AbortSignal.timeout(8000),
+      });
+      steps.push(r.ok ? "Terms saved" : `Terms failed (${r.status})`);
+    } catch (e) { steps.push(`Terms failed: ${String(e instanceof Error ? e.message : e).slice(0, 80)}`); }
+
     // Slack line + sheet row + "signed" tag, via the existing workflow.
     try {
       const w = await enrollInWorkflow(SIGNED_SLACK_WORKFLOW_ID, [contactId], { timeoutMs: 8000, tries: 2 });
       if (w.ok.length) steps.push("Slack workflow started");
       else {
         steps.push(`Slack workflow failed (${w.failed[0]?.error ?? "unknown"})`);
-        steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim()));
+        steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim(), terms));
       }
     } catch (e) {
       steps.push(`Slack workflow failed: ${String(e instanceof Error ? e.message : e).slice(0, 80)}`);
-      steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim()));
+      steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim(), terms));
     }
 
     return { contactId, note: steps.join(" · ").slice(0, 400) };
   } catch (e) {
     steps.push(`GHL failed: ${String(e instanceof Error ? e.message : e).slice(0, 160)}`);
-    if (!steps.some((x) => x.startsWith("Slack"))) steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim()));
+    if (!steps.some((x) => x.startsWith("Slack"))) steps.push(await postSignedToSlack((row.signer_name || row.partner_name).trim(), terms));
     return { contactId, note: steps.join(" · ").slice(0, 400) };
   }
 }
