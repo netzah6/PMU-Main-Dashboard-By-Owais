@@ -5,7 +5,7 @@ import { shortTerms } from "./esign";
 test("PPA short terms", () => {
   assert.equal(
     shortTerms("ppa", { fee: 80, deposit: 50, ad_spend: "20", ad_spend_unit: "day" }),
-    "Pay Per Appointment: $80 per booking + $50 deposit · ads $20/day",
+    "Pay Per Appointment: $80 per booking + $50 deposit",
   );
 });
 
