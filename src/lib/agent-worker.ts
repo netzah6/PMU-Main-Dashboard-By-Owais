@@ -136,13 +136,16 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
   }).eq("id", p.id).eq("status", "queued_browser").select("id").maybeSingle();
   if (!claimed) return null; // someone else took it
 
-  const steps = (p.action_plan ?? []).filter((s) => s.type !== "payment_links").map((s) => (s.type === "manual" ? s.what : describeStep(s)));
+  const steps = (p.action_plan ?? []).filter((s) => s.type !== "payment_links" && s.type !== "text_blast").map((s) => (s.type === "manual" ? s.what : describeStep(s)));
+  // The dashboard already scheduled the blast — the Mini must not send a second one.
+  const blastDone = (p.action_plan ?? []).some((s) => s.type === "text_blast");
   return {
     id: p.id, contact_name: p.contact_name, business_name: business, location_id: locationId,
     summary: p.summary, client_message: p.client_message,
     steps: steps.length ? steps : [p.action_detail || p.summary],
     // The owner's correction (Correct & retry) is the most reliable context the worker has.
-    notes: [p.owner_note ? `Owner's note (authoritative): ${p.owner_note}` : "", p.action_detail ?? ""].filter(Boolean).join("\n") || null,
+    notes: [p.owner_note ? `Owner's note (authoritative): ${p.owner_note}` : "", p.action_detail ?? "",
+      blastDone ? "The text blast is ALREADY scheduled by the dashboard — do NOT send any mass text yourself." : ""].filter(Boolean).join("\n") || null,
   };
 }
 
