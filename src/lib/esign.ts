@@ -319,6 +319,30 @@ function fill(text: string, map: Record<string, string>): string {
 }
 
 /** Template + numbers → the exact agreement the client will sign. */
+/** Who may add special terms (owner 12/02/2026: closers like Diego sometimes
+ *  close at their own price with their own terms). Setters and sales seats
+ *  still change numbers only. */
+export const SPECIAL_TERMS_ROLES = new Set(["admin", "closer"]);
+export const SPECIAL_TERMS_MAX = 2000;
+export const SPECIAL_TERMS_HEADING = "Special Terms Agreed With You";
+
+/** Clean the free-text special terms: trimmed, no control characters, capped. */
+export function cleanSpecialTerms(v: unknown): string {
+  return String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, SPECIAL_TERMS_MAX);
+}
+
+/** Put the special terms in their own section, right before the Liability
+ *  Waiver (or before the signature when that heading was renamed). */
+export function withSpecialTerms(a: Agreement, terms: string): Agreement {
+  const text = cleanSpecialTerms(terms);
+  if (!text) return a;
+  const add: Block[] = [{ type: "heading", text: SPECIAL_TERMS_HEADING }, { type: "paragraph", text }];
+  let at = a.blocks.findIndex((b) => b.type === "heading" && /liability waiver/i.test(b.text));
+  if (at < 0) at = a.blocks.findIndex((b) => b.type === "signature");
+  if (at < 0) at = a.blocks.length;
+  return { ...a, blocks: [...a.blocks.slice(0, at), ...add, ...a.blocks.slice(at)] };
+}
+
 export function renderAgreement(template: Agreement, t: EsignTemplateId, values: FieldValues): Agreement {
   const map = placeholderValues(t, values);
   return {
