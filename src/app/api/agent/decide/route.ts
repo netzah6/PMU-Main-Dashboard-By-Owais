@@ -4,7 +4,7 @@ import { agentAccess, canAct } from "@/lib/agent-access";
 import { claimCutoff, executeProposal, isLiveClaim, NothingSentError, type Proposal } from "@/lib/agent";
 import { sanitizePlan } from "@/lib/agent-exec";
 
-export const maxDuration = 60; // approve now also runs the account change against GHL
+export const maxDuration = 300; // approve also runs the account change against GHL, and a text blast reads up to 250 leads
 
 // Approve / deny one agent proposal — admin only. Approve makes the change in
 // the client's account and texts the owner a confirmation. It never texts

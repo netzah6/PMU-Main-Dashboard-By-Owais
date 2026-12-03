@@ -35,6 +35,11 @@ export type PlanStep =
   | { type: "calendar_max_per_day"; calendar?: string; max: number }
   | { type: "location_address_set"; address1?: string; city?: string; state?: string; postalCode?: string }
   | { type: "manual"; what: string }
+  /* Text blast to the client's leads from OUR Blast tab (owner, 12/03/2026:
+     Dani Palomo asked "send out a mass text…"). Approve schedules it with the
+     default message, the team's usual lead stages and the 250 cap — the Mac
+     Mini never does it. job_id / total / send_at are filled on Approve. */
+  | { type: "text_blast"; max?: number; job_id?: string; total?: number; send_at?: string; timezone?: string | null }
   /* Square one-time payment links (owner, 2026-10-05: "generate links from
      the Square account as a one-time payment"). Created on Approve and
      texted in the reply — the client pays when they choose; nothing is
@@ -54,6 +59,7 @@ export const PLAN_SCHEMA_TEXT = `"action_plan": an array of typed steps that a p
   {"type":"calendar_max_per_day","calendar":"<name or omit>","max":3}   (a daily booking limit on its own, without fixed times)
   {"type":"location_address_set","address1":"...","city":"...","state":"...","postalCode":"..."}   (only the fields that change)
   {"type":"manual","what":"<exactly what to do by hand in their GoHighLevel account — pipeline stages, workflows, funnel pages, users/passwords, anything not covered above; one clear instruction>"}
+  {"type":"text_blast"}   (the client asks the agency to send a mass text / text blast / promo text to their leads or contacts — the dashboard sends it with the agency's default message to up to 250 leads; never describe it as a "manual" step)
   {"type":"payment_links","label":"<what it pays for, e.g. 'October service fee'>","amounts_cents":[10000,15000,15000]}   (Square one-time payment links texted to the client — use when they ask to pay, ask for a payment link, or ask to split a payment into parts)
 Rules for payment_links: use EXACTLY the amounts the client asked for, in their order (cents). If they ask to split without giving amounts, split their bill evenly into the number of parts they asked for (the last part takes any odd cents). If they just ask for a link, one link for their bill. Never invent a bill you weren't given — if no amount is known, use a "manual" step instead.
 Rules for action_plan: be literal — never invent values the client did not give; if a value is unknown (e.g. which year for "Oct 8th"), pick the next occurrence from today; if the request needs something the shapes above cannot express, use one "manual" step. When action_type is "reply" the only step allowed is payment_links (else an empty array).`;
@@ -231,6 +237,16 @@ export function sanitizePlan(raw: unknown): PlanStep[] {
       const step: PlanStep = { type: t };
       for (const k of ["address1", "city", "state", "postalCode"] as const) if (s[k]) step[k] = String(s[k]);
       if (Object.keys(step).length > 1) out.push(step);
+    } else if (t === "text_blast") {
+      if (out.some((x) => x.type === "text_blast")) continue; // one blast per card
+      const max = Number(s.max);
+      out.push({
+        type: t, ...(Number.isInteger(max) && max >= 1 && max <= 250 ? { max } : {}),
+        ...(s.job_id ? { job_id: String(s.job_id) } : {}),
+        ...(Number.isInteger(Number(s.total)) && s.total !== undefined ? { total: Number(s.total) } : {}),
+        ...(s.send_at ? { send_at: String(s.send_at) } : {}),
+        ...(s.timezone ? { timezone: String(s.timezone) } : {}),
+      });
     } else if (t === "manual") out.push({ type: t, what: String(s.what ?? s.reason ?? "see the request") });
     else if (t === "payment_links" && Array.isArray(s.amounts_cents)) {
       const amounts = (s.amounts_cents as unknown[]).map(Number);
@@ -270,6 +286,9 @@ export function describeStep(s: PlanStep): string {
     case "calendar_max_per_day": return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: max ${s.max} appointment${s.max === 1 ? "" : "s"} a day`;
     case "location_address_set": return `Address → ${[s.address1, s.city, s.state, s.postalCode].filter(Boolean).join(", ")}`;
     case "manual": return s.what;
+    case "text_blast": return s.job_id
+      ? `Text blast scheduled from the Blast tab: ${s.total ?? "?"} leads, default message`
+      : `Schedule a text blast from our Blast tab: up to ${s.max ?? 250} of their leads, default message`;
     case "payment_links": {
       const total = s.amounts_cents.reduce((a, b) => a + b, 0);
       return `Create ${s.amounts_cents.length === 1 ? "a Square payment link" : `${s.amounts_cents.length} Square payment links`} (${describeAmounts(s.amounts_cents)}${s.amounts_cents.length > 1 ? ` = ${usd(total)}` : ""}) for "${s.label}" and add ${s.amounts_cents.length === 1 ? "it" : "them"} to the reply`;

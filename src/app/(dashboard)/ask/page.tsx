@@ -1159,6 +1159,9 @@ function stepText(s: PlanStep): string {
     case "calendar_max_per_day": return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: max ${s.max} appointments a day`;
     case "location_address_set": return `Address → ${[s.address1, s.city, s.state, s.postalCode].filter(Boolean).join(", ")}`;
     case "manual": return String(s.what);
+    case "text_blast": return s.job_id
+      ? `Text blast scheduled from the Blast tab: ${String(s.total ?? "?")} leads, default message`
+      : `Schedule a text blast from our Blast tab: up to ${String(s.max ?? 250)} of their leads, default message`;
     case "payment_links": {
       const a = (s.amounts_cents as number[]) ?? [];
       return `Create ${a.length === 1 ? "a Square payment link" : `${a.length} Square payment links`} (${a.map(money).join(" · ")}) for "${s.label}" and add ${a.length === 1 ? "it" : "them"} to the reply`;
@@ -1460,11 +1463,15 @@ function ProposalCard({ p, onPhase, onRetried, focused, reply: keptReply, amount
   if (linkStep) willDo.push(editedCents ? `${stepText({ ...linkStep, amounts_cents: editedCents }).replace(/ and add (it|them) to the reply$/, "")} for you to paste in your reply` : "⚠️ Fix the payment amounts below");
   if (sensitive) willDo.push(`👤 Money is never automatic — a teammate makes this change by hand${change ? `: ${change}` : ""}`);
   else if (p.action_type === "account_change") {
-    const steps = plan.filter((s) => s.type !== "payment_links");
+    const blast = plan.find((s) => s.type === "text_blast");
+    if (blast) willDo.push(`📣 Our system texts up to ${String(blast.max ?? 250)} of ${p.contact_name}'s leads with the default Blast message (not anyone texted in the last 10 days; during their daytime). You see it in the Blast tab.`);
+    const steps = plan.filter((s) => s.type !== "payment_links" && s.type !== "text_blast");
+    if (blast && !steps.length) { /* nothing for the Mac Mini */ } else {
     willDo.push(`The AI Agent opens ${p.contact_name}'s ${/closebot/i.test(change) && !/gohighlevel/i.test(change) ? "CloseBot" : "GoHighLevel account"} and:`);
     if (steps.length) willDo.push(...steps.map((s) => `   ${stepText(s)}`));
     else if (change) willDo.push(`   ${change}`);
     willDo.push("Screenshot the result and text it to you");
+    }
   }
   return (
     <div id={`proposal-${p.id}`} className={cn("rounded-xl border p-3", sensitive ? "border-[#f5c2cf] bg-[#fffafb]" : "border-[#c9dbfb] bg-[#f7faff]", focused && "ring-2 ring-[#15B7AE]")}>

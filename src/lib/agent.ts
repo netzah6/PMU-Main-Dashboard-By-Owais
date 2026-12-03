@@ -19,6 +19,7 @@ import {
 } from "@/lib/agent-exec";
 import { billingFor, billingLine, createLinksForProposal, NothingSentError, type Billing, type LinkStep } from "@/lib/agent-pay-links";
 import { notifyOwner, confirmToOwner, type NotifyItem } from "@/lib/agent-notify";
+import { scheduleAgentBlast, blastWhen } from "@/lib/agent-blast";
 
 // ── CEO Agent (phase 1) ──────────────────────────────────────────────────────
 // Watches client conversations in the main sub-account, detects messages that
@@ -125,6 +126,7 @@ Rules:
 - "reply" = a message back fully handles it (a question, confirmation, scheduling info).
 - "account_change" = something in their account/funnel/ads must actually be changed. Still include proposed_reply (an acknowledgment).
 - Refunds, charging their card, cancellations of the agency service: action_type "account_change", and START action_detail with "SENSITIVE:".
+- A client asking the agency to send a mass text / text blast / promo text to their leads or contacts: action_type "account_change" with ONE {"type":"text_blast"} step (the dashboard sends it with the default message). Do not add a "manual" step for it.
 - A client asking to PAY — for a payment link, or to split / break up what they owe into parts — is NOT sensitive: use action_type "reply" with one "payment_links" step in action_plan (the agency texts them Square one-time links; they pay when they choose). Never answer that with "I'll check".
 - ${opts.force
     ? `A teammate asked you to handle this conversation: ALWAYS return "actionable": true with a "summary" of what (if anything) is needed now. If nothing must change, use action_type "reply" and summarize what the reply should cover.`
@@ -229,7 +231,7 @@ async function rosterNames(acct: PmuAccount): Promise<Map<string, string>> {
 function planFor(cls: Classification, billing: Billing | null): { actionType: "reply" | "account_change"; plan: PlanStep[] } {
   const all = sanitizePlan(cls.action_plan);
   let actionType: "reply" | "account_change" = cls.action_type === "account_change" ? "account_change" : "reply";
-  if (actionType === "reply" && all.some((s) => s.type === "manual")) actionType = "account_change";
+  if (actionType === "reply" && all.some((s) => s.type === "manual" || s.type === "text_blast")) actionType = "account_change";
   const plan = (actionType === "account_change" ? all : all.filter((s) => s.type === "payment_links")).map((s) =>
     s.type === "payment_links" && billing
       ? { ...s, bill_cents: billing.cents, bill_label: `${billing.month} bill`, bill_owner: billing.ownerName, bill_status: billing.status }
@@ -614,9 +616,26 @@ export async function executeProposal(
           ? own
           : (await planFromDetail({ summary: p.summary, actionDetail: p.action_detail, clientMessage: p.client_message }))
               .map((s): PlanStep => (s.type === "payment_links" ? { type: "manual", what: `Send payment links: ${describeAmounts(s.amounts_cents)} (${s.label})` } : s));
+        /* A text blast is sent by the dashboard itself (owner, 12/03/2026),
+           never by the Mac Mini: schedule it now from the Blast tab. */
+        const blastStep = steps.find((s): s is Extract<PlanStep, { type: "text_blast" }> => s.type === "text_blast");
+        let blastNote = "";
+        if (blastStep) {
+          const locationId = p.location_id ?? (await resolveClientLocation(svc, p.contact_id, p.contact_name))?.locationId ?? null;
+          if (!locationId) throw new Error("Could not find this client's account for the text blast — send it from the Blast tab by hand");
+          const b = await scheduleAgentBlast({ locationId, approvedBy: decidedBy, max: blastStep.max });
+          Object.assign(blastStep, { job_id: b.jobId, total: b.total, send_at: b.sendAt, timezone: b.timezone });
+          blastNote = `\n📣 Text blast ${b.reused ? "already scheduled" : "scheduled"} from the Blast tab: ${b.total} leads, default message, sends ${blastWhen(b.sendAt, b.timezone)}. Results show in the Blast tab.`;
+        }
+        const others = steps.filter((s) => s.type !== "text_blast");
         plan = [...(linkStep ? [linkStep] : []), ...steps];
-        status = "queued_browser";
-        result = `${linkNote}\n⏳ Waiting for the AI Agent to do it in GoHighLevel (screenshots will appear here)`;
+        if (blastStep && !others.length) {
+          status = "done";
+          result = `${linkNote}${blastNote}`;
+        } else {
+          status = "queued_browser";
+          result = `${linkNote}${blastNote}\n⏳ Waiting for the AI Agent to do it in GoHighLevel (screenshots will appear here)`;
+        }
       }
     }
   } catch (e) {
