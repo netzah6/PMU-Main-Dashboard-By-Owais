@@ -136,7 +136,8 @@ export async function GET() {
         paid: r.filter((x) => x.reply_at && x.paid).length,
       };
     };
-    const [depSlugs, depEnded] = await Promise.all([depAskSlugs(sb), depAskEndedAt(sb).catch(() => null)]);
+    // No catch: a failed read would show the ended deposit ask as running again (the page then says "not available").
+    const [depSlugs, depEnded] = await Promise.all([depAskSlugs(sb), depAskEndedAt(sb)]);
     /* Photo-compliment test (owner, 11/11/2026): one row per slay conversation
        in compliment_ab_results, filled hourly by /api/cron/compliment-ab. The
        side is the text the AI actually sent; "wrong" counts leads whose phone

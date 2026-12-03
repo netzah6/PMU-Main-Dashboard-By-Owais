@@ -793,38 +793,50 @@ function IntakeReviewCards() {
    screen"). Active = the fleet coins + per-client page tests; ended tests
    share one box, each still expandable for its final numbers. */
 /* One shared read of /api/onebox/abtests2 for the header counts and both
-   card lists (they mount together), so the page asks once, not three times.
-   Kept 30 s only, so a later open of the tab reads fresh numbers. */
+   card lists. The header reads at page load and again each time the
+   dropdown opens; the cards mount on open and read in the same commit (child
+   effects run first), so both get the same answer. Kept 30 s only, and a
+   failed read is dropped at once, so the next open asks again. */
 let abtests2Req: { at: number; p: Promise<Abtests2 | null> } | null = null;
-type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string }; words?: unknown } & Record<string, unknown>;
+type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown } & Record<string, unknown>;
 function loadAbtests2(): Promise<Abtests2 | null> {
   if (abtests2Req && Date.now() - abtests2Req.at < 30_000) return abtests2Req.p;
   const p = fetch("/api/onebox/abtests2")
     .then(async (r) => { const j = await r.json(); return r.ok ? (j as Abtests2) : null; })
     .catch(() => null);
   abtests2Req = { at: Date.now(), p };
+  void p.then((v) => { if (!v && abtests2Req?.p === p) abtests2Req = null; });
   return p;
+}
+/* One rule for "ended" / "running", used by the header and both lists, so
+   the count always matches what the lists show (owner 12/03/2026: "why does
+   it show 2 tests active if we ended them?"). */
+function abState(x: Pick<Abtests2, "dep" | "comp" | "words">) {
+  const depEnded = !!(x.dep?.since && x.dep.endedAt);
+  const compEnded = !!(x.comp?.ended && x.comp.a.sent + x.comp.b.sent > 0);
+  return {
+    depEnded,
+    compEnded,
+    running: (x.words ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
+    ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0),
+  };
 }
 
 function B2cTestsDropdown({ active, ended, endedCount, clientTests }: { active: React.ReactNode; ended: React.ReactNode; endedCount: number; clientTests: number }) {
   const [open, setOpen] = useState(false);
-  const [t, setT] = useState<Abtests2 | null>(null);
-  useEffect(() => { void loadAbtests2().then(setT); }, []);
-  /* Owner 12/03/2026: "why does it show 2 tests active if we ended them?" —
-     the counts follow the tests' own end dates now. endedCount = the 6 page
-     tests that ended before 11/22 (scarcity, Instagram grid, shorter survey,
-     calendar urgency, deposit-ask wording, phone bar); the deposit ask (AI,
-     ended 11/22) and the photo compliment (AI, ended 12/03) add themselves. */
-  const depEnded = !!(t?.dep?.since && t.dep.endedAt);
-  const compEnded = !!t?.comp?.ended;
-  const fleetActive = (t?.words ? 1 : 0) + (t?.dep?.since && !depEnded ? 1 : 0) + (t?.comp && !compEnded ? 1 : 0);
-  const endedAll = endedCount + (depEnded ? 1 : 0) + (compEnded ? 1 : 0);
+  // undefined = still reading, null = the read failed (opening the list tries again).
+  const [t, setT] = useState<Abtests2 | null | undefined>(undefined);
+  useEffect(() => { void loadAbtests2().then(setT); }, [open]);
+  /* endedCount = the 6 page tests that ended before 11/22 (scarcity,
+     Instagram grid, shorter survey, calendar urgency, deposit-ask wording,
+     phone bar); the AI tests add themselves from their own end dates. */
+  const s = t ? abState(t) : null;
   return (
     <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white">
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
         <span className="text-sm font-medium text-[#1c2b3a]">🧪 B2C A/B tests</span>
         <span className="text-xs text-[#697a91]">
-          {t ? `${fleetActive} fleet${clientTests > 0 ? ` + ${clientTests} client` : ""} active · ${endedAll} ended` : "…"}
+          {s ? `${s.running} fleet${clientTests > 0 ? ` + ${clientTests} client` : ""} active · ${endedCount + s.ended} ended` : t === null ? "numbers not available right now — open to try again" : "…"}
         </span>
         <span className="ml-auto text-[#697a91] text-xs">{open ? "▲" : "▼"}</span>
       </button>
@@ -1186,8 +1198,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
      drawn as a plain row when it sits inside the shared Ended box. */
   const CARD = "mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5";
   const ENDED_ROW = "border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5";
-  const depEnded = !!(d.dep && d.dep.since && d.dep.endedAt);
-  const compEnded = !!(d.comp && d.comp.ended && d.comp.a.sent + d.comp.b.sent > 0);
+  const { depEnded, compEnded } = abState(d);
   const depCard = d.dep && (d.dep.since
       ? <div className={depEnded ? ENDED_ROW : CARD}>
           <div className="flex items-center gap-2 mb-1 flex-wrap">
