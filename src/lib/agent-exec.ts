@@ -112,6 +112,18 @@ export async function resolveClientLocation(
       if (!norm(row["Owner Full Name"]).split(" ").includes(last)) row = null;
     }
   }
+  if (!row) {
+    /* Short first name, same last name ("Dani Palomo" texted, the sheet says
+       "Danielle Palomo" — 12/03/2026). Only when exactly one client fits. */
+    const t = norm(contactName).split(" ").filter(Boolean);
+    if (t.length >= 2 && t[0].length >= 3) {
+      const fits = rows.filter((d) => {
+        const o = norm(d["Owner Full Name"]).split(" ").filter(Boolean);
+        return o.length >= 2 && o[o.length - 1] === t[t.length - 1] && (o[0].startsWith(t[0]) || t[0].startsWith(o[0]));
+      });
+      if (fits.length === 1) row = fits[0];
+    }
+  }
   if (!row) return null;
   const ownerName = String(row["Owner Full Name"] ?? "").trim();
   const businessName = String(row["Business Name"] ?? "").trim();
