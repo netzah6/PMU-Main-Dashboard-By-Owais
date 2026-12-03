@@ -66,14 +66,16 @@ type Svc = ReturnType<typeof createServiceClient>;
    live, kept in app_settings `compliment_ab_5050b_start` ({ at: ISO }); until
    it exists the rule stays 0-6.
 
-   Ended (owner, 12/03/2026): the new line was doing better, so the CloseBot
-   switch now sends EVERY lead to the new line and the test stops. The moment
-   that went live is kept in app_settings `compliment_ab_end` ({ at: ISO }),
-   set by hand like the start keys; until it exists nothing changes. After
-   it, a lead whose FIRST compliment came at or after the end gets no row
-   (she is no longer in a test, and phones ending 5-9 would otherwise show
-   as "wrong side"). Rows from before the end stay as they are and keep
-   being re-read until final, so a late booking or deposit still counts. */
+   Ended (owner, 12/03/2026): the owner chose to keep the new line for
+   everyone, so the CloseBot switch now sends EVERY lead to the new line and
+   the test stops. The moment that went live is kept in app_settings
+   `compliment_ab_end` ({ at: ISO }), set by hand like the start keys; until
+   it exists nothing changes. After it, a lead whose FIRST compliment came at
+   or after the end gets no row (she is no longer in a test, and phones
+   ending 5-9 would otherwise show as "wrong side"). Rows from before the end
+   stay as they are and keep being re-read until final, so a late booking or
+   deposit still counts. The hourly scan keeps running as before, so a lead
+   complimented before the end whose thread moves late still gets her row. */
 
 export const COMP_AB_ROUND1_START = "2026-11-11T21:25:00Z";
 export const COMP_AB_START = "2026-11-13T15:46:00Z";
@@ -173,12 +175,6 @@ export async function checkCompliments(svc: Svc, deadlineMs = 250_000) {
   const fiftyAgainFrom = await compAbFiftyAgainFrom(svc);
   const endAt = await compAbEndAt(svc);
   const endMs = endAt ? Date.parse(endAt) : null;
-  /* After the end the scan keeps going for one more 8-day window, so a lead
-     complimented just before the end still gets her row and her reply /
-     deposit is read as fast as before. Past that, only open rows are re-read
-     (none are left once their window closes), so the cron stops reading
-     every moved thread in every slay account for nothing. */
-  const scanning = endMs === null || started < endMs + WINDOW_MS;
   const { data: cur } = await svc.from("app_settings").select("value").eq("key", CURSOR_KEY).maybeSingle();
   const scannedTo = Date.parse(((cur?.value as { scannedTo?: string } | null)?.scannedTo) ?? COMP_AB_START);
   const scanFrom = Math.max(startMs, scannedTo - 2 * 3600_000); // overlap so a slow hour is never skipped
@@ -234,7 +230,7 @@ export async function checkCompliments(svc: Svc, deadlineMs = 250_000) {
   const byLoc = new Map<string, Todo[]>();
   let li = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
-    while (scanning && li < locations.length) {
+    while (li < locations.length) {
       if (Date.now() - started > deadlineMs * 0.4) { partial = true; return; }
       const loc = locations[li++];
       try {
