@@ -41,7 +41,8 @@ export function parseCbConnectConvId(conversationId: string | null | undefined):
   return locationId && (key === CB_CONNECT_KEY || key === CB_DISCONNECT_KEY) ? { locationId } : null;
 }
 
-const SLAY = "slay (bot_OMQ35MOH48F6T4Z1)";
+// The main agent: named "1️⃣ PMU Flow - Main AI" since 12/04/2026 (was "Can't wait to slay").
+const SLAY = `"1️⃣ PMU Flow - Main AI" (the main AI, bot_OMQ35MOH48F6T4Z1; until 12/04/2026 it was named "Can't wait to slay 😍", and NOT the one marked "Not Share Price")`;
 
 export function cbConnectPlan(a: { locationId: string; business: string; firstName: string; state: CbClientState; source: string | null }): string[] {
   const { locationId: L, business: biz, firstName: first } = a;

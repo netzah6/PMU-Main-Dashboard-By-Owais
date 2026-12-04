@@ -97,12 +97,16 @@ export async function getKbSyncSettings(svc: Svc): Promise<KbSyncSettings> {
   return { enabled: v.enabled === true, skip: Array.isArray(v.skip) ? v.skip.map(String) : [], updatedBy: (v.updatedBy as string | undefined) ?? null };
 }
 
-/** Which of our agents a CloseBot job flow is ("1️⃣ PMU Flow - \"Can't wait to slay 😍\"" → slay). */
+/** Which of our agents a CloseBot job flow is. The main agent ("slay",
+    bot_OMQ35MOH48F6T4Z1) was "1️⃣ PMU Flow - \"Can't wait to slay 😍\"" and is
+    renamed "1️⃣ PMU Flow - Main AI" (owner, 12/04/2026: its old compliment line is
+    gone); both names count, so the daily CloseBot check reads right before and
+    after the rename. NSP keeps "Can't wait to slay" in its name, so it is matched first. */
 export function botKindOf(flowName: string): BotKind | null {
   const n = String(flowName ?? "").toLowerCase();
   if (/not share price/.test(n)) return "nsp";
   if (/picute/.test(n)) return "picute";
-  if (/can.?t wait to slay/.test(n)) return "slay";
+  if (/can.?t wait to slay|\bmain ai\b/.test(n)) return "slay";
   return null;
 }
 
