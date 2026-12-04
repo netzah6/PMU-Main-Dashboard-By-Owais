@@ -301,7 +301,7 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
     const cov = coverageOf(coverage, c.name);
     const coveredNow = !!cov && cov.end >= curYm;
     const fine = amtCur > 0
-      || stCur.some((s) => /^(paid|paid upfront|pps|grace)$/.test(s))
+      || stCur.some((s) => /^(paid|paid upfront|pps|ppa|grace)$/.test(s))
       || coveredNow
       || onSquare(plans.active, c.name, c.cm)
       || isPps(c.name)

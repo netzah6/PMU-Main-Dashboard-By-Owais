@@ -206,8 +206,9 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
         const day = dayNum >= 1 && dayNum <= 31 ? dayNum : null;
         const billing = m.schema === "new" ? String(row?.[6] ?? "").trim() : "";
         if (m.schema === "new") sheetRows.push({ name: raw, note, dayRaw, day, amount: amt, status: st, billing });
-        // Pay-per-show by the plan note, or by the PAYMENT STATUS column ("PPS").
-        const isPps = pps || /^pps$/i.test(st);
+        // Pay-per-show by the plan note, or by the PAYMENT STATUS column — "PPS",
+        // and "PPA" since the December 2026 tab (the team renamed the mark).
+        const isPps = pps || /^(pps|ppa)$/i.test(st);
         if (isPps) ppsNames.push(raw);
         if (m.schema === "new") {
           if (/\bgrace\b/i.test(st)) graceNames.push(raw);
@@ -218,7 +219,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
         }
         if (amt > 0) {
           // F = payment status (Paid / Pending / PPS…).
-          const isPaid = m.schema === "old" || /^(paid|paid upfront|pps)$/i.test(st);
+          const isPaid = m.schema === "old" || /^(paid|paid upfront|pps|ppa)$/i.test(st);
           const cur = paidBy.get(key);
           paidBy.set(key, {
             name: cur?.name ?? raw, amount: (cur?.amount ?? 0) + amt, pps: (cur?.pps ?? false) || pps, note: cur?.note || note,

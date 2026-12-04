@@ -5,7 +5,8 @@ import { useUser } from "@/lib/hooks/useUser";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { RoadTo100k } from "@/components/ceo/RoadTo100k";
+import { RoadTo100k, type RoadPayload } from "@/components/ceo/RoadTo100k";
+import { ClientFlow, type FlowMonth } from "@/components/ceo/ClientFlow";
 import { Scorecard } from "@/components/ceo/Scorecard";
 import { StrategyMap } from "@/components/ceo/StrategyMap";
 
@@ -17,6 +18,8 @@ import { StrategyMap } from "@/components/ceo/StrategyMap";
 //   Live vs Paused   -> clients_master (the Clients Master tab we mirror)
 //   New vs recurring -> /api/ceo/finance, read server-side from the Financing
 //                       workbook, every month tab, both layouts.
+//   Joined vs left   -> /api/ceo/growth (loaded once here, shared by the Road
+//                       table and the clients chart).
 // A client is NEW the first month their name appears and recurring thereafter.
 
 interface MonthFinance {
@@ -27,10 +30,6 @@ interface MonthFinance {
   totalIncome: number | null; totalExpense: number | null; totalProfit: number | null;
   newNames: string[];
 }
-
-
-interface Close { name: string; closedOn: string; upfront: number; assignedTo: string; }
-interface Win { key: string; label: string; closes: Close[]; closeCount: number; upfrontTotal: number; expectedLtv: number; fromPayments?: boolean }
 
 const money0 = (n: number | null | undefined) =>
   n == null ? "—" : "$" + Math.round(n).toLocaleString();
@@ -49,11 +48,7 @@ export default function CeoPage() {
   const [fin, setFin] = useState<MonthFinance[] | null>(null);
   const [finErr, setFinErr] = useState<string | null>(null);
   const [ym, setYm] = useState<string | null>(null);
-  const [wins, setWins] = useState<Win[] | null>(null);
-  const [avgLtv, setAvgLtv] = useState(0);
-  const [undated, setUndated] = useState(0);
-  const [rescued, setRescued] = useState(0);
-  const [openWin, setOpenWin] = useState<string | null>(null);
+  const [road, setRoad] = useState<RoadPayload | null>(null);
 
   useEffect(() => {
     if (role !== "admin") return;
@@ -69,12 +64,12 @@ export default function CeoPage() {
   }, [role]);
 
   useEffect(() => {
-    if (role !== "admin" || !ym) return;
-    fetch(`/api/ceo/upfront?ym=${encodeURIComponent(ym)}`)
+    if (role !== "admin") return;
+    fetch("/api/ceo/growth")
       .then((r) => r.json())
-      .then((j) => { setWins(j.windows ?? []); setAvgLtv(j.avgLtv ?? 0); setUndated(j.undatedClosed ?? 0); setRescued(j.datedFromPayment ?? 0); })
-      .catch(() => setWins([]));
-  }, [role, ym]);
+      .then((j) => setRoad(j))
+      .catch((e) => setRoad({ error: String(e) }));
+  }, [role]);
 
   // Column A of Clients Master holds the status but has no header cell, so the
   // sheet sync names it col_1.
@@ -123,12 +118,10 @@ export default function CeoPage() {
         </div>
       )}
 
-      {/* ── The plan as a picture: Road to $225K (owner, 11/25/2026) ── */}
-      <StrategyMap />
       {/* ── This month's plan, then the tracker behind it (owner, 2026-10-04) ── */}
       <Scorecard />
       {/* ── Road to $100k/mo profit (owner, 2026-10-03) ─────────────── */}
-      <RoadTo100k />
+      <RoadTo100k data={road} />
 
       {/* ── One compact stat strip ────────────────────────────────── */}
       <div className="rounded-xl border border-[#e4ebf2] bg-white px-3 py-2.5 flex flex-wrap
@@ -245,127 +238,20 @@ export default function CeoPage() {
         )}
       </div>
 
-      {/* ── Upfront collected & closes ────────────────────────────── */}
-      <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
-          <h2 className="text-sm font-semibold text-[#1f3559]">New Cash Collected &amp; Closes</h2>
-          <span className="text-[13px] text-[#8595a8]">
-            New clients only &middot; by close date &middot; expected LTV at {money0(avgLtv)}/client
-          </span>
-        </div>
+      {/* ── Clients: joined vs left, and how many we had (owner, 12/04/2026).
+             It also lists the month's new clients, which used to be a card
+             of its own here. ── */}
+      <ClientFlow
+        months={road ? ((road.months ?? []) as unknown as FlowMonth[]) : null}
+        liveCount={road?.liveCount ?? null}
+        ym={ym}
+        onPick={setYm}
+        error={road?.error ?? null}
+      />
 
-        {!wins ? (
-          <div className="py-6 text-center text-sm text-[#8595a8]">Loading closes…</div>
-        ) : (
-          <div className="space-y-1.5">
-            {wins.map((w) => {
-              const open = openWin === w.key;
-              const max = Math.max(1, ...wins.map((x) => Math.max(x.upfrontTotal, x.expectedLtv)));
-              return (
-                <div key={w.key} className="rounded-md border border-[#eef3f8] overflow-hidden">
-                  <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
-                    <span className="w-24 shrink-0 text-[13px] font-semibold text-[#1f3559]">{w.label}</span>
-                    <span className="flex-1 min-w-[100px] space-y-1">
-                      <span className="flex items-center gap-2">
-                        <span className="w-16 text-[13px] uppercase tracking-wide text-[#8595a8]">Upfront</span>
-                        <span className="flex-1 h-3 rounded bg-[#f1f5f9] overflow-hidden">
-                          <span className="block h-full bg-[#15B7AE]"
-                                style={{ width: `${(w.upfrontTotal / max) * 100}%` }} />
-                        </span>
-                        <span className="w-20 text-right text-[13px] font-bold tabular-nums text-[#0f8f88]">{money0(w.upfrontTotal)}</span>
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="w-16 text-[13px] uppercase tracking-wide text-[#8595a8]">Exp. LTV</span>
-                        <span className="flex-1 h-3 rounded bg-[#f1f5f9] overflow-hidden">
-                          <span className="block h-full bg-[#2c4a7c]"
-                                style={{ width: `${(w.expectedLtv / max) * 100}%` }} />
-                        </span>
-                        <span className="w-20 text-right text-[13px] font-semibold tabular-nums text-[#2c4a7c]">{money0(w.expectedLtv)}</span>
-                      </span>
-                    </span>
-                    <button
-                      onClick={() => setOpenWin(open ? null : w.key)}
-                      disabled={w.closeCount === 0}
-                      aria-expanded={open}
-                      className={cn("shrink-0 px-2.5 py-0.5 rounded-full text-[13px] font-bold border transition-colors",
-                        w.closeCount === 0
-                          ? "text-[#a8b3c0] bg-[#f8fafc] border-[#eef3f8] cursor-default"
-                          : open
-                            ? "text-white bg-[#0f8f88] border-[#0f8f88]"
-                            : "text-[#0f8f88] bg-[#eefaf9] border-[#bfe6e3] hover:bg-[#d9f4f1]")}
-                    >
-                      {w.closeCount} {w.closeCount === 1 ? "close" : "closes"} {w.closeCount > 0 && (open ? "▲" : "▼")}
-                    </button>
-                  </div>
-
-                  {open && (
-                    <div className="border-t border-[#eef3f8] bg-[#fbfdfe] px-2 py-1.5">
-                      <table className="w-full text-[13px]">
-                        <thead>
-                          <tr className="text-[13px] uppercase tracking-wide text-[#8595a8]">
-                            <th className="text-left font-semibold py-1">Client</th>
-                            <th className="text-left font-semibold py-1">Closed</th>
-                            <th className="text-left font-semibold py-1">Closer</th>
-                            <th className="text-right font-semibold py-1">Upfront</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {w.closes.map((c, i) => (
-                            <tr key={c.name + c.closedOn + i} className="border-t border-[#f1f6fa]">
-                              <td className="py-1 font-medium text-[#1f3559]">{c.name}</td>
-                              <td className="py-1 text-[#697a91] tabular-nums">{c.closedOn || <span className="text-[#b6c0cc]">no close date</span>}</td>
-                              <td className="py-1 text-[#697a91]">{c.assignedTo || "—"}</td>
-                              <td className="py-1 text-right tabular-nums font-semibold text-[#0f8f88]">{money0(c.upfront)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <p className="text-[12px] text-[#8595a8] mt-2 leading-snug">
-          The <strong>month</strong> row comes from the Financing sheet &mdash; where Square payments land &mdash;
-          so anyone who paid for the first time that month appears even if the pipeline sheet has no row or no
-          close date for them. The rolling <strong>14/30-day</strong> rows still need a Close Date, so they can
-          only show what has been filled in. Renewals are excluded from all three.
-          {undated > 0 && <> {undated} rows are marked Closed with no close date;
-          <strong> {rescued} of them were placed using the payment date</strong> from the Financing sheet, which is
-          the same event recorded elsewhere. The rest have no payment on file either.</>}
-          Expected LTV is closes &times; {money0(avgLtv)} (LTV sheet, &ldquo;Real LTV &minus; $250 &amp; Deposits&rdquo;) &mdash;
-          projected worth, not cash in hand. <strong className="text-[#b45309]">ROI is not shown:</strong> the old card
-          divided by spend on a campaign called &ldquo;PMU Conversions - New&rdquo;, which does not exist in the Facebook
-          Campaign Stats workbook &mdash; that workbook holds client campaigns only, which is why it read $0 spend and +0%.
-        </p>
-      </div>
-
-      {/* ── New clients for whichever month is selected ───────────── */}
-      {sel && (
-        <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
-          <div className="flex flex-wrap items-baseline gap-x-2 mb-2">
-            <h2 className="text-sm font-semibold text-[#1f3559]">New clients in {sel.label}</h2>
-            <span className="text-[13px] text-[#8595a8]">
-              {sel.newClients} first-time {sel.newClients === 1 ? "payer" : "payers"} · {money0(sel.newCash)}
-            </span>
-          </div>
-          {sel.newNames.length === 0 ? (
-            <p className="text-[13px] text-[#8595a8]">No first-time payers this month.</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {sel.newNames.map((n) => (
-                <span key={n} className="px-2 py-0.5 rounded text-[13px] font-medium
-                                         bg-[#eefaf9] text-[#0f8f88] border border-[#bfe6e3]">
-                  {n}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {/* ── The plan as a picture: Road to $225K — at the very bottom
+             (owner, 12/04/2026; was the first card since 11/25/2026) ── */}
+      <StrategyMap />
     </div>
   );
 }
