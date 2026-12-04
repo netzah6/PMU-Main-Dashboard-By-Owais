@@ -3,7 +3,24 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
 import { applyAddressFix } from "@/lib/address-check";
 import type { AddrFields } from "@/lib/address-format";
-import { isCoachAlert, isOwnerAlert, loadCoachIndex } from "@/lib/coach-alerts";
+import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex } from "@/lib/coach-alerts";
+
+/* Split (owner 12/04/2026): the owner's own alerts, plus coach alerts whose
+   coach has no coach login (left the team, never had one, or no coach) —
+   someone has to check those; the rest go under "Coaches". */
+async function splitAlerts(svc: ReturnType<typeof createServiceClient>, all: AlertRow[]) {
+  const [who, active] = await Promise.all([loadCoachIndex(svc), loadActiveCoaches(svc)]);
+  const mine: AlertRow[] = [];
+  const coach: Array<AlertRow & { coach: string | null; client: string }> = [];
+  for (const a of all) {
+    if (!isCoachAlert(a)) { mine.push(a); continue; }
+    const w = who(a);
+    const row = { ...a, ...w };
+    if (active.has(coachKey(w.coach))) coach.push(row);
+    if (isOwnerAlert(a) || !active.has(coachKey(w.coach))) mine.push(row);
+  }
+  return { mine, coach };
+}
 
 export const maxDuration = 60;
 
@@ -22,7 +39,9 @@ async function requireAdmin() {
 //   ig_drop — deposit-rate drops live on the Freeze screen;
 //   discovery_no_call — owner (11/20/2026) wants "Jennifer hasn't called …"
 //   only as the text to his phone, not on the Alerts tab.
-const HIDDEN_TYPES = "(ig_drop,discovery_no_call)";
+//   high_declining — owner (12/04/2026): not an alert for anyone; the
+//   Declining % stays on the Reports tab.
+const HIDDEN_TYPES = "(ig_drop,discovery_no_call,high_declining)";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -31,23 +50,17 @@ export async function GET(req: NextRequest) {
 
   // ?count=1 → just the open count, for the nav badge.
   if (req.nextUrl.searchParams.get("count") === "1") {
-    // Only the owner's own alerts count; the coaches' ones sit under "Coaches" (lib/coach-alerts).
-    const { data } = await svc.from("alerts").select("type, source_key").eq("status", "open").not("type", "in", HIDDEN_TYPES).limit(1000);
-    return NextResponse.json({ open: ((data ?? []) as Array<{ type: string; source_key: string }>).filter(isOwnerAlert).length });
+    // Only the owner's own list counts; the coaches' ones sit under "Coaches" (lib/coach-alerts).
+    const { data } = await svc.from("alerts").select("*").eq("status", "open").not("type", "in", HIDDEN_TYPES).limit(1000);
+    return NextResponse.json({ open: (await splitAlerts(svc, (data ?? []) as AlertRow[])).mine.length });
   }
 
   const { data: openAll } = await svc
     .from("alerts").select("*").eq("status", "open").not("type", "in", HIDDEN_TYPES)
     .order("created_at", { ascending: false }).limit(400);
-  /* Split (owner 12/04/2026): "open" = the owner's own alerts; "coach" = the
-     Client Success Coaches' client problems, each with its coach and client
-     name, for the "Coaches" view (lib/coach-alerts). */
-  const all = (openAll ?? []) as AlertRow[];
-  const who = await loadCoachIndex(svc);
-  const open = all.filter(isOwnerAlert);
-  const coach = all.filter(isCoachAlert).map((a) => ({ ...a, ...who(a) }));
+  const { mine: open, coach } = await splitAlerts(svc, (openAll ?? []) as AlertRow[]);
   const { data: resolved } = await svc
-    .from("alerts").select("*").eq("status", "resolved").neq("type", "discovery_no_call")
+    .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining)")
     .order("resolved_at", { ascending: false }).limit(50);
   return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[] });
 }

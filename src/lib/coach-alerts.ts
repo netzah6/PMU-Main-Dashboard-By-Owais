@@ -9,8 +9,12 @@ type Svc = ReturnType<typeof createServiceClient>;
    pop-up (lib → /api/alerts/mine), and on the admin Alerts tab it sits
    under "Coaches" — grouped by coach, then by client — instead of in the
    owner's own list. The owner's red alert for wrong booking-page words stays
-   in both (owner rule 12/02). */
-const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "high_declining", "ai_back_on", "rebook_sms"]);
+   in both (owner rule 12/02).
+   Same day: "too many declined" is not an alert at all (not the owner's,
+   not the coaches' — it stays on the Reports tab), and a coach who is not on
+   the team any more (no coach login) hands their clients' alerts to the
+   admin's own list: someone has to check them. */
+const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "ai_back_on", "rebook_sms"]);
 const ALSO_OWNER = new Set(["funnel_words"]);
 
 type AlertLike = { type: string; source_key?: string | null; title?: string | null; meta?: Record<string, unknown> | null };
@@ -28,6 +32,18 @@ const firstName = (s: string) => {
   const f = s.split(/[\s·,/]+/)[0] ?? "";
   return f ? f.charAt(0).toUpperCase() + f.slice(1).toLowerCase() : "";
 };
+
+/** First names of the coaches who can see their pop-up (a coach login). */
+export async function loadActiveCoaches(svc: Svc): Promise<Set<string>> {
+  const out = new Set<string>();
+  const { data } = await svc.from("user_roles").select("email, role").eq("role", "editor");
+  for (const r of (data ?? []) as Array<{ email: string | null }>) {
+    const n = String(r.email ?? "").split("@")[0].toLowerCase().replace(/[^a-z]/g, "");
+    if (n) out.add(n);
+  }
+  return out;
+}
+export const coachKey = (name: string | null | undefined) => String(name ?? "").toLowerCase().replace(/[^a-z]/g, "");
 
 /** Coach + client name for each alert. Older alerts carry no coach, so it is
  *  looked up: the alert's own coach, else the client's "Assigned" on Clients
