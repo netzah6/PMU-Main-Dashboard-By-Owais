@@ -66,7 +66,18 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
      A LIVE holder still refuses: that is a real duplicate. */
   let recycledNote = "";
   const slugBlocks = existing && !(String(existing.location_id) === locationId && existing.status !== "live");
-  if (slugBlocks) {
+  /* Returning client (owner 12/04/2026, Serafina Ink Studio): she comes
+     back on a NEW sub-account, but her old funnel — not live, same name —
+     still holds the slug on her OLD account, and the add was refused.
+     Move that funnel to the new account instead: same link, its history
+     and pictures stay. Its payment link to the OLD account is dropped, so
+     deposits follow the NEW account's own webhook (the custom value the
+     setup fills), never the old one. A live funnel, or a different name,
+     still refuses. */
+  const sameName = (a: string, b: string) => !!a && a.toLowerCase().replace(/[^a-z0-9]/g, "") === b.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const returning = !!existing && !!slugBlocks && String(existing.location_id) !== locationId && existing.status !== "live"
+    && sameName(String(input.clientName ?? "").trim(), String(existing.client_name ?? ""));
+  if (slugBlocks && !returning) {
     const sameAccount = String(existing!.location_id) === locationId;
     return {
       status: 409,
@@ -85,6 +96,7 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
     .from("onebox_clients")
     .select("slug, client_name, status")
     .eq("location_id", locationId)
+    .neq("slug", slug)
     .order("created_at", { ascending: true });
   if (sameLocation && sameLocation.length > 0) {
     const live = sameLocation.find((h) => h.status === "live");
@@ -97,7 +109,7 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
     }
     // Every holder is retired — recycle: remove the old row(s).
     const names = sameLocation.map((h) => `${h.client_name} (/${h.slug})`).join(", ");
-    const { error: delErr } = await svc.from("onebox_clients").delete().eq("location_id", locationId);
+    const { error: delErr } = await svc.from("onebox_clients").delete().eq("location_id", locationId).neq("slug", slug);
     if (delErr) return { error: `could not retire the old funnel: ${delErr.message}`, status: 500 };
     recycledNote = `recycled sub-account — retired old funnel ${names}`;
   }
@@ -106,23 +118,44 @@ export async function addOneboxFunnel(svc: Svc, input: AddFunnelInput): Promise<
      same candidate list as Sync and the Step-5 verify (lib/onebox
      pixelCandidates: the -old page, the given URL, its booking twin,
      then slug guesses when no URL is given). */
-  const extras: Extras = {};
+  let extras: Extras = {};
+  if (returning) {
+    const { data: old } = await svc.from("onebox_clients").select("extras").eq("slug", slug).maybeSingle();
+    extras = { ...((old?.extras ?? {}) as Extras) };
+    // Payment routing and the ad-link check belonged to the OLD account.
+    delete extras.fanbasisHookUrl; delete extras.paymentRouter; delete extras.redirectVerifiedAt;
+  }
   let pixelNote = "";
   const oldUrl = String(input.oldFunnelUrl ?? "").trim();
   if (oldUrl) extras.oldFunnelUrl = oldUrl;
-  const harvested = await harvestFirstPixel(slug, oldUrl);
-  if (harvested.id) { extras.metaPixelId = harvested.id; pixelNote = `pixel ${harvested.id} harvested from ${harvested.from}`; }
-  else pixelNote = oldUrl
-    ? "no pixel found on the funnel pages — set OB - Meta Pixel ID or Extras"
-    : "no pixel found — add the original funnel URL (Start Setup step 5 retries the harvest once the redirect is verified)";
+  if (returning && String(extras.metaPixelId ?? "").replace(/\D/g, "")) pixelNote = `pixel ${extras.metaPixelId} kept from her old funnel`;
+  else {
+    const harvested = await harvestFirstPixel(slug, oldUrl);
+    if (harvested.id) { extras.metaPixelId = harvested.id; pixelNote = `pixel ${harvested.id} harvested from ${harvested.from}`; }
+    else pixelNote = oldUrl
+      ? "no pixel found on the funnel pages — set OB - Meta Pixel ID or Extras"
+      : "no pixel found — add the original funnel URL (Start Setup step 5 retries the harvest once the redirect is verified)";
+  }
 
-  await svc.from("onebox_clients").insert({
-    slug,
-    location_id: locationId,
-    client_name: String(input.clientName ?? "").trim(),
-    status: "paused",
-    extras,
-  });
+  if (returning) {
+    const { error: mvErr } = await svc.from("onebox_clients").update({
+      location_id: locationId,
+      client_name: String(input.clientName ?? "").trim(),
+      status: "paused",
+      extras,
+      updated_at: new Date().toISOString(),
+    }).eq("slug", slug).neq("status", "live");
+    if (mvErr) return { error: `could not move the old funnel: ${mvErr.message}`, status: 500 };
+    recycledNote = [`returning client — moved her old funnel /${slug} from the old sub-account ${existing!.location_id} (history kept; deposits now follow this account's webhook)`, recycledNote].filter(Boolean).join(" · ");
+  } else {
+    await svc.from("onebox_clients").insert({
+      slug,
+      location_id: locationId,
+      client_name: String(input.clientName ?? "").trim(),
+      status: "paused",
+      extras,
+    });
+  }
   /* A studio linked to a funnel that the address check has never seen = a
      new studio: check its address now (owner 11/28/2026: only new studios
      or changed addresses). Never blocks adding the funnel. */
