@@ -225,6 +225,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/missed-booking-check",
+      "schedule": "0 16 * * *"
+    },
+    {
       "path": "/api/cron/knowledge-box",
       "schedule": "19 * * * *"
     },
