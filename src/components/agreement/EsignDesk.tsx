@@ -133,7 +133,6 @@ export function EsignDesk() {
   const [vals, setVals] = useState<Record<EsignTemplateId, FieldValues>>({ standard: defaultFields("standard"), ppa: defaultFields("ppa") });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
   const [special, setSpecial] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -180,12 +179,12 @@ export function EsignDesk() {
     try {
       const r = await fetch("/api/esign", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", template: t, name, email, phone, fields: vals[t], specialTerms: canSpecial ? special : "" }),
+        body: JSON.stringify({ action: "create", template: t, name, email, phone: "", fields: vals[t], specialTerms: canSpecial ? special : "" }),
       });
       const j = await r.json();
       if (!r.ok) { setServerFieldErrs(j.fieldErrors ?? {}); throw new Error(j.error || "Could not create the link"); }
       setCreated({ link: j.link, name: name.trim() });
-      setName(""); setEmail(""); setPhone(""); setSpecial("");
+      setName(""); setEmail(""); setSpecial("");
       await load();
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not create the link"); }
     finally { setBusy(null); }
@@ -225,21 +224,19 @@ export function EsignDesk() {
   const fields = data.templates[t].fields.filter((f) => !f.showIf || String(vals[t][f.showIf.key]) === f.showIf.value);
   const setField = (k: string, v: string) => { setVals((cur) => ({ ...cur, [t]: { ...cur[t], [k]: v } })); setServerFieldErrs({}); };
 
-  const tabs: Array<[View, string]> = [["send", "Send for signature"], ["signed", `Signed agreements (${data.signed.length})`]];
-  if (isAdmin) tabs.push(["wording", "Edit wording"]);
+  // [view, full label, short label for phones] — all on one line (owner 12/04).
+  const tabs: Array<[View, string, string]> = [["send", "Send for signature", "Send"], ["signed", `Signed agreements (${data.signed.length})`, `Signed (${data.signed.length})`]];
+  if (isAdmin) tabs.push(["wording", "Edit wording", "Wording"]);
 
   return (
     <div className="p-3 sm:p-4 space-y-3 max-w-[1200px]">
-      <div>
-        <h1 className="text-xl font-bold text-[#1f3559]">Agreements</h1>
-        <p className="text-[12px] text-[#697a91]">Change the numbers, get a link, send it to the client. They sign on our page.</p>
-      </div>
+      <h1 className="text-xl font-bold text-[#1f3559]">Agreements</h1>
 
-      <div className="flex gap-1.5 flex-wrap">
-        {tabs.map(([v, label]) => (
+      <div className="flex gap-1.5">
+        {tabs.map(([v, label, short]) => (
           <button key={v} type="button" onClick={() => setView(v)}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-semibold border ${view === v ? "bg-[#1f3559] text-white border-[#1f3559]" : "bg-white text-[#34568a] border-[#d7e0ea]"}`}>
-            {label}
+            className={`flex-1 sm:flex-none whitespace-nowrap px-2 sm:px-3 py-1.5 rounded-full text-[12px] font-semibold border ${view === v ? "bg-[#1f3559] text-white border-[#1f3559]" : "bg-white text-[#34568a] border-[#d7e0ea]"}`}>
+            <span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span>
           </button>
         ))}
       </div>
@@ -268,8 +265,6 @@ export function EsignDesk() {
                 <input value={name} onChange={(e) => setName(e.target.value.slice(0, 120))} className={input} /></label>
               <label className="block"><span className="text-[11px] font-semibold text-[#34568a]">Client email</span>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 200))} className={input} /></label>
-              <label className="block"><span className="text-[11px] font-semibold text-[#34568a]">Client phone (optional)</span>
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value.slice(0, 30))} className={input} /></label>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#eef3f8]">
               {fields.map((f) => (
@@ -324,7 +319,7 @@ export function EsignDesk() {
               {showPreview ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Preview — what the client will sign
             </button>
             {showPreview && preview && (
-              <div className="max-h-[75vh] overflow-y-auto rounded-xl">
+              <div className="max-h-[75vh] overflow-y-auto rounded-xl bg-[#eef2f6] p-2 sm:p-4">
                 <AgreementView agreement={preview} partnerName={name.trim() || undefined} />
               </div>
             )}
