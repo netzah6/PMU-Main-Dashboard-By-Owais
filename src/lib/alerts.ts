@@ -51,6 +51,8 @@ export type NewAlert = {
    *  days if the problem is still detected. Unset = one alert per key, ever
    *  (used for per-message keys that can never legitimately recur). */
   resurfaceAfterDays?: number;
+  /** "waiting" = filed but hidden until a later check decides (lib/reply-wait). */
+  status?: "open" | "waiting";
 };
 
 // File an alert unless the same problem is already on the board. Dedupe is by
@@ -68,7 +70,7 @@ export async function fileAlert(svc: Svc, a: NewAlert): Promise<boolean> {
     .limit(1)
     .maybeSingle();
   if (existing) {
-    if (existing.status === "open") return false;
+    if (existing.status === "open" || existing.status === "waiting") return false;
     if (existing.muted) return false; // "don't show again" — stays quiet until reopened
     if (!a.resurfaceAfterDays) return false;
     const ref = existing.resolved_at ?? existing.created_at;
@@ -81,6 +83,7 @@ export async function fileAlert(svc: Svc, a: NewAlert): Promise<boolean> {
     detail: a.detail?.slice(0, 2000) ?? null,
     source_key: a.source_key,
     meta: a.meta ?? null,
+    ...(a.status === "waiting" ? { status: "waiting" } : {}),
   });
   return !error;
 }

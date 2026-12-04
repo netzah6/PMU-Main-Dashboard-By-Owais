@@ -685,6 +685,8 @@ export async function runAiBackOn(svc: Svc, opts: {
           res.errors.push(`${studio}: AI ${ai.result}${ai.error ? ` — ${ai.error}` : ""} (contact ${c.contactId})`);
           const filed = await fileAlert(svc, {
             type: "ai_back_on", severity: "high",
+            // She replied while the AI was coming back: the AI usually answers her a minute later — wait and look again (lib/reply-wait).
+            ...(ai.result === "replied_during_restore" ? { status: "waiting" as const } : {}),
             title: `${studio}: ${d.first} got the AI check-in, but ${ai.result === "failed" ? "the AI did not switch back on" : "she replied while the AI was switching back on"} — please answer her`,
             detail: `Check-in sent: "${d.text}". The artist's last text or call was ${preview.touchAt.slice(0, 10)}. ${ai.error ?? ""}`.trim(),
             source_key: `ai_back_on:${c.contactId}`,

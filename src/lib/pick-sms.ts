@@ -203,9 +203,9 @@ async function tagsNow(tok: string, contactId: string): Promise<string[] | null>
     return null;
   }
 }
-type ThreadMsg = { id: string; direction: string; source: string; body: string; at: number; type: string };
+export type ThreadMsg = { id: string; direction: string; source: string; body: string; at: number; type: string };
 /** Her messages on every conversation, newest first (first page of each — enough for the last few minutes). Null = can't read. */
-async function recentThread(tok: string, locationId: string, contactId: string): Promise<ThreadMsg[] | null> {
+export async function recentThread(tok: string, locationId: string, contactId: string): Promise<ThreadMsg[] | null> {
   const H = { Authorization: `Bearer ${tok}`, Version: "2021-04-15", Accept: "application/json" };
   try {
     const sr = await fetch(`${GHL}/conversations/search?locationId=${encodeURIComponent(locationId)}&contactId=${encodeURIComponent(contactId)}`, { headers: H, signal: AbortSignal.timeout(15_000) });
