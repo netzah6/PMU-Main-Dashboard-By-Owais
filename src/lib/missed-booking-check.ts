@@ -138,9 +138,11 @@ export async function leadStory(tok: string, contactId: string, sinceMs: number)
 }
 
 export async function judge(anthropic: Anthropic, p: { calendar: string; startMs: number; status: string; story: string; nowMs: number }): Promise<Judgement> {
+  // Two tries: a long quote could cut the answer off, and the 12/04 test had 3 of 88 unreadable answers.
+  for (let attempt = 1; ; attempt++) {
   const res = await anthropic.messages.create({
     model: MODEL,
-    max_tokens: 400,
+    max_tokens: 1200,
     system: [
       `Today is ${todayIso(p.nowMs)} (Pacific time).`,
       "PMU Bookings On Demand sells a lead service to permanent-makeup artists. Sales path: Discovery call with the setter → Demo / Strategy call with a closer, or a Quick Start call with a coach. The team must BOOK the next call in the calendar.",
@@ -163,7 +165,9 @@ export async function judge(anthropic: Anthropic, p: { calendar: string; startMs
     const due = typeof j.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.due_date) ? j.due_date : null;
     return { verdict: verdict === "later" && !due ? "missed" : verdict, what: String(j.what ?? "").slice(0, 300), quote: j.quote ? String(j.quote).slice(0, 300) : null, due_date: verdict === "later" ? due : null };
   } catch {
+    if (attempt < 2) continue;
     throw new Error("AI answer was not JSON");
+  }
   }
 }
 
