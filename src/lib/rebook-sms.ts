@@ -826,6 +826,8 @@ export async function runRebookSms(svc: Svc, opts: {
         const studioName = funnels.get(p.slug)?.client_name ?? p.slug;
         const filed = await fileAlert(svc, {
           type: "rebook_sms", severity: "high",
+          // She replied while the AI was coming back: the AI usually answers her a minute later — wait and look again (lib/reply-wait).
+          ...(r.result === "replied_during_restore" ? { status: "waiting" as const } : {}),
           title: `${studioName}: ${first} got the "pick a new time" text, but ${r.result === "failed" ? "the AI did not switch back on" : "she replied while the AI was switching back on"} — please answer her`,
           detail: `Text sent: "${text}". ${r.error ?? ""}`.trim(),
           source_key: `rebook_sms:${p.contact_id}`,
