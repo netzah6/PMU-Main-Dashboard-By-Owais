@@ -47,6 +47,73 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
 };
 
 type AlertAction = "resolve" | "mute" | "reopen" | "apply";
+type CoachRow = AlertRow & { coach: string | null; client: string };
+
+/* "Coaches" view (owner 12/04/2026): the Client Success Coaches' client
+   problems — who has how many, then each client with its alerts behind a
+   click. The same alerts reach each coach in their pop-up. */
+function CoachesView({ rows, onAction, busyId }: { rows: CoachRow[]; onAction: (id: string, action: AlertAction) => void; busyId: string | null }) {
+  const [coach, setCoach] = useState<string>("all");
+  const [openClient, setOpenClient] = useState<string | null>(null);
+  const coachOf = (r: CoachRow) => r.coach ?? "No coach";
+  const coaches = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(coachOf(r), (m.get(coachOf(r)) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [rows]);
+  const shown = coach === "all" ? rows : rows.filter((r) => coachOf(r) === coach);
+  const clients = useMemo(() => {
+    const m = new Map<string, CoachRow[]>();
+    for (const r of shown) {
+      const k = `${coachOf(r)}|${r.client}`;
+      m.set(k, [...(m.get(k) ?? []), r]);
+    }
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  }, [shown]);
+  if (!rows.length) {
+    return <div className="mt-3 rounded-xl border border-dashed border-[#d7e0ea] p-8 text-center text-sm text-[#8595a8]">✅ The coaches have no open client alerts.</div>;
+  }
+  const chip = (name: string, n: number, active: boolean, onClick: () => void) => {
+    const c = name === "all" || name === "No coach" ? null : userColor(name);
+    return (
+      <button key={name} onClick={onClick}
+        className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border", active ? "ring-2 ring-[#15B7AE] ring-offset-1" : "")}
+        style={c ? { background: c.bg, color: c.text, borderColor: c.border } : { background: "#f1f5f9", color: "#34568a", borderColor: "#d7e0ea" }}>
+        {name === "all" ? "All coaches" : name} <span className="opacity-80">{n}</span>
+      </button>
+    );
+  };
+  return (
+    <div className="mt-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        {chip("all", rows.length, coach === "all", () => setCoach("all"))}
+        {coaches.map(([name, n]) => chip(name, n, coach === name, () => setCoach(name)))}
+      </div>
+      <div className="mt-3 space-y-2">
+        {clients.map(([key, list]) => {
+          const isOpen = openClient === key;
+          const [who, client] = key.split("|");
+          return (
+            <div key={key} className="rounded-xl border border-[#e4ebf2] bg-white">
+              <button onClick={() => setOpenClient(isOpen ? null : key)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left">
+                <span className="text-[#8595a8] text-xs">{isOpen ? "▾" : "▸"}</span>
+                <span className="text-sm font-semibold text-[#1c2f4a] truncate">{client}</span>
+                <span className="text-xs">{Array.from(new Set(list.map((a) => typeMeta(a.type).icon))).join(" ")}</span>
+                {coach === "all" && <span className="text-[11px] text-[#8595a8] truncate">· {who}</span>}
+                <span className="ml-auto inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">{list.length}</span>
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 space-y-2">
+                  {list.map((a) => <AlertCard key={a.id} a={a} onAction={onAction} busy={busyId === a.id} />)}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /* "Studio address" card body (owner 11/28/2026): what the client texts print
    now, the suggested fix, and anything only a person can fix. */
@@ -193,6 +260,8 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
 export default function AlertsPage() {
   const { role, loading: roleLoading } = useUser();
   const [open, setOpen] = useState<AlertRow[]>([]);
+  const [coachRows, setCoachRows] = useState<CoachRow[]>([]);
+  const [view, setView] = useState<"mine" | "coaches">("mine");
   const [resolved, setResolved] = useState<AlertRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -204,8 +273,9 @@ export default function AlertsPage() {
     try {
       const r = await fetch("/api/alerts");
       if (r.ok) {
-        const j = (await r.json()) as { open: AlertRow[]; resolved: AlertRow[] };
+        const j = (await r.json()) as { open: AlertRow[]; coach?: CoachRow[]; resolved: AlertRow[] };
         setOpen(j.open ?? []);
+        setCoachRows(j.coach ?? []);
         setResolved(j.resolved ?? []);
       }
     } finally {
@@ -250,6 +320,16 @@ export default function AlertsPage() {
 
   return (
     <div className="p-3 sm:p-5 max-w-3xl mx-auto w-full">
+      {/* My alerts ↔ the coaches' client alerts (owner 12/04/2026). */}
+      <div className="mb-3 inline-flex rounded-lg border border-[#d7e0ea] bg-[#f6f9fc] p-0.5">
+        {([["mine", `My alerts (${open.length})`], ["coaches", `Coaches (${coachRows.length})`]] as const).map(([v, label]) => (
+          <button key={v} onClick={() => setView(v)}
+            className={cn("px-3 py-1.5 rounded-md text-xs font-semibold", view === v ? "bg-white text-[#1c2f4a] shadow-sm" : "text-[#697a91] hover:text-[#1c2f4a]")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "coaches" ? <CoachesView rows={coachRows} onAction={onAction} busyId={busyId} /> : <>
       <div className="flex items-center gap-2 flex-wrap">
         <h1 className="text-lg font-bold text-[#1c2f4a]">🚨 Alerts</h1>
         <span className={cn(
@@ -302,6 +382,7 @@ export default function AlertsPage() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }
