@@ -60,7 +60,7 @@ async function ghl<T>(tok: string, path: string, version = "2021-07-28"): Promis
       last = `${r.status}`;
       if (r.status === 401 || r.status === 403 || r.status === 404) break;
     } catch (e) { last = e instanceof Error ? e.message : "fetch failed"; }
-    await new Promise((res) => setTimeout(res, 800 * (i + 1)));
+    await new Promise((res) => setTimeout(res, (last === "429" ? 3000 : 800) * (i + 1))); // GHL rate limit: wait longer
   }
   throw new Error(`GHL ${path.split("?")[0]} failed (${last})`);
 }
@@ -102,7 +102,7 @@ async function isClient(tok: string, contactId: string, journeyPipelines: Set<st
 }
 
 // Calls (with what was said) and texts since 12 h before the appointment.
-async function leadStory(tok: string, contactId: string, sinceMs: number): Promise<{ name: string; text: string; talked: boolean }> {
+export async function leadStory(tok: string, contactId: string, sinceMs: number): Promise<{ name: string; text: string; talked: boolean }> {
   const c = await ghl<{ contact?: { firstName?: string; lastName?: string; contactName?: string } }>(tok, `/contacts/${contactId}`);
   const name = [c.contact?.firstName, c.contact?.lastName].filter(Boolean).join(" ").trim() || c.contact?.contactName || "the lead";
   const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${contactId}`);
@@ -149,6 +149,8 @@ export async function judge(anthropic: Anthropic, p: { calendar: string; startMs
       "- missed: the lead and the team AGREED a next call / demo / callback, or the lead ASKED to reschedule or meet again, or the team PROMISED to call back — and it is due by today, yet nothing is booked.",
       "- later: they agreed to talk again at a specific LATER time (e.g. 'in January', 'after the holidays', 'end of the month') that is still in the future.",
       "- ok: the lead said no / not a fit / disqualified / not interested, the lead said SHE will text or call back with no date, nothing was agreed, or the lead is already a client.",
+      "- ALSO ok: after the agreement or request, a person on the team DID follow up (called the lead, or texted to set a time / offer times) and the lead stopped answering. The team did its job; the lead went quiet. (Live test 12/04: Alexis Vo, Carmela Carfagno and Julie Nguyen were wrongly flagged this way.)",
+      "So missed means: the agreed call/callback/reschedule was NOT made and NOT offered again by the team — e.g. a promised callback with no call that day, or a reschedule request the team never answered with new times.",
       "Be strict: missed/later need clear words in the calls or texts. Automated reminder texts from the team are not an agreement.",
       'Reply ONLY with JSON: {"verdict":"missed"|"later"|"ok","what":string,"quote":string|null,"due_date":string|null}. what = one short plain-English line of what was agreed (or why ok). quote = exact words (max 200 chars). due_date = YYYY-MM-DD for later (null otherwise).',
     ].join("\n"),
@@ -266,7 +268,7 @@ export async function runMissedBookingCheck(svc: Svc, opts: { now?: number; dry?
       await save({ contact_name: story.name, status: "alerted", verdict: "missed", what: j.what, quote: j.quote, alerted_at: sent ? new Date().toISOString() : null });
     } catch (e) { res.errors.push(`${ev.id}: ${e instanceof Error ? e.message : "failed"}`); } // not saved → tried again next run
   } };
-  await Promise.all(Array.from({ length: 4 }, worker)); // 4 leads at a time
+  await Promise.all(Array.from({ length: 2 }, worker)); // 2 leads at a time (4 hit GHL's rate limit)
   if (timedOut) res.skipped.push("time limit — the rest are checked next run");
   return res;
 }
