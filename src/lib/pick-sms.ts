@@ -7,6 +7,7 @@ import {
   newestRow, nextDaytime, paidByPick, paidOnCheckout, pickMoment, readContact, resolveSlot, serviceWords,
 } from "@/lib/pick-email";
 import { closedByTag, isHandedOff } from "@/lib/ai-handoff";
+import { CLIENTS_KEY, type CbClients } from "@/lib/closebot-coverage";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -41,6 +42,7 @@ const QUIET_LOOKBACK_MS = 30 * 86400_000; // any text from her in the 30 days be
 const SMS_DAY = { from: 9, to: 20, resume: 9 }; // the lead's clock
 const MAX_ATTEMPTS = 3;
 const MAX_PER_RUN = 40;                   // decisions per run, both sides together
+const CB_FRESH_MS = 3 * 86400_000;        // the daily CloseBot check must be this fresh (same as the missed-booking text)
 
 /* THE TEXT — draft, the owner approves it before the switch goes on.
    {first} = her clean first name ("there" when junk/empty → "Hi there!");
@@ -431,6 +433,22 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
   }
   const only = opts.onlyContacts?.length ? new Set(opts.onlyContacts) : null;
 
+  /* AI studios only (owner, 12/04/2026). Our text asks her to answer; in a
+     studio where CloseBot is not on, nobody answers her reply — the survey's
+     scripted reply doesn't come either once she answers OUR text (live check
+     12/04: 9 of 9 replies in no-AI studios got no automatic answer, e.g. "I'm
+     at work right now" left unanswered for a day). Same rule as the
+     missed-booking text: the daily CloseBot check (app_settings
+     closebot_clients) must be fresh and say "on" for the studio. Both sides
+     skip the same way, so the split stays fair. Test funnels (extraSlugs) are
+     exempt — they are not on the clients list. */
+  const testSlugs = new Set(opts.extraSlugs ?? []);
+  const { data: cbRow } = await svc.from("app_settings").select("value").eq("key", CLIENTS_KEY).maybeSingle();
+  const cb = (cbRow?.value ?? null) as CbClients | null;
+  const cbFresh = !!cb?.at && now.getTime() - Date.parse(cb.at) < CB_FRESH_MS;
+  if (!cbFresh) res.errors.push(`the daily CloseBot check is missing or older than 3 days (${cb?.at ?? "none"}) — can't tell whose AI answers, nothing decided`);
+  const cbOn = new Set((cb?.clients ?? []).filter((r) => r.loc && r.s === "on").map((r) => r.loc as string));
+
   // 1. Enrol: contacts who picked a time since the switch-on (and in the last day).
   const since = new Date(Math.max(Date.parse(startAt), now.getTime() - ENROLL_LOOKBACK_MS)).toISOString();
   const byContact = await freshPickers(svc, since, funnels);
@@ -460,6 +478,8 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
   }
 
   // 2. Decide what's due — both sides (picks from an earlier switched-on period never resume).
+  // No fresh CloseBot check → decide nothing (never text blind); rows wait, and a pick older than a day ends as too_late.
+  if (!cbFresh && !dryRun && !testSlugs.size) return res;
   let due: SmsPerson[] = queue.filter((p) => Date.parse(p.due_at as string) <= now.getTime());
   if (dryRun) {
     res.notDueYet = queue.length - due.length;
@@ -523,6 +543,8 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       const funnel = funnels.get(p.slug);
       if (!funnel) { await skip(p, "funnel_off"); continue; }
       if (now.getTime() - Date.parse(p.picked_at) > MAX_AGE_MS) { await skip(p, "too_late"); continue; }
+      // No AI answering in this studio → nobody would answer her reply (see the note at the top of the run).
+      if (!testSlugs.has(p.slug) && !cbOn.has(p.location_id)) { await skip(p, "no_ai"); continue; }
 
       const ps = await leadPaidState(svc, p.slug, p.contact_id, p.phone, p.picked_at);
       if (ps.kind === "error") { await later(p, ps.why); continue; }
