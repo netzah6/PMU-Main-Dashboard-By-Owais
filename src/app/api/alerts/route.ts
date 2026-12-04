@@ -3,6 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
 import { applyAddressFix } from "@/lib/address-check";
 import type { AddrFields } from "@/lib/address-format";
+import { isCoachAlert, isOwnerAlert, loadCoachIndex } from "@/lib/coach-alerts";
 
 export const maxDuration = 60;
 
@@ -30,17 +31,25 @@ export async function GET(req: NextRequest) {
 
   // ?count=1 → just the open count, for the nav badge.
   if (req.nextUrl.searchParams.get("count") === "1") {
-    const { count } = await svc.from("alerts").select("id", { count: "exact", head: true }).eq("status", "open").not("type", "in", HIDDEN_TYPES);
-    return NextResponse.json({ open: count ?? 0 });
+    // Only the owner's own alerts count; the coaches' ones sit under "Coaches" (lib/coach-alerts).
+    const { data } = await svc.from("alerts").select("type, source_key").eq("status", "open").not("type", "in", HIDDEN_TYPES).limit(1000);
+    return NextResponse.json({ open: ((data ?? []) as Array<{ type: string; source_key: string }>).filter(isOwnerAlert).length });
   }
 
-  const { data: open } = await svc
+  const { data: openAll } = await svc
     .from("alerts").select("*").eq("status", "open").not("type", "in", HIDDEN_TYPES)
-    .order("created_at", { ascending: false }).limit(200);
+    .order("created_at", { ascending: false }).limit(400);
+  /* Split (owner 12/04/2026): "open" = the owner's own alerts; "coach" = the
+     Client Success Coaches' client problems, each with its coach and client
+     name, for the "Coaches" view (lib/coach-alerts). */
+  const all = (openAll ?? []) as AlertRow[];
+  const who = await loadCoachIndex(svc);
+  const open = all.filter(isOwnerAlert);
+  const coach = all.filter(isCoachAlert).map((a) => ({ ...a, ...who(a) }));
   const { data: resolved } = await svc
     .from("alerts").select("*").eq("status", "resolved").neq("type", "discovery_no_call")
     .order("resolved_at", { ascending: false }).limit(50);
-  return NextResponse.json({ open: (open ?? []) as AlertRow[], resolved: (resolved ?? []) as AlertRow[] });
+  return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[] });
 }
 
 export async function POST(req: NextRequest) {
