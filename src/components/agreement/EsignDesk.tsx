@@ -319,7 +319,7 @@ export function EsignDesk() {
               {showPreview ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Preview — what the client will sign
             </button>
             {showPreview && preview && (
-              <div className="max-h-[75vh] overflow-y-auto rounded-xl bg-[#eef2f6] p-2 sm:p-4">
+              <div className="max-h-[75vh] overflow-y-auto rounded-xl">
                 <AgreementView agreement={preview} partnerName={name.trim() || undefined} />
               </div>
             )}
