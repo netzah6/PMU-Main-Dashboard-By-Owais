@@ -150,6 +150,11 @@ export async function POST(req: NextRequest) {
     durationMin = calendarDurationMin(calJ.calendar); // the calendar's default booking length, not the slot grid
     if (calJ.calendar?.name) title = calJ.calendar.name;
   }
+  /* B2B discovery (owner, 12/04/2026): the calendar keeps its name, but each
+     booking starts with the lead's first name — "Sarah – Nicolas (CEO) |
+     Discovery Call" — so the team sees who it is from the calendar view. */
+  const leadFirst = (firstName ?? "").replace(/[^\p{L}'’-]/gu, "").slice(0, 30);
+  if (isB2B && leadFirst) title = `${leadFirst.charAt(0).toUpperCase()}${leadFirst.slice(1)} – ${title}`;
   /* She may already be on this calendar — the AI books leads here in chat,
      and booking again after the deposit meant two or three confirmations and
      reminders for one session (Alma Tejeda / Mood Studios: Oct 3 + Oct 5 +
