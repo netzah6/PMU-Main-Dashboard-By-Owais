@@ -26,20 +26,27 @@ type Panel = { title: string; note?: string; items: Array<{ left: string; right?
 const usd = (n: number | null | undefined) => (n == null ? "—" : `$${Math.round(n).toLocaleString()}`);
 const k = (n: number | null | undefined) => (n == null ? "—" : `$${(n / 1000).toFixed(1)}k`);
 
-export function RoadTo100k() {
-  const [months, setMonths] = useState<M[] | null>(null);
-  const [goal, setGoal] = useState(100_000);
-  const [t, setT] = useState<Targets | null>(null);
-  const [liveCount, setLiveCount] = useState<number | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+/** What /api/ceo/growth answers. The CEO page loads it once and hands it to
+ *  this table and to the clients chart, so the heavy read runs one time. */
+export type RoadPayload = { months?: M[]; goal?: number; targets?: Targets; liveCount?: number; error?: string };
+
+export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
+  // No `data` prop at all = load it here (the old behaviour).
+  const [own, setOwn] = useState<RoadPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const given = data !== undefined;
 
   useEffect(() => {
-    fetch("/api/ceo/growth").then((r) => r.json()).then((j) => {
-      if (j.error) setErr(j.error);
-      setMonths(j.months ?? []); setGoal(j.goal ?? 100_000); setT(j.targets ?? null); setLiveCount(j.liveCount ?? null);
-    }).catch((e) => setErr(String(e)));
-  }, []);
+    if (given) return;
+    fetch("/api/ceo/growth").then((r) => r.json()).then((j) => setOwn(j)).catch((e) => setOwn({ error: String(e) }));
+  }, [given]);
+
+  const j = given ? data : own;
+  const months: M[] | null = j ? j.months ?? [] : null;
+  const goal = j?.goal ?? 100_000;
+  const t: Targets | null = j?.targets ?? null;
+  const liveCount = j?.liveCount ?? null;
+  const err = j?.error ?? null;
 
   if (err && !months?.length) return <div className="rounded-lg border border-[#fcd9a8] bg-[#fff7ec] px-3 py-2 text-xs text-[#b45309]">Road to $100k unavailable: {err}</div>;
   if (!months || !t) return <div className="rounded-xl border border-[#e4ebf2] bg-white p-3 text-xs text-[#8595a8] flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Loading Road to $100k…</div>;

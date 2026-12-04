@@ -208,7 +208,7 @@ export async function getClientHealth(ownerKeys: Set<string> | null): Promise<{ 
     const ownerKey = String(r.owner_key);
     const version = String(r.version ?? "").replace(/[()]/g, "").trim();
     const payStatus = (r.payment_status as string | null) || null;
-    const pps = ppsFlag.has(ownerKey) || /^pps$/i.test(payStatus ?? "");
+    const pps = ppsFlag.has(ownerKey) || /^(pps|ppa)$/i.test(payStatus ?? "");
 
     /* ── Start ──
        The earliest real date we have for them — unless they left and came

@@ -18,6 +18,13 @@ export type GrowthMonth = {
   ym: string; label: string; partial: boolean;
   profit: number | null; income: number | null; expense: number | null;
   payingClients: number; newClients: number; lostClients: number | null;
+  /** The clients chart (owner, 12/04/2026: "I don't see the clients that we
+   *  also lost… how many active clients we have"). Every client counts here,
+   *  pay-per-appointment too — see monthRoster. The rows above (newClients /
+   *  lostClients) keep their older "first payment / stopped paying" meaning.
+   *  activePaid = marked paid that month; activeCovered = still a client with
+   *  no payment that month (free month, prepaid, no per-show fee yet…). */
+  flow: { activePaid: number; activeCovered: number; joined: string[]; back: string[]; left: string[] };
   under500: number; avgPerClient: number | null;
   ppsDeposits: number; ppsFees: number; ppsIncome: number;
   /** Per-show fees Square actually charged that month (cross-check for ppsFees). */
@@ -205,6 +212,62 @@ function liveWithoutPayment(live: Array<Record<string, unknown>>, payerNames: st
   }).map((d) => ({ name: String(d["Owner Full Name"] ?? "").trim(), business: String(d["Business Name"] ?? "").trim(), version: String(d["Version"] ?? "").replace(/[()]/g, "").trim() }));
 }
 
+/* ── Who we had each month ───────────────────────────────────────────────────
+   The V2 tabs keep a row for every client ever, and PAYMENT STATUS says where
+   each one stands. A month's clients = the rows with an amount, plus the $0
+   rows marked Grace / Paid Upfront / PPS·PPA / Need More Bookings / Pending /
+   "Nicolas Attention" — still ours, no payment that month. "Paused" is out,
+   whatever the plan note says (a paused pay-per-show row is a client who
+   stopped). Hold deposits are prospects; HighLevel / Closebot referral /
+   Rotem are side income sitting in the client column. The old layout
+   (Jan–Mar) has no status, so only its payments count.
+   Checked 12/04/2026 against the Clients sheet: of the 18 names this rule
+   says left in November, 17 are Paused or Offboarded there (October: 14 of
+   15). */
+const SIDE_ROW = /^(high\s*level|closebot|rotem)\b|referral fee/i;
+const STILL_OURS = /grace|paid\s*upfront|^pps$|^ppa$|need more bookings|attention|pending/;
+const MARKED_PAID = /^(paid|paid upfront|pps|ppa)$/;
+type RosterEntry = { name: string; paid: boolean; keys: string[] };
+type Roster = { list: RosterEntry[]; byKey: Map<string, RosterEntry> };
+/** One person's keys: the name and its written aliases — "Kim Nguyen (Ngoc)"
+ *  is also "ngoc nguyen", "Martin Aba / Alise Herrera" is either partner. */
+const personKeys = (name: string) => nameVariants(name).filter((v) => !v.strict && v.s.length >= 3).map((v) => v.s);
+function monthRoster(m: MonthFinance, coverage: Coverage[], squarePrepaid: string[] = []): Roster {
+  const r: Roster = { list: [], byKey: new Map() };
+  const deposit = new Set(m.depositOnlyNames.map(nk));
+  // Two rows in one month are two people, unless one name is the other's alias.
+  const add = (name: string, paid: boolean) => {
+    if (SIDE_ROW.test(name.trim()) || deposit.has(nk(name))) return;
+    const keys = personKeys(name);
+    if (!keys.length) return;
+    const hit = keys.map((k) => r.byKey.get(k)).find(Boolean);
+    const e = hit ?? { name, paid: false, keys: [] };
+    if (!hit) r.list.push(e);
+    e.paid = e.paid || paid;
+    for (const k of keys) if (!r.byKey.has(k)) { r.byKey.set(k, e); e.keys.push(k); }
+  };
+  if (!m.rows.length) { for (const p of m.payers) add(p.name, true); return r; }
+  for (const row of m.rows) {
+    const st = row.status.trim().toLowerCase();
+    if (/paus/.test(st)) continue;
+    // An amount with no "paid" mark yet (the running month's rows are
+    // pre-filled) is a client we expect to pay — on the roster, not paid.
+    if (row.amount > 0) add(row.name, MARKED_PAID.test(st));
+    else if (STILL_OURS.test(st)
+      || coverage.some((c) => c.start <= m.ym && c.end >= m.ym && sameClient(c.name, row.name))
+      || squarePrepaid.some((n) => sameClient(n, row.name))) add(row.name, false);
+  }
+  return r;
+}
+/** Is this client (an entry of roster `own`) also on roster `other`? A shared
+ *  name or alias first; a looser match (the sheet's spelling drifts:
+ *  "Darrilyn" → "Darrilyn Langston") only against people `own` doesn't hold. */
+function onRoster(e: RosterEntry, own: Roster, other: Roster | undefined): boolean {
+  if (!other) return false;
+  if (e.keys.some((k) => other.byKey.has(k))) return true;
+  return other.list.some((x) => !x.keys.some((k) => own.byKey.has(k)) && sameClient(x.name, e.name));
+}
+
 export type RoadResult = { months: GrowthMonth[]; liveCount: number; error?: string };
 export async function getRoadTo100k(): Promise<RoadResult> {
   return (await getRoadWithFinance()).road;
@@ -282,6 +345,33 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
   // "Live but not paying" only makes sense against today's Live list, so it
   // is worked out for the last full month and the current one.
   const recent = new Set(kept.slice(-2).map((m) => m.ym));
+  /* Joined and left for the clients chart, from the rosters:
+       joined = first month on a roster; "back" = on it again after 2+ months
+                away (they were counted as left then)
+       left   = on last month's roster, not on this one, and not back next
+                month either — skipping one month isn't leaving.
+     On the first status tab a covered row with no earlier payment is an older
+     client, not a new one. Square's prepaid list is today's, so it only
+     vouches for the two latest months. */
+  const rosters = fin.months.map((m) => monthRoster(m, coverage, recent.has(m.ym) ? plans.prepaid.map((p) => p.name) : []));
+  const firstStatusTab = fin.months.findIndex((m) => m.rows.length > 0);
+  const flows = new Map<string, GrowthMonth["flow"]>();
+  rosters.forEach((cur, i) => {
+    const prev = rosters[i - 1], prev2 = rosters[i - 2], next = rosters[i + 1];
+    const joined: string[] = [], back: string[] = [], left: string[] = [];
+    if (prev) {
+      for (const e of cur.list) {
+        if (onRoster(e, cur, prev)) continue;
+        const before = rosters.slice(0, i - 1).some((r) => onRoster(e, cur, r));
+        if (!before) { if (e.paid || i > firstStatusTab) joined.push(e.name); }
+        else if (!onRoster(e, cur, prev2)) back.push(e.name);
+      }
+      for (const e of prev.list) if (!onRoster(e, prev, cur) && !onRoster(e, prev, next)) left.push(e.name);
+    }
+    const activePaid = cur.list.filter((x) => x.paid).length;
+    flows.set(fin.months[i].ym, { activePaid, activeCovered: cur.list.length - activePaid, joined, back, left });
+  });
+
   const months: GrowthMonth[] = kept
     .map((m: MonthFinance) => {
       const d = demos.get(m.ym) ?? { booked: 0, showed: 0, closed: 0, noShow: 0 };
@@ -327,6 +417,7 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
         profit: m.totalProfit, income: m.totalIncome, expense: m.totalExpense,
         payingClients: m.payingClients, newClients: m.firstTimePayers.length,
         lostClients: m.lostClients == null ? null : m.lostNames.filter((n) => !excused(n)).length,
+        flow: flows.get(m.ym)!,
         under500: lowPayers.length,
         // What one RETAINER client paid this month, on average (their rows that
         // month; pay-per-appointment clients are left out — they pay per show).
