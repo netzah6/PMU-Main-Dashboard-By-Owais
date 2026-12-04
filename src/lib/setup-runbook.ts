@@ -414,11 +414,11 @@ export function miniPlan(step: RunbookStep, f: SetupFacts): string[] {
       const first = owner.split(/\s+/)[0];
       return [
         `This step works in CloseBot (https://app.closebot.com), for this one client only: ${biz}, GoHighLevel location ${L}. Never change another client's source. ${CLOSEBOT_SIGN_IN}`,
-        `Open https://app.closebot.com/settings/sources and look for ${biz}'s source. If it is there and the slay agent is already on it with SMS, change nothing below that is already right.`,
+        `Open https://app.closebot.com/settings/sources and look for ${biz}'s source. If it is there and the main AI agent ("1️⃣ PMU Flow - Main AI", formerly "Can't wait to slay") is already on it with SMS, change nothing below that is already right.`,
         `No source yet: Add New Source → HighLevel Sub-Account → "Connect HighLevel Sub-Account Now". On the GoHighLevel page click Login, then Next, search "${biz}" and click it. The source is created even if the dialog's "Add Source" is not pressed. If this account is not in the list, or GoHighLevel asks for a sign-in you can't finish, status "needs_teammate" and say so.`,
         `Open the source → Settings: Bot Auto Shutoff ON. Follow-Up Restrictions: Mon–Fri 08:00–20:00, Sat 09:00–20:00, Sun 10:00–20:00. Reply Restrictions: none. Press the bottom-right "Save changes" (a hidden "Save" does not persist).`,
         `Source → Variables: Override Name ON, enter "${first}", press "Save changes".`,
-        `Open the agent named slay (bot_OMQ35MOH48F6T4Z1). If its editor ALREADY shows "Publish" before you change anything, someone has unpublished edits: change nothing, status "needs_teammate", summary "slay has unpublished edits, the owner must publish first".`,
+        `Open the main AI agent "1️⃣ PMU Flow - Main AI" (bot_OMQ35MOH48F6T4Z1; until 12/04/2026 named "Can't wait to slay 😍"; NOT the one marked "Not Share Price"). If its editor ALREADY shows "Publish" before you change anything, someone has unpublished edits: change nothing, status "needs_teammate", summary "slay has unpublished edits, the owner must publish first".`,
         `Right toolbar rocket icon = Sources panel → + New → ${biz}'s source. Channel: SMS. Filters: "tag is (v3)", then "Add filter" → "tag is ai on" (the grey "tag is not ai off" is built in). Then press Publish once. Do not change the agent's prompt or anything else.`,
         `Reload the Sources panel and confirm ${biz} is listed with SMS and both filters, then reload the source and confirm Bot Auto Shutoff and the Override Name stuck. Screenshot both. Do not send any message.`,
       ];

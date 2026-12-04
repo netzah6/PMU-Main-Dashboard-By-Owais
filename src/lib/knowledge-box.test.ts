@@ -348,6 +348,7 @@ const SNAP = {
 describe("scope", () => {
   it("names our three agents", () => {
     assert.equal(botKindOf(SLAY), "slay");
+    assert.equal(botKindOf("1️⃣ PMU Flow - Main AI"), "slay"); // renamed 12/04/2026
     assert.equal(botKindOf(PICUTE), "picute");
     assert.equal(botKindOf(NSP), "nsp");
     assert.equal(botKindOf("Permanent Make Up By Yeni"), null);
