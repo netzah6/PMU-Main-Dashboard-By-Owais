@@ -59,8 +59,9 @@ export type Score = {
   keep: {
     /** Clients with something to do this month (the to-do count of section 1). */
     atRisk: number; lostMax: number; status: ScoreStatus;
-    /** Last finished month: how many of the month before's payers (lastPaying) stopped, and the share kept. */
-    lastLabel: string; lastLost: number | null; lastPaying: number; lastKeptPct: number | null;
+    /** Last finished month: how many of the month before's clients (lastClients) left, and the share kept.
+     *  Same count as the clients chart. */
+    lastLabel: string; lastLost: number | null; lastClients: number; lastKeptPct: number | null;
   };
   deposits: { now: number; goal: number; pace: number; status: ScoreStatus; last: number; lastLabel: string; lastGoal: number | null };
 };
@@ -461,8 +462,10 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
   const judge = (now: number, goalN: number, paceN: number): ScoreStatus =>
     goalN <= 0 ? null : now >= goalN ? "hit" : paceN >= goalN ? "on" : "behind";
   const beforeLast = road.months[road.months.indexOf(last) - 1];
-  const lastKeptPct = last.lostClients != null && beforeLast?.payingClients
-    ? Math.max(0, Math.round((1 - last.lostClients / beforeLast.payingClients) * 100)) : null;
+  // Clients the month before = that month's bar on the clients chart.
+  const clientsBefore = beforeLast ? beforeLast.flow.activePaid + beforeLast.flow.activeCovered : 0;
+  const lastKeptPct = last.lostClients != null && clientsBefore
+    ? Math.max(0, Math.round((1 - last.lostClients / clientsBefore) * 100)) : null;
   const score: Score = {
     day: dayOfMonth, days: daysInMonth,
     funnel: {
@@ -475,7 +478,7 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
     },
     keep: {
       atRisk: toChase, lostMax: TARGETS.lostMax, status: toChase <= TARGETS.lostMax ? "on" : "behind",
-      lastLabel: last.label, lastLost: last.lostClients, lastPaying: beforeLast?.payingClients ?? 0, lastKeptPct,
+      lastLabel: last.label, lastLost: last.lostClients, lastClients: clientsBefore, lastKeptPct,
     },
     deposits: {
       now: depNow.total, goal, pace, status: judge(depNow.total, goal, pace),
@@ -500,7 +503,8 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
     const tot = (f: (m: (typeof done)[number]) => number) => done.reduce((t, m) => t + f(m), 0);
     const spend = tot((m) => m.spend ?? 0), leads = tot((m) => m.calls), demos = tot((m) => m.demosBooked), clients = tot((m) => m.newClients);
     const roadDone = done.map((d) => road.months.find((r) => r.ym === d.ym)).filter(Boolean) as typeof road.months;
-    const lostVals = roadDone.map((r) => r.lostClients).filter((x): x is number => x != null);
+    // Monthly-plan clients only (see GrowthMonth.stoppedPaying): this is money math.
+    const lostVals = roadDone.map((r) => r.stoppedPaying).filter((x): x is number => x != null);
     const payVals = roadDone.map((r) => r.avgPerClient).filter((x): x is number => x != null && x > 0);
     if (!clients || !payVals.length) return null;
     const lost = lostVals.length ? lostVals.reduce((a, b) => a + b, 0) / lostVals.length : 0;
@@ -549,7 +553,7 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
       {
         key: "keep", title: "1 · Keep every client",
         why: `Clients who stop paying are the biggest leak. Paid, prepaid, pay-per-show and Grace clients (free month / being helped) are never listed — only the ones with something to do.`,
-        target: `${TARGETS.lostMax} or fewer stop paying`, last: `${last.lostClients ?? "—"} stopped in ${last.label}`,
+        target: `${TARGETS.lostMax} or fewer leave`, last: `${last.lostClients ?? "—"} left in ${last.label}`,
         now: `${curLabel} so far: ${toChase} to chase · ${graceNow.length} on Grace · ${upfrontNow.length} prepaid`,
         ok: last.lostClients != null ? last.lostClients <= TARGETS.lostMax : null, items: keepItems,
       },

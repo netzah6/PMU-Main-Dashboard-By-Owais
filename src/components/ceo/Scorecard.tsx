@@ -66,7 +66,7 @@ export function Scorecard() {
   const keptBig = s.keep.lastKeptPct == null ? "—" : `${s.keep.lastKeptPct}% kept`;
   const keptLine = s.keep.lastLost == null
     ? `${plan.label} so far: ${s.keep.atRisk} to chase`
-    : `${s.keep.lastLabel}: ${s.keep.lastLost} of ${s.keep.lastPaying} stopped · ${plan.label} so far: ${s.keep.atRisk} to chase`;
+    : `${s.keep.lastLabel}: ${s.keep.lastLost} of ${s.keep.lastClients} left · ${plan.label} so far: ${s.keep.atRisk} to chase`;
 
   return (
     <>
@@ -96,7 +96,7 @@ export function Scorecard() {
           goal={`${usd(s.cash.goal)} · ${s.cash.closesGoal} new clients`}
           line={`${s.cash.closes} of ${s.cash.closesGoal} clients · on pace for ${usd(s.cash.pace)} · ${s.cash.lastLabel} ${usd(s.cash.last)}`} />
         <Goal title="2 · Keep clients" big={keptBig} status={s.keep.status}
-          goal={`${s.keep.lostMax} or fewer stop paying`}
+          goal={`${s.keep.lostMax} or fewer leave`}
           line={keptLine} />
         <Goal title="3 · Deposits" big={usd(s.deposits.now)} status={s.deposits.status}
           goal={usd(s.deposits.goal)}

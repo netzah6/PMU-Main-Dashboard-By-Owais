@@ -73,12 +73,12 @@ export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
       render: (m) => cell(m, m.profit != null ? m.profit >= goal : null, k(m.profit), undefined, m.income != null ? `${usd(m.income)} income − ${usd(m.expense)} expenses` : undefined),
     },
     {
-      label: "Clients who stopped paying", goal: `${t.lostMax} or fewer`,
-      help: "Paid the month before, but no payment this month. A client who skipped a month also shows here. Clients on a free month (Grace on the sheet) or covered by a prepayment are not counted.",
+      label: "Clients who left", goal: `${t.lostMax} or fewer`,
+      help: "Same count as the 'Clients: joined vs left' chart below: a client the month before, not a client this month, and not back the month after. Pay-per-appointment clients count too. A free month (Grace) or a prepayment is not leaving; skipping one month is not leaving.",
       render: (m) => cell(m, m.lostClients != null ? m.lostClients <= t.lostMax : null, m.lostClients == null ? "—" : String(m.lostClients),
-        m.lostList.length || m.graceList?.length ? () => open({
-          title: `Stopped paying in ${m.label}`,
-          note: `Paid the month before, no payment row this month.${m.graceList?.length ? ` Not counted — on a free month (Grace): ${m.graceList.join(", ")}.` : ""}`,
+        m.lostList.length ? () => open({
+          title: `Left in ${m.label}`,
+          note: "A client the month before, not a client this month, not back the month after. Same names as the clients chart.",
           items: m.lostList.map((n) => ({ left: n })),
         }) : undefined),
     },
