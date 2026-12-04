@@ -123,7 +123,7 @@ export function GoalPathChart({ g }: { g: GoalPath }) {
         <summary className="cursor-pointer font-semibold text-[#0f8f88]">How this is counted</summary>
         <p className="mt-1.5">
           &quot;Now&quot; = the average month of {g.basis.join(", ")}. The goal line goes straight from {g.history[g.history.length - 1]?.label}&apos;s
-          profit to $100k. Each month needs new clients to replace the ~{g.now.lost} who stop paying, plus enough new monthly payments
+          profit to $100k. Each month needs new clients to replace the ~{g.now.lost} monthly-plan clients who stop paying, plus enough new monthly payments
           (about {usd(g.now.avgPay)} each) to climb to the next goal. Leads, demos and ad spend grow at today&apos;s rates per new client.
           Leads = booked a discovery call. Deposit growth is not counted here, so it is extra cushion.
         </p>

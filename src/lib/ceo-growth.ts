@@ -4,7 +4,7 @@ import { readSquareSnapshot } from "@/lib/square-snapshot";
 
 /* "Road to $100k/mo profit" (owner, 2026-10-03). One row per month with the
    four levers that close the gap from ~$60k:
-     1. churn          — clients lost (paid last month, not this month)
+     1. churn          — clients who left (a client last month, not one now)
      2. PPS money      — lead deposits kept + per-show fees (pay-per-appointment)
      3. price floor    — clients paying under $500 / month
      4. sales          — demos booked → showed → closed, and ad $ per close
@@ -17,11 +17,21 @@ export const TARGETS = { lostMax: 12, ppsMin: 32_000, under500Max: 0, noShowMaxP
 export type GrowthMonth = {
   ym: string; label: string; partial: boolean;
   profit: number | null; income: number | null; expense: number | null;
-  payingClients: number; newClients: number; lostClients: number | null;
+  payingClients: number; newClients: number;
+  /** Clients who left that month. ONE count everywhere (owner, 12/04/2026):
+   *  the same names as the clients chart (flow.left) — a client the month
+   *  before, not one now, not back the month after. Pay-per-appointment
+   *  clients count; a free month (Grace) or a prepayment is not leaving. */
+  lostClients: number | null;
+  /** The older count: monthly-plan payers with no payment this month (prepaid,
+   *  Grace, pay-per-show and deposit-only names excused; a skipped month
+   *  counts). Only the goal path's money math uses it — it multiplies by the
+   *  average monthly payment, so it must stay monthly-plan clients only. */
+  stoppedPaying: number | null;
   /** The clients chart (owner, 12/04/2026: "I don't see the clients that we
    *  also lost… how many active clients we have"). Every client counts here,
-   *  pay-per-appointment too — see monthRoster. The rows above (newClients /
-   *  lostClients) keep their older "first payment / stopped paying" meaning.
+   *  pay-per-appointment too — see monthRoster. newClients above keeps its
+   *  older "first payment ever" meaning.
    *  activePaid = marked paid that month; activeCovered = still a client with
    *  no payment that month (free month, prepaid, no per-show fee yet…). */
   flow: { activePaid: number; activeCovered: number; joined: string[]; back: string[]; left: string[] };
@@ -411,13 +421,15 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
       const depositOnly = (n: string) => inSheetList(m.depositOnlyNames, n) || (!!prevM && inSheetList(prevM.depositOnlyNames, n));
       const excused = (n: string) => isPrepaid(n, m.ym) || inSheetList(m.graceNames, n) || inSheetList(m.upfrontNames, n)
         || ppsAnywhere(n) || depositOnly(n);
+      const flow = flows.get(m.ym)!;
 
       return {
         ym: m.ym, label: m.label, partial: m.ym >= nowYm,
         profit: m.totalProfit, income: m.totalIncome, expense: m.totalExpense,
         payingClients: m.payingClients, newClients: m.firstTimePayers.length,
-        lostClients: m.lostClients == null ? null : m.lostNames.filter((n) => !excused(n)).length,
-        flow: flows.get(m.ym)!,
+        lostClients: prevM ? flow.left.length : null,
+        stoppedPaying: m.lostClients == null ? null : m.lostNames.filter((n) => !excused(n)).length,
+        flow,
         under500: lowPayers.length,
         // What one RETAINER client paid this month, on average (their rows that
         // month; pay-per-appointment clients are left out — they pay per show).
@@ -426,8 +438,8 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
         ppsFeesSquare,
         ppsClients: pps.length,
         // A prepaid quarterly / 6-month / yearly client skipping a month
-        // hasn't left — not counted as "stopped paying" (owner, 2026-10-03).
-        newList: m.firstTimePayers, lostList: m.lostNames.filter((n) => !excused(n)),
+        // hasn't left (owner, 2026-10-03) — the roster keeps them.
+        newList: m.firstTimePayers, lostList: flow.left,
         graceList: m.graceNames,
         ppsList: m.ppsNames,
         under500List: lowPayers.map((p) => ({ name: p.name, amount: Math.round(p.amount) })),
