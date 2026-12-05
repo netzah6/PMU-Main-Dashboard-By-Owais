@@ -5,8 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // same Clients Master row the dashboard's version switchers edit, so the
 // program can never mean different things in different places.
 
-export type ProgramRow = { sheet_row: number; business_name: string | null; version: string | null; owner_name: string | null };
-export type ClientProgram = { version: string; sheetRow: number; ownerName: string; matches: number; via: "exact" | "prefix" };
+export type ProgramRow = { sheet_row: number; business_name: string | null; version: string | null; owner_name: string | null; client_status?: string | null };
+export type ClientProgram = { version: string; sheetRow: number; ownerName: string; matches: number; via: "exact" | "prefix"; status?: string };
 
 export const normBiz = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -22,7 +22,7 @@ export const isV1Label = (version: string) => version.replace(/[()]/g, "").trim(
 let memo: { at: number; rows: ProgramRow[] } | null = null;
 export async function fetchProgramRows(svc: SupabaseClient): Promise<ProgramRow[]> {
   if (memo && Date.now() - memo.at < 60_000) return memo.rows;
-  const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name");
+  const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
   const rows = (data ?? []) as ProgramRow[];
   if (data) memo = { at: Date.now(), rows };
   return rows;
@@ -50,5 +50,6 @@ export function findClientProgram(rows: ProgramRow[], clientName: string): Clien
     ownerName: String(best.owner_name ?? ""),
     matches: hits.length,
     via,
+    status: String(best.client_status ?? "").trim(),
   };
 }

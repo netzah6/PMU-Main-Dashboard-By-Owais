@@ -265,6 +265,7 @@ export default function AlertsPage() {
   const [coachRows, setCoachRows] = useState<CoachRow[]>([]);
   const [view, setView] = useState<"mine" | "coaches">("mine");
   const [resolved, setResolved] = useState<AlertRow[]>([]);
+  const [onHold, setOnHold] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("all");
@@ -275,10 +276,11 @@ export default function AlertsPage() {
     try {
       const r = await fetch("/api/alerts");
       if (r.ok) {
-        const j = (await r.json()) as { open: AlertRow[]; coach?: CoachRow[]; resolved: AlertRow[] };
+        const j = (await r.json()) as { open: AlertRow[]; coach?: CoachRow[]; resolved: AlertRow[]; onHold?: number };
         setOpen(j.open ?? []);
         setCoachRows(j.coach ?? []);
         setResolved(j.resolved ?? []);
+        setOnHold(j.onHold ?? 0);
       }
     } finally {
       setLoading(false);
@@ -340,6 +342,12 @@ export default function AlertsPage() {
         )}>
           {open.length ? `${open.length} open` : "all clear"}
         </span>
+        {onHold > 0 && (
+          <span title="Alerts for clients marked Paused on the Clients sheet. They come back by themselves when the client is Live again."
+            className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+            ⏸ {onHold} waiting (client paused)
+          </span>
+        )}
         {/* Filter rides on the headline row (owner 10/29/2026: save scrolling). */}
         {types.length > 1 && (
           <select

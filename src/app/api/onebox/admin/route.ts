@@ -159,7 +159,7 @@ export async function GET(req: NextRequest) {
         .order("id").range(from, to)),
     countHitsBySlug(svc, (rows ?? []).map((r) => r.slug as string)),
     svc.from("onebox_experiments").select("id, slug, status, created_at").order("created_at", { ascending: false }),
-    svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name"),
+    svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status"),
   ]);
 
   /* Which program (V3/V2.3/V1) is each funnel's client on? Same matcher

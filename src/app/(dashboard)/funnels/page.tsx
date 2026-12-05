@@ -73,7 +73,7 @@ type Funnel = {
   } | null;
   /* The client's program from the Clients Master sheet — the same row the
      Clients tab edits, so both tabs always show (and change) one truth. */
-  program: { version: string; sheetRow: number; ownerName: string; matches: number; via: "exact" | "prefix" } | null;
+  program: { version: string; sheetRow: number; ownerName: string; matches: number; via: "exact" | "prefix"; status?: string } | null;
   /* What the splitter routes by: the NEWEST running experiment — or, with
      none running, the newest paused one that still has an original-funnel
      side (so sending traffic back is a resume, not a re-setup). null =
@@ -2876,6 +2876,16 @@ export default function FunnelsPage() {
                   const shown = health[f.slug] ?? f.lastCheck?.checks ?? null;
                   const bad = shown ? shown.filter((c) => !c.ok) : [];
                   const waiting = bad.length > 0 && bad.every((c) => c.pending);
+                  /* Paused client (owner, 12/05/2026): "if it's paused, we
+                     shouldn't work" — no red marks; they come back when the
+                     Clients sheet says Live again. */
+                  const paused = f.program?.status === "Paused";
+                  if (paused) return (
+                    <span title="Client is Paused on the Clients sheet — checks and funnel alerts wait until she is Live again"
+                      className="text-xs rounded-lg px-2.5 py-1 border font-medium inline-flex items-center gap-1 border-[#e4ebf2] text-[#64748b] bg-[#f6f9fc]">
+                      ⏸ Client paused
+                    </span>
+                  );
                   return (
                     <button onClick={() => void runChecks(f)} disabled={busy === `health:${f.slug}` || busy === `status:${f.slug}`}
                       title={shown ? shown.map((c) => `${c.ok ? "✓" : c.pending ? "…" : "✗"} ${c.name} — ${c.note}`).join("\n") : "Test everything; goes live by itself when every line is ✓"}

@@ -1,3 +1,4 @@
+import { findClientProgram, normBiz, type ProgramRow } from "@/lib/client-program";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { loadTeamLookup } from "@/lib/alerts";
 
@@ -75,5 +76,32 @@ export async function loadCoachIndex(svc: Svc): Promise<(a: AlertLike) => { coac
       }
     }
     return { coach: coach ? firstName(coach) : null, client };
+  };
+}
+
+/* Paused clients (owner, 12/05/2026): "if it's paused, we shouldn't work."
+   Their alerts stay in the table but wait off the board, and show again
+   by themselves once the Clients sheet says the client is active again.
+   The "getting leads but status is PAUSED" alert (type "status") is the
+   one that must reach us while paused, so it always shows. */
+export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boolean> {
+  const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
+  const rows = (data ?? []) as ProgramRow[];
+  const ownerPaused = new Map<string, string>();
+  for (const r of [...rows].sort((a, b) => a.sheet_row - b.sheet_row)) {
+    const k = normBiz(String(r.owner_name ?? ""));
+    if (k.length >= 6) ownerPaused.set(k, String(r.client_status ?? "").trim());
+  }
+  return (a) => {
+    if (a.type === "status") return false;
+    const m = (a.meta ?? {}) as Record<string, unknown>;
+    const prefix = /^([^:]{2,70}):/.exec(str(a.title))?.[1]?.trim() ?? "";
+    for (const n of [str(m.business), str(m.client_name), prefix.replace(/\s*\([^)]*\)\s*$/, ""), prefix]) {
+      if (!n) continue;
+      const hit = findClientProgram(rows, n);
+      if (hit) return hit.status === "Paused";
+    }
+    const own = normBiz(str(m.owner));
+    return own.length >= 6 && ownerPaused.get(own) === "Paused";
   };
 }
