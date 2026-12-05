@@ -146,7 +146,7 @@ export async function setRebookSmsEnabled(svc: Svc, enabled: boolean, by: string
 
 // ─── Her clock: the window ──────────────────────────────────────────────────
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
-function localParts(ms: number, tz: string): { ymd: string; hour: number; weekday: number } {
+export function localParts(ms: number, tz: string): { ymd: string; hour: number; weekday: number } {
   let f = fmtCache.get(tz);
   if (!f) {
     f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", weekday: "short" });
@@ -157,7 +157,7 @@ function localParts(ms: number, tz: string): { ymd: string; hour: number; weekda
   const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(g("weekday"));
   return { ymd: `${g("year")}-${g("month")}-${g("day")}`, hour: Number(g("hour")) % 24, weekday: wd };
 }
-const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const nthWeekday = (y: number, month: number, weekday: number, n: number) => { // n-th weekday of a month (n = -1: the last)
   if (n > 0) { const first = new Date(Date.UTC(y, month, 1)).getUTCDay(); return Date.UTC(y, month, 1 + ((weekday - first + 7) % 7) + (n - 1) * 7); }
   const lastDay = new Date(Date.UTC(y, month + 1, 0)); return Date.UTC(y, month, lastDay.getUTCDate() - ((lastDay.getUTCDay() - weekday + 7) % 7));
@@ -202,7 +202,7 @@ async function ghlGet(url: string, tok: string, version = "2021-07-28"): Promise
   }
   return null;
 }
-async function contactNow(tok: string, contactId: string) {
+export async function contactNow(tok: string, contactId: string) {
   let cr: Awaited<ReturnType<typeof readContact>> = { kind: "error", why: "not read" };
   for (let i = 0; i < 3; i++) {
     cr = await readContact(tok, contactId).catch((e) => ({ kind: "error" as const, why: e instanceof Error ? e.message : String(e) }));
@@ -212,9 +212,9 @@ async function contactNow(tok: string, contactId: string) {
   return cr;
 }
 
-type Appt = { id: string; status: string; startIso: string; startMs: number; addedMs: number };
+export type Appt = { id: string; status: string; startIso: string; startMs: number; addedMs: number };
 /** Every appointment of hers, on any calendar (GHL gives the studio's wall clock; `tz` puts it on a real time). Null = unreadable. */
-async function appointmentsOf(tok: string, contactId: string, tz: string): Promise<Appt[] | null> {
+export async function appointmentsOf(tok: string, contactId: string, tz: string): Promise<Appt[] | null> {
   const r = await ghlGet(`${GHL}/contacts/${encodeURIComponent(contactId)}/appointments`, tok);
   if (!r || !r.ok) return null;
   const ev = (((await r.json().catch(() => ({}))) as { events?: Record<string, unknown>[] }).events ?? []);
@@ -226,8 +226,8 @@ async function appointmentsOf(tok: string, contactId: string, tz: string): Promi
     };
   });
 }
-const DEAD_APPT = new Set(["cancelled", "canceled"]);
-const AI_HOLD = "invalid"; // the AI's unpaid hold (src/lib/onebox.ts AI_HOLD_STATUS)
+export const DEAD_APPT = new Set(["cancelled", "canceled"]);
+export const AI_HOLD = "invalid"; // the AI's unpaid hold (src/lib/onebox.ts AI_HOLD_STATUS)
 
 /* Stages where she is handled, finished, booked, paused or out (names read
    across all 153 live studios' pipelines 11/29/2026). The plan's list —
@@ -237,8 +237,8 @@ const AI_HOLD = "invalid"; // the AI's unpaid hold (src/lib/onebox.ts AI_HOLD_ST
    Normal ones pass: Very Hot-Lead (Filled Survey), Text, 2nd/3rd Attempt,
    Warm / Hot / New Leads, Follow-Up, Contacted, Requested Info. */
 const STOP_STAGE = /later|declin|dnd|do not|deposit|session|complete|closed|star|book|appointment|confirm|show|reactiv|touch|retention|annual|training|student|course|cancel|contract|lost|not interested|\bwon\b|won.?t contact|paid|payment|consult|video|hold|pause|calendar|candidate|removal|returning|\bcall\b|tried|service done|disqualif|interview|registration/i;
-type Pipes = Map<string, Map<string, string>>;
-async function stageCheck(tok: string, locationId: string, contactId: string, pipes: Pipes): Promise<{ ok: true; stop: string | null } | { ok: false; why: string }> {
+export type Pipes = Map<string, Map<string, string>>;
+export async function stageCheck(tok: string, locationId: string, contactId: string, pipes: Pipes): Promise<{ ok: true; stop: string | null } | { ok: false; why: string }> {
   const r = await ghlGet(`${GHL}/opportunities/search?location_id=${encodeURIComponent(locationId)}&contact_id=${encodeURIComponent(contactId)}`, tok);
   if (!r || !r.ok) return { ok: false, why: `opportunities HTTP ${r?.status ?? 0}` };
   const opps = (((await r.json().catch(() => ({}))) as { opportunities?: { pipelineStageId?: string; status?: string }[] }).opportunities ?? []);
@@ -273,7 +273,7 @@ export const STOP_TAGS = ["declining", "stop nurturing", "onebox-booked", "win b
 
 /* Another GHL contact with her phone in this studio (duplicates exist; some
    paid on the twin — "orphan payers"): paid or booked there → she is too. */
-async function twinCheck(tok: string, locationId: string, contactId: string, phone10: string, tz: string): Promise<{ ok: true; why: string | null } | { ok: false; why: string }> {
+export async function twinCheck(tok: string, locationId: string, contactId: string, phone10: string, tz: string): Promise<{ ok: true; why: string | null } | { ok: false; why: string }> {
   if (phone10.length !== 10) return { ok: true, why: null };
   const r = await ghlGet(`${GHL}/contacts/?locationId=${encodeURIComponent(locationId)}&query=${phone10}&limit=10`, tok);
   if (!r || !r.ok) return { ok: false, why: `twin search HTTP ${r?.status ?? 0}` };
@@ -295,7 +295,7 @@ async function twinCheck(tok: string, locationId: string, contactId: string, pho
 }
 
 /** Paid on any funnel of this studio with her phone (180 days), whatever contact it sits on. */
-async function paidSamePhone(svc: Svc, locationId: string, phone10: string, nowMs: number): Promise<{ ok: true; paid: boolean } | { ok: false; why: string }> {
+export async function paidSamePhone(svc: Svc, locationId: string, phone10: string, nowMs: number): Promise<{ ok: true; paid: boolean } | { ok: false; why: string }> {
   if (phone10.length !== 10) return { ok: true, paid: false };
   const { data, error } = await svc.from("onebox_leads").select("phone, ghl_status, paid_at").eq("location_id", locationId)
     .ilike("phone", `%${phone10.slice(-4)}%`).gte("created_at", new Date(nowMs - 180 * DAY).toISOString()).limit(200);
@@ -303,18 +303,19 @@ async function paidSamePhone(svc: Svc, locationId: string, phone10: string, nowM
   return { ok: true, paid: (data ?? []).some((r) => last10(r.phone as string) === phone10 && (PAID_STATUS.has(String(r.ghl_status ?? "")) || !!r.paid_at)) };
 }
 
-const isCall = (m: Msg) => /CALL/i.test(m.type);
-const isEmail = (m: Msg) => /EMAIL/i.test(m.type);
-const byCloseBot = (m: Msg) => m.dir === "outbound" && /closebot/i.test(m.app);
+export const isCall = (m: Msg) => /CALL/i.test(m.type);
+export const isEmail = (m: Msg) => /EMAIL/i.test(m.type);
+export const byCloseBot = (m: Msg) => m.dir === "outbound" && /closebot/i.test(m.app);
 /* A text a person approved and sent through our own app ("New PMU Dashboard
    Connector": win-back replies, the Blast tab, the AI Reply tab). byPerson
    can't see these (they carry an app name). Our own automatic texts from
    that app — the pick text, this text, the AI-back-on check-in — are not a
    person. */
 const OUR_APP = /dashboard connector/i;
-const OUR_AUTO_TEXT = /You picked .{1,80} for your .{1,60}Finish your booking here|time for your .{1,60} has passed, no problem|still thinking about your .{1,60}Happy to answer any questions/i;
-const byOurAppPerson = (m: Msg) => m.dir === "outbound" && !isEmail(m) && !isCall(m) && OUR_APP.test(m.app) && !OUR_AUTO_TEXT.test(m.body);
-const handledBy = (m: Msg) => byPerson(m) || byOurAppPerson(m);
+/* Our own automatic texts. still-sms.ts (the next-day "Still want …? It isn't booked yet" text) has its own copy of its pattern (STILL_SENT). */
+export const OUR_AUTO_TEXT = /You picked .{1,80} for your .{1,60}Finish your booking here|time for your .{1,60} has passed, no problem|still thinking about your .{1,60}Happy to answer any questions|Still want .{1,80} for your .{1,60}\? It isn't booked yet/i;
+export const byOurAppPerson = (m: Msg) => m.dir === "outbound" && !isEmail(m) && !isCall(m) && OUR_APP.test(m.app) && !OUR_AUTO_TEXT.test(m.body);
+export const handledBy = (m: Msg) => byPerson(m) || byOurAppPerson(m);
 /* Her last message, when neither the AI nor a person answered it: only a
    plain "yes / ok / hi / thanks" or emoji alone may pass. Anything else — a
    question in any language, a price ask, a doubt, a "not right now", a
@@ -508,9 +509,9 @@ async function decideOne(ctx: Ctx, p: Person): Promise<Decision> {
 }
 
 // ─── Sending ────────────────────────────────────────────────────────────────
-type SendResult = { ok: boolean; status: number; messageId: string | null; error: string | null; unknown: boolean };
+export type SendResult = { ok: boolean; status: number; messageId: string | null; error: string | null; unknown: boolean };
 /** One SMS from the sub-account. Never throws; a timeout / network error = "unknown" (it may have gone out). */
-async function sendSms(tok: string, contactId: string, message: string): Promise<SendResult> {
+export async function sendSms(tok: string, contactId: string, message: string): Promise<SendResult> {
   try {
     const r = await fetch(`${GHL}/conversations/messages`, {
       method: "POST",
@@ -530,33 +531,33 @@ async function sendSms(tok: string, contactId: string, message: string): Promise
 
 /* One run at a time: a lease row in app_settings, taken with a conditional
    update (only when the last lease has run out). Null = another run holds it. */
-async function takeLock(svc: Svc): Promise<string | null> {
+export async function takeLock(svc: Svc, lockKey = LOCK_KEY): Promise<string | null> {
   const nowIso = new Date().toISOString();
-  await svc.from("app_settings").upsert({ key: LOCK_KEY, value: { until: "1970-01-01T00:00:00.000Z", run: null }, updated_at: nowIso }, { onConflict: "key", ignoreDuplicates: true });
+  await svc.from("app_settings").upsert({ key: lockKey, value: { until: "1970-01-01T00:00:00.000Z", run: null }, updated_at: nowIso }, { onConflict: "key", ignoreDuplicates: true });
   const run = randomUUID();
   const { data, error } = await svc.from("app_settings")
     .update({ value: { until: new Date(Date.now() + LOCK_MS).toISOString(), run }, updated_at: nowIso })
-    .eq("key", LOCK_KEY).lt("value->>until", nowIso).select("key");
+    .eq("key", lockKey).lt("value->>until", nowIso).select("key");
   return !error && data?.length ? run : null;
 }
-async function dropLock(svc: Svc, run: string) {
+export async function dropLock(svc: Svc, run: string, lockKey = LOCK_KEY) {
   await svc.from("app_settings").update({ value: { until: new Date().toISOString(), run: null }, updated_at: new Date().toISOString() })
-    .eq("key", LOCK_KEY).eq("value->>run", run);
+    .eq("key", lockKey).eq("value->>run", run);
 }
 
 /* Both skip lists, fail closed: unreadable or missing → throw (nothing goes
    out this run). A dry run may stand in for a list not created yet
    (`assume`), and says so. */
-async function skipLocations(svc: Svc, dryRun: boolean, assume: string[] | undefined, notes: string[]): Promise<Set<string>> {
-  const { data, error } = await svc.from("app_settings").select("key, value").in("key", [SHARED_SKIP_KEY, REBOOK_SKIP_KEY]);
+export async function skipLocations(svc: Svc, dryRun: boolean, assume: string[] | undefined, notes: string[], ownKey = REBOOK_SKIP_KEY, sqlFile = "supabase/rebook-sms.sql"): Promise<Set<string>> {
+  const { data, error } = await svc.from("app_settings").select("key, value").in("key", [SHARED_SKIP_KEY, ownKey]);
   if (error) throw new Error(`skip lists unreadable: ${error.message}`);
   const rows = (data ?? []) as { key: string; value: unknown }[];
   const out = new Set<string>();
-  for (const key of [SHARED_SKIP_KEY, REBOOK_SKIP_KEY]) {
+  for (const key of [SHARED_SKIP_KEY, ownKey]) {
     const row = rows.find((r) => r.key === key);
     if (row && Array.isArray(row.value)) { for (const v of row.value) out.add(String(v)); continue; }
-    if (dryRun && key === REBOOK_SKIP_KEY) { for (const v of assume ?? []) out.add(String(v)); notes.push(`app_settings ${key} is missing — dry run used ${assume?.length ?? 0} assumed ids`); continue; }
-    throw new Error(`app_settings ${key} is missing or not a list — nothing goes out (supabase/rebook-sms.sql)`);
+    if (dryRun && key === ownKey) { for (const v of assume ?? []) out.add(String(v)); notes.push(`app_settings ${key} is missing — dry run used ${assume?.length ?? 0} assumed ids`); continue; }
+    throw new Error(`app_settings ${key} is missing or not a list — nothing goes out (${sqlFile})`);
   }
   return out;
 }

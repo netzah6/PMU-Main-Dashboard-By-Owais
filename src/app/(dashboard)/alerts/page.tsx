@@ -38,6 +38,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   bad_number: { label: "Texts not arriving", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },
   ai_back_on: { label: "Check-in: answer her", icon: "💬", chip: "bg-red-50 text-red-700 border-red-200" },
   rebook_sms: { label: "New-time text: answer her", icon: "📅", chip: "bg-red-50 text-red-700 border-red-200" },
+  still_sms: { label: "Next-day text: answer her", icon: "⏰", chip: "bg-red-50 text-red-700 border-red-200" },
   apify_limit: { label: "Instagram pictures stopped", icon: "🖼️", chip: "bg-red-50 text-red-700 border-red-200" },
   service_down: { label: "Outside service not working", icon: "🔌", chip: "bg-red-50 text-red-700 border-red-200" },
   address_fix: { label: "Studio address", icon: "📍", chip: "bg-teal-50 text-teal-700 border-teal-200" },

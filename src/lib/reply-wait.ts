@@ -14,7 +14,7 @@ type Svc = ReturnType<typeof createServiceClient>;
        automation) → closed, never shown;
      • nobody answered 5+ minutes later → shown on the Alerts tab.
    Open ones of the same kind also close themselves once she is answered. */
-const TYPES = ["ai_back_on", "rebook_sms"];
+const TYPES = ["ai_back_on", "rebook_sms", "still_sms"];
 const WAIT_MS = 5 * 60_000;
 const GIVE_UP_MS = 30 * 60_000; // can't read her chat for 30 min → show it
 

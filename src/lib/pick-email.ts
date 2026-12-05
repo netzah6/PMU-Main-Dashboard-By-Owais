@@ -158,8 +158,9 @@ export function fmtWhen(slotIso: string | null | undefined): string | null {
    sends her on to the clean confirm page — the only way the test can tell a
    payment that followed the email from one that would have come anyway.
    "sms" = the pick-time text, "rebook" = the "your time has passed" text
-   (src/lib/rebook-sms.ts), each counted on its own table. */
-export type ConfirmVia = "email" | "sms" | "rebook";
+   (src/lib/rebook-sms.ts), "still" = the next-day "Still want …?" text
+   (src/lib/still-sms.ts), each counted on its own table. */
+export type ConfirmVia = "email" | "sms" | "rebook" | "still";
 export const confirmLink = (slug: string, contactId: string, via?: ConfirmVia) =>
   `https://book.pmu-care.com/${slug}/${contactId}/confirm${via ? `?via=${via}` : ""}`;
 

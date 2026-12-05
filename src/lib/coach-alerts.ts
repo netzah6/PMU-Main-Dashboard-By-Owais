@@ -15,7 +15,7 @@ type Svc = ReturnType<typeof createServiceClient>;
    not the coaches' — it stays on the Reports tab), and a coach who is not on
    the team any more (no coach login) hands their clients' alerts to the
    admin's own list: someone has to check them. */
-const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "ai_back_on", "rebook_sms"]);
+const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "ai_back_on", "rebook_sms", "still_sms"]);
 const ALSO_OWNER = new Set(["funnel_words"]);
 
 type AlertLike = { type: string; source_key?: string | null; title?: string | null; meta?: Record<string, unknown> | null };
