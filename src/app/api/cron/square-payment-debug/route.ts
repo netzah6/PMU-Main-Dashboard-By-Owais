@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrderCustomers, listAllCardOwners, squareConfigured, squareGetRaw } from "@/lib/square";
+import { getCustomers, getOrderCustomers, listAllCardOwners, listPaymentsBetween, squareConfigured, squareGetRaw } from "@/lib/square";
 
 export const maxDuration = 120;
 
@@ -21,7 +21,15 @@ export async function GET(req: NextRequest) {
   const cardId = (card.id as string) ?? null, fp = (card.fingerprint as string) ?? null;
   const orderId = (p.order_id as string) ?? null;
   const orderCustomer = orderId ? (await getOrderCustomers([orderId]).catch((e) => new Map([[orderId, `error ${String(e).slice(0, 80)}`]]))).get(orderId) ?? "none on order" : "no order";
+  // Who holds this card, and what the month-list version of the payment carries.
+  const holders = fp ? owners.customersByFingerprint.get(fp) ?? [] : [];
+  const names = await getCustomers([...holders, ...(p.customer_id ? [String(p.customer_id)] : [])]).catch(() => new Map());
+  const at = Date.parse(String(p.created_at ?? ""));
+  const listed = at ? (await listPaymentsBetween(new Date(at - 60_000).toISOString(), new Date(at + 60_000).toISOString()).catch(() => [])).find((x) => x.id === id) ?? null : null;
   return NextResponse.json({
+    holders: holders.map((h) => ({ id: h, name: names.get(h)?.name ?? null, email: names.get(h)?.email ?? null })),
+    paymentCustomer: p.customer_id ? { found: names.has(String(p.customer_id)), name: names.get(String(p.customer_id))?.name ?? null } : null,
+    listVersion: listed ? { customerId: listed.customerId, cardId: listed.cardId, fingerprint: listed.cardFingerprint, orderId: listed.orderId ?? null } : "not found in list",
     orderCustomer,
     status: raw.status,
     payment: {
