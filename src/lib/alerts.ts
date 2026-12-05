@@ -1151,7 +1151,10 @@ function daytimeHoursSince(sinceMs: number, nowMs: number, tz: string): number {
    seconds later; a lead still unreadable is carried to the next sweep
    (30 min later) and checked again; only a lead that fails on two sweeps in
    a row is reported — as "could not check", never as "no text". */
-export class GhlLookupError extends Error {}
+export class GhlLookupError extends Error {
+  /** GHL said the contact does not exist (deleted or merged): 400 "not found". */
+  notFound = false;
+}
 const UNCHECKED_KEY = "silent_leads_unchecked";
 const TEXTED_KEY = "silent_leads_texted";
 export async function ghlJson<T>(url: string, headers: Record<string, string>, budget: { retries: number }): Promise<T> {
@@ -1166,17 +1169,168 @@ export async function ghlJson<T>(url: string, headers: Record<string, string>, b
       const r = await fetch(url, { headers });
       if (r.ok) return (await r.json()) as T;
       last = `GHL ${r.status}`;
-      if (r.status !== 429 && r.status < 500) break; // a 4xx other than "too many requests" won't fix itself in seconds
-    } catch (e) { last = String((e as Error).message ?? e).slice(0, 80); }
+      if (r.status !== 429 && r.status < 500) {
+        // a 4xx other than "too many requests" won't fix itself in seconds
+        const body = await r.text().catch(() => "");
+        const err = new GhlLookupError(last);
+        err.notFound = (r.status === 400 || r.status === 404) && /contact[^"]{0,40}not found|CONTACT_NOT_FOUND/i.test(body);
+        throw err;
+      }
+    } catch (e) {
+      if (e instanceof GhlLookupError) throw e;
+      last = String((e as Error).message ?? e).slice(0, 80);
+    }
   }
   throw new GhlLookupError(last);
 }
 
-export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; filed: number; resolved: number; unchecked?: number; error?: string }> {
+/* Disqualified-by-design is NOT silent: seriousness 0-2 or "can't commute"
+   ends the survey workflow on purpose with no text (owner, Oct 5). The
+   funnel marks those answers.disqualified; the two raw answers are the
+   fallback for older rows. Oct 6: all 5 flagged leads were exactly this. */
+export function isDisqualifiedLead(answers: Record<string, unknown> | null): boolean {
+  const a = answers ?? {};
+  return a.disqualified === true
+    || /^0-2/.test(String(a.seriousness ?? ""))
+    || String(a.commutable ?? "").trim().toLowerCase() === "no";
+}
+
+type GhlHeaders = { H4: Record<string, string>; H7: Record<string, string> };
+/** GHL headers for one client account, one retry after 3 s. */
+export async function accountHeaders(locationId: string): Promise<GhlHeaders | { error: string }> {
+  let tok = await getAppLocationToken(locationId);
+  if (!tok.token) { await new Promise((r) => setTimeout(r, 3000)); tok = await getAppLocationToken(locationId); }
+  if (!tok.token) return { error: String(tok.error ?? "token").slice(0, 60) };
+  const H4 = { Authorization: `Bearer ${tok.token}`, Version: "2021-04-15", Accept: "application/json" };
+  return { H4, H7: { ...H4, Version: "2021-07-28" } };
+}
+
+/* America/Los_Angeles fallback is the western-most client timezone, so a
+   missing/bad GHL timezone can only delay a flag, never fire it early. */
+async function accountTz(locationId: string, H7: Record<string, string>): Promise<string> {
+  try {
+    const loc = (await (await fetch(`https://services.leadconnectorhq.com/locations/${locationId}`, { headers: H7 })).json()) as { location?: { timezone?: string } };
+    if (loc.location?.timezone) {
+      new Intl.DateTimeFormat("en-US", { timeZone: loc.location.timezone }); // throws on junk
+      return loc.location.timezone;
+    }
+  } catch { /* keep fallback */ }
+  return "America/Los_Angeles";
+}
+
+/** A lead is "ready" to be judged once 2 daytime hours passed. Any 24 h
+    holds 13 daytime hours, so older leads skip the 15-minute walk. */
+function readyToJudge(createdAt: string, now: number, tz: string): boolean {
+  const t = Date.parse(createdAt);
+  return now - t >= 24 * 3600_000 || daytimeHoursSince(t, now, tz) >= 2;
+}
+
+type LeadRef = { full_name: string; ghl_contact_id: string; created_at: string };
+/** Did this lead get a text? "texted" = at least one outbound message (or our
+    synced copy saw the thread after signup); "optout" = texts blocked on
+    purpose; "silent" = nothing went out. Throws GhlLookupError when GHL
+    could not be read: that is "unknown", never "silent". "gone" = GHL says
+    the contact no longer exists (the artist deleted or merged it): there is
+    no one left to text, so it is not a silent lead. */
+export async function leadTextStatus(svc: Svc, locationId: string, l: LeadRef, h: GhlHeaders, budget: { retries: number }): Promise<"texted" | "optout" | "silent" | "gone"> {
+  const gone = (e: unknown) => { if (e instanceof GhlLookupError && e.notFound) return "gone" as const; throw e; };
+  let conv: { conversations?: { id: string }[] };
+  try {
+    conv = await ghlJson<{ conversations?: { id: string }[] }>(`https://services.leadconnectorhq.com/conversations/search?locationId=${locationId}&contactId=${l.ghl_contact_id}`, h.H4, budget);
+  } catch (e) { return gone(e); }
+  const c0 = conv.conversations?.[0];
+  if (c0) {
+    const msgs = await ghlJson<{ messages?: { messages?: { direction?: string }[] } | { direction?: string }[] }>(`https://services.leadconnectorhq.com/conversations/${c0.id}/messages?limit=20`, h.H7, budget);
+    const list = Array.isArray(msgs.messages) ? msgs.messages : msgs.messages?.messages ?? [];
+    if (list.some((m) => m.direction === "outbound")) return "texted";
+  } else {
+    /* No thread in GHL is not proof of silence: the artist can delete a
+       conversation. Basic Beige Brows, 11/07/2026: Carolina Betancourt got
+       the texts, the artist wrote "Ignore the automatic response", then
+       deleted the thread — our synced copy still had it. Every one of the
+       account's 8 "no text" alerts since 10/08 was this. So a missing
+       thread counts as texted when our copy saw activity after signup. */
+    const { data: seen, error: seenErr } = await svc.from("ghl_conversations").select("id")
+      .eq("contact_id", l.ghl_contact_id).gte("last_message_date", l.created_at).limit(1);
+    if (seenErr) throw new GhlLookupError(`our copy: ${seenErr.message}`.slice(0, 80));
+    if (seen?.length) return "texted";
+  }
+  /* Opted out = GHL blocks every text on purpose, not a silent lead
+     (owner, 11/22/2026: Basic Beige Brows, Nancy Flores had SMS
+     DND "STOP_KEYWORD", permanent; the workflow ran, texts were blocked). */
+  type Ct = { contact?: { dnd?: boolean; dndSettings?: { SMS?: { status?: string } } } };
+  let ct: Ct;
+  try {
+    ct = await ghlJson<Ct>(`https://services.leadconnectorhq.com/contacts/${l.ghl_contact_id}`, h.H7, budget);
+  } catch (e) { return gone(e); }
+  if (!ct.contact) throw new GhlLookupError("GHL sent no contact");
+  const sms = ct.contact.dndSettings?.SMS?.status;
+  if (ct.contact.dnd || sms === "active" || sms === "permanent") return "optout";
+  return "silent";
+}
+
+/* One box per account (owner, 12/05/2026 — Maoli Permanent Makeup). Before,
+   a closed box stayed quiet for 2 days, so a WRONG self-close hid a silent
+   lead for 18 hours. Now:
+   - a box still open is kept current: leads that went silent later are added;
+   - a box the SYSTEM closed comes back at once (the close was wrong, or a
+     new lead went silent);
+   - leads in a box a PERSON closed stay quiet for 2 days (every such box of
+     the account counts, not just the newest), but a NEW silent lead always
+     shows; "don't show again" (muted) stays quiet.
+   Any failed read here files nothing this sweep; the account stays flagged,
+   so its open box cannot close either. */
+export async function fileSilentLeadsAlert(svc: Svc, key: string, c: { slug: string; client_name: unknown }, silent: LeadRef[], eligibleCount: number, tz: string, now: number): Promise<boolean> {
+  const [{ data: twin, error: twinErr }, { data: closed, error: closedErr }] = await Promise.all([
+    svc.from("alerts")
+      .select("id, status, muted, meta")
+      .eq("type", "silent_leads").eq("source_key", key)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    svc.from("alerts")
+      .select("resolved_by, meta")
+      .eq("type", "silent_leads").eq("source_key", key).eq("status", "resolved")
+      .gte("resolved_at", new Date(now - 2 * 86400_000).toISOString()),
+  ]);
+  if (twinErr || closedErr) return false;
+  const handledIds = new Set<string>(), handledNames = new Set<string>();
+  for (const r of closed ?? []) {
+    if (/^system/i.test(String(r.resolved_by ?? ""))) continue;
+    const m = (r.meta ?? {}) as { silentIds?: unknown; silent?: unknown };
+    if (Array.isArray(m.silentIds)) for (const id of m.silentIds as string[]) handledIds.add(id);
+    else if (Array.isArray(m.silent)) for (const n of m.silent as string[]) handledNames.add(n); // older box: names only
+  }
+  const show = silent.filter((l) => !handledIds.has(l.ghl_contact_id) && !handledNames.has(l.full_name));
+  if (!show.length) return false;
+  const prev = (twin?.meta ?? {}) as { silentIds?: unknown; silent?: unknown };
+  const prevIds = Array.isArray(prev.silentIds) ? (prev.silentIds as string[]) : null;
+  const box = (ids: string[], names: string[]) => ({
+    severity: (names.length >= Math.max(2, eligibleCount) ? "high" : "medium") as "high" | "medium",
+    title: `${c.client_name}: ${names.length} new lead${names.length === 1 ? "" : "s"} got NO text`,
+    detail: `${names.join(", ")} signed up through the funnel ${names.length === 1 ? "hours" : "in the last day"} and never received a single message. If EVERY new lead is silent, the account's "CC- Funnel Survey" workflow is probably missing the onebox-survey tag trigger (same as Marie London Spa / Revive MED INK, Oct 5; Maoli Permanent Makeup, Dec 5) — add the trigger, then add these contacts to the workflow manually. A single silent lead is usually a failed first send — check the contact. This box closes itself only after these leads are checked again and got a text.`,
+    meta: { slug: c.slug, business: c.client_name, silent: names, silentIds: ids, window: "2 daytime hours, 26h max", tz },
+  });
+  if (twin && twin.status !== "resolved") {
+    const fresh = show.filter((l) => !prevIds?.includes(l.ghl_contact_id));
+    if (!fresh.length) return false;
+    const ids = prevIds ? [...prevIds, ...fresh.map((l) => l.ghl_contact_id)] : show.map((l) => l.ghl_contact_id);
+    const names = prevIds && Array.isArray(prev.silent) ? [...(prev.silent as string[]), ...fresh.map((l) => l.full_name)] : show.map((l) => l.full_name);
+    const b = box(ids, names);
+    await svc.from("alerts").update({ severity: b.severity, title: b.title.slice(0, 300), detail: b.detail.slice(0, 2000), meta: b.meta }).eq("id", twin.id);
+    return false;
+  }
+  if (twin?.muted) return false;
+  const b = box(show.map((l) => l.ghl_contact_id), show.map((l) => l.full_name));
+  const { error } = await svc.from("alerts").insert({
+    type: "silent_leads", severity: b.severity, title: b.title.slice(0, 300), detail: b.detail.slice(0, 2000), source_key: key, meta: b.meta,
+  });
+  return !error;
+}
+
+export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; filed: number; resolved: number; unchecked?: number; kept?: number; error?: string }> {
   const now = Date.now();
   const lo = new Date(now - 26 * 3600_000).toISOString();
   const hi = new Date(now - 2 * 3600_000).toISOString();
-  type Lead = { slug: string; full_name: string; ghl_contact_id: string; created_at: string; answers: Record<string, unknown> | null };
+  type Lead = LeadRef & { slug: string; answers: Record<string, unknown> | null };
   const leads: Lead[] = [];
   for (let i = 0; ; i += 1000) {
     const { data: page, error } = await svc
@@ -1190,124 +1344,93 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
     leads.push(...(page as typeof leads));
     if (page.length < 1000) break;
   }
-  const { data: clients } = await svc.from("onebox_clients").select("slug, client_name, location_id, extras").eq("status", "live");
+  const { data: clients, error: clientsErr } = await svc.from("onebox_clients").select("slug, client_name, location_id, extras").eq("status", "live");
+  /* Unknown is not clean: without the client list every box would look like
+     "funnel no longer live" and close. Stop before any write instead. */
+  if (clientsErr || !clients?.length) return { checked: 0, filed: 0, resolved: 0, error: `onebox_clients: ${clientsErr?.message ?? "no live clients read"}` };
   const locBySlug = new Map((clients ?? []).filter((c) => (c.extras as { template?: string } | null)?.template !== "b2b").map((c) => [c.slug, c]));
-  /* Disqualified-by-design is NOT silent: seriousness 0-2 or "can't commute"
-     ends the survey workflow on purpose with no text (owner, Oct 5). The
-     funnel marks those answers.disqualified; the two raw answers are the
-     fallback for older rows. Oct 6: all 5 flagged leads were exactly this. */
-  const disqualified = (l: Lead) => {
-    const a = l.answers ?? {};
-    return a.disqualified === true
-      || /^0-2/.test(String(a.seriousness ?? ""))
-      || String(a.commutable ?? "").trim().toLowerCase() === "no";
-  };
   const bySlug = new Map<string, Lead[]>();
   for (const l of leads) {
     if (!locBySlug.has(l.slug)) continue;
-    if (disqualified(l)) continue;
+    if (isDisqualifiedLead(l.answers)) continue;
     bySlug.set(l.slug, [...(bySlug.get(l.slug) ?? []), l]);
   }
-  let checked = 0, filed = 0, resolved = 0;
+  let checked = 0, filed = 0, resolved = 0, kept = 0;
   const flagged = new Set<string>();
+  /* What this sweep really saw (owner, 12/05/2026 — Maoli Permanent Makeup):
+     one sweep did not read her account, and the open box closed itself as
+     "texts again" while the lead was still silent. A box now closes only
+     when ITS OWN leads were checked again and found texted. */
+  const troubled = new Set<string>(); // accounts not fully read this sweep
+  const okIds = new Set<string>();    // leads known fine this sweep (texted or opted out)
+  const silentNow = new Set<string>(); // leads seen silent this sweep
   const budget = { retries: 6 }; // worst case ~24s of waiting per sweep; the whole alerts cron has 300s
   type Unchecked = { since: string; slug: string; name: string; err: string };
-  const { data: prevRow } = await svc.from("app_settings").select("value").eq("key", UNCHECKED_KEY).maybeSingle();
+  const { data: prevRow, error: prevErr } = await svc.from("app_settings").select("value").eq("key", UNCHECKED_KEY).maybeSingle();
+  /* Unknown is not clean: an unread list would reset every "could not check"
+     clock and close those boxes. Stop before any write instead. */
+  if (prevErr) return { checked: 0, filed: 0, resolved: 0, error: `app_settings unchecked: ${prevErr.message}` };
   const prevUnchecked = ((prevRow?.value ?? {}) as Record<string, Unchecked>);
   const unchecked: Record<string, Unchecked> = {};
-  const markUnchecked = (slug: string, l: Lead, err: string) => {
+  const markUnchecked = (slug: string, l: LeadRef, err: string) => {
+    troubled.add(slug);
     unchecked[l.ghl_contact_id] = { since: prevUnchecked[l.ghl_contact_id]?.since ?? new Date(now).toISOString(), slug, name: l.full_name, err };
   };
   /* Speed (owner, 11/22/2026: this sweep took 177 s of the cron's 300 s). A
      lead that already got a text can never become "got NO text", so it is
      remembered and not looked up again on the next sweeps (kept 30 h, longer
      than the 26 h window). Accounts are checked 4 at a time. */
-  const { data: textedRow } = await svc.from("app_settings").select("value").eq("key", TEXTED_KEY).maybeSingle();
+  const { data: textedRow, error: textedErr } = await svc.from("app_settings").select("value").eq("key", TEXTED_KEY).maybeSingle();
+  if (textedErr) return { checked: 0, filed: 0, resolved: 0, error: `app_settings texted: ${textedErr.message}` };
   const texted: Record<string, string> = {};
   for (const [id, at] of Object.entries((textedRow?.value ?? {}) as Record<string, string>)) {
     if (now - Date.parse(at) < 30 * 3600_000) texted[id] = at;
   }
-  const remember = (l: Lead) => { texted[l.ghl_contact_id] = l.created_at; };
+  const remember = (l: LeadRef) => { texted[l.ghl_contact_id] = l.created_at; };
+  const isTestName = (l: LeadRef) => /test|ignore/i.test(l.full_name ?? "");
   const checkAccount = async ([slug, ls]: [string, Lead[]]) => {
     const c = locBySlug.get(slug)!;
-    let tok = await getAppLocationToken(c.location_id as string);
-    if (!tok.token) { await new Promise((r) => setTimeout(r, 3000)); tok = await getAppLocationToken(c.location_id as string); }
-    if (!tok.token) {
+    const h = await accountHeaders(c.location_id as string);
+    if ("error" in h) {
       // No GHL access to the account at all: every lead in it is unchecked (not skipped).
-      for (const l of ls) if (!texted[l.ghl_contact_id] && !/test|ignore/i.test(l.full_name)) markUnchecked(slug, l, `no GHL access (${String(tok.error ?? "token").slice(0, 60)})`);
+      troubled.add(slug);
+      for (const l of ls) if (!texted[l.ghl_contact_id] && !isTestName(l)) markUnchecked(slug, l, `no GHL access (${h.error})`);
       return;
     }
-    const H4 = { Authorization: `Bearer ${tok.token}`, Version: "2021-04-15", Accept: "application/json" };
-    const H7 = { ...H4, Version: "2021-07-28" };
-    /* America/Los_Angeles fallback is the western-most client timezone, so a
-       missing/bad GHL timezone can only delay a flag, never fire it early. */
-    let tz = "America/Los_Angeles";
-    try {
-      const loc = (await (await fetch(`https://services.leadconnectorhq.com/locations/${c.location_id}`, { headers: H7 })).json()) as { location?: { timezone?: string } };
-      if (loc.location?.timezone) {
-        new Intl.DateTimeFormat("en-US", { timeZone: loc.location.timezone }); // throws on junk
-        tz = loc.location.timezone;
-      }
-    } catch { /* keep fallback */ }
-    const eligible = ls.filter((l) => daytimeHoursSince(Date.parse(l.created_at), now, tz) >= 2);
-    const silent: string[] = [];
+    const tz = await accountTz(c.location_id as string, h.H7);
+    const eligible = ls.filter((l) => readyToJudge(l.created_at, now, tz));
+    const silent: Lead[] = [];
     for (const l of eligible) {
       checked++;
-      if (texted[l.ghl_contact_id]) continue;
+      if (texted[l.ghl_contact_id]) { okIds.add(l.ghl_contact_id); continue; }
       try {
-        const conv = await ghlJson<{ conversations?: { id: string }[] }>(`https://services.leadconnectorhq.com/conversations/search?locationId=${c.location_id}&contactId=${l.ghl_contact_id}`, H4, budget);
-        const c0 = conv.conversations?.[0];
-        let out = 0;
-        if (c0) {
-          const msgs = await ghlJson<{ messages?: { messages?: { direction?: string }[] } | { direction?: string }[] }>(`https://services.leadconnectorhq.com/conversations/${c0.id}/messages?limit=20`, H7, budget);
-          const list = Array.isArray(msgs.messages) ? msgs.messages : msgs.messages?.messages ?? [];
-          out = list.filter((m) => m.direction === "outbound").length;
-        }
-        if (out) { remember(l); continue; }
-        /* No thread in GHL is not proof of silence: the artist can delete a
-           conversation. Basic Beige Brows, 11/07/2026: Carolina Betancourt got
-           the texts, the artist wrote "Ignore the automatic response", then
-           deleted the thread — our synced copy still had it. Every one of the
-           account's 8 "no text" alerts since 10/08 was this. So a missing
-           thread counts as texted when our copy saw activity after signup. */
-        if (!out && !c0) {
-          const { data: seen, error: seenErr } = await svc.from("ghl_conversations").select("id")
-            .eq("contact_id", l.ghl_contact_id).gte("last_message_date", l.created_at).limit(1);
-          if (seenErr) throw new GhlLookupError(`our copy: ${seenErr.message}`.slice(0, 80));
-          if (seen?.length) { remember(l); continue; }
-        }
-        /* Opted out = GHL blocks every text on purpose, not a silent lead
-           (owner, 11/22/2026: Basic Beige Brows, Nancy Flores had SMS
-           DND "STOP_KEYWORD", permanent; the workflow ran, texts were blocked). */
-        if (!out) {
-          const ct = await ghlJson<{ contact?: { dnd?: boolean; dndSettings?: { SMS?: { status?: string } } } }>(`https://services.leadconnectorhq.com/contacts/${l.ghl_contact_id}`, H7, budget);
-          if (!ct.contact) throw new GhlLookupError("GHL sent no contact");
-          const sms = ct.contact?.dndSettings?.SMS?.status;
-          if (ct.contact?.dnd || sms === "active" || sms === "permanent") continue;
-        }
-        if (!out && !/test|ignore/i.test(l.full_name)) silent.push(l.full_name);
+        const st = await leadTextStatus(svc, c.location_id as string, l, h, budget);
+        if (st === "texted") remember(l);
+        if (st !== "silent") { okIds.add(l.ghl_contact_id); continue; }
+        if (!isTestName(l)) silent.push(l);
       } catch (e) {
         // One flaky lookup must not kill the sweep — and must not be skipped either.
-        if (!/test|ignore/i.test(l.full_name)) markUnchecked(slug, l, e instanceof GhlLookupError ? e.message : String((e as Error).message ?? e).slice(0, 80));
+        if (!isTestName(l)) markUnchecked(slug, l, e instanceof GhlLookupError ? e.message : String((e as Error).message ?? e).slice(0, 80));
       }
     }
     if (!silent.length) return;
+    for (const l of silent) silentNow.add(l.ghl_contact_id);
     const key = `silent-leads:${slug}`;
     flagged.add(key);
-    const ok = await fileAlert(svc, {
-      type: "silent_leads",
-      severity: silent.length >= Math.max(2, eligible.length) ? "high" : "medium",
-      title: `${c.client_name}: ${silent.length} new lead${silent.length === 1 ? "" : "s"} got NO text`,
-      detail: `${silent.join(", ")} signed up through the funnel ${silent.length === 1 ? "hours" : "in the last day"} and never received a single message. If EVERY new lead is silent, the account's "CC- Funnel Survey" workflow is probably missing the onebox-survey tag trigger (same as Marie London Spa / Revive MED INK, Oct 5) — add the trigger, then add these contacts to the workflow manually. A single silent lead is usually a failed first send — check the contact.`,
-      source_key: key,
-      meta: { slug, business: c.client_name, silent, window: "2 daytime hours, 26h max", tz },
-      resurfaceAfterDays: 2,
-    });
-    if (ok) filed++;
+    if (await fileSilentLeadsAlert(svc, key, c, silent, eligible.length, tz, now)) filed++;
   };
   const queue = [...bySlug.entries()];
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) await checkAccount(job).catch(() => { /* one account must not stop the others */ });
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      const [slug, ls] = job;
+      await checkAccount(job).catch((e) => {
+        /* One account must not stop the others — but it was NOT fully read,
+           so its open box must not close, and its unread leads are carried
+           to the next sweep like any failed lookup. */
+        troubled.add(slug);
+        for (const l of ls) if (!texted[l.ghl_contact_id] && !okIds.has(l.ghl_contact_id) && !isTestName(l)) markUnchecked(slug, l, `sweep error: ${String((e as Error)?.message ?? e).slice(0, 60)}`);
+      });
+    }
   }));
   await svc.from("app_settings").upsert({ key: TEXTED_KEY, value: texted, updated_by: "silent-leads sweep", updated_at: new Date(now).toISOString() });
   /* Unchecked leads: report only those that also failed on an earlier sweep
@@ -1334,17 +1457,96 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
     });
     if (ok) filed++;
   }
-  const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "silent_leads").eq("status", "open");
-  const toClose = (open ?? []).filter((o) => !flagged.has(String(o.source_key)));
+  const { data: open, error: openErr } = await svc.from("alerts").select("id, source_key, meta").eq("type", "silent_leads").eq("status", "open");
+  if (openErr) return { checked, filed, resolved, kept, unchecked: Object.keys(unchecked).length, error: `open alerts: ${openErr.message}` };
+  const notFlagged = (open ?? []).filter((o) => !flagged.has(String(o.source_key)));
+  const closeUnchecked = notFlagged.filter((o) => String(o.source_key).startsWith("silent-leads-unchecked:")).map((o) => o.id);
+  const closeTexted: string[] = [], closeNotLive: string[] = [];
+  /* Boxes with lead ids are judged on THEIR OWN leads only, flagged account
+     or not: a lead a person already dismissed may keep the account flagged,
+     but must not hold open a box whose own leads all got their texts. */
+  for (const o of open ?? []) {
+    const sk = String(o.source_key);
+    if (!sk.startsWith("silent-leads:")) continue;
+    const slug = sk.slice("silent-leads:".length);
+    const ids = (o.meta as { silentIds?: unknown } | null)?.silentIds;
+    if (!Array.isArray(ids)) {
+      // Older box without lead ids: close only when the account was not flagged and its whole window was read and is clean.
+      if (flagged.has(sk)) continue;
+      if (!locBySlug.has(slug)) closeNotLive.push(o.id);
+      else if (bySlug.has(slug) && !troubled.has(slug)) closeTexted.push(o.id); else kept++;
+      continue;
+    }
+    if ((ids as string[]).some((id) => silentNow.has(id))) continue; // one of its own leads is silent right now
+    const c = locBySlug.get(slug);
+    if (!c) { closeNotLive.push(o.id); continue; }
+    /* Its own leads: those this sweep did not see as fine (account not read,
+       lookup failed, aged out of the window, not ready yet) are checked now;
+       any one still silent or unreadable keeps the box open. */
+    const todo = (ids as string[]).filter((id) => !okIds.has(id));
+    let fine = true;
+    if (todo.length) {
+      try {
+        const h = await accountHeaders(c.location_id as string);
+        if ("error" in h) throw new GhlLookupError(h.error);
+        const { data: rows, error } = await svc.from("onebox_leads").select("full_name, ghl_contact_id, created_at").in("ghl_contact_id", todo);
+        if (error) throw new GhlLookupError(`our copy: ${error.message}`.slice(0, 80));
+        // A lead row removed from our list on purpose (test clean-up) has nothing left to check.
+        for (const l of (rows ?? []) as LeadRef[]) {
+          if ((await leadTextStatus(svc, c.location_id as string, l, h, budget)) === "silent") { fine = false; break; }
+        }
+      } catch { fine = false; }
+    }
+    if (fine) closeTexted.push(o.id); else kept++;
+  }
   for (const [ids, why] of [
-    [toClose.filter((o) => !String(o.source_key).startsWith("silent-leads-unchecked:")).map((o) => o.id), "system (new leads are getting texts again)"],
-    [toClose.filter((o) => String(o.source_key).startsWith("silent-leads-unchecked:")).map((o) => o.id), "system (GHL answers again — leads checked)"],
+    [closeTexted, "system (its leads got texts — checked again)"],
+    [closeNotLive, "system (funnel no longer live)"],
+    [closeUnchecked, "system (GHL answers again — leads checked)"],
   ] as const) {
     if (!ids.length) continue;
     await svc.from("alerts").update({ status: "resolved", resolved_by: why, resolved_at: new Date().toISOString() }).in("id", ids);
     resolved += ids.length;
   }
-  return { checked, filed, resolved, unchecked: Object.keys(unchecked).length };
+  return { checked, filed, resolved, kept, unchecked: Object.keys(unchecked).length };
+}
+
+/* Go-live check "Welcome text" for a funnel that is ALREADY live (owner,
+   12/05/2026 — Maoli Permanent Makeup): it used to pass without looking
+   ("real leads are watched by the alert"), so a live funnel whose leads got
+   no text still showed all ✓. Now it reads the last real leads (up to 5,
+   14 days, 2 daytime hours old, disqualified and test leads left out) and
+   fails if any of them got no text. No test lead is sent: the artist would
+   get a text about a fake lead on every check. */
+export async function liveFunnelTextCheck(svc: Svc, slug: string, locationId: string, now = Date.now()): Promise<{ ok: boolean; note: string }> {
+  const { data: rows, error } = await svc.from("onebox_leads")
+    .select("full_name, ghl_contact_id, created_at, answers")
+    .eq("slug", slug).not("ghl_contact_id", "is", null)
+    .gte("created_at", new Date(now - 14 * 86400_000).toISOString())
+    .lte("created_at", new Date(now - 2 * 3600_000).toISOString())
+    .order("created_at", { ascending: false }).limit(40);
+  if (error) return { ok: false, note: `could not read the leads (${error.message.slice(0, 60)}) — run the checks again` };
+  type Row = LeadRef & { answers: Record<string, unknown> | null };
+  const real = ((rows ?? []) as Row[]).filter((l) => !isDisqualifiedLead(l.answers) && !/test|ignore/i.test(l.full_name ?? ""));
+  if (!real.length) return { ok: true, note: "funnel already live — no real leads in the last 14 days to check yet; the \"got NO text\" alert watches the next one" };
+  const h = await accountHeaders(locationId);
+  if ("error" in h) return { ok: false, note: `could not open the GHL account (${h.error}) — run the checks again` };
+  const tz = await accountTz(locationId, h.H7);
+  const ready = real.filter((l) => readyToJudge(l.created_at, now, tz)).slice(0, 5);
+  if (!ready.length) return { ok: true, note: "funnel already live — the newest real leads are less than 2 daytime hours old; run the checks again later" };
+  const budget = { retries: 3 };
+  let texted = 0, optout = 0;
+  const silent: string[] = [], unknown: string[] = [];
+  for (const l of ready) {
+    try {
+      const st = await leadTextStatus(svc, locationId, l, h, budget);
+      if (st === "silent") silent.push(l.full_name); else if (st === "optout") optout++; else texted++;
+    } catch { unknown.push(l.full_name); }
+  }
+  if (silent.length) return { ok: false, note: `${silent.length} of the last ${ready.length} real lead${ready.length === 1 ? "" : "s"} got NO text (${silent.join(", ")}) — check that the account's survey workflow starts on the "onebox-survey" tag` };
+  if (!texted && unknown.length) return { ok: false, note: `could not read GHL for ${unknown.length} of the last ${ready.length} real lead${ready.length === 1 ? "" : "s"} — run the checks again` };
+  if (!texted) return { ok: true, note: `funnel already live — the last ${ready.length} real lead${ready.length === 1 ? "" : "s"} opted out of texts, nothing to judge yet` };
+  return { ok: true, note: `funnel already live — ${texted} of the last ${ready.length} real lead${ready.length === 1 ? "" : "s"} got a text${optout ? `, ${optout} opted out` : ""}${unknown.length ? `, ${unknown.length} could not be read` : ""}` };
 }
 
 
