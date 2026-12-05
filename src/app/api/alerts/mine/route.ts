@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { isCoachAlert, loadCoachIndex } from "@/lib/coach-alerts";
+import { isCoachAlert, loadCoachIndex, loadPausedCheck } from "@/lib/coach-alerts";
 
 /* Client problems the assigned Client Success Coach must fix (owner,
    11/08/2026): "🚦 Leads but not Live" — ads bring leads but the client's
@@ -33,9 +33,9 @@ export async function GET() {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const me = (auth.email ?? "").split("@")[0].toLowerCase().replace(/[^a-z]/g, "");
   if (!me) return NextResponse.json({ alerts: [] });
-  const who = await loadCoachIndex(svc);
+  const [who, isPaused] = await Promise.all([loadCoachIndex(svc), loadPausedCheck(svc)]);
   const alerts: CoachAlert[] = (data ?? [])
-    .filter(isCoachAlert)
+    .filter((a) => isCoachAlert(a) && !isPaused(a))
     .map((a) => {
       const m = (a.meta ?? {}) as Record<string, unknown>;
       return { id: a.id, type: a.type, title: a.title, detail: a.detail, created_at: a.created_at, csm: who(a).coach, link: typeof m.link === "string" ? m.link : null };

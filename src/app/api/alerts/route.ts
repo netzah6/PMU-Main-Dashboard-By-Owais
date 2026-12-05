@@ -3,7 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
 import { applyAddressFix } from "@/lib/address-check";
 import type { AddrFields } from "@/lib/address-format";
-import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex } from "@/lib/coach-alerts";
+import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex, loadPausedCheck } from "@/lib/coach-alerts";
 
 /* Split (owner 12/04/2026): the owner's own alerts, plus coach alerts whose
    coach has no coach login (left the team, never had one, or no coach) —
@@ -52,17 +52,22 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("count") === "1") {
     // Only the owner's own list counts; the coaches' ones sit under "Coaches" (lib/coach-alerts).
     const { data } = await svc.from("alerts").select("*").eq("status", "open").not("type", "in", HIDDEN_TYPES).limit(1000);
-    return NextResponse.json({ open: (await splitAlerts(svc, (data ?? []) as AlertRow[])).mine.length });
+    const isPaused = await loadPausedCheck(svc);
+    return NextResponse.json({ open: (await splitAlerts(svc, ((data ?? []) as AlertRow[]).filter((a) => !isPaused(a)))).mine.length });
   }
 
   const { data: openAll } = await svc
     .from("alerts").select("*").eq("status", "open").not("type", "in", HIDDEN_TYPES)
     .order("created_at", { ascending: false }).limit(400);
-  const { mine: open, coach } = await splitAlerts(svc, (openAll ?? []) as AlertRow[]);
+  /* Paused clients' alerts wait off the board until the client is active
+     again (owner, 12/05/2026) — lib/coach-alerts loadPausedCheck. */
+  const isPaused = await loadPausedCheck(svc);
+  const onHold = ((openAll ?? []) as AlertRow[]).filter(isPaused);
+  const { mine: open, coach } = await splitAlerts(svc, ((openAll ?? []) as AlertRow[]).filter((a) => !isPaused(a)));
   const { data: resolved } = await svc
     .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining)")
     .order("resolved_at", { ascending: false }).limit(50);
-  return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[] });
+  return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[], onHold: onHold.length });
 }
 
 export async function POST(req: NextRequest) {
