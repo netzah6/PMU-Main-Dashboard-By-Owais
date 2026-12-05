@@ -404,6 +404,14 @@ export async function listAllCardOwners(): Promise<{ byCardId: Map<string, strin
   return { byCardId, byFingerprint };
 }
 
+/** Raw GET for read-only diagnostics. */
+export async function squareGetRaw(path: string): Promise<{ status: number; body: unknown }> {
+  const r = await squareFetch(`${BASE}${path}`);
+  let body: unknown = null;
+  try { body = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, body };
+}
+
 // ── Recent payments (which card did they actually last pay with?) ────────────
 export type RecentPayment = {
   id: string;
