@@ -27,12 +27,14 @@ create table if not exists public.lfu_backfill_rows (
   replied_at      timestamptz,                  -- proof: she replied to it
   ai_answered_at  timestamptz,                  -- proof: the AI (CloseBot) answered her
   phone10         text,                         -- last 10 digits of her phone: one tag per number per studio
+  tag_try_at      timestamptz,                  -- last tag POST with an unknown outcome (5xx / timeout): counts toward that day's cap
   built_at        timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (loc, contact_id)
 );
 -- 12/05 review fixes: added after the first version of this file (safe if the table already exists).
 alter table public.lfu_backfill_rows add column if not exists phone10 text;
+alter table public.lfu_backfill_rows add column if not exists tag_try_at timestamptz;
 create index if not exists lfu_backfill_rows_due on public.lfu_backfill_rows (loc, status, due_on);
 create index if not exists lfu_backfill_rows_phone on public.lfu_backfill_rows (loc, phone10) where phone10 is not null;
 create index if not exists lfu_backfill_rows_tagged on public.lfu_backfill_rows (tagged_at) where status = 'tagged';

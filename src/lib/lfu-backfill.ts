@@ -52,7 +52,9 @@ type Svc = ReturnType<typeof createServiceClient>;
      every studio), Live V3 on Clients Master, CloseBot ON in the daily check,
      no open or recent upset-client / compliance / text-limit alert and no
      dashboard blast (blast_jobs, not cancelled) sent in the last 14 days or
-     set for the next 3 days (tag time);
+     set for ANY later time (tag time; a blast's recipients are frozen when
+     it is scheduled). The other way round, the blast audience
+     (src/lib/blast.ts) leaves out leads this job tagged in the last 85 days;
    - tag time only: app_settings lfu_backfill.verified[loc] =
      {nId, nVersion, qId, qVersion, at} — written by us ONLY after the R3
      read-back of that studio's N / Q copies — and the live GHL workflow
@@ -82,7 +84,8 @@ type Svc = ReturnType<typeof createServiceClient>;
    - the last text to her did not fail or go undelivered (any reason);
    - no automated text after the cutoff once her own nurture was over (a
      re-sign-up or another flow already has her), no one-box sign-up row
-     after the cutoff;
+     after the cutoff, and no contact added after the cutoff with her phone
+     (synced ghl_contacts copy);
    - track: never replied (no inbound text / call / DM) → N; replied, last
      reply BEFORE the studio's "AI talking - mark when she texts" workflow
      was created (11/26/2026) → Q; a later reply → the live "Went Quiet" has
@@ -112,8 +115,7 @@ const KEEP_OUT_KEY = "address_check_skip";
 /* Every app_settings "no automated texts for this studio" list (12/05/2026:
    these are all the *_skip location lists). Read live on every run. */
 export const NO_AUTO_KEYS = [KEEP_OUT_KEY, "rebook_sms_skip", "cancel_by_text_skip", "confirm_email_skip"] as const;
-const BLAST_BACK_DAYS = 14;                  // a dashboard blast this recent …
-const BLAST_AHEAD_DAYS = 3;                  // … or this soon → the studio waits (no double texting)
+const BLAST_BACK_DAYS = 14;                  // a dashboard blast this recent, or set for any later time → the studio waits (no double texting)
 const CALL_TALK_SECS = 30;                   // a call this long counts as a talk, whatever its status
 const GHL = "https://services.leadconnectorhq.com";
 const DAY = 86400_000;
@@ -188,6 +190,7 @@ export type LfuSettings = {
   skip_dates: string[];   // "MM-DD" (every year) or "YYYY-MM-DD"
   alert_days: number;     // an upset / compliance / text-limit alert this recent (or still open) pauses the studio
   verified: Record<string, Verified>; // per studio, written only after the R3 read-back; the daily gate also matches it LIVE
+  verifiedBad?: Record<string, string>; // computed, never stored: records that were dropped as malformed, with why
   startAt?: string | null;
   updatedBy?: string | null;
 };
@@ -199,21 +202,42 @@ export const DEFAULTS: LfuSettings = {
 
 const LOC_RE = /^[A-Za-z0-9]{10,40}$/;
 const WF_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
-const posInt = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
+/** A whole number > 0; a whole-number string ("3") counts too — the live version match is still required. */
+const posInt = (v: unknown) => {
+  const n = typeof v === "string" && /^\s*\d+\s*$/.test(v) ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
+};
+/** Why one raw verified record is unusable — null = fine. */
+function verifiedProblem(loc: string, v: unknown): string | null {
+  if (!LOC_RE.test(loc)) return "the key is not a location id";
+  if (!v || typeof v !== "object" || Array.isArray(v)) return "the record is not an object";
+  const r = v as Record<string, unknown>;
+  const bad: string[] = [];
+  if (!(typeof r.nId === "string" && WF_ID_RE.test(r.nId))) bad.push("nId (workflow id text)");
+  if (!posInt(r.nVersion)) bad.push(`nVersion (a whole number, got ${JSON.stringify(r.nVersion ?? null)})`);
+  if (!(typeof r.at === "string" && Number.isFinite(Date.parse(r.at)))) bad.push("at (an ISO time)");
+  return bad.length ? `missing or bad ${bad.join(", ")}` : null;
+}
 /** Only well-formed records survive; a record never widens anything — the live match is still required. */
 export function cleanVerified(raw: unknown): Record<string, Verified> {
   const out: Record<string, Verified> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [loc, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!LOC_RE.test(loc) || !v || typeof v !== "object") continue;
+    if (verifiedProblem(loc, v)) continue;
     const r = v as Record<string, unknown>;
-    const nId = typeof r.nId === "string" && WF_ID_RE.test(r.nId) ? r.nId : null;
-    const nVersion = posInt(r.nVersion);
-    const at = typeof r.at === "string" && Number.isFinite(Date.parse(r.at)) ? r.at : null;
-    if (!nId || !nVersion || !at) continue;
     const qId = typeof r.qId === "string" && WF_ID_RE.test(r.qId) ? r.qId : null;
     const qVersion = posInt(r.qVersion);
-    out[loc] = { nId, nVersion, qId: qId && qVersion ? qId : null, qVersion: qId && qVersion ? qVersion : null, at };
+    out[loc] = { nId: r.nId as string, nVersion: posInt(r.nVersion)!, qId: qId && qVersion ? qId : null, qVersion: qId && qVersion ? qVersion : null, at: r.at as string };
+  }
+  return out;
+}
+/** The records cleanVerified dropped, with why (so a refusal names the real cause). */
+export function verifiedProblems(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [loc, v] of Object.entries(raw as Record<string, unknown>)) {
+    const p = verifiedProblem(loc, v);
+    if (p && LOC_RE.test(loc)) out[loc] = p;
   }
   return out;
 }
@@ -242,6 +266,7 @@ export function cleanSettings(raw: unknown): LfuSettings {
     skip_dates: [...new Set([...DEFAULTS.skip_dates, ...skips])], // the holidays always stay
     alert_days: int(v.alert_days, DEFAULTS.alert_days, 0, 90),
     verified: cleanVerified(v.verified),
+    verifiedBad: verifiedProblems(v.verified),
     startAt: typeof v.startAt === "string" ? v.startAt : null,
     updatedBy: typeof v.updatedBy === "string" ? v.updatedBy : null,
   };
@@ -325,14 +350,17 @@ const NO_PHRASES: [RegExp, string][] = [
   [/ wrong (number|person|contact) /, "wrong number"],
   [/ who (is|s) (this|that|it) | whos (this|that) | who dis | who are you | dont know (you|who) /, "who is this"],
   [/ remove me | take me off | lose my number | leave me alone |^ remove( me)? $/, "remove me"],
-  [/^ (please |pls |plz )?cancel /, "cancel"],
-  [/ never ?mind /, "never mind"],
-  [/ all set /, "all set"],
-  [/ (dont|do not) need (it|them|this) /, "don't need it"],
-  [/ (im|i am) (ok|okay)( thanks| thank you| thx| ty)? $/, "I'm ok"],
+  // Review 12/05 (2nd pass): cancel / never mind / all set / don't need it / I'm ok only when they END the
+  // message (or stand alone) — "Cancel that, Tuesday works better", "Never mind the price, when can I come in?",
+  // "Are we all set for Saturday?", "I don't need it until spring, can I book?", "Yes I'm ok" are interested.
+  [/^ (please |pls |plz )?cancel( it| that| this| me| my [a-z]+)?( please| pls| plz| thanks| thank you| thx| ty)? $| (please|pls|plz) cancel( it| that| this| me| my [a-z]+)?( thanks| thank you| thx| ty)? $/, "cancel"],
+  [/ never ?mind( then| thanks| thank you| thx| ty| lol| sorry)? $|^ (oh |ok |okay |no )?never ?mind (i dont|i do not|i wont|i will not|i cant|i cannot|not |no )/, "never mind"],
+  [/ (im|i am) (already )?all set | all set( thanks| thank you| thx| ty| for now| now)? $/, "all set"],
+  [/ (dont|do not) need (it|them|this)( done)?( anymore| any more| at all| now| right now| thanks| thank you| thx| ty)? $| (dont|do not) need (it|them|this)( done)? (anymore|any more|at all) /, "don't need it"],
+  [/^ ((no|nah|nope|thanks|thank you|thx|ty|oh|but|ok|okay|actually) )*(im|i am) (ok|okay)( thanks| thank you| thx| ty| for now| now)? $/, "I'm ok"],
   [/ (dont|do not|stop|quit) (text|texting|message|messaging|contact|contacting|call|calling)( me)? /, "don't text me"],
   [/ (ill|will|going to|gonna|have to|gotta|got to|i|we|ima) pass (?!by |through |along |the )|^ pass /, "pass"],
-  [/ (got|gotten|had) (them|it|my [a-z]+|mine|those|these) done (already|elsewhere|somewhere|last|recently|yesterday|this|at|by|with) | (got|gotten) (them|it|my [a-z]+|mine|those|these) done $| already (got|did|done|booked|scheduled|went|found) | done already | already have (a|an|my|someone|appointment|them|it) /, "already done"],
+  [/ (got|gotten|had) (them|it|my [a-z]+|mine|those|these) done (already|elsewhere|somewhere|last|recently|yesterday|this|at|by|with) | (got|gotten) (them|it|my [a-z]+|mine|those|these) done $| already (got|did|done|booked|scheduled|went|found) | did (them|it|mine|those|these) already | done already | already have (a|an|my|someone|appointment|them|it) /, "already done"],
   [/ (im|i am|were|we are|all) good( thanks| thank you| for now)? $| (im|i am|were|we are) good (thanks|thank you|for now) /, "I'm good"],
   [/ change(d)? (my|our) mind /, "changed my mind"],
   [/ (too|to|kind of|kinda|pretty|really|a bit|a little) far (?!apart)| far away | (too|to) far from /, "too far"],
@@ -513,8 +541,9 @@ export function threadFacts(msgs: Msg[], o: { now: number; dateAdded: number; cu
   // A phone talk (either way) is contact we can't read: she is not "never replied", and a "no" said on the phone is unseen.
   const talk = msgs.find(isTalkCall);
   if (talk) {
-    const texted = msgs.some((m) => isReply(m) && !isCall(m));
-    return { kind: "skip", why: `phone_contact (${talk.dir || "?"} call ${talk.callStatus || talk.status || "?"}${talk.callSecs != null ? ` ${talk.callSecs}s` : ""} ${new Date(talk.at).toISOString().slice(0, 10)})`, track: texted ? "replied" : "never" };
+    // Stats label only (she is skipped either way): any inbound text / DM / call of hers = "replied", as for the tracks below.
+    const reached = msgs.some(isReply);
+    return { kind: "skip", why: `phone_contact (${talk.dir || "?"} call ${talk.callStatus || talk.status || "?"}${talk.callSecs != null ? ` ${talk.callSecs}s` : ""} ${new Date(talk.at).toISOString().slice(0, 10)})`, track: reached ? "replied" : "never" };
   }
   const ownFlowEnds = Math.max(o.cutoffMs, o.dateAdded + NURTURE_DAYS * DAY);
   const auto = msgs.find((m) => m.dir === "outbound" && !isEmail(m) && m.at >= ownFlowEnds && AUTOMATED_SOURCES.includes(m.source));
@@ -603,7 +632,8 @@ async function noAutoLists(svc: Svc): Promise<Map<string, string> | null> {
   return byLoc;
 }
 
-/** Dashboard blasts (blast_jobs) at these studios, not cancelled, sent in the last 14 days or set for the next 3. Null = unreadable. */
+/** Dashboard blasts (blast_jobs) at these studios, not cancelled, sent in the last 14 days or set for any later time
+    (its recipients were frozen when it was scheduled — a lead tagged before it sends would get both). Null = unreadable. */
 async function blastsNear(svc: Svc, locs: string[], now: number): Promise<Map<string, string> | null> {
   if (!locs.length) return new Map();
   const { data, error } = await svc.from("blast_jobs").select("location_id, status, send_at, created_at").in("location_id", locs).neq("status", "cancelled").limit(5000);
@@ -612,7 +642,7 @@ async function blastsNear(svc: Svc, locs: string[], now: number): Promise<Map<st
   for (const b of data as { location_id: string; status: string | null; send_at: string | null; created_at: string | null }[]) {
     const at = Date.parse(String(b.send_at ?? b.created_at ?? ""));
     if (!Number.isFinite(at)) { out.set(b.location_id, `blast (${b.status ?? "?"}) with no send time`); continue; }
-    if (at >= now - BLAST_BACK_DAYS * DAY && at <= now + BLAST_AHEAD_DAYS * DAY) out.set(b.location_id, `blast (${b.status ?? "?"}) ${new Date(at).toISOString().slice(0, 10)}`);
+    if (at >= now - BLAST_BACK_DAYS * DAY) out.set(b.location_id, `blast (${b.status ?? "?"}) ${new Date(at).toISOString().slice(0, 10)}`);
   }
   return out;
 }
@@ -665,7 +695,7 @@ async function gateStudios(svc: Svc, locs: string[], s: LfuSettings, now: number
       if (mode === "daily") { g.refused[loc] = "blast_jobs can't be read"; continue; }
       warn(loc, "blast_jobs can't be read");
     } else if (blasts.has(loc)) {
-      if (mode === "daily") { g.refused[loc] = `dashboard ${blasts.get(loc)} — no older-lead tags within ${BLAST_BACK_DAYS} days before / ${BLAST_AHEAD_DAYS} days after`; continue; }
+      if (mode === "daily") { g.refused[loc] = `dashboard ${blasts.get(loc)} — no older-lead tags while a blast is scheduled or within ${BLAST_BACK_DAYS} days after it`; continue; }
       warn(loc, `dashboard ${blasts.get(loc)}`);
     }
     if (!dir) { g.refused[loc] = "Clients Master can't be read"; continue; }
@@ -710,7 +740,11 @@ async function gateStudios(svc: Svc, locs: string[], s: LfuSettings, now: number
     if (assumeCopies) { nOk = true; qOk = !markWhy; } // dry test scripts only
     else if (mode === "daily") {
       const v = s.verified[loc];
-      if (!v) { g.refused[loc] = `${name}: no verified-copy record (lfu_backfill.verified) — written only after the R3 read-back`; continue; }
+      if (!v) {
+        const bad = s.verifiedBad?.[loc];
+        g.refused[loc] = bad ? `${name}: the verified-copy record (lfu_backfill.verified) is malformed — ${bad}` : `${name}: no verified-copy record (lfu_backfill.verified) — written only after the R3 read-back`;
+        continue;
+      }
       const nBad = copyMismatch(wfs, "N", v.nId, v.nVersion);
       if (nBad) { g.refused[loc] = `${name}: ${nBad}`; continue; }
       nOk = true;
@@ -727,21 +761,30 @@ async function gateStudios(svc: Svc, locs: string[], s: LfuSettings, now: number
   return g;
 }
 
-/** Contact ids / phones of one-box sign-ups at this studio after the cutoff (they are already in the live long follow-up). */
+const last10 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-10);
+/** Contact ids / phones of sign-ups at this studio after the cutoff (they are already in the live long follow-up):
+    one-box rows, plus every contact added after the cutoff in the synced ghl_contacts copy (any other path —
+    review 12/05, 2nd pass; the copy syncs daily, and the one-box rows cover the newest). Null = unreadable. */
 async function signedUpAgain(svc: Svc, loc: string, cutoff: string): Promise<{ ids: Set<string>; phones: Set<string> } | null> {
   const ids = new Set<string>(), phones = new Set<string>();
+  const addPhone = (v: unknown) => { const d = last10(v); if (d.length === 10) phones.add(d); };
   for (let p = 0; ; p += 1000) {
-    const { data, error } = await svc.from("onebox_leads").select("ghl_contact_id, phone").eq("location_id", loc).gt("created_at", cutoff).range(p, p + 999);
+    const { data, error } = await svc.from("onebox_leads").select("ghl_contact_id, phone").eq("location_id", loc).gt("created_at", cutoff).order("id").range(p, p + 999);
     if (error) return null;
     for (const r of (data ?? []) as { ghl_contact_id: string | null; phone: string | null }[]) {
       if (r.ghl_contact_id) ids.add(r.ghl_contact_id);
-      const d = String(r.phone ?? "").replace(/\D/g, "").slice(-10);
-      if (d.length === 10) phones.add(d);
+      addPhone(r.phone);
     }
-    if (!data || data.length < 1000) return { ids, phones };
+    if (!data || data.length < 1000) break;
   }
+  for (let p = 0; ; p += 1000) {
+    const { data, error } = await svc.from("ghl_contacts").select("id, phone").eq("location_id", loc).gt("date_added", cutoff).order("id").range(p, p + 999);
+    if (error) return null;
+    for (const r of (data ?? []) as { id: string; phone: string | null }[]) addPhone(r.phone);
+    if (!data || data.length < 1000) break;
+  }
+  return { ids, phones };
 }
-const last10 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-10);
 
 /* The full read of one lead — the same rules at build and at tag time. */
 export type Decide =
@@ -770,7 +813,8 @@ async function decideLead(ctx: Ctx, c0: Record<string, unknown>, cached?: { verd
     stop = contactStop(c);
     if (stop) return { kind: "skip", why: stop, dateAdded };
   }
-  if (ctx.again.ids.has(contactId) || ctx.again.phones.has(last10(c.phone))) return { kind: "skip", why: "signed up again after the cutoff", dateAdded };
+  if (ctx.again.ids.has(contactId)) return { kind: "skip", why: "signed up again after the cutoff", dateAdded };
+  if (ctx.again.phones.has(last10(c.phone))) return { kind: "skip", why: "signed up again after the cutoff (same phone, newer contact)", dateAdded };
 
   const h = await readThread(st.tok, st.loc, contactId, dateAdded - DAY);
   if (!h) return { kind: "error", why: "messages unreadable" };
@@ -814,6 +858,7 @@ type Row = {
   reason: string | null; said_no_reason: string | null; model_verdict: string | null; model_msg_id: string | null; attempts: number;
   tagged_at: string | null; text_at: string | null; replied_at: string | null; ai_answered_at: string | null;
   phone10: string | null; // last 10 digits of her phone: one tag per number per studio
+  tag_try_at: string | null; // last tag POST with an unknown outcome (5xx / timeout): it may have gone through — counts toward that day's cap
 };
 const iso = (ms: number | null | undefined) => (ms != null && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 const isMissingTable = (e: { code?: string; message?: string } | null | undefined) =>
@@ -823,7 +868,7 @@ function rowFrom(loc: string, contactId: string, d: Decide, phone10: string | nu
   const base: Row = {
     loc, contact_id: contactId, track: null, date_added: null, last_inbound_at: null, anchor_on: null, milestone: null, tag: null, due_on: null,
     status: "skipped", reason: null, said_no_reason: null, model_verdict: null, model_msg_id: null, attempts: 0,
-    tagged_at: null, text_at: null, replied_at: null, ai_answered_at: null, phone10,
+    tagged_at: null, text_at: null, replied_at: null, ai_answered_at: null, phone10, tag_try_at: null,
   };
   if (d.kind === "plan") {
     return { ...base, track: d.track, date_added: iso(d.dateAdded), last_inbound_at: iso(d.lastInboundAt), anchor_on: d.anchorOn, milestone: d.milestone,
@@ -870,6 +915,7 @@ export type BuildResult = {
   contacts: number; alreadyBuilt: number; read: number; written: number; complete: boolean; remaining: number;
   planned: Record<Track, Record<string, number>>; skipped: Record<string, number>; errors: string[];
   notJudged: number; samples: BuildSample[];
+  waiting: number; note?: string; // leads with no row yet ("later"): read again on every build until the reason clears
 };
 
 /* One studio, read-only in GHL. dryRun → nothing written anywhere. */
@@ -883,7 +929,7 @@ export async function runLfuBuild(svc: Svc, o: {
   const s = await getLfuSettings(svc);
   const res: BuildResult = {
     dryRun, studio: o.locationId, locationId: o.locationId, contacts: 0, alreadyBuilt: 0, read: 0, written: 0, complete: false, remaining: 0,
-    planned: { never: {}, replied: {} }, skipped: {}, errors: [], notJudged: 0, samples: [],
+    planned: { never: {}, replied: {} }, skipped: {}, errors: [], notJudged: 0, samples: [], waiting: 0,
   };
   const gate = await gateStudios(svc, [o.locationId], s, now, "build");
   const st = gate.ok[0];
@@ -891,7 +937,7 @@ export async function runLfuBuild(svc: Svc, o: {
   res.studio = st.name;
   if (gate.warnings[o.locationId]) res.warning = gate.warnings[o.locationId];
   const again = await signedUpAgain(svc, st.loc, s.cutoff);
-  if (!again) { res.errors.push("onebox_leads unreadable"); return res; }
+  if (!again) { res.errors.push("sign-ups after the cutoff unreadable (onebox_leads / ghl_contacts)"); return res; }
 
   const done = new Set<string>();
   for (let p = 0; ; p += 1000) {
@@ -953,7 +999,7 @@ export async function runLfuBuild(svc: Svc, o: {
       if (d.track === "replied" && !d.verdict) res.notJudged++;
       if (s.groups.includes(d.track) && pool10.length < 5000) pool10.push({ first: d.first, track: d.track, age: d.age, firstText: name, dueOn: d.dueOn });
     } else if (d.kind === "skip") bump(res.skipped, reasonKey(d.why));
-    else if (d.kind === "later") bump(res.skipped, `later: ${d.why}`); // build never asks "later" (no 14-day check) — kept for safety
+    else if (d.kind === "later") { res.waiting++; bump(res.skipped, `later: ${d.why}`); } // replied leads where the replied track is refused (no / 2+ mark workflows)
     else { bump(res.skipped, "error"); if (res.errors.length < 20) res.errors.push(`${id}: ${d.why}`); }
     const row = rowFrom(st.loc, id, d, p10.length === 10 ? p10 : null);
     if (row) rows.push(row);
@@ -966,6 +1012,8 @@ export async function runLfuBuild(svc: Svc, o: {
   for (let i = 0; res.samples.length < 10 && i < 10; i++) for (const list of byText.values()) if (list[i] && res.samples.length < 10) res.samples.push(list[i]);
   res.remaining = todo.length - processed;
   res.complete = res.remaining === 0 && !Object.keys(res.skipped).some((k) => k === "error");
+  // complete = nothing left to read THIS time; the waiting leads have no row, so every later build reads them again (GHL reads only).
+  if (res.waiting) res.note = `${res.waiting} leads wait with no row (see the "later: …" reasons) — every build reads them again until that clears`;
   return res;
 }
 
@@ -1025,7 +1073,18 @@ export type DailyResult = {
   warnings: Record<string, string>; tagged: number; samples: DailySample[]; proof: { checked: number; texted: number; replied: number; aiAnswered: number }; errors: string[]; partial: boolean;
 };
 
-const ROW_COLS = "id, loc, contact_id, track, date_added, last_inbound_at, anchor_on, milestone, tag, due_on, status, reason, said_no_reason, model_verdict, model_msg_id, attempts, tagged_at, text_at, replied_at, ai_answered_at, phone10";
+const ROW_COLS = "id, loc, contact_id, track, date_added, last_inbound_at, anchor_on, milestone, tag, due_on, status, reason, said_no_reason, model_verdict, model_msg_id, attempts, tagged_at, text_at, replied_at, ai_answered_at, phone10, tag_try_at";
+
+/** One studio's cap for today. Today's tags count against it, and so do today's tries with an unknown
+    outcome (5xx / timeout — they may have gone through): a same-day re-run never hands those slots out
+    again (review 12/05, 2nd pass). First day = no tag on an earlier day (unknown tries don't end it: the
+    smaller first-day cap is the safe side). */
+export function dailyCap(rows: { status: string; tagged_at: string | null; tag_try_at?: string | null }[], today: string, tz: string, s: Pick<LfuSettings, "cap_per_studio_day" | "first_day_cap">) {
+  const day = (t: string | null | undefined) => (t ? dayIn(Date.parse(t), tz) : null);
+  const usedToday = rows.filter((r) => (r.status === "tagged" && day(r.tagged_at) === today) || (r.status === "planned" && day(r.tag_try_at) === today)).length;
+  const firstDay = !rows.some((r) => r.status === "tagged" && !!r.tagged_at && day(r.tagged_at)! < today);
+  return { cap: Math.max(0, (firstDay ? s.first_day_cap : s.cap_per_studio_day) - usedToday), firstDay, usedToday };
+}
 
 export async function runLfuDaily(svc: Svc, o: {
   dryRun?: boolean; now?: Date; budgetMs?: number;
@@ -1094,9 +1153,8 @@ export async function runLfuDaily(svc: Svc, o: {
       const phoneTaken = new Map<string, string>();
       for (const r of tagged) if (r.phone10) phoneTaken.set(r.phone10, r.contact_id);
       const otherHasPhone = (p10: string, contactId: string) => p10.length === 10 && phoneTaken.has(p10) && phoneTaken.get(p10) !== contactId;
-      const taggedToday = tagged.filter((r) => r.tagged_at && dayIn(Date.parse(r.tagged_at), st.tz) === today).length;
-      out.firstDay = !tagged.some((r) => r.tagged_at && dayIn(Date.parse(r.tagged_at), st.tz) < today);
-      out.cap = Math.max(0, (out.firstDay ? s.first_day_cap : s.cap_per_studio_day) - taggedToday);
+      const isToday = (t: string | null) => !!t && dayIn(Date.parse(t), st.tz) === today;
+      ({ cap: out.cap, firstDay: out.firstDay } = dailyCap(rows, today, st.tz, s));
       const planned = rows.filter((r) => r.status === "planned");
       out.planned = planned.length;
       if (!planned.length) { out.note = rows.length ? "every row is done" : "not built yet (run ?build=<loc>)"; continue; }
@@ -1126,7 +1184,7 @@ export async function runLfuDaily(svc: Svc, o: {
       if (!out.cap || !ready.length) continue;
 
       const again = await signedUpAgain(svc, st.loc, s.cutoff);
-      if (!again) { res.errors.push(`${st.name}: onebox_leads unreadable`); continue; }
+      if (!again) { res.errors.push(`${st.name}: sign-ups after the cutoff unreadable (onebox_leads / ghl_contacts)`); continue; }
       const ctx: Ctx = { st, s, now, today, again, client, judge: true, quietCheck: true };
       // The checks run 3 at a time (read-only); a cap slot is taken right before the tag, with no await in between.
       let used = 0;
@@ -1139,10 +1197,12 @@ export async function runLfuDaily(svc: Svc, o: {
         const onContact = lowerTags(cr.c).find((t) => /^lfu (older|quiet) \d+$/.test(t));
         if (onContact) {
           // An earlier try went through after all (a timed-out POST / 5xx), or someone tagged her by hand: she is in N / Q already.
-          if (onContact === r.tag) { used++; bump(out.tagged, textName(r.track!, r.milestone!)); }
+          // Cap: a try from today is already counted in taggedToday; anything else takes a free slot if there is one,
+          // and never pushes the day over the cap (no new tag is added here either way).
+          if (onContact === r.tag) { if (!isToday(r.tag_try_at)) take(); bump(out.tagged, textName(r.track!, r.milestone!)); }
           else bump(out.skipped, "another lfu tag already on her");
           if (p10.length === 10 && !phoneTaken.has(p10)) phoneTaken.set(p10, r.contact_id);
-          await update(r.id, { status: "tagged", tag: onContact, tagged_at: new Date().toISOString(), phone10: p10 || r.phone10, reason: onContact === r.tag ? "tag found on her contact" : `"${onContact}" already on her contact` });
+          await update(r.id, { status: "tagged", tag: onContact, tagged_at: r.tag_try_at ?? new Date().toISOString(), phone10: p10 || r.phone10, reason: onContact === r.tag ? "tag found on her contact" : `"${onContact}" already on her contact` });
           return;
         }
         const dupWhy = "dedupe (same phone as a contact already tagged in this studio)";
@@ -1194,7 +1254,8 @@ export async function runLfuDaily(svc: Svc, o: {
         const attempts = (r.attempts ?? 0) + 1;
         res.errors.push(`${st.name} ${r.contact_id}: tag ${t.unknown ? "unknown" : "failed"} — ${t.error}`);
         bump(out.later, t.unknown ? "tag unknown" : "tag failed");
-        await update(r.id, attempts >= MAX_TAG_ATTEMPTS && !t.unknown ? { attempts, status: "skipped", reason: `tag failed ${attempts} times: ${t.error ?? ""}`.slice(0, 200) } : { attempts, reason: `tag try ${attempts}: ${t.error ?? ""}`.slice(0, 200) });
+        await update(r.id, attempts >= MAX_TAG_ATTEMPTS && !t.unknown ? { attempts, status: "skipped", reason: `tag failed ${attempts} times: ${t.error ?? ""}`.slice(0, 200) }
+          : { attempts, reason: `tag try ${attempts}: ${t.error ?? ""}`.slice(0, 200), ...(t.unknown ? { tag_try_at: new Date().toISOString() } : {}) });
       });
     }
     if (elapsed() < budget) await proof(gate.ok);

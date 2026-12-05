@@ -59,10 +59,29 @@ async function lastEngagement(locationId: string, token: string): Promise<Map<st
   return out;
 }
 
+/* Older leads in the long follow-up (src/lib/lfu-backfill.ts): leads that job
+ * tagged in the last LFU_CHAIN_DAYS days still have follow-up texts queued in
+ * GHL (D30 → D100 = 70 days, plus Sunday moves), so a blast would double-text
+ * them. Read from its own table; no table yet / unreadable → nobody excluded
+ * (the same as before the job existed). Review 12/05/2026. */
+const LFU_CHAIN_DAYS = 85;
+async function lfuChainContacts(locationId: string): Promise<Set<string>> {
+  try {
+    const since = new Date(Date.now() - LFU_CHAIN_DAYS * 86400000).toISOString();
+    const { data, error } = await createServiceClient().from("lfu_backfill_rows").select("contact_id")
+      .eq("loc", locationId).eq("status", "tagged").gte("tagged_at", since).limit(10000);
+    if (error || !data) return new Set();
+    return new Set((data as { contact_id: string }[]).map((r) => r.contact_id));
+  } catch {
+    return new Set();
+  }
+}
+
 /** Live audience fetch: contacts holding an opportunity in any selected stage,
  * phone required, deduped by phone, anyone with conversation activity in the
  * last `excludeDays` days excluded, capped at `maxContacts` keeping the most
- * recently engaged (outside the window) first — never-contacted leads last. */
+ * recently engaged (outside the window) first — never-contacted leads last.
+ * Leads in the older-leads long follow-up (lfuChainContacts) are left out. */
 export async function fetchAudience(
   locationId: string,
   pipelineId: string,
@@ -70,12 +89,14 @@ export async function fetchAudience(
   excludeDays = 10,
   maxContacts = MAX_BLAST_CONTACTS,
   hardCap = MAX_BLAST_CONTACTS,
-): Promise<{ recipients: BlastRecipient[]; noPhone: number; eligible: number; excludedRecent: number; error?: string }> {
+): Promise<{ recipients: BlastRecipient[]; noPhone: number; eligible: number; excludedRecent: number; excludedLfu?: number; error?: string }> {
   const cap = Math.max(1, Math.min(hardCap, Math.floor(maxContacts) || MAX_BLAST_CONTACTS));
   const tok = await getAppLocationToken(locationId);
   if (!tok.token) return { recipients: [], noPhone: 0, eligible: 0, excludedRecent: 0, error: tok.error ?? "no token" };
   const H = { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", Accept: "application/json" };
   const engaged = await lastEngagement(locationId, tok.token);
+  const inLfu = await lfuChainContacts(locationId);
+  let excludedLfu = 0;
   const cutoff = Date.now() - excludeDays * 86400000;
   let excludedRecent = 0;
   const out: Array<BlastRecipient & { lastAt: number }> = [];
@@ -93,6 +114,7 @@ export async function fetchAudience(
         const contactId = String(o.contactId ?? "");
         if (!contactId || seenContacts.has(contactId)) continue;
         seenContacts.add(contactId);
+        if (inLfu.has(contactId)) { excludedLfu++; continue; }
         const c = (o.contact ?? {}) as Record<string, unknown>;
         let phone = String(c.phone ?? "").trim();
         let name = String(c.name ?? o.name ?? "").trim();
@@ -124,7 +146,7 @@ export async function fetchAudience(
   // (lastAt 0) land at the end. Then apply the cap.
   out.sort((a, b) => b.lastAt - a.lastAt);
   const recipients = out.slice(0, cap).map((r) => ({ contactId: r.contactId, name: r.name, firstName: r.firstName, phone: r.phone }));
-  return { recipients, noPhone, eligible: out.length, excludedRecent };
+  return { recipients, noPhone, eligible: out.length, excludedRecent, excludedLfu };
 }
 
 // 📷 Blast photos live in the public "onboarding" bucket under blast/; a

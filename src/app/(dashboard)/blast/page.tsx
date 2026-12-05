@@ -135,7 +135,7 @@ export default function BlastPage() {
       if (photoInput.current) photoInput.current.value = "";
     }
   }, []);
-  const [preview, setPreview] = useState<{ recipients: Recipient[]; noPhone: number; eligible: number; excludedRecent: number } | null>(null);
+  const [preview, setPreview] = useState<{ recipients: Recipient[]; noPhone: number; eligible: number; excludedRecent: number; excludedLfu: number } | null>(null);
   const [excludeDays, setExcludeDays] = useState(10);
   const [maxContacts, setMaxContacts] = useState(250);
   const [maxAllowed, setMaxAllowed] = useState(250); // 500 for admins (server decides)
@@ -196,7 +196,7 @@ export default function BlastPage() {
       const r = await fetch(`/api/blast?locationId=${client.locationId}&stages=${[...selStages].join(",")}&excludeDays=${excludeDays}&maxContacts=${maxContacts}`);
       const j = await r.json();
       if (j.error) throw new Error(j.error);
-      setPreview({ recipients: j.recipients ?? [], noPhone: j.noPhone ?? 0, eligible: j.eligible ?? (j.recipients ?? []).length, excludedRecent: j.excludedRecent ?? 0 });
+      setPreview({ recipients: j.recipients ?? [], noPhone: j.noPhone ?? 0, eligible: j.eligible ?? (j.recipients ?? []).length, excludedRecent: j.excludedRecent ?? 0, excludedLfu: j.excludedLfu ?? 0 });
     } catch (e) {
       toast.error(`${e}`.replace("Error: ", ""));
     } finally {
@@ -483,6 +483,7 @@ export default function BlastPage() {
                 {preview.recipients.length} recipients
                 {preview.eligible > preview.recipients.length ? ` (capped from ${preview.eligible} eligible)` : ""}
                 {preview.excludedRecent > 0 ? ` · ${preview.excludedRecent} skipped (engaged in last ${excludeDays}d)` : ""}
+                {preview.excludedLfu > 0 ? ` · ${preview.excludedLfu} skipped (in the older-leads follow-up)` : ""}
                 {preview.noPhone > 0 ? ` · ${preview.noPhone} skipped (no phone)` : ""}
               </p>
               <div className="max-h-48 overflow-y-auto text-xs text-[#1f3559] space-y-0.5">
