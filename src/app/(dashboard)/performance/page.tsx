@@ -10,7 +10,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
-import { ClientWorthBox, WorthCell, matchWorth, type Worth } from "@/components/performance/ClientWorthBox";
+import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
 import { sortedKey } from "@/lib/ltv-keys";
@@ -208,6 +208,7 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
   return <span className={cn("inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", t.cls)} title={t.tip}>{t.label}</span>;
 }
 
+const WORTH_H = "💰 Worth / mo";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
@@ -362,7 +363,19 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fees, setFees] = useState<RecentFees | null>(null);
   const [feesErr, setFeesErr] = useState(false);
   const worthMatch = useMemo(() => (worth ? matchWorth(worth.perClient) : null), [worth]);
-  const headers = useMemo(() => (showWorth ? [...HEADERS.slice(0, 3), "💰 Worth / mo", ...HEADERS.slice(3)] : HEADERS), [showWorth]);
+  const headers = useMemo(() => (showWorth ? [...HEADERS.slice(0, 3), WORTH_H, ...HEADERS.slice(3)] : HEADERS), [showWorth]);
+  /* Owner 12/05/2026: sort by 💰 Worth / mo to see who is worth the most.
+     Admin only, like the column (only the owner sees the money). Click the
+     column title: highest first → lowest first → normal order. */
+  const [worthSort, setWorthSort] = useState<"none" | "desc" | "asc">("none");
+  const cycleWorthSort = () => setWorthSort((s) => (s === "none" ? "desc" : s === "desc" ? "asc" : "none"));
+  const worthFor = useCallback((r: PerfRow): number | null => {
+    if (!worth || !fees) return null;
+    const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
+    const f = fees.byKey[sortedKey(r.owner_name)] ?? c?.nameKeys.map((k) => fees.byKey[k]).find(Boolean);
+    const ov = overrideFor(worth.overrides, [sortedKey(r.owner_name), ...(c?.nameKeys ?? [])]);
+    return worthValue(c, f, ov?.o);
+  }, [worth, fees, worthMatch]);
 
   const assignees = useMemo(
     () => ["All", ...Array.from(new Set(rows.map((r) => r.assigned).filter(Boolean) as string[])).sort()],
@@ -393,8 +406,19 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     });
     // Active clients first, Paused at the bottom; master order within each group.
     const rank = (s: string | null) => (String(s ?? "").toLowerCase() === "paused" ? 1 : 0);
-    return list.sort((a, b) => rank(a.client_status) - rank(b.client_status) || (a.sheet_row ?? 0) - (b.sheet_row ?? 0));
-  }, [rows, search, assignee, statusFilter]);
+    const normal = (a: PerfRow, b: PerfRow) => rank(a.client_status) - rank(b.client_status) || (a.sheet_row ?? 0) - (b.sheet_row ?? 0);
+    if (showWorth && worthSort !== "none" && worth && fees) {
+      const v = new Map(list.map((r) => [r, worthFor(r)]));
+      const dir = worthSort === "desc" ? -1 : 1;
+      // Clients with no number (left out, no payments) always go last.
+      return list.sort((a, b) => {
+        const x = v.get(a) ?? null, y = v.get(b) ?? null;
+        if (x == null || y == null) return x == null && y == null ? normal(a, b) : x == null ? 1 : -1;
+        return (x - y) * dir || normal(a, b);
+      });
+    }
+    return list.sort(normal);
+  }, [rows, search, assignee, statusFilter, showWorth, worthSort, worth, fees, worthFor]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -462,7 +486,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         ...(idx === 1 && { left: 180, width: 160, minWidth: 160, maxWidth: 160, boxShadow: "2px 0 0 0 #cbd5e1, 6px 0 8px -6px rgba(0,0,0,0.30)" }),
                       }}
                     >
-                      {h}
+                      {h === WORTH_H ? (
+                        <button onClick={cycleWorthSort} className="inline-flex items-center gap-1 uppercase hover:underline"
+                          title={worthSort === "desc" ? "Highest first. Click for lowest first." : worthSort === "asc" ? "Lowest first. Click for the normal order." : "Click to sort: highest worth first"}>
+                          {h} <span className="text-[11px] leading-none">{worthSort === "desc" ? "▼" : worthSort === "asc" ? "▲" : "⇅"}</span>
+                        </button>
+                      ) : h}
                     </th>
                   );
                 })}

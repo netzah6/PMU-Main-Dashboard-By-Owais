@@ -122,6 +122,18 @@ export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
   return { rows, months, paused, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
 }
 
+/* The number a 💰 cell shows, for sorting (owner 12/05/2026: "see the
+   clients that are worth the most"). Same rules as WorthCell: left out or
+   no money / paused the whole time = null (sorts last). */
+export function worthValue(c: ClientMoney | undefined, fees: FeeMonth[] | undefined, ov?: WorthOverride): number | null {
+  if (ov?.off) return null;
+  const plan = planRate(ov);
+  if (plan != null) return plan;
+  if (!fees?.length) return null;
+  const r = clientPerMonth(c, fees);
+  return r.months ? r.perMonth : null;
+}
+
 /* Owner 12/05/2026: a checkbox next to each number — unticked = this client
    is left out of the averages in the 💎 box. */
 function Tick({ ov, onToggle }: { ov?: WorthOverride; onToggle?: () => void }) {
