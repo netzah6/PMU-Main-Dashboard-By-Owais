@@ -26,17 +26,27 @@ create table if not exists public.lfu_backfill_rows (
   text_at         timestamptz,                  -- proof: our text went out after the tag
   replied_at      timestamptz,                  -- proof: she replied to it
   ai_answered_at  timestamptz,                  -- proof: the AI (CloseBot) answered her
+  phone10         text,                         -- last 10 digits of her phone: one tag per number per studio
+  tag_try_at      timestamptz,                  -- last tag POST with an unknown outcome (5xx / timeout): counts toward that day's cap
   built_at        timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (loc, contact_id)
 );
+-- 12/05 review fixes: added after the first version of this file (safe if the table already exists).
+alter table public.lfu_backfill_rows add column if not exists phone10 text;
+alter table public.lfu_backfill_rows add column if not exists tag_try_at timestamptz;
 create index if not exists lfu_backfill_rows_due on public.lfu_backfill_rows (loc, status, due_on);
+create index if not exists lfu_backfill_rows_phone on public.lfu_backfill_rows (loc, phone10) where phone10 is not null;
 create index if not exists lfu_backfill_rows_tagged on public.lfu_backfill_rows (tagged_at) where status = 'tagged';
 alter table public.lfu_backfill_rows enable row level security;
 revoke all on public.lfu_backfill_rows from anon, authenticated;
 -- No policies: only the service role (the cron, admin-gated routes) reads or writes.
 
 -- The switch, OFF (the code also treats a missing row as off, with the same defaults).
+-- "verified" (per studio, filled by us ONLY after the R3 read-back of that
+-- studio's N / Q copies): {"<loc>": {"nId": "...", "nVersion": 3, "qId": "...",
+-- "qVersion": 3, "at": "<ISO time>"}}. The daily job refuses a studio unless
+-- the live GHL workflow list shows that exact id, published, same version.
 insert into public.app_settings (key, value, updated_at)
 values ('lfu_backfill', '{
   "enabled": false,
@@ -48,6 +58,7 @@ values ('lfu_backfill', '{
   "min_signup": "2026-08-25",
   "grace_days": 7,
   "skip_dates": ["12-24", "12-25", "12-31", "01-01"],
-  "alert_days": 14
+  "alert_days": 14,
+  "verified": {}
 }'::jsonb, now())
 on conflict (key) do nothing;
