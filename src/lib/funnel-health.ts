@@ -140,7 +140,7 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
   const repBySlug = new Map<string, Report[]>();
   for (const r of reports) repBySlug.set(r.slug, [...(repBySlug.get(r.slug) ?? []), r]);
 
-  type Result = { slug: string; name: string; checked: boolean; gridOk: boolean; reviewsOk: boolean; issues: Issue[]; gaps: GapReason[]; visits: number };
+  type Result = { slug: string; name: string; checked: boolean; gridOk: boolean; reviewsOk: boolean; issues: Issue[]; gaps: GapReason[]; visits: number; noPixel?: boolean };
   const results: Result[] = [];
   const queue = [...clients];
   const worker = async () => {
@@ -249,8 +249,12 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
       }
 
       const pageUp = !issues.some((i) => i.code === "page_down");
+      /* Ad tracking code (owner, 12/05/2026): read from the page visitors
+         really get, so a pixel saved somewhere the page doesn't read still
+         counts as missing. Unknown when the page didn't load. */
+      const noPixel = pageUp && cfg ? !String(cfg.metaPixelId ?? "").replace(/\D/g, "") : undefined;
       results.push({
-        slug: c.slug, name, checked: true, visits: visitors,
+        slug: c.slug, name, checked: true, visits: visitors, noPixel,
         gridOk: pageUp && igExpected && servedImgs.length >= 3 && !issues.some((i) => /^ig_imgs|visitors_no_grid|visitors_img/.test(i.code)),
         reviewsOk: pageUp && revExpected && servedReviews > 0 && !issues.some((i) => i.code === "visitors_no_reviews"),
         issues, gaps,
@@ -330,8 +334,14 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
     }
   }
 
+  if (!opts.dry) {
+    const px = await syncPixelAlerts(svc, checked, clients.map((c) => c.slug), !opts.slug);
+    filed += px.filed; resolved += px.resolved;
+  }
+
   const summary = {
     checked: checked.length,
+    noPixel: checked.filter((r) => r.noPixel).map((r) => r.slug),
     skipped: results.length - checked.length,
     gridOk: checked.filter((r) => r.gridOk).length,
     reviewsOk: checked.filter((r) => r.reviewsOk).length,
@@ -346,4 +356,44 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
     await svc.from("funnel_health_runs").insert({ checked: summary.checked, grid_ok: summary.gridOk, reviews_ok: summary.reviewsOk, problems: summary.problems, details });
   }
   return { ...summary, fleetDown, engineSilent, filed, updated, resolved, details };
+}
+
+/* One "funnel_pixel" alert per live funnel whose page has no Meta pixel
+   (owner, 12/05/2026): without it the ads can't learn from sign-ups and
+   we can't see which ads bring clients. Closes by itself once the page
+   carries a pixel, or when the funnel stops being live. */
+async function syncPixelAlerts(
+  svc: Svc,
+  checked: { slug: string; name: string; noPixel?: boolean }[],
+  liveSlugs: string[],
+  fullRun: boolean,
+): Promise<{ filed: number; resolved: number }> {
+  let filed = 0, resolved = 0;
+  const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "funnel_pixel").eq("status", "open");
+  const openByKey = new Map((open ?? []).map((o) => [String(o.source_key), String(o.id)]));
+  const close = async (id: string, why: string) => {
+    const { error } = await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${why})`, resolved_at: new Date().toISOString() }).eq("id", id);
+    if (!error) resolved++;
+  };
+  if (fullRun) {
+    const live = new Set(liveSlugs.map((s) => `pixel:${s}`));
+    for (const [key, id] of openByKey) if (!live.has(key)) await close(id, "funnel no longer live");
+  }
+  for (const r of checked) {
+    if (r.noPixel === undefined) continue; // page didn't load — can't tell
+    const key = `pixel:${r.slug}`;
+    const id = openByKey.get(key);
+    if (!r.noPixel) { if (id) await close(id, "tracking code is on the page now"); continue; }
+    if (id) continue;
+    const { data: twin } = await svc.from("alerts").select("muted").eq("type", "funnel_pixel").eq("source_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (twin?.muted) continue;
+    const { error } = await svc.from("alerts").insert({
+      type: "funnel_pixel", severity: "high",
+      title: `${r.name}: funnel page has no ad tracking code`,
+      detail: `Her booking page has no Meta pixel, so Facebook can't see who signs up from the ads, and we can't see which ads bring clients.\n\nWhat to do: add her Meta pixel in the Funnels tab → her card → Step 1 (or the "OB - Meta Pixel ID" value in her account). This alert closes by itself within 3 hours once the page has it.\n\nFunnel: ${BASE}/f/${r.slug}`,
+      source_key: key, meta: { slug: r.slug, business: r.name },
+    });
+    if (!error) filed++;
+  }
+  return { filed, resolved };
 }
