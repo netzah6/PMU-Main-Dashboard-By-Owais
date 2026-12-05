@@ -56,6 +56,8 @@ type Funnel = {
   oldFunnelUrl: string;
   adRedirect: "" | "yes" | "no";
   redirectVerifiedAt: string | null;
+  /** Last "Run checks" result, kept on the funnel so the marks show on the box. */
+  lastCheck: { at: string; ok: boolean; checks: HealthCheck[] } | null;
   cv: Record<string, string>;
   visitors: number;
   leads: number;
@@ -128,7 +130,7 @@ function serializeSurvey(rows: SurveyRow[]): string {
 
 /* manual = can't be machine-checked here (e.g. a Meta event a GHL workflow
    sends) — shown neutral, never green. */
-type HealthCheck = { name: string; ok: boolean; note: string; manual?: boolean };
+type HealthCheck = { name: string; ok: boolean; note: string; manual?: boolean; pending?: boolean };
 
 /* Card-list grouping: the agency's own B2B/PPS funnels first (Netzah
    checks their split test daily, 2026-10-06), then V3, V2.3, V1, the
@@ -1910,6 +1912,67 @@ export default function FunnelsPage() {
     } finally { setBusy(null); }
   }
 
+  /* Going live locks in the program picked in Start Setup (owner,
+     2026-09-26: "whenever I set up a client as a V something and click Go
+     Live, it has to stay on that status"). The version is settled BEFORE
+     the status flips, so a refused gate never leaves a live funnel on the
+     wrong program. Guards: only when the form is open for THIS funnel, and
+     only when the sheet version is one of the three picker values OR the
+     operator actually clicked a chip — the picker's seed collapses
+     V2/V2.2/blank to "V3", and that leftover default must never write
+     through (review, 2026-09-26). */
+  async function goLive(f: Funnel): Promise<boolean> {
+    if (cvFor === f.slug && f.program) {
+      const target = `(${setupVer})`;
+      const canonical = /^\((v1|v2\.3|v3)\)$/i.test(f.program.version.trim());
+      if (target !== f.program.version && (canonical || setupVerPicked)) {
+        if (!(await saveProgram(f, target))) return false; // gaps shown; funnel stays paused
+      }
+    }
+    const ok = await act("status", f.slug, { status: "live" });
+    if (ok && cvFor === f.slug && !f.program)
+      setToast("Live ✓ — but no Clients-sheet row matches this client, so the program can't be saved there");
+    return ok;
+  }
+
+  /* No Go live button on client funnels any more (owner, 12/05/2026):
+     "Run checks" tests everything, the marks stay on the box, and the
+     funnel goes live by itself once every line is ✓. A welcome-text test
+     still waiting is checked once more by itself 3 minutes later. */
+  const recheckTimers = useRef<Record<string, number>>({});
+  async function runChecks(f: Funnel): Promise<void> {
+    setBusy(`health:${f.slug}`);
+    let j: { ok?: boolean; checks?: HealthCheck[]; error?: string } = {};
+    try {
+      const r = await fetch("/api/onebox/admin", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "health", slug: f.slug }),
+      });
+      j = await r.json();
+    } catch {
+      setToast("Network error — checks did not run");
+      return;
+    } finally { setBusy(null); }
+    if (j.error) { setToast(`Error: ${j.error}`); return; }
+    const checks = j.checks ?? [];
+    setHealth((h) => ({ ...h, [f.slug]: checks }));
+    const bad = checks.filter((c) => !c.ok);
+    if (j.ok && f.status !== "live" && f.template !== "b2b") {
+      if (await goLive(f)) setToast("Every check is ✓ — the funnel is live now");
+      return;
+    }
+    if (!j.ok) {
+      const waiting = bad.length > 0 && bad.every((c) => c.pending);
+      setToast(waiting ? "Almost — waiting for the test lead's welcome text, checking again in 3 minutes"
+        : `${bad.length} check${bad.length === 1 ? "" : "s"} to fix${f.status === "live" ? "" : " before it goes live"}`);
+      if (bad.some((c) => c.pending)) {
+        window.clearTimeout(recheckTimers.current[f.slug]);
+        recheckTimers.current[f.slug] = window.setTimeout(() => { void runChecks(f); }, 3 * 60_000);
+      }
+    }
+    void load();
+  }
+
   const loadLeads = useCallback(async (slug: string) => {
     setLeadsBusy(true);
     try {
@@ -1982,7 +2045,13 @@ export default function FunnelsPage() {
       setRedirectVerify(j.error ? { error: j.error } : j);
       // A verified redirect also harvests a missing pixel from the original page.
       if (j.pixelNote) setToast(j.pixelNote);
-      if (j.ok) await load();
+      if (j.ok) {
+        /* Ad clicks are already switching over: run the checks right away,
+           so the funnel goes live as soon as everything is ✓. */
+        const fresh = await load();
+        const row = fresh.find((x) => x.slug === slug);
+        if (row) void runChecks(row);
+      }
     } catch {
       setRedirectVerify({ error: "network error — try again" });
     }
@@ -2791,38 +2860,35 @@ export default function FunnelsPage() {
                   {busy === `intakeLink:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : null} 📩 Info-request<span className="hidden sm:inline"> link</span>
                 </button>
                 )}
-                {/* Coaches publish their own onboardings — Go live is not admin-gated.
-                    No Pause (owner, 11/06/2026): a funnel that exists stays live. */}
-                {canEdit && f.status !== "live" && (
-                <button onClick={() => void (async () => {
-                    const goingLive = f.status !== "live";
-                    /* Going live locks in the program picked in Start Setup
-                       (owner, 2026-09-26: "whenever I set up a client as a V
-                       something and click Go Live, it has to stay on that
-                       status"). The version is settled BEFORE the status
-                       flips, so a refused gate never leaves a live funnel on
-                       the wrong program. Guards: only when the form is open
-                       for THIS funnel, and only when the sheet version is one
-                       of the three picker values OR the operator actually
-                       clicked a chip — the picker's seed collapses V2/V2.2/
-                       blank to "V3", and that leftover default must never
-                       write through (review, 2026-09-26). */
-                    if (goingLive && cvFor === f.slug && f.program) {
-                      const target = `(${setupVer})`;
-                      const canonical = /^\((v1|v2\.3|v3)\)$/i.test(f.program.version.trim());
-                      if (target !== f.program.version && (canonical || setupVerPicked)) {
-                        if (!(await saveProgram(f, target))) return; // gaps shown; funnel stays paused
-                      }
-                    }
-                    const ok = await act("status", f.slug, { status: goingLive ? "live" : "paused" });
-                    if (ok && goingLive && cvFor === f.slug && !f.program)
-                      setToast("Live ✓ — but no Clients-sheet row matches this client, so the program can't be saved there");
-                  })()}
-                  disabled={busy === `status:${f.slug}` || busy === `cvs:${f.slug}` || progBusy === f.slug}
+                {/* Coaches publish their own onboardings — not admin-gated. No
+                    Pause (owner, 11/06/2026): a funnel that exists stays live.
+                    Client funnels have no Go live button (owner, 12/05/2026):
+                    "Run checks" marks every line ✓/✗ and the funnel goes
+                    live by itself when all are ✓. B2B keeps its button. */}
+                {canEdit && f.template === "b2b" && f.status !== "live" && (
+                <button onClick={() => void act("status", f.slug, { status: "live" })}
+                  disabled={busy === `status:${f.slug}`}
                   className="text-xs rounded-lg px-2.5 py-1 border font-medium ob-golive border-[#bfe3cd] text-[#15803d] bg-[#e7f6ec] hover:bg-[#d6f0df]">
                   Go live
                 </button>
                 )}
+                {canEdit && f.template !== "b2b" && (() => {
+                  const shown = health[f.slug] ?? f.lastCheck?.checks ?? null;
+                  const bad = shown ? shown.filter((c) => !c.ok) : [];
+                  const waiting = bad.length > 0 && bad.every((c) => c.pending);
+                  return (
+                    <button onClick={() => void runChecks(f)} disabled={busy === `health:${f.slug}` || busy === `status:${f.slug}`}
+                      title={shown ? shown.map((c) => `${c.ok ? "✓" : c.pending ? "…" : "✗"} ${c.name} — ${c.note}`).join("\n") : "Test everything; goes live by itself when every line is ✓"}
+                      className={cn("text-xs rounded-lg px-2.5 py-1 border font-medium inline-flex items-center gap-1",
+                        !shown ? "border-[#e4ebf2] bg-white text-[#1c2b3a] hover:bg-[#f6f9fc]"
+                          : !bad.length ? "border-[#bfe3cd] text-[#15803d] bg-[#e7f6ec] hover:bg-[#d6f0df]"
+                          : waiting ? "border-[#fde68a] text-[#92400e] bg-[#fffbeb] hover:bg-[#fef3c7]"
+                          : "border-[#fca5a5] text-[#b91c1c] bg-[#fef2f2] hover:bg-[#fee2e2]")}>
+                      {busy === `health:${f.slug}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Stethoscope className="w-3 h-3" />}
+                      {!shown ? "Run checks" : !bad.length ? `✓ All ${shown.length} checks` : waiting ? "Waiting for test text" : `✗ ${bad.length} to fix`}
+                    </button>
+                  );
+                })()}
                 {/* Hard delete — admin only, never on a live funnel (ads may
                     still point at it; the server refuses live too). Typed
                     confirmation: deleting the wrong client's funnel loses
@@ -3303,25 +3369,29 @@ export default function FunnelsPage() {
                     )}
                   </div>
                   <div className="border-t border-[#eef2f6] pt-3 grid gap-1 justify-items-start">
-                    <p className="text-[11px] font-bold text-[#0b7f7f]">Step 4 &middot; Verify the setup</p>
-                    <button onClick={() => void act("health", f.slug)} disabled={busy === `health:${f.slug}`}
+                    <p className="text-[11px] font-bold text-[#0b7f7f]">Step 4 &middot; Run checks</p>
+                    <button onClick={() => void runChecks(f)} disabled={busy === `health:${f.slug}` || busy === `status:${f.slug}`}
                       className="text-xs border border-[#e4ebf2] rounded-lg px-3 py-2 hover:bg-white inline-flex items-center gap-1.5 bg-white font-medium">
                       {busy === `health:${f.slug}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Stethoscope className="w-3.5 h-3.5" />}
-                      Run verification
+                      Run checks
                     </button>
-                    {health[f.slug] ? (
-                      <div className="w-full grid md:grid-cols-2 gap-1 mt-1">
-                        {health[f.slug].map((c) => (
-                          <div key={c.name} className="text-xs flex items-center gap-2">
-                            {c.ok ? <Check className="w-3.5 h-3.5 text-[#15803d]" /> : <X className="w-3.5 h-3.5 text-[#b91c1c]" />}
-                            <span className="text-[#1c2b3a]">{c.name}</span>
-                            <span className="text-[#697a91]">— {c.note}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-[10px] text-[#697a91]">Every line should come back green before going live.</span>
-                    )}
+                    {(() => {
+                      const shown = health[f.slug] ?? f.lastCheck?.checks ?? null;
+                      if (!shown) return <span className="text-[10px] text-[#697a91]">Tests everything, including a test lead that must get the welcome text. The funnel goes live by itself when every line is ✓.</span>;
+                      return (
+                        <div className="w-full grid md:grid-cols-2 gap-1 mt-1">
+                          {shown.map((c) => (
+                            <div key={c.name} className="text-xs flex items-start gap-2">
+                              {c.ok ? <Check className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#15803d]" />
+                                : c.pending ? <Loader2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#b45309]" />
+                                : <X className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#b91c1c]" />}
+                              <span><span className="text-[#1c2b3a]">{c.name}</span> <span className="text-[#697a91]">— {c.note}</span></span>
+                            </div>
+                          ))}
+                          {!health[f.slug] && f.lastCheck && <span className="text-[10px] text-[#697a91] md:col-span-2">Last checked {ago(f.lastCheck.at)}</span>}
+                        </div>
+                      );
+                    })()}
                   </div>
                   {/* Step 5 — the ads already carry the client's GHL funnel link
                       and that link must NOT change (a new ad URL resets Meta's
@@ -3418,39 +3488,15 @@ export default function FunnelsPage() {
                     )}
                   </div>
                   <div className="border-t border-[#eef2f6] pt-3 grid gap-1 justify-items-start">
-                    <p className="text-[11px] font-bold text-[#0b7f7f]">Step 6 &middot; Go live</p>
+                    <p className="text-[11px] font-bold text-[#0b7f7f]">Step 6 &middot; Live</p>
                     {f.status === "live" ? (
                       <span className="text-xs font-medium text-[#15803d]">&#10004; This funnel is live</span>
                     ) : (
-                      <>
-                        <button onClick={() => void (async () => {
-                            /* Version first, status second (review, 2026-09-26):
-                               a refused V2.3/V3 gate keeps the funnel paused and
-                               shows the gaps instead of publishing it on the old
-                               program. The same lossy-default guard as the card
-                               button: an untouched picker never writes over a
-                               non-V1/V2.3/V3 sheet version. */
-                            if (f.program) {
-                              const target = `(${setupVer})`;
-                              const canonical = /^\((v1|v2\.3|v3)\)$/i.test(f.program.version.trim());
-                              if (target !== f.program.version && (canonical || setupVerPicked)) {
-                                if (!(await saveProgram(f, target))) return; // gaps shown; still paused
-                              }
-                            }
-                            const ok = await act("status", f.slug, { status: "live" });
-                            if (ok && !f.program) setToast("Live ✓ — but no Clients-sheet row matches this client, so the program can't be saved there");
-                          })()}
-                          disabled={busy === `status:${f.slug}` || busy === `cvs:${f.slug}` || progBusy === f.slug || needsVerify}
-                          title={needsVerify ? "Verify the redirect in Step 5 first" : undefined}
-                          className="ob-golive text-xs rounded-lg px-3 py-2 border font-medium border-[#bfe3cd] text-[#15803d] bg-[#e7f6ec] hover:bg-[#d6f0df] disabled:opacity-40 disabled:cursor-not-allowed">
-                          Go live
-                        </button>
-                        {needsVerify
-                          ? <span className="text-[10px] text-[#c2410c]">Verify the redirect in Step 5 first — ad clicks are already switching over, so go live right after it passes.</span>
-                          : verifiedNow
-                            ? <span className="text-[10px] text-[#15803d]">Redirect is live — go live now so the ad clicks land on the new funnel.</span>
-                            : null}
-                      </>
+                      <span className="text-[11px] text-[#697a91]">
+                        Goes live by itself when every check in Step 4 is ✓.
+                        {needsVerify ? <span className="text-[#c2410c]"> Verify the redirect in Step 5 first.</span>
+                          : verifiedNow ? <span className="text-[#15803d]"> Redirect is live — checks are running now.</span> : null}
+                      </span>
                     )}
                   </div>
                     </>);

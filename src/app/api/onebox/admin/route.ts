@@ -10,6 +10,7 @@ import { findClientProgram, fetchProgramRows, type ProgramRow } from "@/lib/clie
 import { warmFunnel } from "@/lib/onebox-warm";
 import { startFunnelFill } from "@/lib/onebox-fill";
 import { patchExtras } from "@/lib/ig-fetch";
+import { startTextTest, checkTextTest, type TextTest, type TextTestState } from "@/lib/golive-text-test";
 import { cleanTyExtra, type TyExtra } from "@/lib/ty-extra";
 import { frozenDrift, type OneboxRow } from "@/lib/onebox-page";
 import { listCheckoutTransactions } from "@/lib/fanbasis";
@@ -285,6 +286,7 @@ export async function GET(req: NextRequest) {
       oldFunnelUrl: extras.oldFunnelUrl ?? "",
       adRedirect: extras.adRedirect ?? "",
       redirectVerifiedAt: extras.redirectVerifiedAt ?? null,
+      lastCheck: (extras as { lastCheck?: unknown }).lastCheck ?? null,
       template: extras.template ?? "",
       tyExtra: extras.tyExtra ?? null,
       cv: Object.fromEntries(Object.keys(ONEBOX_EDITABLE_CVS).map((k) => [k, config[k] ?? ""])),
@@ -785,13 +787,19 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
   }
 
   if (action === "health") {
-    const config = (row.config ?? {}) as Record<string, string>;
+    /* A stale copy of the GHL values would fail "GHL content sync" and block
+       going live for no real reason: pull them fresh first. */
+    let syncedAt = row.cv_synced_at as string | null;
+    let config = (row.config ?? {}) as Record<string, string>;
+    if (!syncedAt || Date.now() - new Date(syncedAt).getTime() >= 30 * 60000) {
+      const fresh = await refreshOneboxConfig(svc, slug, row.location_id as string);
+      if (fresh) { config = fresh as Record<string, string>; syncedAt = new Date().toISOString(); }
+    }
     const extras = (row.extras ?? {}) as Extras;
-    const checks: { name: string; ok: boolean; note: string }[] = [];
-    /* V1 has no deposit checkout, so no Commas product is expected — and
-       the owner keeps V1 setups photo-light too, so the client-photos
-       check only applies from V2.3 up (owner, 2026-09-25). Same version
-       source as the card's program chip. */
+    const checks: { name: string; ok: boolean; note: string; pending?: boolean }[] = [];
+    /* V1 has no deposit checkout, so no Commas product is expected. Same
+       version source as the card's program chip. (Photos apply to V1 too
+       since 12/05/2026 — see "Photos or Instagram" below.) */
     const program = findClientProgram(await fetchProgramRows(svc), String(row.client_name ?? ""));
     const isV1Client = /v1/i.test(program?.version ?? "");
 
@@ -826,12 +834,12 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     });
     const pixel = (config.metaPixelId || extras.metaPixelId || "").replace(/\D/g, "");
     checks.push({ name: "Meta pixel", ok: !!pixel, note: pixel ? `pixel ${pixel}` : "no pixel — harvest or set OB - Meta Pixel ID" });
-    /* Proof on the page (owner rule, 2026-09-30): the check passes when the
-       funnel has an Instagram widget OR at least 3 before/after pictures
-       that load — ANY pictures, the template's stock ones included. It
-       fails only when there is neither. Studio photos and stock-vs-own no
-       longer fail it; the note still says what is there so the team can
-       swap in the client's own later. */
+    /* Proof on the page (owner rule, 12/05/2026 — replaces 09/30): every
+       version, V1 too, needs at least 3 of the client's OWN before/after
+       pictures OR her Instagram feed on the page — either one, or both.
+       Stock template pictures no longer count. The Instagram that counts is
+       the one the page really shows: our own feed (Elfsight ids are no
+       longer sent to the page, 10/26/2026), not switched off. */
     const [baKinds, stKinds] = await Promise.all([
       classifyPhotos(config.resultCvImgs || config.resultImgs || extras.resultImgs),
       classifyPhotos(config.studioCvImgs || config.studioImgs),
@@ -842,15 +850,16 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
       if (!stock && !broken) return `${label}: ${kinds.length} own`;
       return `${label}: ${kinds.length}${stock ? ` (${stock} stock)` : ""}${broken ? ` (${broken} broken)` : ""}`;
     };
-    const baLoaded = baKinds.filter((k) => k.kind !== "broken").length;
-    const hasIgWidget = !!((config.igWidget || "").trim() || (config.elfsightId || "").trim() || (extras.elfsightId || "").trim());
-    const proofOk = hasIgWidget || baLoaded >= 3;
-    if (!isV1Client) checks.push({
+    const baOwn = baKinds.filter((k) => k.kind === "own").length;
+    const ex = extras as Record<string, unknown> & { igWidgetOff?: boolean; igFeed?: { imgs?: unknown[] }; igFrozen?: boolean; igSnapshot?: { imgs?: unknown[] } };
+    const igShown = !ex.igWidgetOff && ((ex.igFeed?.imgs?.length ?? 0) > 0 || (!!ex.igFrozen && (ex.igSnapshot?.imgs?.length ?? 0) > 0));
+    const proofOk = igShown || baOwn >= 3;
+    checks.push({
       name: "Photos or Instagram",
       ok: proofOk,
       note: proofOk
-        ? `${hasIgWidget ? "Instagram widget set" : "no Instagram widget"} · ${describe("before/after", baKinds)} · ${describe("studio", stKinds)}`
-        : `no Instagram widget and only ${baLoaded} before/after picture${baLoaded === 1 ? "" : "s"} — add the IG widget link or 3 before/after pictures`,
+        ? `${igShown ? "Instagram feed shown" : "no Instagram feed"} · ${describe("before/after", baKinds)} · ${describe("studio", stKinds)}`
+        : `no Instagram feed and only ${baOwn} of her own before/after picture${baOwn === 1 ? "" : "s"} — add 3 of her own before/after pictures or her Instagram`,
     });
     // Which required values are still empty on the account.
     const requiredCfg: [string, string][] = [
@@ -865,10 +874,50 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
       ok: missingCvs.length === 0,
       note: missingCvs.length ? `empty or missing: ${missingCvs.join(", ")}` : "all required values filled",
     });
-    const syncAge = row.cv_synced_at ? Date.now() - new Date(row.cv_synced_at as string).getTime() : Infinity;
-    checks.push({ name: "GHL content sync", ok: syncAge < 30 * 60000, note: row.cv_synced_at ? `synced ${Math.round(syncAge / 60000)}m ago` : "never synced" });
+    const syncAge = syncedAt ? Date.now() - new Date(syncedAt).getTime() : Infinity;
+    checks.push({ name: "GHL content sync", ok: syncAge < 30 * 60000, note: syncedAt ? `synced ${Math.round(syncAge / 60000)}m ago` : "could not read the GHL values" });
 
-    return NextResponse.json({ ok: checks.every((c) => c.ok), checks });
+    /* The ads land here (Step 5): either the old GHL ad link was redirected
+       and verified, or the team chose to put this link in the ads directly. */
+    const adOk = extras.adRedirect === "no" || (extras.adRedirect === "yes" && !!extras.redirectVerifiedAt);
+    checks.push({
+      name: "Ad link",
+      ok: adOk,
+      note: extras.adRedirect === "no" ? "ads use this funnel's link directly"
+        : adOk ? "old ad link redirects here (verified)"
+        : extras.adRedirect === "yes" ? "redirect not verified yet — finish Step 5" : "choose in Step 5: redirect the old ad link, or use this link in the ads",
+    });
+
+    /* Welcome text (owner, 12/04/2026 — Daisi): a test lead must get the
+       first text. Runs last; lib/golive-text-test.ts. */
+    const surveyTag = "onebox-survey";
+    const prev = (extras as { textTest?: TextTest }).textTest;
+    const samePrev = !!prev && prev.locationId === row.location_id;
+    if (row.status === "live" && !samePrev) {
+      /* Already live: no test lead (it would text the artist about a fake
+         lead on every check). Real leads are watched by the "new lead got
+         NO text" alert instead. */
+      checks.push({ name: "Welcome text", ok: true, note: "funnel already live — real leads are watched by the \"got NO text\" alert" });
+      const allOkLive = checks.every((c) => c.ok);
+      await patchExtras(svc, slug, { lastCheck: { at: new Date().toISOString(), ok: allOkLive, checks } });
+      return NextResponse.json({ ok: allOkLive, checks });
+    }
+    let tt: TextTestState = samePrev
+      ? await checkTextTest(prev)
+      : await startTextTest(String(row.location_id), surveyTag);
+    let ttNote = tt.note;
+    if (tt.state === "failed" && tt.test && !tt.test.passedAt && samePrev) {
+      /* Timed out: send a fresh test lead now, so the next check (after the
+         fix) reads a new result instead of the old failure. */
+      const again = await startTextTest(String(row.location_id), surveyTag);
+      if (again.state !== "failed") { ttNote = `${tt.note} (a new test lead was sent just now)`; tt = { ...tt, test: again.test }; }
+    }
+    if (tt.test) await patchExtras(svc, slug, { textTest: tt.test });
+    checks.push({ name: "Welcome text", ok: tt.state === "passed", note: ttNote, ...(tt.state === "waiting" ? { pending: true } : {}) });
+
+    const allOk = checks.every((c) => c.ok);
+    await patchExtras(svc, slug, { lastCheck: { at: new Date().toISOString(), ok: allOk, checks } });
+    return NextResponse.json({ ok: allOk, checks });
   }
 
   return NextResponse.json({ error: "unknown action" }, { status: 400 });
