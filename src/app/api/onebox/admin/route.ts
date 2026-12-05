@@ -11,6 +11,7 @@ import { warmFunnel } from "@/lib/onebox-warm";
 import { startFunnelFill } from "@/lib/onebox-fill";
 import { patchExtras } from "@/lib/ig-fetch";
 import { startTextTest, checkTextTest, type TextTest, type TextTestState } from "@/lib/golive-text-test";
+import { liveFunnelTextCheck } from "@/lib/alerts";
 import { cleanTyExtra, type TyExtra } from "@/lib/ty-extra";
 import { frozenDrift, type OneboxRow } from "@/lib/onebox-page";
 import { listCheckoutTransactions } from "@/lib/fanbasis";
@@ -912,11 +913,14 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     const surveyTag = "onebox-survey";
     const prev = (extras as { textTest?: TextTest }).textTest;
     const samePrev = !!prev && prev.locationId === row.location_id;
-    if (row.status === "live" && !samePrev) {
+    if (row.status === "live") {
       /* Already live: no test lead (it would text the artist about a fake
-         lead on every check). Real leads are watched by the "new lead got
-         NO text" alert instead. */
-      checks.push({ name: "Welcome text", ok: true, note: "funnel already live — real leads are watched by the \"got NO text\" alert" });
+         lead on every check), and an old test pass proves nothing about
+         today. Its last real leads are read instead (owner, 12/05/2026 —
+         this used to pass without looking). */
+      const lt = await liveFunnelTextCheck(svc, slug, String(row.location_id));
+      const testPass = samePrev && prev?.passedAt ? ` (test lead got the welcome text on ${new Date(prev.passedAt).toLocaleDateString("en-US", { timeZone: "America/New_York" })})` : "";
+      checks.push({ name: "Welcome text", ok: lt.ok, note: /no real leads/.test(lt.note) ? lt.note + testPass : lt.note });
       const allOkLive = checks.every((c) => c.ok);
       await patchExtras(svc, slug, { lastCheck: { at: new Date().toISOString(), ok: allOkLive, checks } });
       return NextResponse.json({ ok: allOkLive, checks });
