@@ -42,6 +42,14 @@ export function versionFamily(raw: unknown): string {
   return String(raw).trim();
 }
 
+// Program filter (owner request 12/05/2026: "filter between the clients that
+// are pay per appointment or standard"). It reads the SAME programOf() the
+// row chip uses, so the filter and the chip can never disagree.
+const PROGRAM_OPTIONS = [
+  { value: "PPS", label: "Pay per appointment" },
+  { value: "Standard", label: "Standard" },
+] as const;
+
 // Soft, deterministic avatar colors so the list reads bright and lively.
 const AVATARS = [
   { bg: "#dff5f1", fg: "#0e8f88" },
@@ -64,6 +72,7 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
   const [assignedFilter, setAssignedFilter] = useState("All");
   const [mediaBuyerFilter, setMediaBuyerFilter] = useState("All");
   const [versionFilter, setVersionFilter] = useState("All");
+  const [programFilter, setProgramFilter] = useState("All");
 
   const assignedOptions = useMemo(() => ["All", UNASSIGNED, ...uniqueSorted(clients, "assigned")], [clients]);
   const mediaBuyerOptions = useMemo(() => ["All", ...uniqueSorted(clients, "media_buyer")], [clients]);
@@ -76,7 +85,9 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
     return ["All", ...known, ...extra];
   }, [clients]);
 
-  const filtered = useMemo(() => {
+  // Everything except the program filter, so the program options can show
+  // how many clients each one would leave on screen.
+  const base = useMemo(() => {
     return clients.filter((c) => {
       const name = `${c.business_name ?? ""} ${c.owner_name ?? ""}`.toLowerCase();
       if (search && !name.includes(search.toLowerCase())) return false;
@@ -90,7 +101,17 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
     });
   }, [clients, search, statusFilter, assignedFilter, mediaBuyerFilter, versionFilter]);
 
-  const hasFilters = statusFilter !== "All" || assignedFilter !== "All" || mediaBuyerFilter !== "All" || versionFilter !== "All" || search;
+  const programCounts = useMemo(() => {
+    const counts: Record<string, number> = { PPS: 0, Standard: 0 };
+    if (programOf) base.forEach((c) => { const pr = programOf(c); if (pr) counts[pr]++; });
+    return counts;
+  }, [base, programOf]);
+
+  const filtered = useMemo(
+    () => (programFilter === "All" || !programOf ? base : base.filter((c) => programOf(c) === programFilter)),
+    [base, programFilter, programOf]);
+
+  const hasFilters = statusFilter !== "All" || assignedFilter !== "All" || mediaBuyerFilter !== "All" || versionFilter !== "All" || programFilter !== "All" || search;
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { live: 0, paused: 0, lost: 0, offboarded: 0, onboarding: 0, other: 0 };
@@ -173,10 +194,21 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
               <option key={o} value={o}>{o === "All" ? "All Buyers" : o}</option>
             ))}
           </select>
+          {programOf && (
+            <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)}
+              title="Program this month on the money sheet: pay per appointment or standard"
+              className={cn("col-span-2 px-2 py-1.5 bg-white border rounded text-xs focus:outline-none focus:border-[#15B7AE]",
+                programFilter === "All" ? "border-[#d7e0ea] text-[#34568a]" : "border-[#15B7AE] text-[#0e8f88] font-semibold")}>
+              <option value="All">All Programs</option>
+              {PROGRAM_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label} ({programCounts[o.value]})</option>
+              ))}
+            </select>
+          )}
         </div>
 
         {hasFilters && (
-          <button onClick={() => { setSearch(""); setStatusFilter("All"); setAssignedFilter("All"); setMediaBuyerFilter("All"); setVersionFilter("All"); }}
+          <button onClick={() => { setSearch(""); setStatusFilter("All"); setAssignedFilter("All"); setMediaBuyerFilter("All"); setVersionFilter("All"); setProgramFilter("All"); }}
             className="text-xs text-[#0e8f88] hover:text-[#0e8f88] flex items-center gap-1">
             <X size={11} /> Clear filters ({filtered.length} showing)
           </button>
