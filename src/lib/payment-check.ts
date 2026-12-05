@@ -8,7 +8,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getSheetsClient, getTabNames } from "@/lib/sheets";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 import { FINANCING_SHEET_ID, isSkipRow, mapColumns, monthOf, parseUsd } from "@/lib/payments";
-import { getOrderCustomers, listAllCardOwners, listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
+import { getCustomers, getOrderCustomers, listAllCardOwners, listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
 import { peopleKeys } from "@/lib/subscriptions";
 import { fetchAllRows } from "@/lib/onebox-insights";
 
@@ -143,8 +143,9 @@ export type UnmatchedPayment = { id: string; customer: string; amountCents: numb
 // Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026;
 // 3 = card-on-file payments with no customer matched by the saved card's owner + sheet names
 // without "70%" and with the name in brackets; 4 = order's customer for payments with none;
-// 5 = the card's holders decide when the payment's customer is unknown — all 12/05/2026).
-export const MATCH_RULES = 5;
+// 5 = the card's holders decide when the payment's customer is unknown
+// 6 = customers missing from Square's list are read one by one — all 12/05/2026).
+export const MATCH_RULES = 6;
 export const isCurrentRules = (p: MonthPayload | null | undefined) => (p?.rules ?? 1) === MATCH_RULES;
 
 export type MonthPayload = {
@@ -404,6 +405,15 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
       if (need.size) {
         const all = await listAllCustomers();
         customers = all.customers.filter((c) => need.has(c.id));
+        // Square's customer list leaves out some profiles a payment still names
+        // (Gano 05–07/2026: both holders of her Visa 2244 are missing from the
+        // list but open fine one by one) — read those directly.
+        const listed = new Set(customers.map((c) => c.id));
+        const missing = [...need].filter((id) => !listed.has(id));
+        if (missing.length) {
+          try { customers.push(...(await getCustomers(missing.slice(0, 200))).values()); }
+          catch (e) { warnings.push(`Couldn't read some Square customers: ${String(e).slice(0, 120)}`); }
+        }
         if (all.truncated) warnings.push("Square has more customers than the scan reads; a few payments may show as unmatched.");
       }
       const custById = new Map(customers.map((c) => [c.id, c]));

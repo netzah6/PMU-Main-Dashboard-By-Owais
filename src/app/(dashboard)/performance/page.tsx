@@ -12,6 +12,7 @@ import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import { ClientWorthBox, WorthCell, matchWorth, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
+import { overrideFor } from "@/lib/worth-overrides";
 import { sortedKey } from "@/lib/ltv-keys";
 import { CostPerDepositView } from "@/components/performance/CostPerDepositView";
 import { AdsPanel } from "@/components/performance/AdsPanel";
@@ -350,6 +351,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     // Real monthly fees (Square + dashboard charges), last 6 months.
     fetch("/api/ltv/worth-recent").then((r) => (r.ok ? r.json() : Promise.reject())).then(setFees).catch(() => setFeesErr(true));
   }, [showWorth]);
+  /* Owner 12/05/2026: checkbox in each 💰 cell to leave a client out of the
+     averages. Saves, then reloads the box so its numbers follow. */
+  const toggleWorthClient = useCallback(async (key: string, off: boolean) => {
+    setWorth((w) => (w ? { ...w, overrides: { ...w.overrides, [key]: { ...w.overrides?.[key], off } } } : w));
+    const r = await fetch("/api/ltv/worth-overrides", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, off }) });
+    if (!r.ok) { alert("Couldn't save. Try again."); }
+    fetch("/api/ltv/worth").then((x) => (x.ok ? x.json() : Promise.reject())).then(setWorth).catch(() => {});
+  }, []);
   const [fees, setFees] = useState<RecentFees | null>(null);
   const [feesErr, setFeesErr] = useState(false);
   const worthMatch = useMemo(() => (worth ? matchWorth(worth.perClient) : null), [worth]);
@@ -484,7 +493,9 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {showWorth && <td className="px-2 sm:px-3 py-1 whitespace-nowrap">{(() => {
                       const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
                       const f = fees ? (fees.byKey[sortedKey(r.owner_name)] ?? c?.nameKeys.map((k) => fees.byKey[k]).find(Boolean)) : undefined;
-                      return <WorthCell c={c} fees={f} loading={(!worth && !worthErr) || (!fees && !feesErr)} failed={feesErr} />;
+                      const ov = overrideFor(worth?.overrides, [sortedKey(r.owner_name), ...(c?.nameKeys ?? [])]);
+                      return <WorthCell c={c} fees={f} ov={ov?.o} loading={(!worth && !worthErr) || (!fees && !feesErr)} failed={feesErr}
+                        onToggle={worth ? () => toggleWorthClient(ov?.key ?? c?.nameKeys[0] ?? sortedKey(r.owner_name), !ov?.o.off) : undefined} />;
                     })()}</td>}
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap">{money0(r.daily_budget)}</td>
                     <td className="px-3 py-1"><UserCell name={r.assigned} /></td>

@@ -3,6 +3,7 @@ import { formatCurrency } from "@/lib/utils";
 import { bizKey, monthLabel, sortedKey } from "@/lib/ltv-keys";
 import type { ClientMoney } from "@/lib/ltv-deposits";
 import type { FeeMonth } from "@/lib/worth-recent";
+import { planRate, type WorthOverride, type WorthOverrides } from "@/lib/worth-overrides";
 
 /* 💎 What one client is worth to us on average (owner, 11/27/2026): lifetime
    service fees + the lead deposits we kept (minus refunds), divided by every
@@ -12,6 +13,7 @@ import type { FeeMonth } from "@/lib/worth-recent";
 type Totals = { clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number };
 export type Worth = Totals & {
   perClient: ClientMoney[];
+  overrides?: WorthOverrides;
   byVersion?: Record<"V1" | "V2.3" | "V3" | "none", Totals>;
 };
 const VERSIONS = [
@@ -73,6 +75,9 @@ export function ClientWorthBox({ w }: { w: Worth | null }) {
           </tbody>
         </table>
       </div>
+      {w?.overrides && Object.values(w.overrides).some((o) => o.off) ? (
+        <p className="mt-1 text-[10px] text-[#8595a8]">{Object.values(w.overrides).filter((o) => o.off).length} clients left out by you (unticked in the 💰 column).</p>
+      ) : null}
       {w?.byVersion?.none?.clients ? (
         <p className="mt-1 text-[10px] text-[#8595a8]">{w.byVersion.none.clients} older clients have no program on Clients Master, so they are only in the top number.</p>
       ) : null}
@@ -117,12 +122,36 @@ export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
   return { rows, months, paused, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
 }
 
-export function WorthCell({ c, fees, loading, failed }: { c?: ClientMoney; fees?: FeeMonth[]; loading: boolean; failed?: boolean }) {
+/* Owner 12/05/2026: a checkbox next to each number — unticked = this client
+   is left out of the averages in the 💎 box. */
+function Tick({ ov, onToggle }: { ov?: WorthOverride; onToggle?: () => void }) {
+  if (!onToggle) return null;
+  return (
+    <input type="checkbox" checked={!ov?.off} onChange={onToggle} onClick={(e) => e.stopPropagation()}
+      className="mr-1.5 h-3 w-3 cursor-pointer accent-[#0e8f88] align-middle"
+      title={ov?.off ? "Left out of the averages. Tick to count this client again." : "Counted in the averages. Untick to leave this client out."} />
+  );
+}
+
+export function WorthCell({ c, fees, ov, onToggle, loading, failed }: { c?: ClientMoney; fees?: FeeMonth[]; ov?: WorthOverride; onToggle?: () => void; loading: boolean; failed?: boolean }) {
   if (loading) return <span className="text-[#c3cdd9]" title="Reading the last 6 months of payments…">…</span>;
+  if (ov?.off) return <span className="inline-flex items-center text-[11px] text-[#c3cdd9]"><Tick ov={ov} onToggle={onToggle} />left out</span>;
+  const plan = planRate(ov);
+  if (plan != null) {
+    return (
+      <span className="inline-flex items-center"><Tick ov={ov} onToggle={onToggle} />
+        <span className="inline-flex flex-col items-start leading-tight cursor-default"
+          title={`${c?.name ?? "This client"}: ${formatCurrency(plan)} per month — paid ${formatCurrency(ov!.paid!)} for ${ov!.months} months${ov!.note ? ` (${ov!.note})` : ""}. Set by hand, so the months she paid upfront count at her real rate.`}>
+          <span className={`text-xs font-bold ${plan >= 400 ? "text-[#0e8f88]" : plan >= 200 ? "text-[#d97706]" : "text-[#e11d48]"}`}>{formatCurrency(plan)}</span>
+          <span className="text-[10px] text-[#8595a8]">{ov!.months === 1 ? "monthly" : `${ov!.months}-mo plan`}</span>
+        </span>
+      </span>
+    );
+  }
   if (failed) return <span className="text-[#c3cdd9]" title="Couldn't read the payments. Reload the page to try again.">?</span>;
-  if (!fees?.length) return <span className="text-[#c3cdd9]" title="Not on the payment sheet in the last 6 months">—</span>;
+  if (!fees?.length) return <span className="inline-flex items-center text-[#c3cdd9]" title="Not on the payment sheet in the last 6 months"><Tick ov={ov} onToggle={onToggle} />—</span>;
   const { rows, months, paused, fee, dep, refunds, perMonth } = clientPerMonth(c, fees);
-  if (!months) return <span className="text-[#c3cdd9]" title="Paused the whole time in the last 6 months">paused</span>;
+  if (!months) return <span className="inline-flex items-center text-[#c3cdd9]" title="Paused the whole time in the last 6 months"><Tick ov={ov} onToggle={onToggle} />paused</span>;
   const isNew = months + paused < 6;
   const tone = perMonth >= 400 ? "text-[#0e8f88]" : perMonth >= 200 ? "text-[#d97706]" : "text-[#e11d48]";
   const zero = rows.filter((x) => !x.fee);
@@ -135,9 +164,11 @@ export function WorthCell({ c, fees, loading, failed }: { c?: ClientMoney; fees?
     paused ? `Paused months don't count, so divided by the ${months} live month${months === 1 ? "" : "s"}.` : isNew ? `On the payment sheet only ${months} of the last 6 months, so divided by ${months}.` : "",
   ].filter(Boolean).join("\n");
   return (
-    <span className="inline-flex flex-col items-start leading-tight cursor-default" title={tip}>
-      <span className={`text-xs font-bold ${tone}`}>{formatCurrency(perMonth)}{zero.length ? " ⚠" : ""}</span>
-      <span className="text-[10px] text-[#8595a8]">{paused ? `${months} live mo` : isNew ? `${months} mo` : "last 6 mo"}</span>
+    <span className="inline-flex items-center"><Tick ov={ov} onToggle={onToggle} />
+      <span className="inline-flex flex-col items-start leading-tight cursor-default" title={tip}>
+        <span className={`text-xs font-bold ${tone}`}>{formatCurrency(perMonth)}{zero.length ? " ⚠" : ""}</span>
+        <span className="text-[10px] text-[#8595a8]">{paused ? `${months} live mo` : isNew ? `${months} mo` : "last 6 mo"}</span>
+      </span>
     </span>
   );
 }

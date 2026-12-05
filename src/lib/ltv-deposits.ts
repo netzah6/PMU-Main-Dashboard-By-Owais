@@ -1,3 +1,4 @@
+import { WORTH_OVERRIDES_KEY, overrideFor, type WorthOverrides } from "@/lib/worth-overrides";
 import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/onebox-insights";
 import { bizKey as biz, sortedKey } from "@/lib/ltv-keys";
@@ -48,6 +49,10 @@ export type ClientMoney = {
   recent: { from: number; months: number; fees: number; deposits: number; refunds: number; byMonth: { m: number; fees: number; dep: number }[] } | null;
   /** Program today, from Clients Master (V1 / V2.3 / V3); null = not set. */
   version?: Version | null;
+  /** Owner left this client out of the averages (worth-overrides.ts). */
+  off?: boolean;
+  /** Months her upfront plan covers, when the owner set one. */
+  planMonths?: number;
 };
 export type Version = "V1" | "V2.3" | "V3";
 /* V2 and V2.2 get leads the same way as V2.3 (funnel deposits only). */
@@ -78,13 +83,20 @@ export async function getLtvDeposits(): Promise<Record<string, LtvDeposit>> {
 export type WorthTotals = { clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number };
 export type LtvWorth = WorthTotals & {
   noDates: number;
+  /** Owner's hand changes (left-out clients, plan rates), see worth-overrides.ts. */
+  overrides: WorthOverrides;
   perClient: ClientMoney[];
   /* Owner 12/05/2026: V1 has no lead deposits, V2.3 gets them from the funnel,
      V3 from the funnel and the AI — so one deposit average over everyone means
      nothing. Same sums, one set per program (Clients Master "Version"). */
   byVersion: Record<Version | "none", WorthTotals>;
 };
-const totals = (all: ClientMoney[]): WorthTotals => {
+/* A client the owner left out counts nowhere; a client on an upfront plan
+   stays at least the plan's months (one $4,500 payment for a year is
+   $375 a month, not $4,500 in one month). */
+const span = (c: ClientMoney) => Math.max(c.first != null && c.last != null ? c.last - c.first + 1 : 1, c.planMonths ?? 0);
+const totals = (every: ClientMoney[]): WorthTotals => {
+  const all = every.filter((c) => !c.off);
   const paid = all.filter((c) => c.sheetFees + c.monthly + c.perAppt > 0);
   return {
     clients: paid.length,
@@ -92,16 +104,26 @@ const totals = (all: ClientMoney[]): WorthTotals => {
     deposits: all.reduce((t, c) => t + c.deposits, 0),
     refunds: all.reduce((t, c) => t + c.refunds, 0),
     withDeposits: all.filter((c) => c.deposits > c.refunds).length,
-    months: paid.reduce((t, c) => t + (c.first != null && c.last != null ? c.last - c.first + 1 : 1), 0),
+    months: paid.reduce((t, c) => t + span(c), 0),
   };
 };
 export async function getLtvWorth(): Promise<LtvWorth> {
-  const { clients } = await getLtvData();
-  const paid = clients.filter((c) => c.sheetFees + c.monthly + c.perAppt > 0);
+  const [{ clients }, ovQ] = await Promise.all([
+    getLtvData(),
+    createServiceClient().from("app_settings").select("value").eq("key", WORTH_OVERRIDES_KEY).maybeSingle(),
+  ]);
+  const overrides = ((ovQ.data?.value as WorthOverrides | null) ?? {});
+  for (const c of clients) {
+    const hit = overrideFor(overrides, c.nameKeys);
+    c.off = !!hit?.o.off;
+    c.planMonths = hit?.o.months && hit.o.paid ? hit.o.months : undefined;
+  }
+  const paid = clients.filter((c) => !c.off && c.sheetFees + c.monthly + c.perAppt > 0);
   const of = (v: Version | null) => totals(clients.filter((c) => (c.version ?? null) === v));
   return {
     ...totals(clients),
     noDates: paid.filter((c) => c.first == null).length,
+    overrides,
     perClient: clients,
     byVersion: { V1: of("V1"), "V2.3": of("V2.3"), V3: of("V3"), none: of(null) },
   };
