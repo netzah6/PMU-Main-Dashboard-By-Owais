@@ -77,6 +77,10 @@
       "schedule": "35 * * * *"
     },
     {
+      "path": "/api/cron/lfu-backfill",
+      "schedule": "0 15 * * 1-6"
+    },
+    {
       "path": "/api/cron/rebook-sms",
       "schedule": "8-59/15 * * * *"
     },
