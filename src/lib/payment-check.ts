@@ -8,7 +8,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getSheetsClient, getTabNames } from "@/lib/sheets";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 import { FINANCING_SHEET_ID, isSkipRow, mapColumns, monthOf, parseUsd } from "@/lib/payments";
-import { listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
+import { listAllCardOwners, listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
 import { peopleKeys } from "@/lib/subscriptions";
 import { fetchAllRows } from "@/lib/onebox-insights";
 
@@ -140,8 +140,10 @@ export function applyEdits(month: string, rows: CheckRow[], edits: PaymentEdit[]
 
 export type UnmatchedPayment = { id: string; customer: string; amountCents: number; at: string; note: string | null; receiptUrl: string | null };
 
-// Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026).
-export const MATCH_RULES = 2;
+// Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026;
+// 3 = card-on-file payments with no customer matched by the saved card's owner + sheet names
+// without "70%" and with the name in brackets, 12/05/2026).
+export const MATCH_RULES = 3;
 export const isCurrentRules = (p: MonthPayload | null | undefined) => (p?.rules ?? 1) === MATCH_RULES;
 
 export type MonthPayload = {
@@ -246,6 +248,15 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
   for (const r of sheetRows) {
     keyToRow.set(r.ownerKey, r.ownerKey);
     for (const k of peopleKeys(r.name)) if (!keyToRow.has(k)) keyToRow.set(k, r.ownerKey);
+  }
+  /* Sheet names with extras (owner 12/05/2026): "Ayesha Ali 70%" pays in Square
+     as "Ayesha Ali", and "Kay Nelson (Kaori Kurihara)" as "Kaori Kurihara" —
+     those months showed as not paid. Also match without the number, and the
+     name in brackets. Never overrides a row that already owns the key. */
+  for (const r of sheetRows) {
+    const extra = [normalizeOwnerKey(String(r.name).replace(/\b\d+(\.\d+)?\s*%?/g, " "))];
+    for (const m of String(r.name).matchAll(/\(([^)]*)\)/g)) extra.push(normalizeOwnerKey(m[1]));
+    for (const k of extra) if (k.includes(" ") && !keyToRow.has(k)) keyToRow.set(k, r.ownerKey);
   }
   const rowFor = (name: unknown) => keyToRow.get(normalizeOwnerKey(name)) ?? null;
 
@@ -358,6 +369,19 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
         ledgerEmail.set(e, prev === undefined || prev === key ? key : null);
       }
       for (const [e, key] of ledgerEmail) if (key && !byEmail.has(e)) byEmail.set(e, key);
+      // A charge to a saved card can come with no customer on it (Evalizzeth
+      // Gano, May–July 2026): the card itself says whose it is.
+      if (payments.some((p) => !p.customerId && !booked.has(p.id) && (p.cardId || p.cardFingerprint))) {
+        try {
+          const owners = await listAllCardOwners();
+          for (const p of payments) {
+            if (p.customerId || booked.has(p.id)) continue;
+            p.customerId = (p.cardId && owners.byCardId.get(p.cardId)) || (p.cardFingerprint && owners.byFingerprint.get(p.cardFingerprint)) || null;
+          }
+        } catch (e) {
+          warnings.push(`Couldn't read Square saved cards: ${String(e).slice(0, 120)}`);
+        }
+      }
       const need = new Set(payments.filter((p) => p.customerId && !booked.has(p.id)).map((p) => p.customerId as string));
       let customers: SquareCustomer[] = [];
       if (need.size) {
