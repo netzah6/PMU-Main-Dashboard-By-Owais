@@ -142,8 +142,9 @@ export type UnmatchedPayment = { id: string; customer: string; amountCents: numb
 
 // Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026;
 // 3 = card-on-file payments with no customer matched by the saved card's owner + sheet names
-// without "70%" and with the name in brackets, 12/05/2026).
-export const MATCH_RULES = 4; // 4 = order's customer for payments with none, 12/05/2026
+// without "70%" and with the name in brackets; 4 = order's customer for payments with none;
+// 5 = the card's holders decide when the payment's customer is unknown — all 12/05/2026).
+export const MATCH_RULES = 5;
 export const isCurrentRules = (p: MonthPayload | null | undefined) => (p?.rules ?? 1) === MATCH_RULES;
 
 export type MonthPayload = {
@@ -371,9 +372,14 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
       for (const [e, key] of ledgerEmail) if (key && !byEmail.has(e)) byEmail.set(e, key);
       // A charge to a saved card can come with no customer on it (Evalizzeth
       // Gano, May–July 2026): the card itself says whose it is.
-      if (payments.some((p) => !p.customerId && !booked.has(p.id) && (p.cardId || p.cardFingerprint))) {
+      // Every customer holding the card each payment used. Also needed when the
+      // payment names a customer Square no longer lists (Gano 06/2026: an old,
+      // merged-away profile) — then the card's other holders say who she is.
+      const fpCands = new Map<string, string[]>();
+      if (payments.some((p) => !booked.has(p.id) && (p.cardId || p.cardFingerprint))) {
         try {
           const owners = await listAllCardOwners();
+          for (const p of payments) if (!booked.has(p.id) && p.cardFingerprint) fpCands.set(p.id, owners.customersByFingerprint.get(p.cardFingerprint) ?? []);
           for (const p of payments) {
             if (p.customerId || booked.has(p.id)) continue;
             p.customerId = (p.cardId && owners.byCardId.get(p.cardId)) || (p.cardFingerprint && owners.byFingerprint.get(p.cardFingerprint)) || null;
@@ -393,6 +399,7 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
         }
       }
       const need = new Set(payments.filter((p) => p.customerId && !booked.has(p.id)).map((p) => p.customerId as string));
+      for (const l of fpCands.values()) for (const cid of l) need.add(cid);
       let customers: SquareCustomer[] = [];
       if (need.size) {
         const all = await listAllCustomers();
@@ -412,7 +419,12 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
       for (const [cid, key] of explicit) custToRow.set(cid, key);
       for (const p of payments) {
         if (booked.has(p.id)) continue;
-        const key = p.customerId ? custToRow.get(p.customerId) ?? null : null;
+        let key = p.customerId ? custToRow.get(p.customerId) ?? null : null;
+        if (!key) {
+          // The card's holders all point at one client → hers.
+          const rows = new Set((fpCands.get(p.id) ?? []).map((cid) => custToRow.get(cid)).filter(Boolean) as string[]);
+          if (rows.size === 1) key = [...rows][0];
+        }
         if (!key) {
           const c = p.customerId ? custById.get(p.customerId) : undefined;
           unmatched.push({ id: p.id, customer: c?.name ?? "No customer on payment", amountCents: p.amountCents, at: p.createdAt, note: p.note, receiptUrl: p.receiptUrl });

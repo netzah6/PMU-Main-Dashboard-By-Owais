@@ -377,9 +377,10 @@ export async function listCards(customerId: string, includeDisabled = true): Pro
    Evalizzeth Gano's May–July $597 were charged to her saved Visa with no
    customer on the payment, so Payment Check called those months "not paid").
    One paginated list of the whole account, not one call per customer. */
-export async function listAllCardOwners(): Promise<{ byCardId: Map<string, string>; byFingerprint: Map<string, string | null> }> {
+export async function listAllCardOwners(): Promise<{ byCardId: Map<string, string>; byFingerprint: Map<string, string | null>; customersByFingerprint: Map<string, string[]> }> {
   const byCardId = new Map<string, string>();
   const byFingerprint = new Map<string, string | null>(); // null = the same card is on two customers
+  const customersByFingerprint = new Map<string, string[]>(); // every customer holding that card
   let cursor: string | undefined;
   for (let page = 0; page < 50; page++) {
     const url = new URL(`${BASE}/v2/cards`);
@@ -397,11 +398,12 @@ export async function listAllCardOwners(): Promise<{ byCardId: Map<string, strin
       byCardId.set(String(c.id), cust);
       const fp = (c.fingerprint as string) ?? null;
       if (fp) { const prev = byFingerprint.get(fp); byFingerprint.set(fp, prev === undefined || prev === cust ? cust : null); }
+      if (fp) { const l = customersByFingerprint.get(fp) ?? []; if (!l.includes(cust)) l.push(cust); customersByFingerprint.set(fp, l); }
     }
     cursor = j.cursor;
     if (!cursor) break;
   }
-  return { byCardId, byFingerprint };
+  return { byCardId, byFingerprint, customersByFingerprint };
 }
 
 /** Raw GET for read-only diagnostics. */
