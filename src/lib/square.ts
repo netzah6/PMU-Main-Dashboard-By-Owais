@@ -373,6 +373,37 @@ export async function listCards(customerId: string, includeDisabled = true): Pro
   return out;
 }
 
+/* Every saved card in the Square account → its customer (owner 12/05/2026:
+   Evalizzeth Gano's May–July $597 were charged to her saved Visa with no
+   customer on the payment, so Payment Check called those months "not paid").
+   One paginated list of the whole account, not one call per customer. */
+export async function listAllCardOwners(): Promise<{ byCardId: Map<string, string>; byFingerprint: Map<string, string | null> }> {
+  const byCardId = new Map<string, string>();
+  const byFingerprint = new Map<string, string | null>(); // null = the same card is on two customers
+  let cursor: string | undefined;
+  for (let page = 0; page < 50; page++) {
+    const url = new URL(`${BASE}/v2/cards`);
+    url.searchParams.set("include_disabled", "true");
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const r = await squareFetch(url.toString());
+    if (!r.ok) {
+      const text = await r.text();
+      throw new Error(`Square cards ${r.status}: ${text.slice(0, 300)}`);
+    }
+    const j = (await r.json()) as { cards?: Array<Record<string, unknown>>; cursor?: string };
+    for (const c of j.cards ?? []) {
+      const cust = (c.customer_id as string) ?? null;
+      if (!cust) continue;
+      byCardId.set(String(c.id), cust);
+      const fp = (c.fingerprint as string) ?? null;
+      if (fp) { const prev = byFingerprint.get(fp); byFingerprint.set(fp, prev === undefined || prev === cust ? cust : null); }
+    }
+    cursor = j.cursor;
+    if (!cursor) break;
+  }
+  return { byCardId, byFingerprint };
+}
+
 // ── Recent payments (which card did they actually last pay with?) ────────────
 export type RecentPayment = {
   id: string;
