@@ -46,6 +46,14 @@ export type ClientMoney = {
      Window = the 6 months before this month; a client who started inside it
      counts only her months. byMonth = money per month, for the hover. */
   recent: { from: number; months: number; fees: number; deposits: number; refunds: number; byMonth: { m: number; fees: number; dep: number }[] } | null;
+  /** Program today, from Clients Master (V1 / V2.3 / V3); null = not set. */
+  version?: Version | null;
+};
+export type Version = "V1" | "V2.3" | "V3";
+/* V2 and V2.2 get leads the same way as V2.3 (funnel deposits only). */
+export const versionOf = (v: unknown): Version | null => {
+  const t = String(v ?? "").toUpperCase();
+  return /V\s*3/.test(t) ? "V3" : /V\s*2/.test(t) ? "V2.3" : /V\s*1/.test(t) ? "V1" : null;
 };
 
 const money = (v: unknown) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.]/g, "")); return isNaN(n) ? 0 : n; };
@@ -67,22 +75,35 @@ export async function getLtvDeposits(): Promise<Record<string, LtvDeposit>> {
 /* Average worth (Performance box): all the money ÷ all the months clients
    stayed. A client's months = first to last month we got money from them
    (a fee or a lead deposit), both ends counted. */
-export type LtvWorth = {
-  clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number; noDates: number;
+export type WorthTotals = { clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number };
+export type LtvWorth = WorthTotals & {
+  noDates: number;
   perClient: ClientMoney[];
+  /* Owner 12/05/2026: V1 has no lead deposits, V2.3 gets them from the funnel,
+     V3 from the funnel and the AI — so one deposit average over everyone means
+     nothing. Same sums, one set per program (Clients Master "Version"). */
+  byVersion: Record<Version | "none", WorthTotals>;
+};
+const totals = (all: ClientMoney[]): WorthTotals => {
+  const paid = all.filter((c) => c.sheetFees + c.monthly + c.perAppt > 0);
+  return {
+    clients: paid.length,
+    fees: paid.reduce((t, c) => t + c.sheetFees + c.monthly + c.perAppt, 0),
+    deposits: all.reduce((t, c) => t + c.deposits, 0),
+    refunds: all.reduce((t, c) => t + c.refunds, 0),
+    withDeposits: all.filter((c) => c.deposits > c.refunds).length,
+    months: paid.reduce((t, c) => t + (c.first != null && c.last != null ? c.last - c.first + 1 : 1), 0),
+  };
 };
 export async function getLtvWorth(): Promise<LtvWorth> {
   const { clients } = await getLtvData();
   const paid = clients.filter((c) => c.sheetFees + c.monthly + c.perAppt > 0);
+  const of = (v: Version | null) => totals(clients.filter((c) => (c.version ?? null) === v));
   return {
-    clients: paid.length,
-    fees: paid.reduce((t, c) => t + c.sheetFees + c.monthly + c.perAppt, 0),
-    deposits: clients.reduce((t, c) => t + c.deposits, 0),
-    refunds: clients.reduce((t, c) => t + c.refunds, 0),
-    withDeposits: clients.filter((c) => c.deposits > c.refunds).length,
-    months: paid.reduce((t, c) => t + (c.first != null && c.last != null ? c.last - c.first + 1 : 1), 0),
+    ...totals(clients),
     noDates: paid.filter((c) => c.first == null).length,
     perClient: clients,
+    byVersion: { V1: of("V1"), "V2.3": of("V2.3"), V3: of("V3"), none: of(null) },
   };
 }
 
@@ -101,11 +122,14 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
 
   // Clients Master: name key / email → businesses (+ a readable name per business)
   const bizByName = new Map<string, Set<string>>(), bizByEmail = new Map<string, Set<string>>(), bizLabel = new Map<string, string>(), bizOwner = new Map<string, string>();
+  const bizVersion = new Map<string, Version>(), nameVersion = new Map<string, Version>();
   const add = <T,>(m: Map<string, Set<T>>, k: string, v: T) => { if (!k || v == null || v === "") return; (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v); };
   for (const { data: d } of cm) {
     const b = biz(d["Business Name"]);
     if (!b) continue;
     bizLabel.set(b, s(d["Business Name"]));
+    const v = versionOf(d["Version"]);
+    if (v) { bizVersion.set(b, v); nameVersion.set(sortedKey(d["Owner Full Name"]), v); }
     if (!bizOwner.has(b)) bizOwner.set(b, sortedKey(d["Owner Full Name"]));
     add(bizByName, sortedKey(d["Owner Full Name"]), b);
     add(bizByEmail, s(d["Email"]).toLowerCase(), b);
@@ -277,6 +301,8 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
       }
     }
   }
+  for (const c of clients)
+    c.version = c.nameKeys.map((k) => nameVersion.get(k)).find(Boolean) ?? c.bizKeys.map((b) => bizVersion.get(b)).find(Boolean) ?? null;
   return {
     byName: out,
     clients: clients.map((w) => {

@@ -9,18 +9,21 @@ import type { FeeMonth } from "@/lib/worth-recent";
    paying client. Admin only — the page shows it only to admins and the data
    route refuses anyone else. Service fees = the LTV sheet + the monthly and
    per-appointment charges the dashboard takes itself. */
-export type Worth = {
-  clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number;
+type Totals = { clients: number; fees: number; deposits: number; refunds: number; withDeposits: number; months: number };
+export type Worth = Totals & {
   perClient: ClientMoney[];
+  byVersion?: Record<"V1" | "V2.3" | "V3" | "none", Totals>;
 };
+const VERSIONS = [
+  { key: "V1", label: "V1", note: "no lead deposits", bg: "#f1f5f9" },
+  { key: "V2.3", label: "V2.3", note: "deposits from the funnel", bg: "#f5f3ff" },
+  { key: "V3", label: "V3", note: "deposits from the funnel + AI", bg: "#e6f7f5" },
+] as const;
 
 export function ClientWorthBox({ w }: { w: Worth | null }) {
   const n = w?.clients || 0;
-  const fee = n ? w!.fees / n : 0;
-  const dep = n ? Math.max(0, w!.deposits - w!.refunds) / n : 0;
   const perMonth = w?.months ? (w.fees + Math.max(0, w.deposits - w.refunds)) / w.months : 0;
   const stay = n && w ? w.months / n : 0;
-  const tile = "rounded-lg border border-black/5 px-3 py-2 text-center";
   return (
     <div className="rounded-[14px] border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
       <div className="flex items-baseline gap-2 flex-wrap mb-2">
@@ -33,21 +36,46 @@ export function ClientWorthBox({ w }: { w: Worth | null }) {
         <span className="text-sm text-[#34568a]">per client, per month</span>
         {w && <span className="text-xs text-[#8595a8]">· they stay about {stay.toFixed(1)} months</span>}
       </div>
-      <div className="text-[10px] font-bold uppercase tracking-wide text-[#8595a8] mb-1">Whole time with us</div>
-      <div className="grid grid-cols-3 gap-2 max-w-xl">
-        <div className={tile} style={{ background: "#e6f7f5" }}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#1e2a3a]/70">Service fees</p>
-          <p className="text-sm font-bold text-[#0e8f88]">{w ? formatCurrency(fee) : "…"}</p>
-        </div>
-        <div className={tile} style={{ background: "#f5f3ff" }} title={w ? `Deposits ${formatCurrency(w.deposits)} − refunds ${formatCurrency(w.refunds)}, spread over all ${n} clients (${w.withDeposits} had deposits)` : undefined}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#1e2a3a]/70">+ Deposits</p>
-          <p className="text-sm font-bold text-[#6d28d9]">{w ? formatCurrency(dep) : "…"}</p>
-        </div>
-        <div className={tile} style={{ background: "#ffe2ad" }}>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#1e2a3a]/70">= Total per client</p>
-          <p className="text-sm font-bold text-[#0f1b2d]">{w ? formatCurrency(fee + dep) : "…"}</p>
-        </div>
+      {/* Owner 12/05/2026: one deposit average over everyone mixes V1 (no
+          deposits) with V2.3 and V3 — so fees, deposits and total per program. */}
+      <div className="text-[10px] font-bold uppercase tracking-wide text-[#8595a8] mb-1">Whole time with us · per client, by program</div>
+      <div className="overflow-x-auto">
+        <table className="text-xs min-w-[460px]">
+          <thead>
+            <tr className="text-[10px] uppercase tracking-wide text-[#8595a8]">
+              <th className="text-left font-bold pr-4 pb-1">Program</th>
+              <th className="text-right font-bold px-3 pb-1">Service fees</th>
+              <th className="text-right font-bold px-3 pb-1">+ Deposits</th>
+              <th className="text-right font-bold px-3 pb-1">= Total</th>
+              <th className="text-right font-bold pl-3 pb-1">Per month</th>
+            </tr>
+          </thead>
+          <tbody>
+            {VERSIONS.map((v) => {
+              const t = w?.byVersion?.[v.key];
+              const k = t?.clients || 0;
+              const f = k ? t!.fees / k : 0;
+              const d = k ? Math.max(0, t!.deposits - t!.refunds) / k : 0;
+              const pm = t?.months ? (t.fees + Math.max(0, t.deposits - t.refunds)) / t.months : 0;
+              return (
+                <tr key={v.key} style={{ background: v.bg }} className="border-t border-white">
+                  <td className="pr-4 py-1.5 pl-2 rounded-l-md" title={v.note}>
+                    <span className="font-bold text-[#0f1b2d]">{v.label}</span>
+                    <span className="text-[10px] text-[#8595a8]"> · {w ? `${k} clients` : "…"}</span>
+                  </td>
+                  <td className="text-right px-3 font-semibold text-[#0e8f88]">{w ? formatCurrency(f) : "…"}</td>
+                  <td className="text-right px-3 font-semibold text-[#6d28d9]" title={t ? `Deposits ${formatCurrency(t.deposits)} − refunds ${formatCurrency(t.refunds)} ÷ ${k} clients (${t.withDeposits} had deposits)` : undefined}>{w ? formatCurrency(d) : "…"}</td>
+                  <td className="text-right px-3 font-bold text-[#0f1b2d]">{w ? formatCurrency(f + d) : "…"}</td>
+                  <td className="text-right pl-3 pr-2 rounded-r-md text-[#34568a]" title="All money ÷ all the months these clients stayed">{w ? formatCurrency(pm) : "…"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
+      {w?.byVersion?.none?.clients ? (
+        <p className="mt-1 text-[10px] text-[#8595a8]">{w.byVersion.none.clients} older clients have no program on Clients Master, so they are only in the top number.</p>
+      ) : null}
     </div>
   );
 }
