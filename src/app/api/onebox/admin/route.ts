@@ -813,7 +813,11 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
 
     // availability
     let slotsOk = false, slotNote = "";
-    if (config.calendarId) {
+    /* V1 funnels end at the thank-you page — no booking step — so the
+       calendar doesn't matter there (owner, 12/05/2026: Body Contouring,
+       Daisi, OC Irvine were wrongly ✗). */
+    if (isV1Client) { slotsOk = true; slotNote = "V1 — no booking step on the page, calendar not needed"; }
+    else if (config.calendarId) {
       try {
         const start = Date.now(), end = start + 21 * 86400000;
         const r = await fetch(`${req.nextUrl.origin}/api/onebox/slots?slug=${slug}&start=${start}&end=${end}`, { signal: AbortSignal.timeout(20000) });
@@ -851,13 +855,17 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
       return `${label}: ${kinds.length}${stock ? ` (${stock} stock)` : ""}${broken ? ` (${broken} broken)` : ""}`;
     };
     const baOwn = baKinds.filter((k) => k.kind === "own").length;
-    const ex = extras as Record<string, unknown> & { igWidgetOff?: boolean; igFeed?: { imgs?: unknown[] }; igFrozen?: boolean; igSnapshot?: { imgs?: unknown[] } };
+    const ex = extras as Record<string, unknown> & { photosOkByOwner?: string; igWidgetOff?: boolean; igFeed?: { imgs?: unknown[] }; igFrozen?: boolean; igSnapshot?: { imgs?: unknown[] } };
     const igShown = !ex.igWidgetOff && ((ex.igFeed?.imgs?.length ?? 0) > 0 || (!!ex.igFrozen && (ex.igSnapshot?.imgs?.length ?? 0) > 0));
-    const proofOk = igShown || baOwn >= 3;
+    /* Owner looked at the page and said the pictures are fine as they are
+       (12/05/2026, 17 studios) — her OK stands over the rule. */
+    const ownerOk = typeof ex.photosOkByOwner === "string" && !!ex.photosOkByOwner;
+    const proofOk = igShown || baOwn >= 3 || ownerOk;
     checks.push({
       name: "Photos or Instagram",
       ok: proofOk,
-      note: proofOk
+      note: ownerOk && !(igShown || baOwn >= 3) ? `pictures approved by the owner (${String(ex.photosOkByOwner).slice(0, 10)})`
+        : proofOk
         ? `${igShown ? "Instagram feed shown" : "no Instagram feed"} · ${describe("before/after", baKinds)} · ${describe("studio", stKinds)}`
         : `no Instagram feed and only ${baOwn} of her own before/after picture${baOwn === 1 ? "" : "s"} — add 3 of her own before/after pictures or her Instagram`,
     });
@@ -865,8 +873,10 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     const requiredCfg: [string, string][] = [
       ["biz", "Business Name"], ["phone", "CC - Business Phone Number"],
       ["address", "CC - Full Business Address"], ["offer", "CC - Offer"],
-      ["calendarId", "CC - Permanent Makeup Transformation Calendar ID🔵"],
-      ...(isV1Client ? [] : [["fanbasisProductId", "CC - Fanbasis Product ID"] as [string, string]]),
+      ...(isV1Client ? [] : [
+        ["calendarId", "CC - Permanent Makeup Transformation Calendar ID🔵"] as [string, string],
+        ["fanbasisProductId", "CC - Fanbasis Product ID"] as [string, string],
+      ]),
     ];
     const missingCvs = requiredCfg.filter(([k]) => !(config[k] ?? "").trim()).map(([, n]) => n);
     checks.push({
@@ -879,11 +889,20 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
 
     /* The ads land here (Step 5): either the old GHL ad link was redirected
        and verified, or the team chose to put this link in the ads directly. */
-    const adOk = extras.adRedirect === "no" || (extras.adRedirect === "yes" && !!extras.redirectVerifiedAt);
+    let adOk = extras.adRedirect === "no" || (extras.adRedirect === "yes" && !!extras.redirectVerifiedAt);
+    /* Funnels that went live before Step 5 existed never saved a choice.
+       Real sign-ups in the last 14 days prove the ads reach the page. */
+    let adProof = "";
+    if (!adOk && !extras.adRedirect && row.status === "live") {
+      const { count } = await svc.from("onebox_leads").select("id", { count: "exact", head: true })
+        .eq("slug", slug).gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString());
+      if ((count ?? 0) > 0) { adOk = true; adProof = `${count} sign-up${count === 1 ? "" : "s"} in the last 14 days — traffic is arriving`; }
+    }
     checks.push({
       name: "Ad link",
       ok: adOk,
-      note: extras.adRedirect === "no" ? "ads use this funnel's link directly"
+      note: adProof ? adProof
+        : extras.adRedirect === "no" ? "ads use this funnel's link directly"
         : adOk ? "old ad link redirects here (verified)"
         : extras.adRedirect === "yes" ? "redirect not verified yet — finish Step 5" : "choose in Step 5: redirect the old ad link, or use this link in the ads",
     });
