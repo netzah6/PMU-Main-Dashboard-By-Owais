@@ -85,6 +85,10 @@
       "schedule": "8-59/15 * * * *"
     },
     {
+      "path": "/api/cron/still-sms",
+      "schedule": "11-59/15 * * * *"
+    },
+    {
       "path": "/api/cron/cancel-by-text",
       "schedule": "50 * * * *"
     },
