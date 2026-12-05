@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
    but I don't see the clients that we also lost… and how many active clients
    we have"). One column per month: how many clients we had (top), who joined
    (green, up) and who left (red, down). Click a month for the names.
+   12/05/2026 (owner: "show it at the top… on a better view"): first card on
+   the CEO page, taller joined / left bars, and the share of clients who left
+   each month (left ÷ clients the month before) with the average month.
    Data: `flow` on each month of /api/ceo/growth (see monthRoster in
    src/lib/ceo-growth.ts) — every client counts, pay-per-appointment too. */
 
@@ -15,8 +18,8 @@ export type FlowMonth = {
 };
 
 const C = { paid: "#15B7AE", covered: "#bfe6e3", joined: "#22a35a", left: "#e5484d" };
-const ACTIVE_H = 104; // px, the tallest "clients we had" bar
-const MOVE_H = 40;    // px, the tallest joined / left bar
+const ACTIVE_H = 72; // px, the tallest "clients we had" bar
+const MOVE_H = 52;   // px, the tallest joined / left bar
 
 export function ClientFlow({ months, liveCount, ym, onPick, error }: {
   months: FlowMonth[] | null; liveCount: number | null; ym: string | null; onPick: (ym: string) => void; error?: string | null;
@@ -36,6 +39,19 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
   const maxMove = Math.max(1, ...shown.map((m) => Math.max(joined(m), left(m))));
   const sel = shown.find((m) => m.ym === ym) ?? null;
   const net = sel ? joined(sel) - left(sel) : 0;
+  // Share of clients who left = left ÷ clients the month before. The first
+  // month we hold has no month before it, so it shows no share.
+  const withFlow = months.filter((m) => m.flow);
+  const before = (m: FlowMonth) => { const i = withFlow.indexOf(m); return i > 0 ? total(withFlow[i - 1]) : null; };
+  const leftPct = (m: FlowMonth) => { const b = before(m); return b ? Math.round((left(m) / b) * 100) : null; };
+  // The average finished month (the running month is still filling in).
+  const done = withFlow.filter((m) => !m.partial && before(m));
+  const avg = done.length ? {
+    from: done[0].label.slice(0, 3), to: done[done.length - 1].label.slice(0, 3),
+    joined: Math.round(done.reduce((t, m) => t + joined(m), 0) / done.length),
+    left: Math.round(done.reduce((t, m) => t + left(m), 0) / done.length),
+    pct: Math.round((done.reduce((t, m) => t + left(m), 0) / done.reduce((t, m) => t + (before(m) ?? 0), 0)) * 100),
+  } : null;
 
   return (
     <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
@@ -63,13 +79,21 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
           </span>
           <span className="flex items-baseline gap-1.5">
             <span className="text-xl font-bold tabular-nums text-[#b91c1c]">−{left(sel)}</span>
-            <span className="text-[13px] text-[#8595a8]">left</span>
+            <span className="text-[13px] text-[#8595a8]">left{leftPct(sel) != null && <> ({leftPct(sel)}% of clients)</>}</span>
           </span>
           <span className={cn("px-2 py-0.5 rounded-full text-[13px] font-bold", net >= 0 ? "bg-[#e7f6ec] text-[#15803d]" : "bg-[#fde8ee] text-[#b91c1c]")}>
             {net >= 0 ? `+${net}` : `−${Math.abs(net)}`} net
           </span>
           {liveCount != null && <span className="ml-auto text-[13px] text-[#8595a8]">Live on the Clients list today: <b className="text-[#15803d]">{liveCount}</b></span>}
         </div>
+      )}
+
+      {avg && (
+        <p className="text-[13px] text-[#697a91] mb-2">
+          An average month ({avg.from}–{avg.to}): <b className="text-[#15803d]">+{avg.joined}</b> joined
+          {" · "}<b className="text-[#b91c1c]">−{avg.left}</b> left
+          {" · "}<b className="text-[#1f3559]">{avg.pct}%</b> of clients leave
+        </p>
       )}
 
       {/* One column per month */}
@@ -82,6 +106,8 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
           <span className="flex items-center text-[#15803d]" style={{ height: MOVE_H }}>Joined</span>
           <span className="h-px" />
           <span className="flex items-center text-[#b91c1c]" style={{ height: MOVE_H }}>Left</span>
+          <span className="h-5" />
+          <span className="h-4 flex items-center normal-case text-[#b91c1c]">% left</span>
         </div>
         {shown.map((m) => {
           const on = m.ym === ym;
@@ -90,7 +116,7 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
               key={m.ym}
               onClick={() => onPick(m.ym)}
               aria-pressed={on}
-              title={`${m.label}: ${total(m)} clients (${m.flow.activePaid} paid, ${m.flow.activeCovered} no payment that month) · ${joined(m)} joined · ${left(m)} left`}
+              title={`${m.label}: ${total(m)} clients (${m.flow.activePaid} paid, ${m.flow.activeCovered} no payment that month) · ${joined(m)} joined · ${left(m)} left${leftPct(m) != null ? ` (${leftPct(m)}% of the clients the month before)` : ""}`}
               className={cn("flex-1 min-w-0 flex flex-col items-center rounded-md px-0.5 pt-1 pb-1.5 transition-colors",
                 on ? "bg-[#f2fbfa] ring-1 ring-[#bfe6e3]" : "hover:bg-[#f8fbfd]", m.partial && "opacity-70")}
             >
@@ -110,6 +136,7 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
                 <span className="w-[44%] max-w-[22px] rounded-b" style={{ height: `${(left(m) / maxMove) * 100}%`, background: C.left }} />
               </span>
               <span className="h-5 text-[13px] font-bold tabular-nums text-[#b91c1c]">−{left(m)}</span>
+              <span className="h-4 text-[12px] tabular-nums text-[#b91c1c]">{leftPct(m) != null ? `${leftPct(m)}%` : ""}</span>
               <span className={cn("mt-0.5 text-[13px]", on ? "font-bold text-[#0f8f88]" : "font-medium text-[#34568a]")}>
                 {m.label.slice(0, 3)}{m.partial ? "*" : ""}
               </span>
@@ -152,7 +179,7 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
       <p className="text-[12px] text-[#8595a8] mt-2 leading-snug">
         Joined = first month as a client, or back after 2+ months away. Left = a client the month before, now paused or
         gone from the Financing sheet, and not back the month after. Free month, prepaid and pay-per-appointment clients
-        still count as clients.
+        still count as clients. % left = left ÷ the clients we had the month before.
         {shown.some((m) => m.partial) && <> * = this month is still filling in.</>}
       </p>
     </div>

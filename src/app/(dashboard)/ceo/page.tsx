@@ -118,6 +118,18 @@ export default function CeoPage() {
         </div>
       )}
 
+      {/* ── Clients: joined vs left, and how many we had (owner, 12/04/2026) —
+             the first thing on the page since 12/05/2026 (owner: "show me how
+             many clients joined versus how many left at the top"). It also
+             lists the month's new clients. ── */}
+      <ClientFlow
+        months={road ? ((road.months ?? []) as unknown as FlowMonth[]) : null}
+        liveCount={road?.liveCount ?? null}
+        ym={ym}
+        onPick={setYm}
+        error={road?.error ?? null}
+      />
+
       {/* ── This month's plan, then the tracker behind it (owner, 2026-10-04) ── */}
       <Scorecard />
       {/* ── Road to $100k/mo profit (owner, 2026-10-03) ─────────────── */}
@@ -237,17 +249,6 @@ export default function CeoPage() {
           </>
         )}
       </div>
-
-      {/* ── Clients: joined vs left, and how many we had (owner, 12/04/2026).
-             It also lists the month's new clients, which used to be a card
-             of its own here. ── */}
-      <ClientFlow
-        months={road ? ((road.months ?? []) as unknown as FlowMonth[]) : null}
-        liveCount={road?.liveCount ?? null}
-        ym={ym}
-        onPick={setYm}
-        error={road?.error ?? null}
-      />
 
       {/* ── The plan as a picture: Road to $225K — at the very bottom
              (owner, 12/04/2026; was the first card since 11/25/2026) ── */}
