@@ -412,12 +412,26 @@ export async function squareGetRaw(path: string): Promise<{ status: number; body
   return { status: r.status, body };
 }
 
+/** Customer on each order (order id → customer id), for payments that carry no customer themselves. */
+export async function getOrderCustomers(orderIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < orderIds.length; i += 100) {
+    const r = await squareFetch(`${BASE}/v2/orders/batch-retrieve`, { method: "POST", body: JSON.stringify({ order_ids: orderIds.slice(i, i + 100) }) });
+    const j = (await r.json().catch(() => ({}))) as { orders?: Array<{ id?: string; customer_id?: string }>; errors?: Array<{ detail?: string; code?: string }> };
+    if (!r.ok) throw new Error(`Square orders ${r.status}: ${(j.errors ?? []).map((e) => e.detail || e.code).join("; ")}`);
+    for (const o of j.orders ?? []) if (o.id && o.customer_id) out.set(o.id, o.customer_id);
+  }
+  return out;
+}
+
 // ── Recent payments (which card did they actually last pay with?) ────────────
 export type RecentPayment = {
   id: string;
   customerId: string | null;
   cardId: string | null;
   cardFingerprint: string | null;
+  /** The Square order behind it — a subscription/invoice order carries the customer even when the payment doesn't. */
+  orderId?: string | null;
   createdAt: string;
   amountCents: number;
   /** Already refunded on this payment (partial or full). */
@@ -480,6 +494,7 @@ async function fetchPayments(begin: string, end?: string): Promise<RecentPayment
         customerId: (p.customer_id as string) ?? null,
         cardId: card?.id ?? null,
         cardFingerprint: card?.fingerprint ?? null,
+        orderId: (p.order_id as string) ?? null,
         createdAt: String(p.created_at ?? ""),
         amountCents: amt?.amount ?? 0,
         refundedCents: (p.refunded_money as { amount?: number } | undefined)?.amount ?? 0,

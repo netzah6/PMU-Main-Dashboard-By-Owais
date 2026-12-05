@@ -8,7 +8,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getSheetsClient, getTabNames } from "@/lib/sheets";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 import { FINANCING_SHEET_ID, isSkipRow, mapColumns, monthOf, parseUsd } from "@/lib/payments";
-import { listAllCardOwners, listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
+import { getOrderCustomers, listAllCardOwners, listAllCustomers, listDisputes, listPaymentsBetween, squareConfigured, type SquareCustomer } from "@/lib/square";
 import { peopleKeys } from "@/lib/subscriptions";
 import { fetchAllRows } from "@/lib/onebox-insights";
 
@@ -143,7 +143,7 @@ export type UnmatchedPayment = { id: string; customer: string; amountCents: numb
 // Bump when the matching changes, so saved months are built again (2 = payments-list emails, 11/29/2026;
 // 3 = card-on-file payments with no customer matched by the saved card's owner + sheet names
 // without "70%" and with the name in brackets, 12/05/2026).
-export const MATCH_RULES = 3;
+export const MATCH_RULES = 4; // 4 = order's customer for payments with none, 12/05/2026
 export const isCurrentRules = (p: MonthPayload | null | undefined) => (p?.rules ?? 1) === MATCH_RULES;
 
 export type MonthPayload = {
@@ -380,6 +380,16 @@ export async function buildMonth(svc: Svc, mt: MonthTab): Promise<MonthPayload> 
           }
         } catch (e) {
           warnings.push(`Couldn't read Square saved cards: ${String(e).slice(0, 120)}`);
+        }
+      }
+      // Still no customer: a Square subscription or invoice payment names her on its order.
+      const orderIds = [...new Set(payments.filter((p) => !p.customerId && !booked.has(p.id) && p.orderId).map((p) => p.orderId as string))];
+      if (orderIds.length) {
+        try {
+          const byOrder = await getOrderCustomers(orderIds);
+          for (const p of payments) if (!p.customerId && p.orderId) p.customerId = byOrder.get(p.orderId) ?? null;
+        } catch (e) {
+          warnings.push(`Couldn't read Square orders: ${String(e).slice(0, 120)}`);
         }
       }
       const need = new Set(payments.filter((p) => p.customerId && !booked.has(p.id)).map((p) => p.customerId as string));

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listAllCardOwners, squareConfigured, squareGetRaw } from "@/lib/square";
+import { getOrderCustomers, listAllCardOwners, squareConfigured, squareGetRaw } from "@/lib/square";
 
 export const maxDuration = 120;
 
@@ -19,7 +19,10 @@ export async function GET(req: NextRequest) {
   const card = (cd.card as Record<string, unknown> | undefined) ?? {};
   const owners = await listAllCardOwners();
   const cardId = (card.id as string) ?? null, fp = (card.fingerprint as string) ?? null;
+  const orderId = (p.order_id as string) ?? null;
+  const orderCustomer = orderId ? (await getOrderCustomers([orderId]).catch((e) => new Map([[orderId, `error ${String(e).slice(0, 80)}`]]))).get(orderId) ?? "none on order" : "no order";
   return NextResponse.json({
+    orderCustomer,
     status: raw.status,
     payment: {
       id: p.id, created_at: p.created_at, customer_id: p.customer_id ?? null, source_type: p.source_type,
