@@ -47,13 +47,37 @@ export async function getRecentFees(count = 6): Promise<RecentFees> {
     if (!payload.squareChecked) warnings.push(`${t.label}: Square was not checked`);
     for (const r of payload.rows) {
       // "Erin X / Ayesha Y" rows: the whole name and each person point here.
-      const keys = new Set([sortedKey(r.name), ...r.name.split("/").map(sortedKey)].filter(Boolean));
+      // "Ayesha Ali 70%" is also found as "Ayesha Ali" (partners' share on the sheet).
+      const noShare = (t: string) => t.replace(/\b\d+(\.\d+)?\s*%/g, " ");
+      const keys = new Set([sortedKey(r.name), sortedKey(noShare(r.name)), ...r.name.split("/").map((x) => sortedKey(noShare(x)))].filter(Boolean));
       const row: FeeMonth = { m: t.month, cents: r.paidCents, cat: r.category };
       for (const k of keys) {
         const list = (byKey[k] ??= []);
         if (!list.some((x) => x.m === t.month)) list.push(row);
       }
     }
+  }
+  /* Business partners on separate sheet rows are one business (owner
+     12/05/2026: "Erin Heidecke 30%" + "Ayesha Ali 70%" = Bombshell Beauty &
+     Lash Bar Grayslake). Clients Master lists them as "Erin Heidecke / Ayesha
+     Ali": each month is the sum of both rows, under the joint name and under
+     each partner's name. */
+  const { data: master } = await svc.from("clients_master").select("data");
+  for (const m of (master ?? []) as Array<{ data: Record<string, unknown> }>) {
+    const owner = String(m.data?.["Owner Full Name"] ?? "");
+    if (!owner.includes("/")) continue;
+    const parts = owner.split("/").map(sortedKey).filter(Boolean);
+    const lists = parts.map((k) => byKey[k]).filter(Boolean);
+    if (lists.length < 2 || new Set(lists).size < 2) continue; // both partners need their own rows
+    const merged = new Map<string, FeeMonth>();
+    for (const list of lists) for (const f of list) {
+      const prev = merged.get(f.m);
+      merged.set(f.m, prev
+        ? { m: f.m, cents: prev.cents + f.cents, cat: prev.cents || !f.cents ? prev.cat : f.cat }
+        : { ...f });
+    }
+    const joint = [...merged.values()].sort((a, b) => a.m.localeCompare(b.m));
+    for (const k of [sortedKey(owner), ...parts]) byKey[k] = joint;
   }
   return { months: tabs.map((t) => t.month), byKey, warnings };
 }

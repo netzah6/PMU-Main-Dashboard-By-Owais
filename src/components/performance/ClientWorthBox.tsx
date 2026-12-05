@@ -78,33 +78,38 @@ export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
     const d = c?.recent?.byMonth.find((x) => x.m === monthNum(f.m));
     return { m: f.m, fee: f.cents / 100, dep: d?.dep ?? 0, cat: f.cat };
   });
-  const months = rows.length;
+  /* A month she was paused (not live) is left out of the average (owner
+     12/05/2026: paid $597 twice, then paused 4 months = worth $597, not $199). */
+  const counted = rows.filter((x) => x.cat !== "inactive" || x.fee || x.dep);
+  const months = counted.length;
+  const paused = rows.length - months;
   const fee = rows.reduce((t, x) => t + x.fee, 0);
   const dep = rows.reduce((t, x) => t + x.dep, 0);
   const refunds = c?.recent?.refunds ?? 0;
-  return { rows, months, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
+  return { rows, months, paused, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
 }
 
 export function WorthCell({ c, fees, loading, failed }: { c?: ClientMoney; fees?: FeeMonth[]; loading: boolean; failed?: boolean }) {
   if (loading) return <span className="text-[#c3cdd9]" title="Reading the last 6 months of payments…">…</span>;
   if (failed) return <span className="text-[#c3cdd9]" title="Couldn't read the payments. Reload the page to try again.">?</span>;
   if (!fees?.length) return <span className="text-[#c3cdd9]" title="Not on the payment sheet in the last 6 months">—</span>;
-  const { rows, months, fee, dep, refunds, perMonth } = clientPerMonth(c, fees);
-  const isNew = months < 6;
+  const { rows, months, paused, fee, dep, refunds, perMonth } = clientPerMonth(c, fees);
+  if (!months) return <span className="text-[#c3cdd9]" title="Paused the whole time in the last 6 months">paused</span>;
+  const isNew = months + paused < 6;
   const tone = perMonth >= 400 ? "text-[#0e8f88]" : perMonth >= 200 ? "text-[#d97706]" : "text-[#e11d48]";
   const zero = rows.filter((x) => !x.fee);
   const label = (m: string) => monthLabel(monthNum(m));
   const tip = [
-    `${c?.name ?? "This client"}: ${formatCurrency(perMonth)} per month (last ${months} month${months === 1 ? "" : "s"})`,
+    `${c?.name ?? "This client"}: ${formatCurrency(perMonth)} per month (${months} month${months === 1 ? "" : "s"} live${paused ? `, ${paused} paused not counted` : ""})`,
     ...rows.map((x) => `${label(x.m)}: ${formatCurrency(x.fee)}${x.dep ? ` + ${formatCurrency(x.dep)} deposits` : ""}${!x.fee && CAT[x.cat] ? ` (${CAT[x.cat]})` : ""}`),
     `Total: fees ${formatCurrency(fee)} + deposits ${formatCurrency(dep)}${refunds ? ` − refunds ${formatCurrency(refunds)}` : ""} = ${formatCurrency(fee + dep - refunds)}`,
     "Fees = money that really came in (Square + dashboard charges), same as Payment Check.",
-    isNew ? `On the payment sheet only ${months} of the last 6 months, so divided by ${months}.` : "",
+    paused ? `Paused months don't count, so divided by the ${months} live month${months === 1 ? "" : "s"}.` : isNew ? `On the payment sheet only ${months} of the last 6 months, so divided by ${months}.` : "",
   ].filter(Boolean).join("\n");
   return (
     <span className="inline-flex flex-col items-start leading-tight cursor-default" title={tip}>
       <span className={`text-xs font-bold ${tone}`}>{formatCurrency(perMonth)}{zero.length ? " ⚠" : ""}</span>
-      <span className="text-[10px] text-[#8595a8]">{isNew ? `${months} mo` : "last 6 mo"}</span>
+      <span className="text-[10px] text-[#8595a8]">{paused ? `${months} live mo` : isNew ? `${months} mo` : "last 6 mo"}</span>
     </span>
   );
 }
