@@ -15,11 +15,15 @@ export type Worth = Totals & {
   perClient: ClientMoney[];
   overrides?: WorthOverrides;
   byVersion?: Record<"V1" | "V2.3" | "V3" | "none", Totals>;
+  v3Split?: { standard: Totals; pps: Totals };
 };
 const VERSIONS = [
   { key: "V1", label: "V1", note: "no lead deposits", bg: "#f1f5f9" },
   { key: "V2.3", label: "V2.3", note: "deposits from the funnel", bg: "#f5f3ff" },
   { key: "V3", label: "V3", note: "deposits from the funnel + AI", bg: "#e6f7f5" },
+  // Owner 12/06/2026: the two V3 programs side by side.
+  { key: "V3:standard", label: "↳ V3 standard", note: "V3 clients paying a monthly fee", bg: "#f3fbfa" },
+  { key: "V3:pps", label: "↳ V3 pay per appt", note: "V3 clients on pay per appointment today (PPS Billing list) — only their pay-per-appointment months", bg: "#f3fbfa" },
 ] as const;
 
 export function ClientWorthBox({ w }: { w: Worth | null }) {
@@ -54,7 +58,8 @@ export function ClientWorthBox({ w }: { w: Worth | null }) {
           </thead>
           <tbody>
             {VERSIONS.map((v) => {
-              const t = w?.byVersion?.[v.key];
+              const t = v.key === "V3:standard" ? w?.v3Split?.standard : v.key === "V3:pps" ? w?.v3Split?.pps : w?.byVersion?.[v.key];
+              if (v.key.startsWith("V3:") && w && !w.v3Split) return null;
               const k = t?.clients || 0;
               const f = k ? t!.fees / k : 0;
               const d = k ? Math.max(0, t!.deposits - t!.refunds) / k : 0;
