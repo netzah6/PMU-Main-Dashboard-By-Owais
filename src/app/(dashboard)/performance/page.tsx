@@ -306,6 +306,15 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [statusFilter, setStatusFilter] = useState("All");
   /* Owner 12/06/2026: admin-only filter by program (V1 / V2 / V3). */
   const [programFilter, setProgramFilter] = useState("All");
+  /* Owner 12/06/2026: admin-only filter Standard vs Pay per appointment
+     (same list as the PPS Billing tab). */
+  const [payFilter, setPayFilter] = useState("All");
+  const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!canWorth) return;
+    fetch("/api/performance/pps-roster").then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j) => setPps({ owners: new Set(j.owners ?? []), businesses: new Set(j.businesses ?? []) })).catch(() => {});
+  }, [canWorth]);
   const [openRow, setOpenRow] = useState<string | null>(null);
 
   /* owner (lowercased) → one-box funnel status — same source and same ✓/⏸
@@ -396,6 +405,11 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     const list = rows.filter((r) => {
       if (assignee !== "All" && r.assigned !== assignee) return false;
       if (canWorth && programFilter !== "All" && programOf(versions.get(r.sheet_row)) !== programFilter) return false;
+      if (canWorth && payFilter !== "All" && pps) {
+        const isPps = pps.owners.has(String(r.owner_name ?? "").trim().toLowerCase())
+          || pps.businesses.has(String(r.business_name ?? "").toLowerCase().replace(/[^a-z0-9]/g, ""));
+        if ((payFilter === "PPS") !== isPps) return false;
+      }
       const ss = shortStatus(r.campaign_status);
       if (statusFilter === UNSETTLED_EMPTY) {
         if (!(ss === "UNSETTLED" || ss === "—")) return false;
@@ -426,7 +440,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       });
     }
     return list.sort(normal);
-  }, [rows, search, assignee, statusFilter, programFilter, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
+  }, [rows, search, assignee, statusFilter, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -456,6 +470,15 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} title="Only you see this filter"
               className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
               {PROGRAMS.map((p) => <option key={p} value={p}>{p === "All" ? "All programs" : p === "None" ? "No program" : p}</option>)}
+            </select>
+          )}
+          {canWorth && (
+            <select value={payFilter} onChange={(e) => setPayFilter(e.target.value)} disabled={!pps}
+              title="Only you see this filter. Pay per appointment = marked PPS on the payment sheet this month (same list as PPS Billing)."
+              className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE] disabled:opacity-50">
+              <option value="All">Standard + Pay per appt</option>
+              <option value="Standard">Standard only</option>
+              <option value="PPS">Pay per appointment only</option>
             </select>
           )}
           <span className="text-xs text-[#697a91]">{filtered.length} shown</span>
