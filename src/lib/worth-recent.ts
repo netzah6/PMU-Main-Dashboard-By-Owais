@@ -15,7 +15,27 @@ import { sortedKey } from "@/lib/ltv-keys";
    A finished month is read from payment_check_cache; a month that is missing,
    or was saved before the month ended, is built once and saved again. */
 
-export type FeeMonth = { m: string; cents: number; cat: Category };
+/* plan = months one big upfront payment covers ("5 + 2 Months plan" = 7,
+   "3 Months Plan $2,091" = 3), read from the sheet note of the month she paid.
+   pps = the sheet says PPS/PPA this month (pay per appointment). */
+export type FeeMonth = { m: string; cents: number; cat: Category; plan?: number; pps?: boolean };
+
+/* Owner 12/06/2026: "paid 3 months upfront, you show 2". A payment of $1,500+
+   whose note names a plan covers that many months. Split payments ("into
+   half", "(4/7)") are left alone. */
+export function planMonths(notes: string, paidCents: number): number | undefined {
+  if (paidCents < 150000) return undefined;
+  const n = notes.toLowerCase();
+  if (/half|\(\d+\s*\/\s*\d+\)/.test(n)) return undefined;
+  // The first plan named wins ("3 Months $2091 - may upgrade to the 5 + 2").
+  const sum = /(\d{1,2})\s*\+\s*(\d{1,2})\s*mo/.exec(n);
+  const one = /(\d{1,2})[\s-]*mo(?:n|t|nths|ths|nth)?/.exec(n);
+  let v: number | undefined;
+  if (sum && (!one || sum.index <= one.index)) v = Number(sum[1]) + Number(sum[2]);
+  else if (one) v = Number(one[1]);
+  else if (n.includes("yearly")) v = 12;
+  return v && v > 1 && v <= 24 ? v : undefined;
+}
 export type RecentFees = {
   months: string[];                        // "2026-05" … oldest first
   byKey: Record<string, FeeMonth[]>;       // client name key (any word order) → months she has a row
@@ -50,7 +70,11 @@ export async function getRecentFees(count = 6): Promise<RecentFees> {
       // "Ayesha Ali 70%" is also found as "Ayesha Ali" (partners' share on the sheet).
       const noShare = (t: string) => t.replace(/\b\d+(\.\d+)?\s*%/g, " ");
       const keys = new Set([sortedKey(r.name), sortedKey(noShare(r.name)), ...r.name.split("/").map((x) => sortedKey(noShare(x)))].filter(Boolean));
+      const st = String(r.sheetStatus ?? "").toLowerCase();
       const row: FeeMonth = { m: t.month, cents: r.paidCents, cat: r.category };
+      const plan = planMonths(String(r.notes ?? ""), r.paidCents);
+      if (plan) row.plan = plan;
+      if (st === "pps" || st === "ppa") row.pps = true;
       for (const k of keys) {
         const list = (byKey[k] ??= []);
         if (!list.some((x) => x.m === t.month)) list.push(row);

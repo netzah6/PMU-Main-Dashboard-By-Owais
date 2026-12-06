@@ -209,6 +209,8 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
 }
 
 const WORTH_H = "💰 Worth / mo";
+/* Owner 12/06/2026: paused clients are left out of the worth column. */
+const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
@@ -374,7 +376,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
     const f = fees.byKey[sortedKey(r.owner_name)] ?? c?.nameKeys.map((k) => fees.byKey[k]).find(Boolean);
     const ov = overrideFor(worth.overrides, [sortedKey(r.owner_name), ...(c?.nameKeys ?? [])]);
-    return worthValue(c, f, ov?.o);
+    return worthValue(c, f, ov?.o, isPausedClient(r));
   }, [worth, fees, worthMatch]);
 
   const assignees = useMemo(
@@ -523,7 +525,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
                       const f = fees ? (fees.byKey[sortedKey(r.owner_name)] ?? c?.nameKeys.map((k) => fees.byKey[k]).find(Boolean)) : undefined;
                       const ov = overrideFor(worth?.overrides, [sortedKey(r.owner_name), ...(c?.nameKeys ?? [])]);
-                      return <WorthCell c={c} fees={f} ov={ov?.o} loading={(!worth && !worthErr) || (!fees && !feesErr)} failed={feesErr}
+                      return <WorthCell c={c} fees={f} ov={ov?.o} clientPaused={isPausedClient(r)} loading={(!worth && !worthErr) || (!fees && !feesErr)} failed={feesErr}
                         onToggle={worth ? () => toggleWorthClient(ov?.key ?? c?.nameKeys[0] ?? sortedKey(r.owner_name), !ov?.o.off) : undefined} />;
                     })()}</td>}
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap">{money0(r.daily_budget)}</td>

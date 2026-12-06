@@ -107,26 +107,45 @@ const CAT: Partial<Record<FeeMonth["cat"], string>> = {
   declined: "card declined", later: "not paid", noamount: "no amount set",
 };
 export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
-  const rows = fees.map((f) => {
+  const all = fees.map((f) => {
     const d = c?.recent?.byMonth.find((x) => x.m === monthNum(f.m));
-    return { m: f.m, fee: f.cents / 100, dep: d?.dep ?? 0, cat: f.cat };
+    return { m: f.m, fee: f.cents / 100, dep: d?.dep ?? 0, cat: f.cat, plan: f.plan, pps: !!f.pps, skip: "" as "" | "paused" | "before" };
   });
-  /* A month she was paused (not live) is left out of the average (owner
-     12/05/2026: paid $597 twice, then paused 4 months = worth $597, not $199). */
-  const counted = rows.filter((x) => x.cat !== "inactive" || x.fee || x.dep);
-  const months = counted.length;
-  const paused = rows.length - months;
-  const fee = rows.reduce((t, x) => t + x.fee, 0);
-  const dep = rows.reduce((t, x) => t + x.dep, 0);
+  /* Owner 12/06/2026: switched to pay per appointment = count only from the
+     first pay-per-appointment month; the old monthly months are left out. */
+  const ppsAt = all.findIndex((x) => x.pps);
+  /* Money she paid before these 6 months is not here, so the "paid upfront
+     earlier" months it covered are left out too. */
+  const firstPaid = all.findIndex((x) => x.fee > 0);
+  all.forEach((x, i) => {
+    if (ppsAt >= 0 && i < ppsAt) x.skip = "before";
+    else if (x.cat === "upfront" && !x.fee && (firstPaid < 0 || i < firstPaid)) x.skip = "before";
+    /* A month she was paused (not live) is left out of the average, with its
+       deposits (owner 12/05/2026: paid $597 twice, then paused 4 months =
+       worth $597, not $199). */
+    else if (x.cat === "inactive" && !x.fee) x.skip = "paused";
+  });
+  const rows = all;
+  const counted = rows.filter((x) => !x.skip);
+  /* A plan paid upfront covers its months even past the last month shown
+     (owner 12/06/2026: 5 + 2 plan paid in November = 7 months, not 1). */
+  let lastCovered = rows.length - 1;
+  rows.forEach((x, i) => { if (!x.skip && x.plan) lastCovered = Math.max(lastCovered, i + x.plan - 1); });
+  const ahead = lastCovered - (rows.length - 1);
+  const months = counted.length + ahead;
+  const paused = rows.filter((x) => x.skip === "paused").length;
+  const before = rows.filter((x) => x.skip === "before").length;
+  const fee = counted.reduce((t, x) => t + x.fee, 0);
+  const dep = counted.reduce((t, x) => t + x.dep, 0);
   const refunds = c?.recent?.refunds ?? 0;
-  return { rows, months, paused, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
+  return { rows, months, paused, before, ahead, fee, dep, refunds, perMonth: months ? (fee + dep - refunds) / months : 0 };
 }
 
 /* The number a 💰 cell shows, for sorting (owner 12/05/2026: "see the
    clients that are worth the most"). Same rules as WorthCell: left out or
    no money / paused the whole time = null (sorts last). */
-export function worthValue(c: ClientMoney | undefined, fees: FeeMonth[] | undefined, ov?: WorthOverride): number | null {
-  if (ov?.off) return null;
+export function worthValue(c: ClientMoney | undefined, fees: FeeMonth[] | undefined, ov?: WorthOverride, clientPaused?: boolean): number | null {
+  if (ov?.off || clientPaused) return null;
   const plan = planRate(ov);
   if (plan != null) return plan;
   if (!fees?.length) return null;
@@ -145,8 +164,10 @@ function Tick({ ov, onToggle }: { ov?: WorthOverride; onToggle?: () => void }) {
   );
 }
 
-export function WorthCell({ c, fees, ov, onToggle, loading, failed }: { c?: ClientMoney; fees?: FeeMonth[]; ov?: WorthOverride; onToggle?: () => void; loading: boolean; failed?: boolean }) {
+export function WorthCell({ c, fees, ov, onToggle, loading, failed, clientPaused }: { c?: ClientMoney; fees?: FeeMonth[]; ov?: WorthOverride; onToggle?: () => void; loading: boolean; failed?: boolean; clientPaused?: boolean }) {
   if (loading) return <span className="text-[#c3cdd9]" title="Reading the last 6 months of payments…">…</span>;
+  /* Owner 12/06/2026: paused clients are not relevant — no number, sorts last. */
+  if (clientPaused) return <span className="text-[11px] text-[#c3cdd9]" title="Paused on the Clients sheet, so not counted. Her number comes back when she is Live again.">⏸ paused</span>;
   if (ov?.off) return <span className="inline-flex items-center text-[11px] text-[#c3cdd9]"><Tick ov={ov} onToggle={onToggle} />left out</span>;
   const plan = planRate(ov);
   if (plan != null) {
@@ -162,24 +183,26 @@ export function WorthCell({ c, fees, ov, onToggle, loading, failed }: { c?: Clie
   }
   if (failed) return <span className="text-[#c3cdd9]" title="Couldn't read the payments. Reload the page to try again.">?</span>;
   if (!fees?.length) return <span className="inline-flex items-center text-[#c3cdd9]" title="Not on the payment sheet in the last 6 months"><Tick ov={ov} onToggle={onToggle} />—</span>;
-  const { rows, months, paused, fee, dep, refunds, perMonth } = clientPerMonth(c, fees);
+  const { rows, months, paused, before, ahead, fee, dep, refunds, perMonth } = clientPerMonth(c, fees);
   if (!months) return <span className="inline-flex items-center text-[#c3cdd9]" title="Paused the whole time in the last 6 months"><Tick ov={ov} onToggle={onToggle} />paused</span>;
-  const isNew = months + paused < 6;
+  const isNew = rows.length < 6;
   const tone = perMonth >= 400 ? "text-[#0e8f88]" : perMonth >= 200 ? "text-[#d97706]" : "text-[#e11d48]";
-  const zero = rows.filter((x) => !x.fee);
+  const zero = rows.filter((x) => !x.skip && !x.fee);
   const label = (m: string) => monthLabel(monthNum(m));
   const tip = [
-    `${c?.name ?? "This client"}: ${formatCurrency(perMonth)} per month (${months} month${months === 1 ? "" : "s"} live${paused ? `, ${paused} paused not counted` : ""})`,
-    ...rows.map((x) => `${label(x.m)}: ${formatCurrency(x.fee)}${x.dep ? ` + ${formatCurrency(x.dep)} deposits` : ""}${!x.fee && CAT[x.cat] ? ` (${CAT[x.cat]})` : ""}`),
+    `${c?.name ?? "This client"}: ${formatCurrency(perMonth)} per month (divided by ${months} month${months === 1 ? "" : "s"}${paused ? `, ${paused} paused not counted` : ""})`,
+    ...rows.map((x) => `${label(x.m)}: ${formatCurrency(x.fee)}${x.dep ? ` + ${formatCurrency(x.dep)} deposits` : ""}${x.plan ? ` (${x.plan}-month plan)` : ""}${!x.fee && CAT[x.cat] ? ` (${CAT[x.cat]})` : ""}${x.skip === "before" ? " — not counted" : x.skip === "paused" ? " — paused, not counted" : ""}`),
+    ahead ? `+ ${ahead} month${ahead === 1 ? "" : "s"} still ahead that her plan already paid for.` : "",
+    before ? `${before} month${before === 1 ? "" : "s"} before ${rows.some((x) => x.pps) ? "she moved to pay per appointment" : "her first payment here"} not counted.` : "",
     `Total: fees ${formatCurrency(fee)} + deposits ${formatCurrency(dep)}${refunds ? ` − refunds ${formatCurrency(refunds)}` : ""} = ${formatCurrency(fee + dep - refunds)}`,
     "Fees = money that really came in (Square + dashboard charges), same as Payment Check.",
-    paused ? `Paused months don't count, so divided by the ${months} live month${months === 1 ? "" : "s"}.` : isNew ? `On the payment sheet only ${months} of the last 6 months, so divided by ${months}.` : "",
+    isNew ? `On the payment sheet only ${rows.length} of the last 6 months.` : "",
   ].filter(Boolean).join("\n");
   return (
     <span className="inline-flex items-center"><Tick ov={ov} onToggle={onToggle} />
       <span className="inline-flex flex-col items-start leading-tight cursor-default" title={tip}>
         <span className={`text-xs font-bold ${tone}`}>{formatCurrency(perMonth)}{zero.length ? " ⚠" : ""}</span>
-        <span className="text-[10px] text-[#8595a8]">{paused ? `${months} live mo` : isNew ? `${months} mo` : "last 6 mo"}</span>
+        <span className="text-[10px] text-[#8595a8]">{ahead ? `${months}-mo plan` : paused || before || isNew ? `${months} mo` : "last 6 mo"}</span>
       </span>
     </span>
   );
