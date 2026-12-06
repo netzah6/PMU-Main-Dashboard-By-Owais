@@ -209,6 +209,9 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
 }
 
 const WORTH_H = "💰 Worth / mo";
+/* Clients sheet version → program: "(V2.3)", "V2.2" → V2. */
+const PROGRAMS = ["All", "V1", "V2", "V3", "None"];
+const programOf = (v: string | undefined) => { const m = String(v ?? "").match(/V\s*(\d)/i); return m ? `V${m[1]}` : "None"; };
 /* Owner 12/06/2026: paused clients are left out of the worth column. */
 const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
@@ -301,6 +304,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [search, setSearch] = useState("");
   const [assignee, setAssignee] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
+  /* Owner 12/06/2026: admin-only filter by program (V1 / V2 / V3). */
+  const [programFilter, setProgramFilter] = useState("All");
   const [openRow, setOpenRow] = useState<string | null>(null);
 
   /* owner (lowercased) → one-box funnel status — same source and same ✓/⏸
@@ -390,6 +395,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const filtered = useMemo(() => {
     const list = rows.filter((r) => {
       if (assignee !== "All" && r.assigned !== assignee) return false;
+      if (canWorth && programFilter !== "All" && programOf(versions.get(r.sheet_row)) !== programFilter) return false;
       const ss = shortStatus(r.campaign_status);
       if (statusFilter === UNSETTLED_EMPTY) {
         if (!(ss === "UNSETTLED" || ss === "—")) return false;
@@ -420,7 +426,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       });
     }
     return list.sort(normal);
-  }, [rows, search, assignee, statusFilter, showWorth, worthSort, worth, fees, worthFor]);
+  }, [rows, search, assignee, statusFilter, programFilter, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -446,6 +452,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             {statuses.map((s) => <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>)}
           </select>
+          {canWorth && (
+            <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} title="Only you see this filter"
+              className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+              {PROGRAMS.map((p) => <option key={p} value={p}>{p === "All" ? "All programs" : p === "None" ? "No program" : p}</option>)}
+            </select>
+          )}
           <span className="text-xs text-[#697a91]">{filtered.length} shown</span>
           {canWorth && (
             <button onClick={toggleWorth} title={hideWorth ? "Show what each client is worth to you" : "Hide the client worth box and column"}
