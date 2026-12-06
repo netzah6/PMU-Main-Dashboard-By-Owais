@@ -9,8 +9,11 @@
 // (directly or through <VersionChip>). Never copy these hexes elsewhere.
 
 /* "Not Interested" on Clients Master = a V1 artist who does not want to move
-   to V2.3 or V3 (owner, 12/06/2026). It counts as V1 everywhere and is
-   SHOWN as "V1" in red; the sheet keeps the words "Not Interested". */
+   to V2.3 or V3 (owner, 12/06/2026). Performance (filter + 💎 worth box), the
+   Clients tab V1 filter and every <VersionChip> / Reports / profile mark count
+   it as V1 and SHOW it as "V1" in red; the sheet keeps the words "Not
+   Interested". Not changed: the Funnels tab sections and the live funnel page,
+   which still treat it as its own value (real funnel behavior). */
 export const isNotInterested = (v: unknown): boolean => /not\s*interested/i.test(String(v ?? ""));
 export const NOT_INTERESTED_TIP = "V1 · not interested in moving to V2.3 or V3";
 

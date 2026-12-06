@@ -693,7 +693,7 @@ export default function ReportsPage() {
       out.push({
         option: ACTION_OFFER_V23,
         accent: "#9333ea",
-        body: `Doing well on ${version ? versionLabel(version) : "manual work"} (${latestBooking != null ? (latestBooking * 100).toFixed(1) + "% booking" : "steady sessions"}) with no automation. Offer V2.3 to add automated bookings on top of their great manual work.`,
+        body: `Doing well on ${version ? (isNotInterested(version) ? "V1 (said not interested in V2.3 / V3)" : versionLabel(version)) : "manual work"} (${latestBooking != null ? (latestBooking * 100).toFixed(1) + "% booking" : "steady sessions"}) with no automation. Offer V2.3 to add automated bookings on top of their great manual work.`,
       });
     }
     return out;

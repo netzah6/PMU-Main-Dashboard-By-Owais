@@ -53,6 +53,7 @@ clients_master — one row per client (synced from the master Google Sheet).
     data->>'Business Name'
     data->>'col_1'            status: 'Live', 'Paused', 'Offboarded', ...
     data->>'Version'          '(V3)', '(V2.3)', '(V2)', '(V1)', '', 'Not Interested'
+                              ('Not Interested' = a V1 client who won't move to V2.3/V3 — count it as V1)
     data->>'Assigned'         team member responsible
     data->>'Email', data->>'Phone', data->>'PMU Services', data->>'Ad Spent'
 

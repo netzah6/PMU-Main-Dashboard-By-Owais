@@ -96,7 +96,12 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
         if (String(c.assigned ?? "").trim() !== "") return false;
       } else if (assignedFilter !== "All" && String(c.assigned ?? "") !== assignedFilter) return false;
       if (mediaBuyerFilter !== "All" && String(c.media_buyer ?? "") !== mediaBuyerFilter) return false;
-      if (versionFilter !== "All" && versionFamily(c.version) !== versionFilter) return false;
+      // "V1" also lists the red "Not Interested" artists — they are V1 too
+      // (owner, 12/06/2026); "V1 · not interested" lists only them.
+      if (versionFilter !== "All") {
+        const fam = versionFamily(c.version);
+        if (versionFilter === "V1" ? fam !== "V1" && fam !== "Not Interested" : fam !== versionFilter) return false;
+      }
       return true;
     });
   }, [clients, search, statusFilter, assignedFilter, mediaBuyerFilter, versionFilter]);
