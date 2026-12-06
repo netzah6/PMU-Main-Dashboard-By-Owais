@@ -398,8 +398,18 @@ export async function saveBrowPrice(token: string, contactId: string, fields: { 
   const now = String(fields.find((f) => f.id === BROW_PRICE_FIELD_ID)?.value ?? "").trim();
   if (now === String(p.usd)) return "unchanged";
   const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", headers: ghlHeaders(token), body: JSON.stringify({ customFields: [{ id: BROW_PRICE_FIELD_ID, field_value: String(p.usd) }] }) });
-  return r.ok ? `saved ${p.usd}` : `HTTP ${r.status}`;
+  if (!r.ok) return `HTTP ${r.status}`;
+  // GHL automations can't compare numbers in a text field, so a label says which side of $500 she is on.
+  // The pay-per-appointment start automation reads these labels.
+  const [add, drop] = p.usd <= BROW_PRICE_LIMIT ? [BROW_TAG_OK, BROW_TAG_HIGH] : [BROW_TAG_HIGH, BROW_TAG_OK];
+  const tagUrl = `${GHL}/contacts/${encodeURIComponent(contactId)}/tags`;
+  const t = await fetch(tagUrl, { method: "POST", headers: ghlHeaders(token), body: JSON.stringify({ tags: [add] }) });
+  await fetch(tagUrl, { method: "DELETE", headers: ghlHeaders(token), body: JSON.stringify({ tags: [drop] }) }).catch(() => null);
+  return `saved ${p.usd}${t.ok ? ` + ${add}` : ` (label HTTP ${t.status})`}`;
 }
+export const BROW_PRICE_LIMIT = 500;
+export const BROW_TAG_OK = "brow price ok";
+export const BROW_TAG_HIGH = "brow price high";
 
 /* Create each section's note, or update ours in place. GHL allows only TWO
    pinned notes per contact (checked 11/10/2026: "Only 2 notes can be pinned
