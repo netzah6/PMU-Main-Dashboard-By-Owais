@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { capiTokens } from "@/lib/meta-capi";
 
 /* Per-ad leads and deposits for one client (owner 12/01/2026: "which ad
    brings the most purchases" — Facebook only credits a deposit made within
@@ -17,8 +16,7 @@ import { capiTokens } from "@/lib/meta-capi";
    campaign), so this ranks ads by deposits, not cost. */
 
 export const AD_TRACKING_SINCE = "2026-11-10T00:00:00Z";
-const GRAPH = "https://graph.facebook.com/v25.0";
-const NAMES_KEY = "meta_ad_names";
+export const NAMES_KEY = "meta_ad_names";
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const email = (s: unknown) => String(s ?? "").trim().toLowerCase();
@@ -112,57 +110,14 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
   return { since, trackedSince: AD_TRACKING_SINCE, leads: people.length, deposits: paidTotal, ads, namesFound };
 }
 
-/* Ad / ad set / campaign names and the ad's picture from Meta, kept in
-   app_settings (a miss is retried after a day, or at once when a token is
-   added). The tracking tokens (META_CAPI_TOKEN…) only send events and can't
-   read ads (12/01/2026: 10 of 10 misses), so names need a token with
-   "read ads" access: META_ADS_TOKEN (…_2.._9), one per portfolio. Picture
-   links from Meta expire, so they are re-read after 2 days. */
-type NameEntry = { n?: string; s?: string; c?: string; p?: string; at?: string; miss?: string; k?: number };
-export function adsReadTokens(): string[] {
-  const out: string[] = [];
-  const add = (v: string | undefined) => { const t = (v ?? "").trim(); if (t && !out.includes(t)) out.push(t); };
-  add(process.env.META_ADS_TOKEN);
-  for (let i = 2; i <= 9; i++) add(process.env[`META_ADS_TOKEN_${i}`]);
-  for (const t of capiTokens(null)) add(t);
-  return out;
-}
+/* Names and pictures come only from the saved list that the nightly job
+   fills (src/lib/ad-names.ts). Opening the panel never calls Facebook
+   (owner 12/06/2026: "be very careful with it"). */
+type NameEntry = { n?: string; s?: string; c?: string; p?: string };
 async function fillAdNames(svc: SupabaseClient, ads: AdLine[]): Promise<boolean> {
-  const ids = ads.map((a) => a.adId).filter((x): x is string => !!x);
-  if (!ids.length) return false;
+  if (!ads.some((a) => a.adId)) return false;
   const { data } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
   const cache = ((data?.value ?? {}) as Record<string, NameEntry>);
-  const tokens = adsReadTokens();
-  const now = Date.now();
-  const stale = (e: NameEntry | undefined) =>
-    !e ? true
-    : e.miss ? (e.k ?? 0) !== tokens.length || Date.parse(e.miss) < now - 86400_000
-    : !e.at || Date.parse(e.at) < now - 2 * 86400_000;
-  const want = ids.filter((id) => stale(cache[id]));
-  let changed = false;
-  if (want.length && tokens.length) {
-    /* One ad per call: Meta fails a whole multi-id call when any one id is
-       unreadable for that token, and each portfolio's token sees only its
-       own ad accounts. Capped so a big client can't stall the panel. */
-    await Promise.all(want.slice(0, 40).map(async (id) => {
-      for (const t of tokens) {
-        try {
-          const r = await fetch(`${GRAPH}/${id}?fields=name,adset{name},campaign{name},creative{thumbnail_url,image_url}&thumbnail_width=160&thumbnail_height=160&access_token=${encodeURIComponent(t)}`,
-            { cache: "no-store", signal: AbortSignal.timeout(6000) });
-          if (!r.ok) continue;
-          const v = (await r.json().catch(() => ({}))) as { name?: string; adset?: { name?: string }; campaign?: { name?: string }; creative?: { thumbnail_url?: string; image_url?: string } };
-          if (v.name) {
-            cache[id] = { n: v.name, s: v.adset?.name, c: v.campaign?.name, p: v.creative?.thumbnail_url ?? v.creative?.image_url, at: new Date().toISOString() };
-            changed = true; return;
-          }
-        } catch { /* timeout / network: try the next token */ }
-      }
-      /* Keep a name we already had when only the refresh failed. */
-      if (cache[id]?.n) return;
-      cache[id] = { miss: new Date().toISOString(), k: tokens.length }; changed = true;
-    }));
-  }
-  if (changed) await svc.from("app_settings").upsert({ key: NAMES_KEY, value: cache, updated_at: new Date().toISOString() });
   let any = false;
   for (const a of ads) {
     const e = a.adId ? cache[a.adId] : undefined;

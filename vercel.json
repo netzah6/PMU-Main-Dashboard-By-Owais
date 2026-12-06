@@ -251,6 +251,10 @@
     {
       "path": "/api/cron/reply-wait",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/ad-names",
+      "schedule": "0 9 * * *"
     }
   ],
   "headers": [

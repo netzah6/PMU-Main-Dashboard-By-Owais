@@ -97,8 +97,8 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
               </tbody>
             </table>
           )}
-          {!data.namesFound && data.ads.some((a) => a.adId) && (
-            <div className="mt-2 text-[10px] text-[#8595a8]">Ad names aren&apos;t readable from Facebook for this account yet; hover an ad to see its full number.</div>
+          {data.ads.some((a) => a.adId && !a.name) && (
+            <div className="mt-2 text-[10px] text-[#8595a8]">New ad names and pictures are added once a night. Until then, hover an ad to see its number.</div>
           )}
         </div>
       ) : null}
