@@ -51,6 +51,9 @@ export type Organized = {
   demos: { date: string; recap: string[]; motivation: string | null; booking_blockers: string | null; objections: string | null; to_close: string | null; plan: string | null; next_step: string | null; recording: string | null }[];
   follow_ups: { date: string; summary: string }[];
   client_calls: { date: string; summary: string }[];
+  /* Cheapest brow technique, first session (not touch-up), in USD. Saved to the
+     contact so the pay-per-appointment AI can pick artists by price. */
+  brow_price?: { usd: number | null; technique: string | null } | null;
 };
 type Source = { date: string; kind: string; text: string };
 type EventRow = { id: number; source: string; branch: string | null; transcript: string | null; summary: string | null; received_at: string; processed_at: string | null; attempts: number };
@@ -133,7 +136,8 @@ Return JSON only:
  "survey":{"date":"<ISO>","lines":["<label: value>"]} | null,
  "demos":[{"date":"<ISO>","recap":["<short line>"],"motivation":"<or null>","booking_blockers":"<or null>","objections":"<or null>","to_close":"<or null>","plan":"<plan she picked or null>","next_step":"<or null>","recording":"<url or null>"}],
  "follow_ups":[{"date":"<ISO>","summary":"<1-2 short lines>"}],
- "client_calls":[{"date":"<ISO>","summary":"<1-2 short lines>"}]}
+ "client_calls":[{"date":"<ISO>","summary":"<1-2 short lines>"}],
+ "brow_price":{"usd":<number or null>,"technique":"<name or null>"}}
 Rules:
 - A call with no real conversation (voicemail, no answer, bad audio, wrong number, "call me back later / in 10 minutes", only small talk) adds NOTHING anywhere. Never write "Not discussed".
 - discovery: answer EVERY question in the given list, in that order. Use the LATEST real answer from any source (transcripts, summaries, typed notes). If an older answer differs, keep the latest and add the older one in brackets with its month, e.g. "$550–$800 (June: $550)". Never invent: null if never answered. Max ~20 words per answer.
@@ -149,6 +153,7 @@ Rules:
 - Each call goes in ONE list only. Discovery answers heard in a later call still update "discovery".
 - Text a closer typed inside an organized note is a fact: keep it.
 - stage: start from the stage given below; move it later only if the sources clearly prove it (e.g. a demo happened).
+- brow_price: her price for a NEW client's FIRST eyebrow session (not the touch-up), for her CHEAPEST eyebrow technique (often microblading or microshading; artists often name their most expensive technique first, so check every brow price she gave). If she gave a range for brows, use the lowest brow number. Use the latest real answer. Lip, eyeliner and other services do not count. null if she never gave a brow price; never guess or estimate.
 - If NONE of the sources is about this agency's sales process (e.g. a vendor or personal call), return {"skip":true}.
 - Very simple English, short phrases, no markdown.`;
 
@@ -169,6 +174,8 @@ export function parseOrganized(out: string, stage: Section): Organized | null {
   j.follow_ups = arr(j.follow_ups).filter((c) => c && c.summary);
   j.client_calls = arr(j.client_calls).filter((c) => c && c.summary);
   j.survey = j.survey && Array.isArray(j.survey.lines) && j.survey.lines.length ? j.survey : null;
+  const usd = Number(j.brow_price?.usd);
+  j.brow_price = Number.isFinite(usd) && usd >= 50 && usd <= 5000 ? { usd: Math.round(usd), technique: j.brow_price?.technique ? String(j.brow_price.technique).slice(0, 60) : null } : null;
   return j;
 }
 
@@ -318,7 +325,7 @@ async function organizeOnce(svc: SupabaseClient, contactId: string, events: Even
     const cr = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}`, { headers: ghlHeaders(token) });
     if (cr.status === 404 || cr.status === 400 || cr.status === 422) return { contactId, skipped: "contact not found" };
     if (!cr.ok) return { contactId, error: `contact HTTP ${cr.status}` };
-    const contact = ((await cr.json()) as { contact?: { tags?: string[]; locationId?: string } }).contact;
+    const contact = ((await cr.json()) as { contact?: { tags?: string[]; locationId?: string; customFields?: { id: string; value?: unknown }[] } }).contact;
     if (contact?.locationId && contact.locationId !== AGENCY_LOCATION_ID) return { contactId, skipped: "not an agency contact" };
     const tags = contact?.tags ?? [];
 
@@ -369,14 +376,29 @@ async function organizeOnce(svc: SupabaseClient, contactId: string, events: Even
 
     const bodies = renderNotes(o);
     const done = await writeOrganized(token, contactId, ours, bodies);
+    const price = await saveBrowPrice(token, contactId, contact?.customFields ?? [], o.brow_price ?? null);
     const noteIds = { ...state.note_ids }, hashes = { ...state.bodies_hash };
     for (const k of Object.keys(done) as Section[]) { const id = done[k]?.id; if (id) { noteIds[k] = id; hashes[k] = fingerprint(bodies[k]!); } }
     await svc.from("sales_note_state").update({ note_ids: noteIds, bodies_hash: hashes, stage: o.stage, updated_at: new Date().toISOString() }).eq("contact_id", contactId);
     const failed = Object.entries(done).filter(([, d]) => !d.id).map(([k, d]) => `${k}: ${d.status}`);
-    return { contactId, stage: o.stage, done: Object.fromEntries(Object.entries(done).map(([k, d]) => [k, d.status])), ...(failed.length ? { error: failed.join("; ") } : {}) };
+    if (price.startsWith("HTTP")) failed.push(`brow price: ${price}`);
+    return { contactId, stage: o.stage, done: { ...Object.fromEntries(Object.entries(done).map(([k, d]) => [k, d.status])), brow_price: price }, ...(failed.length ? { error: failed.join("; ") } : {}) };
   } catch (e) {
     return { contactId, error: e instanceof Error ? e.message.slice(0, 200) : "error" };
   }
+}
+
+/* Owner 12/06/2026: the pay-per-appointment AI texts only artists whose
+   cheapest brow first session is $500 or less, so the price heard on the
+   call goes into the contact field "Original Price for Brows" (number only).
+   No price on the calls = the field is left as it is. Same value = no write. */
+export const BROW_PRICE_FIELD_ID = "pKjWnVPT5cz3yaHDstmm";
+export async function saveBrowPrice(token: string, contactId: string, fields: { id: string; value?: unknown }[], p: { usd: number | null } | null): Promise<string> {
+  if (!p?.usd) return "no price";
+  const now = String(fields.find((f) => f.id === BROW_PRICE_FIELD_ID)?.value ?? "").trim();
+  if (now === String(p.usd)) return "unchanged";
+  const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", headers: ghlHeaders(token), body: JSON.stringify({ customFields: [{ id: BROW_PRICE_FIELD_ID, field_value: String(p.usd) }] }) });
+  return r.ok ? `saved ${p.usd}` : `HTTP ${r.status}`;
 }
 
 /* Create each section's note, or update ours in place. GHL allows only TWO
