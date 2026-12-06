@@ -227,6 +227,8 @@ const programOf = (v: string | undefined) => {
 };
 /* Owner 12/06/2026: paused clients are left out of the worth column. */
 const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
+const bizNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad\s*account.*$/i, "")
+  .replace(/\b(llc|pllc|inc|co|corp|ltd|the)\b/g, " ").replace(/[^a-z0-9]/g, "");
 const OFFER_H = "🎁 Offer";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
@@ -327,7 +329,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
      (Free Consultation + Aftercare Kit…). Clients Master row → offer text. */
   const [offerFilter, setOfferFilter] = useState("All");
   const [offers, setOffers] = useState<Map<number, string>>(new Map());
-  const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string }> | null>(null);
+  const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
   useEffect(() => {
     if (!canWorth) return;
     fetch("/api/performance/onebox-offers").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => setBoxOffers(j.bySlug ?? {})).catch(() => {});
@@ -424,12 +426,19 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
 
   /* The offer on her one-box booking page; no page → the offer from her
      studio's settings / sign-up sheet, marked as not from a page. */
+  // Business name → page, when the owner name doesn't line up ("Eye Select Beauty LLC" = "Eye Select Beauty").
+  const boxByName = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const [slug, b] of Object.entries(boxOffers ?? {})) for (const n of b.names ?? []) { const k = bizNorm(n); if (k && !m.has(k)) m.set(k, slug); }
+    return m;
+  }, [boxOffers]);
   const offerFor = useCallback((r: PerfRow): { text: string; onPage: boolean } => {
-    const slug = oneboxMap?.get(String(r.owner_name ?? "").toLowerCase().trim())?.slug;
+    const slug = oneboxMap?.get(String(r.owner_name ?? "").toLowerCase().trim())?.slug
+      ?? boxByName.get(bizNorm(r.business_name)) ?? boxByName.get(bizNorm(r.ad_account_name));
     const b = slug ? boxOffers?.[slug] : undefined;
     if (b?.offer) return { text: b.offer, onPage: true };
     return { text: offerOnly(offers.get(r.sheet_row) ?? "").trim(), onPage: false };
-  }, [oneboxMap, boxOffers, offers]);
+  }, [oneboxMap, boxOffers, offers, boxByName]);
   const assignees = useMemo(
     () => ["All", ...Array.from(new Set(rows.map((r) => r.assigned).filter(Boolean) as string[])).sort()],
     [rows]
