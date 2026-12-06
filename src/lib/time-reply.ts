@@ -36,8 +36,9 @@ const CB_FRESH_MS = 3 * 86400_000;         // the daily CloseBot check must be t
 const READ_AFTER_MS = 10 * 60_000;         // read her thread this long after the window closed
 const MATURE_MS = 7 * 86400_000;
 const MAX_CLOSE_TRIES = 30;
-/* Never part of any fleet change (owner, 11/22/2026): Alluring PMU and Yeni. */
-export const NEVER_LOCATIONS = new Set(["dYwyxDQHMeVYzdEkste0", "bfrgIDvy4mFHwaQ2TOOq"]);
+/* Never part of any fleet change: Yeni (owner, 11/22/2026, kept 12/06/2026).
+   Alluring PMU was on this list too until the owner lifted it on 12/06/2026. */
+export const NEVER_LOCATIONS = new Set(["bfrgIDvy4mFHwaQ2TOOq"]);
 
 export type TimeReplyArm = "new" | "same";
 export type TimeReplySettings = { enabled: boolean; startAt: string | null; studios: string[]; testStudios?: string[]; updatedBy?: string | null };
@@ -73,7 +74,7 @@ export async function setTimeReplyEnabled(svc: Svc, enabled: boolean, by: string
   return next;
 }
 
-/** The studios whose survey carries the check. Alluring and Yeni can never be listed. */
+/** The studios whose survey carries the check. Yeni can never be listed. */
 export async function setTimeReplyStudios(svc: Svc, studios: string[], by: string): Promise<TimeReplySettings> {
   const prev = await getTimeReplySettings(svc);
   const next = cleanSettings({ ...prev, studios: [...new Set(studios)].filter((s) => !NEVER_LOCATIONS.has(s)), updatedBy: by });

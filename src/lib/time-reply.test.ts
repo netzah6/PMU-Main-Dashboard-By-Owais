@@ -57,10 +57,17 @@ describe("which studios", () => {
   it("not on the list → out", () => {
     assert.equal(studioBlock(on, "zzzzEFGH12345678wxyz", {}, cb("on"), T0), "not_on_list");
   });
-  it("Alluring and Yeni are out even if someone lists them", () => {
+  it("Yeni is out even if someone lists her", () => {
+    assert.deepEqual([...NEVER_LOCATIONS], ["bfrgIDvy4mFHwaQ2TOOq"]);
     for (const loc of NEVER_LOCATIONS) {
       assert.equal(studioBlock({ ...on, studios: [loc], testStudios: [loc] }, loc, {}, { at: new Date(T0).toISOString(), clients: [{ loc, s: "on" }] } as never, T0), "never_studio");
     }
+  });
+  it("Alluring is treated like any other studio (owner lifted the rule 12/06/2026)", () => {
+    const loc = "dYwyxDQHMeVYzdEkste0";
+    const fresh = { at: new Date(T0).toISOString(), clients: [{ loc, s: "on" }] } as never;
+    assert.equal(studioBlock(on, loc, {}, fresh, T0), "not_on_list");
+    assert.equal(studioBlock({ ...on, studios: [loc] }, loc, {}, fresh, T0), null);
   });
   it("free booking and B2B funnels are out", () => {
     assert.equal(studioBlock(on, LOC, { freeBooking: true }, cb("on"), T0), "free_booking");
