@@ -1,6 +1,16 @@
 -- performance_overview: follow a client's replacement Facebook ad account
 -- automatically (owner request 2026-12-06).
 --
+-- APPLY ORDER (SQL editor, one file at a time):
+--   1. supabase/acct-norm.sql            (the shared family-key function)
+--   2. supabase/performance-overview.sql (this file)
+--   3. supabase/deposit-overview.sql     (Cost / Deposit tab, same rule)
+-- UNDO ORDER: supabase/performance-overview-prev.sql, then
+--   supabase/deposit-overview-prev.sql (exact previous definitions, read live
+--   on 2026-12-06). public.acct_norm can stay; nothing else depends on it.
+-- The page.tsx change in the same commit needs no revert: it only reads an
+-- optional "acct" field on a campaign, which the old view never sends.
+--
 -- WHY: when a Facebook ad account gets disabled, the team opens a new one with
 -- the same name plus a dot ("Blossom Beauty" -> "Blossom Beauty."). Clients
 -- Master still holds the old name, the old account stays in campaign_spent
@@ -9,11 +19,13 @@
 --
 -- WHAT CHANGED (only the account / business-name matching; paused, override
 -- and tracked-campaign logic are untouched):
---   * Account FAMILY key = lowercase, inner spaces collapsed, then every
---     non-letter/non-digit stripped from BOTH ends. So "Blossom Beauty",
---     "Blossom Beauty." and "Blossom Beauty. " are one family. Letters inside
---     the name are kept, so "Bella Ink" vs "Bella Ink LLC" or "...XXXX"
---     retired names stay separate.
+--   * Account FAMILY key = public.acct_norm(name): lowercase, runs of spaces
+--     inside the name shrink to one space, and punctuation/spaces added at
+--     the START or END of the name are removed. So "Blossom Beauty",
+--     "Blossom Beauty." and " Blossom Beauty. " are one family. A dot or
+--     other punctuation in the MIDDLE is not followed ("Blossom.Beauty" is a
+--     different name), and letters are never dropped, so "Bella Ink" vs
+--     "Bella Ink LLC" or "...XXXX" retired names stay separate.
 --   * The per-account CTEs (tracked_rows .. camps) are byte-for-byte the old
 --     ones. New CTEs (fam_pick, fam, fcamps) roll them up per family.
 --   * Spend and leads for 7 / 14 / 30 days are summed over every account in
@@ -22,32 +34,45 @@
 --     a renamed client keeps its full history.
 --   * Budget, status, paused flag and the campaign list come from the
 --     family's "front" account(s): ACTIVE in the 7-day tab first, then any
---     other open status in the 7-day tab, then the rest. A DISABLED old
---     account therefore never doubles the budget or hides the new status.
---   * acct_key stays a REAL raw account key (the front account with the most
---     recent spend), because Campaigns toggles save campaign_overrides under
---     it. A campaign from a second front account carries its own "acct".
+--     other open status in the 7-day tab. A DISABLED old account therefore
+--     never doubles the budget or hides the new status. When EVERY account
+--     in the family is dead (no ACTIVE / open account), only ONE account is
+--     used (most 7-day spend, then 30-day, then all-time, then name), like
+--     the old one-account view.
+--   * acct_key stays a REAL raw account key (the main front account),
+--     because Campaigns toggles save campaign_overrides under it. A campaign
+--     from a second front account carries its own "acct".
 --   * The same "Business Name -> ad account" fallback as before, but by
 --     family instead of exact text.
 --   * Lead counts (l3..l30) match leads_master Business Name by the same
---     family key, so leads under "Blossom Beauty" and "Blossom Beauty." add up.
+--     family key, so Business Name spacing and edge punctuation are also
+--     normalized there: leads under "Blossom Beauty" and "Blossom Beauty."
+--     add up. Leads are first summed per raw name, then per family (fast).
 --   * A family with ONE account gives exactly the old numbers.
 --
 -- Same output columns, names, types and order as before (CREATE OR REPLACE
 -- works; client_health_base keeps working). No reloptions on this view, and
 -- CREATE OR REPLACE keeps the existing grants.
---
--- UNDO: run supabase/performance-overview-prev.sql (the exact previous
--- definition, read live on 2026-12-06).
 CREATE OR REPLACE VIEW public.performance_overview AS
- WITH lc AS (
-         SELECT regexp_replace(regexp_replace(lower(COALESCE(p.biz, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text) AS biz,
-            sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '3 days'::interval))::bigint AS l3,
-            sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '7 days'::interval))::bigint AS l7,
-            sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '14 days'::interval))::bigint AS l14,
-            sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '30 days'::interval))::bigint AS l30
-           FROM perf_lead_counts p
-          GROUP BY (regexp_replace(regexp_replace(lower(COALESCE(p.biz, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text))
+ WITH lc AS MATERIALIZED (
+         -- Pre-aggregate by the raw Business Name key first (perf_lead_counts
+         -- has one row per name per day, ~25k rows), THEN fold the few hundred
+         -- names into families, so acct_norm runs once per name, not per row.
+         -- MATERIALIZED stops the planner from pushing the final
+         -- "lc.biz <> ''" test down onto every perf_lead_counts row.
+         SELECT public.acct_norm(x.biz) AS biz,
+            sum(x.l3)::bigint AS l3,
+            sum(x.l7)::bigint AS l7,
+            sum(x.l14)::bigint AS l14,
+            sum(x.l30)::bigint AS l30
+           FROM ( SELECT p.biz,
+                    sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '3 days'::interval)) AS l3,
+                    sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '7 days'::interval)) AS l7,
+                    sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '14 days'::interval)) AS l14,
+                    sum(p.n) FILTER (WHERE p.d >= (CURRENT_DATE - '30 days'::interval)) AS l30
+                   FROM perf_lead_counts p
+                  GROUP BY p.biz) x
+          GROUP BY (public.acct_norm(x.biz))
         ), tracked_rows AS (
          SELECT lower(TRIM(BOTH FROM t.data ->> 'Account name'::text)) AS acct,
             regexp_replace(lower(COALESCE(t.data ->> 'Campaign name'::text, ''::text)), '[^a-z0-9]'::text, ''::text, 'g'::text) AS cnorm,
@@ -212,30 +237,46 @@ CREATE OR REPLACE VIEW public.performance_overview AS
                     WHEN (performance_tracking.data ->> 'Date'::text) ~ '^\d{1,2}/\d{1,2}/\d{4}$'::text AND split_part(performance_tracking.data ->> 'Date'::text, '/'::text, 1)::integer <= 12 THEN to_date(performance_tracking.data ->> 'Date'::text, 'MM/DD/YYYY'::text)
                     ELSE NULL::date
                 END) DESC NULLS LAST
+        ), acct_fam AS MATERIALIZED (
+         -- Family key of every known account, computed once per account.
+         -- MATERIALIZED so the "fam <> ''" test below is not pushed down onto
+         -- every tracked_rows row.
+         SELECT k.acct,
+            public.acct_norm(k.acct) AS fam
+           FROM known k
         ), fam_pick AS (
          -- One row per Facebook ad account we have data for, with its family
          -- key, its tier (1 = ACTIVE in the 7-day tab, 2 = other open status
          -- in the 7-day tab, 3 = everything else, e.g. DISABLED or only in the
-         -- 30-day / all-time tabs), "front" = best tier in its family, and
-         -- rn = 1 for the family's main account.
-         SELECT a.acct,
-            a.fam,
-            a.tier,
-            a.tier = min(a.tier) OVER (PARTITION BY a.fam) AS front,
-            row_number() OVER (PARTITION BY a.fam ORDER BY a.tier, (COALESCE(c7.spent, 0::numeric)) DESC, (COALESCE(c30.spent, 0::numeric)) DESC, (COALESCE(csall.spent_all, 0::numeric)) DESC, a.acct) AS rn
-           FROM ( SELECT k.acct,
-                    regexp_replace(regexp_replace(lower(COALESCE(k.acct, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text) AS fam,
-                        CASE
-                            WHEN upper(s.acct_status) = 'ACTIVE'::text THEN 1
-                            WHEN s.acct IS NOT NULL AND (upper(COALESCE(s.acct_status, ''::text)) <> ALL (ARRAY['DISABLED'::text, 'CLOSED'::text, 'PENDING_CLOSURE'::text, 'ANY_CLOSED'::text])) THEN 2
-                            ELSE 3
-                        END AS tier
-                   FROM known k
-                     LEFT JOIN acctstatus s ON s.acct = k.acct) a
-             LEFT JOIN c7 ON c7.acct = a.acct
-             LEFT JOIN c30 ON c30.acct = a.acct
-             LEFT JOIN csall ON csall.acct = a.acct
-          WHERE a.fam <> ''::text
+         -- 30-day / all-time tabs) and rn = 1 for the family's main account
+         -- (best tier, then most 7-day spend, 30-day spend, all-time spend,
+         -- then name). "front" = every account of the best tier when that
+         -- tier is 1 or 2; when EVERY account in the family is tier 3 (all
+         -- dead) only the main account is front, so a dead family never sums
+         -- budgets or merges campaign lists of several accounts.
+         SELECT r.acct,
+            r.fam,
+            r.tier,
+            r.rn = 1 OR r.tier < 3 AND r.tier = r.best_tier AS front,
+            r.rn
+           FROM ( SELECT a.acct,
+                    a.fam,
+                    a.tier,
+                    min(a.tier) OVER (PARTITION BY a.fam) AS best_tier,
+                    row_number() OVER (PARTITION BY a.fam ORDER BY a.tier, (COALESCE(c7.spent, 0::numeric)) DESC, (COALESCE(c30.spent, 0::numeric)) DESC, (COALESCE(csall.spent_all, 0::numeric)) DESC, a.acct) AS rn
+                   FROM ( SELECT k.acct,
+                            k.fam,
+                                CASE
+                                    WHEN upper(s.acct_status) = 'ACTIVE'::text THEN 1
+                                    WHEN s.acct IS NOT NULL AND (upper(COALESCE(s.acct_status, ''::text)) <> ALL (ARRAY['DISABLED'::text, 'CLOSED'::text, 'PENDING_CLOSURE'::text, 'ANY_CLOSED'::text])) THEN 2
+                                    ELSE 3
+                                END AS tier
+                           FROM acct_fam k
+                             LEFT JOIN acctstatus s ON s.acct = k.acct) a
+                     LEFT JOIN c7 ON c7.acct = a.acct
+                     LEFT JOIN c30 ON c30.acct = a.acct
+                     LEFT JOIN csall ON csall.acct = a.acct
+                  WHERE a.fam <> ''::text) r
         ), fam AS (
          -- Per family: 7/14/30-day spend + leads and all-time spend = SUM of
          -- every account in the family (old disabled accounts add 0 for the
@@ -284,13 +325,15 @@ CREATE OR REPLACE VIEW public.performance_overview AS
             cm.data,
             lower(TRIM(BOTH FROM COALESCE(NULLIF(cm.data ->> 'Ad account Name'::text, ''::text), NULLIF(cm.data ->> 'Ad Account Name'::text, ''::text), cm.data ->> 'Business Name'::text))) AS ad_key,
             lower(TRIM(BOTH FROM COALESCE(cm.data ->> 'Business Name'::text, ''::text))) AS biz_key,
-            regexp_replace(regexp_replace(lower(COALESCE(NULLIF(cm.data ->> 'Ad account Name'::text, ''::text), NULLIF(cm.data ->> 'Ad Account Name'::text, ''::text), cm.data ->> 'Business Name'::text, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text) AS ad_fam,
-            regexp_replace(regexp_replace(lower(COALESCE(cm.data ->> 'Business Name'::text, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text) AS biz_fam
+            public.acct_norm(COALESCE(NULLIF(cm.data ->> 'Ad account Name'::text, ''::text), NULLIF(cm.data ->> 'Ad Account Name'::text, ''::text), cm.data ->> 'Business Name'::text)) AS ad_fam,
+            public.acct_norm(cm.data ->> 'Business Name'::text) AS biz_fam
            FROM clients_master cm
           WHERE lower(COALESCE(cm.data ->> 'col_1'::text, ''::text)) = ANY (ARRAY['live'::text, 'paused'::text])
-        ), base AS (
+        ), base AS MATERIALIZED (
          -- Same rule as before, by family: use the Ad account Name family
          -- unless only the Business Name family has Facebook data.
+         -- MATERIALIZED: the family keys are computed once per client row
+         -- instead of once per join below.
          SELECT b1.sheet_row,
             b1.data,
                 CASE
@@ -300,7 +343,8 @@ CREATE OR REPLACE VIEW public.performance_overview AS
                 CASE
                     WHEN b1.use_ad THEN b1.ad_key
                     ELSE b1.biz_key
-                END AS raw_key
+                END AS raw_key,
+            b1.biz_fam
            FROM ( SELECT b0.sheet_row,
                     b0.data,
                     b0.ad_key,
@@ -350,7 +394,7 @@ CREATE OR REPLACE VIEW public.performance_overview AS
     COALESCE(f.n_tracked > 0::numeric AND NOT f.any_active, false) AS campaign_paused,
     b.data ->> 'Business Name'::text AS business_name
    FROM base b
-     LEFT JOIN lc ON lc.biz = regexp_replace(regexp_replace(lower(COALESCE(b.data ->> 'Business Name'::text, ''::text)), '\s+'::text, ' '::text, 'g'::text), '^[^[:alnum:]]+|[^[:alnum:]]+$'::text, ''::text, 'g'::text) AND lc.biz <> ''::text
+     LEFT JOIN lc ON lc.biz = b.biz_fam AND lc.biz <> ''::text
      LEFT JOIN fam f ON f.fam = b.fam_key
      LEFT JOIN fcamps fc ON fc.fam = b.fam_key
      LEFT JOIN bk ON bk.nm = lower(TRIM(BOTH FROM b.data ->> 'Owner Full Name'::text));
