@@ -25,8 +25,17 @@ export type AdLine = {
   adId: string | null; adsetId: string | null; campaignId: string | null;
   name: string | null; adsetName: string | null; campaignName: string | null; picture?: string | null;
   leads: number; deposits: number;
+  /* From the nightly Facebook read (src/lib/ad-stats.ts); null = not read yet. */
+  spend?: number | null; status?: string | null; issues?: string | null;
 };
-export type AdBreakdown = { since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean };
+export type CampaignLine = {
+  campaignId: string; name: string | null; status: string | null;
+  dailyBudget: number | null; lifetimeBudget: number | null; spend: number; leads: number; deposits: number;
+};
+export type AdBreakdown = {
+  since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean;
+  campaigns: CampaignLine[]; spendFound: boolean; spendUpdatedAt: string | null;
+};
 
 type Lead = { id: number; slug: string; phone: string | null; created_at: string; full_name: string | null; answers: Record<string, unknown> | null; paid_at: string | null; click: Record<string, string> | null };
 
@@ -106,8 +115,9 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
 
   const ads = [...byAd.values()];
   const namesFound = await fillAdNames(svc, ads);
-  ads.sort((a, b) => (a.adId ? 0 : 1) - (b.adId ? 0 : 1) || b.deposits - a.deposits || b.leads - a.leads);
-  return { since, trackedSince: AD_TRACKING_SINCE, leads: people.length, deposits: paidTotal, ads, namesFound };
+  const { campaigns, spendFound, spendUpdatedAt } = await fillAdStats(svc, ads, since);
+  ads.sort((a, b) => (a.adId ? 0 : 1) - (b.adId ? 0 : 1) || b.deposits - a.deposits || b.leads - a.leads || (b.spend ?? 0) - (a.spend ?? 0));
+  return { since, trackedSince: AD_TRACKING_SINCE, leads: people.length, deposits: paidTotal, ads, namesFound, campaigns, spendFound, spendUpdatedAt };
 }
 
 /* Names and pictures come only from the saved list that the nightly job
@@ -124,4 +134,67 @@ async function fillAdNames(svc: SupabaseClient, ads: AdLine[]): Promise<boolean>
     if (e?.n) { a.name = e.n; a.adsetName = e.s ?? null; a.campaignName = e.c ?? null; a.picture = e.p ?? null; any = true; }
   }
   return any;
+}
+
+/* Spend, status and budgets from the nightly Facebook read. Opening the
+   panel never calls Facebook. Ads in this client's campaigns that spent
+   money but brought no funnel lead are added as 0-lead lines: they cost
+   money too. */
+type StatusRow = {
+  ad_id: string; ad_name: string | null; status: string | null; issues: string | null; adset_id: string | null; adset_name: string | null;
+  adset_status: string | null; adset_daily_budget: number | null; adset_lifetime_budget: number | null; campaign_id: string | null;
+  campaign_name: string | null; campaign_status: string | null; campaign_daily_budget: number | null; campaign_lifetime_budget: number | null; updated_at: string;
+};
+async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string): Promise<{ campaigns: CampaignLine[]; spendFound: boolean; spendUpdatedAt: string | null }> {
+  const campIds = [...new Set(ads.map((a) => a.campaignId).filter((x): x is string => !!x))];
+  if (!campIds.length) return { campaigns: [], spendFound: false, spendUpdatedAt: null };
+  const sinceDay = since.slice(0, 10);
+  const [{ data: st }, daily] = await Promise.all([
+    svc.from("meta_ad_status").select("*").in("campaign_id", campIds),
+    allRows<{ ad_id: string; campaign_id: string | null; adset_id: string | null; spend: number }>((a, b) => svc.from("meta_ad_daily")
+      .select("ad_id, campaign_id, adset_id, spend").in("campaign_id", campIds).gte("day", sinceDay).order("ad_id").order("day").range(a, b)),
+  ]);
+  const status = new Map(((st ?? []) as StatusRow[]).map((r) => [r.ad_id, r]));
+  const spendByAd = new Map<string, number>();
+  const adCamp = new Map<string, { c: string | null; s: string | null }>();
+  for (const d of daily) {
+    spendByAd.set(d.ad_id, (spendByAd.get(d.ad_id) ?? 0) + Number(d.spend ?? 0));
+    adCamp.set(d.ad_id, { c: d.campaign_id, s: d.adset_id });
+  }
+  const spendFound = status.size > 0 || daily.length > 0;
+  if (!spendFound) return { campaigns: [], spendFound, spendUpdatedAt: null };
+
+  const listed = new Set(ads.map((a) => a.adId).filter(Boolean));
+  for (const [adId, sp] of spendByAd) {
+    if (listed.has(adId) || sp <= 0) continue;
+    const r = status.get(adId);
+    ads.push({ adId, adsetId: adCamp.get(adId)?.s ?? r?.adset_id ?? null, campaignId: adCamp.get(adId)?.c ?? r?.campaign_id ?? null,
+      name: r?.ad_name ?? null, adsetName: r?.adset_name ?? null, campaignName: r?.campaign_name ?? null, leads: 0, deposits: 0 });
+  }
+  for (const a of ads) {
+    if (!a.adId) continue;
+    const r = status.get(a.adId);
+    a.spend = spendByAd.get(a.adId) ?? (r ? 0 : null);
+    a.status = r?.status ?? null;
+    a.issues = r?.issues ?? null;
+    if (r) { a.name ??= r.ad_name; a.adsetName ??= r.adset_name; a.campaignName ??= r.campaign_name; }
+  }
+
+  const campaigns: CampaignLine[] = campIds.map((cid) => {
+    const rows = [...status.values()].filter((r) => r.campaign_id === cid);
+    const r0 = rows[0];
+    /* Campaign budget, else the sum of its ad sets' budgets (each ad set once). */
+    const adsets = new Map(rows.filter((r) => r.adset_id).map((r) => [r.adset_id!, r]));
+    const sum = (f: (r: StatusRow) => number | null) => { const v = [...adsets.values()].map(f).filter((x): x is number => x != null); return v.length ? v.reduce((p, x) => p + Number(x), 0) : null; };
+    const mine = ads.filter((a) => a.campaignId === cid);
+    return {
+      campaignId: cid, name: r0?.campaign_name ?? mine.find((a) => a.campaignName)?.campaignName ?? null, status: r0?.campaign_status ?? null,
+      dailyBudget: r0?.campaign_daily_budget != null ? Number(r0.campaign_daily_budget) : sum((r) => r.adset_daily_budget),
+      lifetimeBudget: r0?.campaign_lifetime_budget != null ? Number(r0.campaign_lifetime_budget) : sum((r) => r.adset_lifetime_budget),
+      spend: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.spend ?? 0), 0),
+      leads: mine.reduce((p, a) => p + a.leads, 0), deposits: mine.reduce((p, a) => p + a.deposits, 0),
+    };
+  }).sort((a, b) => b.spend - a.spend || b.leads - a.leads);
+  const spendUpdatedAt = [...status.values()].map((r) => r.updated_at).sort().pop() ?? null;
+  return { campaigns, spendFound, spendUpdatedAt };
 }
