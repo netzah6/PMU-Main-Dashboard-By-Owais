@@ -14,6 +14,7 @@ import type { FbTrack } from "@/lib/fb-tracking";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
+import { offerKind } from "@/lib/offer-kind";
 import { sortedKey } from "@/lib/ltv-keys";
 import { CostPerDepositView } from "@/components/performance/CostPerDepositView";
 import { AdsPanel } from "@/components/performance/AdsPanel";
@@ -320,6 +321,10 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   /* Owner 12/06/2026: admin-only filter Standard vs Pay per appointment
      (same list as the PPS Billing tab). */
   const [payFilter, setPayFilter] = useState("All");
+  /* Owner 12/06/2026: money-off offers ($150 OFF…) vs free-value offers
+     (Free Consultation + Aftercare Kit…). Clients Master row → offer text. */
+  const [offerFilter, setOfferFilter] = useState("All");
+  const [offers, setOffers] = useState<Map<number, string>>(new Map());
   const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
   useEffect(() => {
     if (!canWorth) return;
@@ -353,12 +358,18 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     const [{ data, error }, obRes, verRes] = await Promise.all([
       supabase.from("performance_overview").select("*"),
       supabase.from("onebox_active_clients").select("owner_name, business_name, onebox_status, slug"),
-      supabase.from("clients_master").select("sheet_row, version:data->>Version"),
+      supabase.from("clients_master").select("sheet_row, version:data->>Version, offer:data->>Offer, owner:data->\"Owner Full Name\", biz:data->\"Business Name\""),
     ]);
+    // The offer live in each studio's GHL settings (synced daily) wins over the sheet's.
+    const liveOffers = await supabase.from("client_offers").select("owner_key, offer");
     if (error) { setError(error.message); setLoading(false); return; }
     setRows((data as PerfRow[]) ?? []);
     if (!verRes.error && verRes.data) {
       setVersions(new Map((verRes.data as { sheet_row: number; version: string | null }[]).map((v) => [v.sheet_row, v.version ?? ""])));
+      const live = new Map(((liveOffers.data ?? []) as { owner_key: string; offer: string | null }[])
+        .filter((o) => o.offer?.trim()).map((o) => [o.owner_key.trim().toLowerCase(), o.offer as string]));
+      setOffers(new Map((verRes.data as { sheet_row: number; offer: string | null; owner: string | null; biz: string | null }[]).map((v) => [v.sheet_row,
+        live.get(String(v.owner ?? "").trim().toLowerCase()) ?? live.get(String(v.biz ?? "").trim().toLowerCase()) ?? v.offer ?? ""])));
     }
     if (!obRes.error && obRes.data) {
       const m = new Map<string, { status: string; business: string; slug?: string }>();
@@ -415,6 +426,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const filtered = useMemo(() => {
     const list = rows.filter((r) => {
       if (assignee !== "All" && r.assigned !== assignee) return false;
+      if (offerFilter !== "All" && offerKind(offers.get(r.sheet_row)) !== offerFilter) return false;
       if (canWorth && programFilter !== "All" && programOf(versions.get(r.sheet_row)) !== programFilter) return false;
       if (canWorth && payFilter !== "All" && pps) {
         const isPps = pps.owners.has(String(r.owner_name ?? "").trim().toLowerCase())
@@ -451,7 +463,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       });
     }
     return list.sort(normal);
-  }, [rows, search, assignee, statusFilter, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
+  }, [rows, search, assignee, statusFilter, offerFilter, offers, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -476,6 +488,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             {statuses.map((s) => <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>)}
+          </select>
+          <select value={offerFilter} onChange={(e) => setOfferFilter(e.target.value)}
+            title="The offer each studio shows new clients. Money off = $ off, voucher or a special price (also when a free gift comes with it). Free value = free consultation, aftercare kit or other."
+            className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+            <option value="All">All offers</option>
+            <option value="discount">💲 Money off</option>
+            <option value="value">🎁 Free value</option>
+            <option value="none">No offer set</option>
           </select>
           {canWorth && (
             <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} title="Only you see this filter"
