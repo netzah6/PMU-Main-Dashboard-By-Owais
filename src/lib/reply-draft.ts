@@ -263,8 +263,10 @@ function buildSystemPrompt(input: DraftInput): string {
     "RULES THAT MATTER MOST:",
     // Owner, 2026-10-23 (Vui Bybee): the note's points were dropped or
     // reworded and a "for next month" was invented. The note is the brief.
+    // Owner, 12/06/2026 (Denise Size): with the call switch ON, rule 5 is
+    // the CALL INVITE — the note must not beat it, or the invite is dropped.
     ...(input.note?.trim()
-      ? [`0. THE TEAM'S NOTE IS THE BRIEF — ${agentName} wrote a note saying what this reply must say. Cover EVERY point in it, in its order, and keep ${agentName}'s own key phrases (e.g. "I totally understand", "we can't waive the service fee") instead of swapping them for your own. If the note says to affirm or repeat what the client said, reflect her actual points back to her. Add NO fact, date, time frame, amount or promise that is not in the note or the chat. This rule beats rules 5–7: the reply may be longer than usual and may cover things the client didn't ask about, because the team asked for them.`]
+      ? [`0. THE TEAM'S NOTE IS THE BRIEF — ${agentName} wrote a note saying what this reply must say. Cover EVERY point in it, in its order, and keep ${agentName}'s own key phrases (e.g. "I totally understand", "we can't waive the service fee") instead of swapping them for your own. If the note says to affirm or repeat what the client said, reflect her actual points back to her. Add NO fact, date, time frame, amount or promise that is not in the note or the chat. This rule beats rules ${input.inviteCall && !input.demoBlast && !input.winback ? "6–7 (the call invite in rule 5 still closes the reply)" : "5–7"}: the reply may be longer than usual and may cover things the client didn't ask about, because the team asked for them.`]
       : []),
     "1. READ THE WHOLE RECENT EXCHANGE — clients often send several texts in a row, and what they mean is often in an earlier message from today or yesterday. Answer everything in the messages marked NEW, using the last 2 days for context. Never reply to only the very last line.",
     `2. VOICE — sound exactly like ${agentName} in the real replies below: same greeting style, length, punctuation and capitalization. Lines marked "Automated" are workflow texts, NOT ${agentName} — never copy their wording, emojis or calls to action. Lines marked "Agency" were really sent to the client — treat them as already said.`,
@@ -398,18 +400,21 @@ export async function generateDraft(input: DraftInput): Promise<DraftResult> {
       .join(""));
   };
 
+  /* The switch is ON: the booking link must be in the text (owner,
+     10/31/2026 — Angelica Kobasic's draft said "Tuesday works" and left
+     the link out). Ask once more, then add the line ourselves. `context`
+     is the extra text of the ask that made `text` (the note-check rewrite
+     below), so the second try keeps it. */
+  const link = ownCallLink(input.agentName) ?? CALL_LINKS.nicolas;
+  const hasLink = (t: string) => t.toLowerCase().includes(link.toLowerCase().replace(/^www\./, ""));
+  const withCallLink = async (text: string, context = ""): Promise<string> => {
+    if (hasLink(text)) return text;
+    const again = await ask(`${context}\n\nIMPORTANT: the team switched ON "invite to a strategy call" — the reply MUST end with a short invite that includes this exact link: ${link}`);
+    return again && hasLink(again) ? again : `${text.trim()}\n\nYou can grab a time for our strategy call here: ${link}`;
+  };
+
   let draft = await ask();
-  if (input.inviteCall && draft) {
-    /* The switch is ON: the booking link must be in the text (owner,
-       10/31/2026 — Angelica Kobasic's draft said "Tuesday works" and left
-       the link out). Ask once more, then add the line ourselves. */
-    const link = ownCallLink(input.agentName) ?? CALL_LINKS.nicolas;
-    const hasLink = (t: string) => t.toLowerCase().includes(link.toLowerCase().replace(/^www\./, ""));
-    if (!hasLink(draft)) {
-      const again = await ask(`\n\nIMPORTANT: the team switched ON "invite to a strategy call" — the reply MUST end with a short invite that includes this exact link: ${link}`);
-      draft = again && hasLink(again) ? again : `${draft.trim()}\n\nYou can grab a time for our strategy call here: ${link}`;
-    }
-  }
+  if (input.inviteCall && draft) draft = await withCallLink(draft);
   /* Owner, 11/06/2026: the win-back "how it works" message (pay-per-
      appointment, price known and within the limit) ends with a quick setup
      call question. That is not a strategy-call invite, so the check below
@@ -451,24 +456,33 @@ export async function generateDraft(input: DraftInput): Promise<DraftResult> {
     }
   }
   if (draft && input.note?.trim()) {
-    const gaps = await noteGaps(client, input.note.trim(), draft).catch(() => null);
+    const gaps = await noteGaps(client, input.note.trim(), draft, input.inviteCall ? link : null).catch(() => null);
     if (gaps) {
-      const fixed = await ask(`\n\nYour earlier draft was:\n"""\n${draft}\n"""\nIt did not follow the note: ${gaps}\nRewrite it so every point of the note is there and nothing is added. Keep the rest.`);
+      const rewrite = `\n\nYour earlier draft was:\n"""\n${draft}\n"""\nIt did not follow the note: ${gaps}\nRewrite it so every point of the note is there and nothing is added. Keep the rest.${input.inviteCall ? ` Keep the closing strategy-call invite with its link (${link}) — it is required, not an addition.` : ""}`;
+      const fixed = await ask(rewrite);
       if (fixed && !(!input.inviteCall && callViolation(fixed, clientAskedForCall(input.thread)))) draft = fixed;
+      // Owner, 12/06/2026 (Denise Size): the "nothing is added" rewrite cut
+      // the invite the switch asked for — put it back the same way.
+      if (input.inviteCall && draft) draft = await withCallLink(draft, rewrite);
     }
   }
   return { draft, model: MODEL };
 }
 
 /* Checks a draft against the team's note: lists the points it dropped or
-   watered down and anything it made up. null = the draft follows the note. */
-async function noteGaps(client: Anthropic, note: string, draft: string): Promise<string | null> {
+   watered down and anything it made up. null = the draft follows the note.
+   `callLink` = the call switch is ON: the closing invite with that link is
+   required, so it is never reported as something the message added. */
+async function noteGaps(client: Anthropic, note: string, draft: string, callLink: string | null = null): Promise<string | null> {
+  const callOk = callLink
+    ? ` The team ALSO switched ON a strategy-call invite for this message: ONE short closing invite to book a strategy call, with the link ${callLink}, is REQUIRED — it is NOT something the message adds, so never list it or its link as a problem and never ask to remove it.`
+    : "";
   const msg = await client.messages.create({
     model: MODEL,
     max_tokens: 400,
     messages: [{
       role: "user",
-      content: `A team member wrote this note for a text message to a client:\n"""\n${note}\n"""\n\nThe drafted message:\n"""\n${draft}\n"""\n\nList every point of the note the message drops, weakens or changes, and anything the message adds that the note did not say (a date, time frame, amount, promise). Lines in the note that are instructions about style (e.g. "affirm what she says") count as points too. Reply with ONLY JSON: {"problems": ["..."]} — an empty list if the message follows the note.`,
+      content: `A team member wrote this note for a text message to a client:\n"""\n${note}\n"""\n\nThe drafted message:\n"""\n${draft}\n"""\n\nList every point of the note the message drops, weakens or changes, and anything the message adds that the note did not say (a date, time frame, amount, promise). Lines in the note that are instructions about style (e.g. "affirm what she says") count as points too.${callOk} Reply with ONLY JSON: {"problems": ["..."]} — an empty list if the message follows the note.`,
     }],
   });
   const text = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
