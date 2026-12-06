@@ -15,6 +15,7 @@ import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
 import { offerKind } from "@/lib/offer-kind";
+import { offerOnly } from "@/lib/offer-text";
 import { sortedKey } from "@/lib/ltv-keys";
 import { CostPerDepositView } from "@/components/performance/CostPerDepositView";
 import { AdsPanel } from "@/components/performance/AdsPanel";
@@ -226,6 +227,7 @@ const programOf = (v: string | undefined) => {
 };
 /* Owner 12/06/2026: paused clients are left out of the worth column. */
 const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
+const OFFER_H = "🎁 Offer";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
@@ -325,6 +327,11 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
      (Free Consultation + Aftercare Kit…). Clients Master row → offer text. */
   const [offerFilter, setOfferFilter] = useState("All");
   const [offers, setOffers] = useState<Map<number, string>>(new Map());
+  const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string }> | null>(null);
+  useEffect(() => {
+    if (!canWorth) return;
+    fetch("/api/performance/onebox-offers").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => setBoxOffers(j.bySlug ?? {})).catch(() => {});
+  }, [canWorth]);
   const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
   useEffect(() => {
     if (!canWorth) return;
@@ -401,7 +408,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fees, setFees] = useState<RecentFees | null>(null);
   const [feesErr, setFeesErr] = useState(false);
   const worthMatch = useMemo(() => (worth ? matchWorth(worth.perClient) : null), [worth]);
-  const headers = useMemo(() => (showWorth ? [...HEADERS.slice(0, 3), WORTH_H, ...HEADERS.slice(3)] : HEADERS), [showWorth]);
+  const headers = useMemo(() => [...HEADERS.slice(0, 3), ...(canWorth ? [OFFER_H] : []), ...(showWorth ? [WORTH_H] : []), ...HEADERS.slice(3)], [canWorth, showWorth]);
   /* Owner 12/05/2026: sort by 💰 Worth / mo to see who is worth the most.
      Admin only, like the column (only the owner sees the money). Click the
      column title: highest first → lowest first → normal order. */
@@ -415,6 +422,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     return worthValue(c, f, ov?.o, isPausedClient(r));
   }, [worth, fees, worthMatch]);
 
+  /* The offer on her one-box booking page; no page → the offer from her
+     studio's settings / sign-up sheet, marked as not from a page. */
+  const offerFor = useCallback((r: PerfRow): { text: string; onPage: boolean } => {
+    const slug = oneboxMap?.get(String(r.owner_name ?? "").toLowerCase().trim())?.slug;
+    const b = slug ? boxOffers?.[slug] : undefined;
+    if (b?.offer) return { text: b.offer, onPage: true };
+    return { text: offerOnly(offers.get(r.sheet_row) ?? "").trim(), onPage: false };
+  }, [oneboxMap, boxOffers, offers]);
   const assignees = useMemo(
     () => ["All", ...Array.from(new Set(rows.map((r) => r.assigned).filter(Boolean) as string[])).sort()],
     [rows]
@@ -426,7 +441,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const filtered = useMemo(() => {
     const list = rows.filter((r) => {
       if (assignee !== "All" && r.assigned !== assignee) return false;
-      if (offerFilter !== "All" && offerKind(offers.get(r.sheet_row)) !== offerFilter) return false;
+      if (canWorth && offerFilter !== "All" && offerKind(offerFor(r).text) !== offerFilter) return false;
       if (canWorth && programFilter !== "All" && programOf(versions.get(r.sheet_row)) !== programFilter) return false;
       if (canWorth && payFilter !== "All" && pps) {
         const isPps = pps.owners.has(String(r.owner_name ?? "").trim().toLowerCase())
@@ -463,7 +478,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       });
     }
     return list.sort(normal);
-  }, [rows, search, assignee, statusFilter, offerFilter, offers, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
+  }, [rows, search, assignee, statusFilter, offerFilter, offerFor, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -489,14 +504,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             {statuses.map((s) => <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>)}
           </select>
-          <select value={offerFilter} onChange={(e) => setOfferFilter(e.target.value)}
-            title="The offer each studio shows new clients. Money off = $ off, voucher or a special price (also when a free gift comes with it). Free value = free consultation, aftercare kit or other."
+          {canWorth && <select value={offerFilter} onChange={(e) => setOfferFilter(e.target.value)}
+            title="Only you see this filter. The offer on each studio's booking page. Money off = $ off, voucher or a special price (also when a free gift comes with it). Free value = free consultation, aftercare kit or other."
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             <option value="All">All offers</option>
             <option value="discount">💲 Money off</option>
             <option value="value">🎁 Free value</option>
             <option value="none">No offer set</option>
-          </select>
+          </select>}
           {canWorth && (
             <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} title="Only you see this filter"
               className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
@@ -587,6 +602,17 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className={cn("sticky z-10 px-3 py-1 text-[#34568a] whitespace-nowrap overflow-hidden text-ellipsis group-hover:bg-[#a7e3df]", rowBgClass)}
                       style={{ left: 180, width: 160, minWidth: 160, maxWidth: 160, boxShadow: "2px 0 0 0 #cbd5e1, 6px 0 8px -6px rgba(0,0,0,0.20)" }} title={r.ad_account_name && r.ad_account_name !== r.business_name ? `Ad account: ${r.ad_account_name}` : (r.business_name ?? "")}>{r.business_name || r.ad_account_name || "—"}</td>
                     <td className="px-2 sm:px-3 py-1 text-center"><VersionChip version={versions.get(r.sheet_row)} /></td>
+                    {canWorth && <td className="px-2 sm:px-3 py-1">{(() => {
+                      const o = offerFor(r);
+                      const k = offerKind(o.text);
+                      if (!o.text) return <span className="text-[#c3cdd9]" title="No offer set">—</span>;
+                      return (
+                        <span className={cn("block max-w-[190px] truncate text-xs", !o.onPage && "italic text-[#8595a8]", o.onPage && (k === "discount" ? "text-[#b45309]" : "text-[#0e8f88]"))}
+                          title={`${o.text}\n${k === "discount" ? "💲 Money off" : "🎁 Free value"}${o.onPage ? " · from her booking page" : " · no booking page — from her studio settings / sign-up sheet"}`}>
+                          {k === "discount" ? "💲 " : "🎁 "}{o.text}
+                        </span>
+                      );
+                    })()}</td>}
                     {showWorth && <td className="px-2 sm:px-3 py-1 whitespace-nowrap">{(() => {
                       const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
                       const f = fees ? (fees.byKey[sortedKey(r.owner_name)] ?? c?.nameKeys.map((k) => fees.byKey[k]).find(Boolean)) : undefined;
