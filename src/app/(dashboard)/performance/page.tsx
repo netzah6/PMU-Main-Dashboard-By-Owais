@@ -37,7 +37,10 @@ interface PerfRow {
   spent14: number | string | null;
   spent7: number | string | null;
   spent_all: number | string | null;
-  campaigns: { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean }[] | null;
+  // acct: set only when the campaign belongs to a second account of the same
+  // ad-account family (e.g. "Blossom Beauty" + "Blossom Beauty."), so its
+  // toggle saves under that account instead of acct_key.
+  campaigns: { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string }[] | null;
   acct_key: string | null;
 }
 
@@ -151,12 +154,13 @@ function CampaignsCell({ campaigns, acctKey, onChanged }: { campaigns: PerfRow["
   if (!list.length) return <span className="text-[#a6b3c4]">—</span>;
   const shown = list.filter((c) => c.included).length;
 
-  async function toggle(norm: string, next: boolean) {
-    if (!acctKey || saving) return;
+  async function toggle(norm: string, next: boolean, acct?: string) {
+    const key = acct || acctKey;
+    if (!key || saving) return;
     setSaving(true);
     const supabase = createClient();
     await supabase.from("campaign_overrides").upsert(
-      { account_key: acctKey, campaign_norm: norm, include: next, updated_at: new Date().toISOString() },
+      { account_key: key, campaign_norm: norm, include: next, updated_at: new Date().toISOString() },
       { onConflict: "account_key,campaign_norm" }
     );
     setSaving(false);
@@ -174,7 +178,7 @@ function CampaignsCell({ campaigns, acctKey, onChanged }: { campaigns: PerfRow["
           {list.map((c, i) => (
             <label key={i} className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
               <input type="checkbox" checked={c.included} disabled={saving}
-                onChange={(e) => toggle(c.norm, e.target.checked)}
+                onChange={(e) => toggle(c.norm, e.target.checked, c.acct)}
                 className="w-3.5 h-3.5 accent-teal-500 flex-shrink-0" />
               <span className={cn("px-1.5 py-0.5 rounded text-[9px] font-bold uppercase", c.active ? "bg-[#e6f7f5] text-[#0e8f88]" : "bg-[#f1f5f9] text-[#94a3b8]")}>
                 {c.active ? "Active" : "Paused"}
