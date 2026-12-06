@@ -113,6 +113,11 @@ export async function GET(req: NextRequest) {
   const reserved = ghl?.reserved ? (tz ? ahead(wallToIso(ghl.reserved, tz)) : ghl.reserved) : "";
   const slotIso = booked || reserved || ahead(funnelPick);
   const email = String((lead?.answers as { email?: string } | null)?.email ?? "") || ghl?.email || "";
+  /* "Next available times" test (A/B #5): the side saved on her lead, so a
+     pay link opened in another browser shows the same booking step she is
+     counted under (never this browser's own coin). "" = today's page. */
+  const soonArm = String((lead?.answers as { soon?: string } | null)?.soon ?? "");
+  const soon = soonArm === "a" || soonArm === "c" ? soonArm : "";
   /* The ad click kept with her survey (owner 11/10/2026): the pay page
      opens in a browser with no Facebook cookie, so it gets her original
      click id and the same hashed external_id the server events send —
@@ -135,7 +140,7 @@ export async function GET(req: NextRequest) {
     xid = externalIdHash((fbcRow ?? rows.find((r) => r.visitor_id))?.visitor_id);
   } catch { /* the page works without them */ }
   return NextResponse.json(
-    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid },
+    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

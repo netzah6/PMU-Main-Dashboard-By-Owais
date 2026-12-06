@@ -800,7 +800,7 @@ function IntakeReviewCards() {
    effects run first), so both get the same answer. Kept 30 s only, and a
    failed read is dropped at once, so the next open asks again. */
 let abtests2Req: { at: number; p: Promise<Abtests2 | null> } | null = null;
-type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown } & Record<string, unknown>;
+type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown; soon?: unknown } & Record<string, unknown>;
 function loadAbtests2(): Promise<Abtests2 | null> {
   if (abtests2Req && Date.now() - abtests2Req.at < 30_000) return abtests2Req.p;
   const p = fetch("/api/onebox/abtests2")
@@ -813,13 +813,13 @@ function loadAbtests2(): Promise<Abtests2 | null> {
 /* One rule for "ended" / "running", used by the header and both lists, so
    the count always matches what the lists show (owner 12/03/2026: "why does
    it show 2 tests active if we ended them?"). */
-function abState(x: Pick<Abtests2, "dep" | "comp" | "words">) {
+function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon">) {
   const depEnded = !!(x.dep?.since && x.dep.endedAt);
   const compEnded = !!(x.comp?.ended && x.comp.a.sent + x.comp.b.sent > 0);
   return {
     depEnded,
     compEnded,
-    running: (x.words ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
+    running: (x.words ? 1 : 0) + (x.soon ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
     ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0),
   };
 }
@@ -1002,7 +1002,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type CompSide = { sent: number; replied: number; happy: number; putdown: number; booked: number; paid: number };
   type WordsSide = { leads: number; mature: number; booked: number; paid: number; paidSoFar: number };
   type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; lopsided: { side: "A" | "B"; n: number; of: number } | null; gap: { diff: number; lo: number; hi: number } | null };
-  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string } } | null>(null);
+  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string }; soon?: (Pair & { since: string }) | { error: string } } | null>(null);
   useEffect(() => {
     void loadAbtests2().then((j) => { if (j) setD(j as unknown as NonNullable<typeof d>); });
   }, []);
@@ -1275,8 +1275,35 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
     {depEnded && depCard}
     {endedOlder}
   </>);
-  const anyActive = !!wordsCard || (!!depCard && !depEnded) || (!!compCard && !compEnded);
+  /* "Next available times" (owner, 12/06/2026; A/B #5): side C shows the
+     next 3 open times first, the full calendar behind one tap. Judged on
+     paid per 100 leads. In-test funnels pay ~4 per 100 leads (the fleet's
+     6.2 includes free booking + B2B, which are out), so a 20% lift needs
+     about 10,000 leads a side — ~1,000 a side a week, ≈10 weeks. */
+  const sn = d.soon;
+  const soonCard = !sn ? null
+    : "error" in sn
+    ? <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]" title={sn.error}>🧪 <b>Next available times test</b>: numbers not available right now, will retry.</div>
+    : <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2 mb-1 flex-wrap">
+          <span className="text-sm font-medium text-[#1c2b3a]">🧪 Next available times — booking page, 50/50</span>
+          <span className="text-xs text-[#697a91]">since {new Date(sn.since).toLocaleDateString("en-US")}</span>
+        </div>
+        <table className="w-full text-xs">
+          <thead><tr className="text-left text-[#697a91]">
+            <th className="py-1 font-medium">Side</th>
+            {URG_COLS.map((c) => <th key={c.h} className="py-1 font-medium">{c.h}</th>)}
+          </tr></thead>
+          <tbody>
+            {row("A — today\u2019s calendar", "Month calendar + the chosen day\u2019s times (no change)", sn.a, URG_COLS)}
+            {row("C — next 3 times first", "The next 3 open times first (one per open day); full calendar behind \u201CSee more dates & times\u201D", sn.b, URG_COLS)}
+          </tbody>
+        </table>
+        <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. A fair answer needs about 10,000 leads a side (≈10 weeks).</div>
+      </div>;
+  const anyActive = !!wordsCard || !!soonCard || (!!depCard && !depEnded) || (!!compCard && !compEnded);
   return (<>
+    {soonCard}
     {wordsCard}
     {!depEnded && depCard}
     {!compEnded && compCard}
