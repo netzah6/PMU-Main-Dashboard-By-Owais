@@ -18,7 +18,7 @@ import { sortedKey } from "@/lib/ltv-keys";
 /* plan = months one big upfront payment covers ("5 + 2 Months plan" = 7,
    "3 Months Plan $2,091" = 3), read from the sheet note of the month she paid.
    pps = the sheet says PPS/PPA this month (pay per appointment). */
-export type FeeMonth = { m: string; cents: number; cat: Category; plan?: number; pps?: boolean };
+export type FeeMonth = { m: string; cents: number; cat: Category; plan?: number; pps?: boolean; nmb?: boolean };
 
 /* Owner 12/06/2026: "paid 3 months upfront, you show 2". A payment of $1,500+
    whose note names a plan covers that many months. Split payments ("into
@@ -75,6 +75,8 @@ export async function getRecentFees(count = 6): Promise<RecentFees> {
       const plan = planMonths(String(r.notes ?? ""), r.paidCents);
       if (plan) row.plan = plan;
       if (st === "pps" || st === "ppa") row.pps = true;
+      // Owner 12/06/2026: "Need More Bookings" = still live, fee waived → the month counts.
+      if (st.includes("need more bookings")) row.nmb = true;
       for (const k of keys) {
         const list = (byKey[k] ??= []);
         if (!list.some((x) => x.m === t.month)) list.push(row);

@@ -109,7 +109,7 @@ const CAT: Partial<Record<FeeMonth["cat"], string>> = {
 export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
   const all = fees.map((f) => {
     const d = c?.recent?.byMonth.find((x) => x.m === monthNum(f.m));
-    return { m: f.m, fee: f.cents / 100, dep: d?.dep ?? 0, cat: f.cat, plan: f.plan, pps: !!f.pps, skip: "" as "" | "paused" | "before" };
+    return { m: f.m, fee: f.cents / 100, dep: d?.dep ?? 0, cat: f.cat, plan: f.plan, pps: !!f.pps, nmb: !!f.nmb, skip: "" as "" | "paused" | "before" };
   });
   /* Owner 12/06/2026: switched to pay per appointment = count only from the
      first pay-per-appointment month; the old monthly months are left out. */
@@ -123,7 +123,9 @@ export function clientPerMonth(c: ClientMoney | undefined, fees: FeeMonth[]) {
     /* A month she was paused (not live) is left out of the average, with its
        deposits (owner 12/05/2026: paid $597 twice, then paused 4 months =
        worth $597, not $199). */
-    else if (x.cat === "inactive" && !x.fee) x.skip = "paused";
+    /* Owner 12/06/2026: "Need More Bookings" months still count (she is live,
+       we waived the fee, her deposits are ours). */
+    else if (x.cat === "inactive" && !x.fee && !x.nmb) x.skip = "paused";
   });
   const rows = all;
   const counted = rows.filter((x) => !x.skip);
@@ -191,7 +193,7 @@ export function WorthCell({ c, fees, ov, onToggle, loading, failed, clientPaused
   const label = (m: string) => monthLabel(monthNum(m));
   const tip = [
     `${c?.name ?? "This client"}: ${formatCurrency(perMonth)} per month (divided by ${months} month${months === 1 ? "" : "s"}${paused ? `, ${paused} paused not counted` : ""})`,
-    ...rows.map((x) => `${label(x.m)}: ${formatCurrency(x.fee)}${x.dep ? ` + ${formatCurrency(x.dep)} deposits` : ""}${x.plan ? ` (${x.plan}-month plan)` : ""}${!x.fee && CAT[x.cat] ? ` (${CAT[x.cat]})` : ""}${x.skip === "before" ? " — not counted" : x.skip === "paused" ? " — paused, not counted" : ""}`),
+    ...rows.map((x) => `${label(x.m)}: ${formatCurrency(x.fee)}${x.dep ? ` + ${formatCurrency(x.dep)} deposits` : ""}${x.plan ? ` (${x.plan}-month plan)` : ""}${!x.fee && x.nmb ? " (need more bookings, no fee)" : !x.fee && CAT[x.cat] ? ` (${CAT[x.cat]})` : ""}${x.skip === "before" ? " — not counted" : x.skip === "paused" ? " — paused, not counted" : ""}`),
     ahead ? `+ ${ahead} month${ahead === 1 ? "" : "s"} still ahead that her plan already paid for.` : "",
     before ? `${before} month${before === 1 ? "" : "s"} before ${rows.some((x) => x.pps) ? "she moved to pay per appointment" : "her first payment here"} not counted.` : "",
     `Total: fees ${formatCurrency(fee)} + deposits ${formatCurrency(dep)}${refunds ? ` − refunds ${formatCurrency(refunds)}` : ""} = ${formatCurrency(fee + dep - refunds)}`,
