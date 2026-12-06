@@ -23,9 +23,13 @@
 -- protection against a hostile search_path.
 --
 -- Grants: the two views are not security_invoker, but Postgres checks EXECUTE
--- on functions against the role that queries the view. The dashboard reads the
--- views as authenticated (browser) and service_role (API routes); anon has no
--- access to either view, so it does not get this function either.
+-- on functions against the role that queries the view. Besides authenticated
+-- (browser) and service_role (API routes), read-only roles (pg_read_all_data,
+-- supabase_read_only_user, supabase_etl_admin) can SELECT both views. The
+-- function is a pure string helper that exposes no data, so EXECUTE stays
+-- with PUBLIC (the default), the same as public.ws_trim (review 12/06).
+-- The security advisor may flag "function_search_path_mutable": expected, see
+-- the inlining note above.
 --
 -- Re-runnable. The UNDO files for the two views do not use this function, so
 -- it can stay after an undo (or: drop function public.acct_norm(text); after
@@ -35,5 +39,4 @@ language sql immutable parallel safe as $$
   select pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.lower(coalesce(t, '')), '\s+', ' ', 'g'), '^[^[:alnum:]]+|[^[:alnum:]]+$', '', 'g')
 $$;
 
-revoke execute on function public.acct_norm(text) from public, anon;
-grant execute on function public.acct_norm(text) to authenticated, service_role;
+grant execute on function public.acct_norm(text) to public;
