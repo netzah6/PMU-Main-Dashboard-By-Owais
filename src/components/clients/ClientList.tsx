@@ -178,7 +178,7 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
             className={cn("px-2 py-1.5 bg-white border rounded text-xs focus:outline-none focus:border-[#15B7AE]",
               versionFilter === "All" ? "border-[#d7e0ea] text-[#34568a]" : "border-[#15B7AE] text-[#0e8f88] font-semibold")}>
             {versionOptions.map((o) => (
-              <option key={o} value={o}>{o === "All" ? "All Versions" : o}</option>
+              <option key={o} value={o}>{o === "All" ? "All Versions" : o === "Not Interested" ? "V1 · not interested" : o}</option>
             ))}
           </select>
           <select value={assignedFilter} onChange={(e) => setAssignedFilter(e.target.value)}

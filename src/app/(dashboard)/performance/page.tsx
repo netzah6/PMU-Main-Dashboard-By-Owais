@@ -1,5 +1,6 @@
 "use client";
 import { VersionChip } from "@/components/ui/VersionChip";
+import { isNotInterested } from "@/lib/version-style";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { DataFreshness } from "@/components/freshness/DataFreshness";
 import { createClient } from "@/lib/supabase/client";
@@ -213,9 +214,15 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
 }
 
 const WORTH_H = "💰 Worth / mo";
-/* Clients sheet version → program: "(V2.3)", "V2.2" → V2. */
-const PROGRAMS = ["All", "V1", "V2", "V3", "None"];
-const programOf = (v: string | undefined) => { const m = String(v ?? "").match(/V\s*(\d)/i); return m ? `V${m[1]}` : "None"; };
+/* Clients sheet version → program: "(V2.3)", "V2.2", "V2" → V2.3 (the same
+   grouping as the 💎 worth box). "Not Interested" = a V1 artist who won't move
+   to V2.3 / V3 → V1 (owner, 12/06/2026). */
+const PROGRAMS = ["All", "V1", "V2.3", "V3", "None"];
+const programOf = (v: string | undefined) => {
+  if (isNotInterested(v)) return "V1";
+  const m = String(v ?? "").match(/V\s*(\d)/i);
+  return !m ? "None" : m[1] === "2" ? "V2.3" : `V${m[1]}`;
+};
 /* Owner 12/06/2026: paused clients are left out of the worth column. */
 const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
