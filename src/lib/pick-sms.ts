@@ -8,6 +8,7 @@ import {
 } from "@/lib/pick-email";
 import { closedByTag, isHandedOff } from "@/lib/ai-handoff";
 import { CLIENTS_KEY, type CbClients } from "@/lib/closebot-coverage";
+import { closeTimeReply } from "@/lib/time-reply";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -630,6 +631,12 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
         else res.wouldHold!++;
         continue;
       }
+
+      /* The "time reply" test's window ends here at the latest (both sides):
+         from this decision on, an answer to the survey's first text must get
+         today's reply, so the two tests never share a lead. Does nothing for
+         contacts that test never tagged. */
+      await closeTimeReply(svc, p.contact_id, "pick_sms", tok);
 
       const decidedAt = p.decided_at ?? now.toISOString();
       if (p.arm === "hold") {
