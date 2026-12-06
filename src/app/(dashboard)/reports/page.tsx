@@ -1,5 +1,5 @@
 "use client";
-import { versionStyle } from "@/lib/version-style";
+import { NOT_INTERESTED_TIP, isNotInterested, versionLabel, versionStyle } from "@/lib/version-style";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { usePayments, lookupPayment, programOf } from "@/lib/hooks/usePayments";
@@ -693,7 +693,7 @@ export default function ReportsPage() {
       out.push({
         option: ACTION_OFFER_V23,
         accent: "#9333ea",
-        body: `Doing well on ${version || "manual work"} (${latestBooking != null ? (latestBooking * 100).toFixed(1) + "% booking" : "steady sessions"}) with no automation. Offer V2.3 to add automated bookings on top of their great manual work.`,
+        body: `Doing well on ${version ? (isNotInterested(version) ? "V1 (said not interested in V2.3 / V3)" : versionLabel(version)) : "manual work"} (${latestBooking != null ? (latestBooking * 100).toFixed(1) + "% booking" : "steady sessions"}) with no automation. Offer V2.3 to add automated bookings on top of their great manual work.`,
       });
     }
     return out;
@@ -834,7 +834,7 @@ export default function ReportsPage() {
                         return <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-[#f1f5f9] text-[#64748b] border-[#d7e0ea]">Version: —</span>;
                       }
                       const vs = versionStyle(ver);
-                      return <span className="px-2 py-0.5 rounded-full text-xs font-semibold border" style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>Version: {ver}</span>;
+                      return <span className="px-2 py-0.5 rounded-full text-xs font-semibold border" title={isNotInterested(ver) ? NOT_INTERESTED_TIP : undefined} style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>Version: {isNotInterested(ver) ? "V1" : ver}</span>;
                     })()}
                     <span className="text-xs text-[#697a91]">{current.count} reports · {reps[0].label} – {current.last!.label}</span>
                     <button onClick={() => setAdding((a) => !a)}

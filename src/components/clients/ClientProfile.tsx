@@ -1,5 +1,5 @@
 "use client";
-import { versionStyle } from "@/lib/version-style";
+import { NOT_INTERESTED_TIP, isNotInterested, versionStyle } from "@/lib/version-style";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Edit2, Save, X, MessageSquare, TrendingUp, ChevronDown, Clock, Copy, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -611,7 +611,7 @@ export function ClientProfile({
                 return (
                   <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
                     style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>
-                    Version: <strong className="ml-1">{v || "—"}</strong>
+                    Version: <strong className="ml-1" title={isNotInterested(v) ? NOT_INTERESTED_TIP : undefined}>{isNotInterested(v) ? "V1" : v || "—"}</strong>
                   </span>
                 );
               }
@@ -627,7 +627,7 @@ export function ClientProfile({
                     className="px-2 py-1 rounded-md text-xs font-bold border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#15B7AE]/30 disabled:opacity-60"
                   >
                     {!VERSION_OPTIONS.includes(v) && <option value="" disabled>{v || "—"}</option>}
-                    {VERSION_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                    {VERSION_OPTIONS.map((o) => <option key={o} value={o}>{isNotInterested(o) ? "V1 · not interested" : o}</option>)}
                   </select>
                   {versionSaving && <Loader2 size={12} className="animate-spin text-[#0e8f88]" />}
                 </span>

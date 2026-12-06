@@ -8,9 +8,24 @@
 // Funnel previews, Client Health, Onboarding and the Clients list all use it
 // (directly or through <VersionChip>). Never copy these hexes elsewhere.
 
+/* "Not Interested" on Clients Master = a V1 artist who does not want to move
+   to V2.3 or V3 (owner, 12/06/2026). Performance (filter + 💎 worth box), the
+   Clients tab V1 filter and every <VersionChip> / Reports / profile mark count
+   it as V1 and SHOW it as "V1" in red; the sheet keeps the words "Not
+   Interested". Not changed: the Funnels tab sections and the live funnel page,
+   which still treat it as its own value (real funnel behavior). */
+export const isNotInterested = (v: unknown): boolean => /not\s*interested/i.test(String(v ?? ""));
+export const NOT_INTERESTED_TIP = "V1 · not interested in moving to V2.3 or V3";
+
+/* The text to show for a program mark: "(V3)" → "V3", "Not Interested" → "V1". */
+export function versionLabel(v: unknown): string {
+  if (isNotInterested(v)) return "V1";
+  return String(v ?? "").replace(/[()]/g, "").trim();
+}
+
 export function versionStyle(v: string): { bg: string; text: string; border: string } {
   const u = v.toLowerCase();
-  if (u.includes("not interested")) return { bg: "#fde8ee", text: "#e11d48", border: "#f5c2cf" };
+  if (isNotInterested(u)) return { bg: "#fde8ee", text: "#e11d48", border: "#f5c2cf" }; // red = V1, not interested
   if (u.includes("v2.3") || u.includes("v2.2")) return { bg: "#f3e8ff", text: "#7e22ce", border: "#e3cffb" }; // purple
   if (u.includes("v3")) return { bg: "#1d4ed8", text: "#ffffff", border: "#1d4ed8" }; // blue
   if (u.includes("v2")) return { bg: "#dcf5e0", text: "#15803d", border: "#bce6c8" }; // green

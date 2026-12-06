@@ -96,7 +96,12 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
         if (String(c.assigned ?? "").trim() !== "") return false;
       } else if (assignedFilter !== "All" && String(c.assigned ?? "") !== assignedFilter) return false;
       if (mediaBuyerFilter !== "All" && String(c.media_buyer ?? "") !== mediaBuyerFilter) return false;
-      if (versionFilter !== "All" && versionFamily(c.version) !== versionFilter) return false;
+      // "V1" also lists the red "Not Interested" artists — they are V1 too
+      // (owner, 12/06/2026); "V1 · not interested" lists only them.
+      if (versionFilter !== "All") {
+        const fam = versionFamily(c.version);
+        if (versionFilter === "V1" ? fam !== "V1" && fam !== "Not Interested" : fam !== versionFilter) return false;
+      }
       return true;
     });
   }, [clients, search, statusFilter, assignedFilter, mediaBuyerFilter, versionFilter]);
@@ -178,7 +183,7 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
             className={cn("px-2 py-1.5 bg-white border rounded text-xs focus:outline-none focus:border-[#15B7AE]",
               versionFilter === "All" ? "border-[#d7e0ea] text-[#34568a]" : "border-[#15B7AE] text-[#0e8f88] font-semibold")}>
             {versionOptions.map((o) => (
-              <option key={o} value={o}>{o === "All" ? "All Versions" : o}</option>
+              <option key={o} value={o}>{o === "All" ? "All Versions" : o === "Not Interested" ? "V1 · not interested" : o}</option>
             ))}
           </select>
           <select value={assignedFilter} onChange={(e) => setAssignedFilter(e.target.value)}

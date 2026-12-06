@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/onebox-insights";
 import { getPpaRoster } from "@/lib/ppa";
 import { bizKey as biz, sortedKey } from "@/lib/ltv-keys";
+import { isNotInterested } from "@/lib/version-style";
 
 /* LTV → deposits (owner, 11/25/2026): next to each client's lifetime value,
    the lead deposits we took for that client, minus refunds ("$10,000 + $500").
@@ -62,9 +63,11 @@ export type ClientMoney = {
   pps?: boolean;
 };
 export type Version = "V1" | "V2.3" | "V3";
-/* V2 and V2.2 get leads the same way as V2.3 (funnel deposits only). */
+/* V2 and V2.2 get leads the same way as V2.3 (funnel deposits only).
+   "Not Interested" = a V1 artist who won't move to V2.3 / V3 (owner, 12/06/2026). */
 export const versionOf = (v: unknown): Version | null => {
   const t = String(v ?? "").toUpperCase();
+  if (isNotInterested(t)) return "V1";
   return /V\s*3/.test(t) ? "V3" : /V\s*2/.test(t) ? "V2.3" : /V\s*1/.test(t) ? "V1" : null;
 };
 
