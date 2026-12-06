@@ -29,7 +29,7 @@ const UNASSIGNED = "__unassigned__";
 // ways — "(V3)", "V3", "(V2.3)", "V2.3" — so options are the normalized
 // family and matching normalizes both sides. "(V2.2)" (one client) files
 // under V2.3, the same way the profile's version colours treat it.
-const VERSION_OPTIONS = ["V1", "V2", "V2.3", "V3", "Not Interested", "No version"] as const;
+const VERSION_OPTIONS = ["V1", "Not Interested", "V2", "V2.3", "V3", "No version"] as const;
 const NO_VERSION = "No version";
 export function versionFamily(raw: unknown): string {
   const v = String(raw ?? "").replace(/[()]/g, "").trim().toUpperCase();
@@ -96,12 +96,7 @@ export function ClientList({ clients, selectedId, onSelect, programOf }: ClientL
         if (String(c.assigned ?? "").trim() !== "") return false;
       } else if (assignedFilter !== "All" && String(c.assigned ?? "") !== assignedFilter) return false;
       if (mediaBuyerFilter !== "All" && String(c.media_buyer ?? "") !== mediaBuyerFilter) return false;
-      // "V1" also lists the red "Not Interested" artists — they are V1 too
-      // (owner, 12/06/2026); "V1 · not interested" lists only them.
-      if (versionFilter !== "All") {
-        const fam = versionFamily(c.version);
-        if (versionFilter === "V1" ? fam !== "V1" && fam !== "Not Interested" : fam !== versionFilter) return false;
-      }
+      if (versionFilter !== "All" && versionFamily(c.version) !== versionFilter) return false;
       return true;
     });
   }, [clients, search, statusFilter, assignedFilter, mediaBuyerFilter, versionFilter]);
