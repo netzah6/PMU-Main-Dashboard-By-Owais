@@ -33,6 +33,8 @@ export type OneboxRow = {
        in-studio visit — the engine reframes its wording (Brows By Kali). */
     consultMode?: string;
     freeBooking?: boolean;
+    /* Leave this funnel out of the "Next available times" 50/50 (engine SOON_V). */
+    noSoon?: boolean;
     bigOffer?: boolean;
     /* Client video testimonials for the thank-you step: v = mp4, p = poster. */
     tyVideos?: { v: string; p?: string }[];
@@ -203,6 +205,7 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
     surveyRaw: surveyWithAreas(row.config.surveyRaw || ""),
     consultMode: row.extras.consultMode || "",
     freeBooking: row.extras.freeBooking ? "1" : "",
+    noSoon: row.extras.noSoon ? "1" : "",
     bigOffer: row.extras.bigOffer ? "1" : "",
     tyVideos: row.extras.tyVideos?.length ? JSON.stringify(row.extras.tyVideos.map((t) => ({ v: t.v, p: t.p || "" }))) : "",
     tyExtra: tyExtraForPage(row.extras.tyExtra),

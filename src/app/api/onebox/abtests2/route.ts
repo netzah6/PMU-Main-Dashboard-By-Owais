@@ -42,7 +42,7 @@ export async function GET() {
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const sb = createServiceClient();
-  const count = async (tag: "scar" | "shortq2" | "offer3" | "igw", v: "a" | "b" | "c", since: string, kind: "leads" | "picked" | "paid", until?: string) => {
+  const count = async (tag: "scar" | "shortq2" | "offer3" | "igw" | "soon", v: "a" | "b" | "c", since: string, kind: "leads" | "picked" | "paid", until?: string) => {
     let q = sb
       .from("onebox_leads")
       .select("id", { count: "exact", head: true })
@@ -66,7 +66,7 @@ export async function GET() {
   try {
     const started = Date.now() >= Date.parse(TEST_START);
     if (!started) return NextResponse.json({ since: TEST_START, started: false });
-    const side = async (tag: "scar" | "shortq2" | "offer3" | "igw", v: "a" | "b" | "c", since: string, until?: string) => ({
+    const side = async (tag: "scar" | "shortq2" | "offer3" | "igw" | "soon", v: "a" | "b" | "c", since: string, until?: string) => ({
       leads: await count(tag, v, since, "leads", until),
       picked: await count(tag, v, since, "picked", until),
       paid: await count(tag, v, since, "paid", until),
@@ -115,6 +115,31 @@ export async function GET() {
       offerSince ? side("offer3", "a", offerSince, OFFER_END) : zero, offerSince ? side("offer3", "b", offerSince, OFFER_END) : zero,
       offerSince ? side("offer3", "c", offerSince, OFFER_END) : zero,
     ]);
+    /* "Next available times" (A/B #5, owner 12/06/2026): a = today's
+       booking step, c = the next 3 open times first, full calendar behind
+       one tap. Counted from its first tagged lead; judged on paid per 100
+       leads. Hidden until the first lead carries the tag. Read on its own:
+       a failed read shows "not available" on its card, never breaks the
+       other tests. */
+    type SoonSide = { leads: number; picked: number; paid: number };
+    let soon: { a: SoonSide; b: SoonSide; since: string } | { error: string } | undefined;
+    try {
+      const { data: firstSoon, error: soonErr } = await sb
+        .from("onebox_leads")
+        .select("created_at")
+        .in("answers->>soon", ["a", "c"])
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (soonErr) throw new Error(soonErr.message);
+      const soonSince = (firstSoon?.created_at as string | undefined) ?? null;
+      if (soonSince) {
+        const [sa, sc] = await Promise.all([side("soon", "a", soonSince), side("soon", "c", soonSince)]);
+        soon = { a: sa, b: sc, since: soonSince };
+      }
+    } catch (e) {
+      soon = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
+    }
     const [igwA, igwB] = await Promise.all([igwSince ? side("igw", "a", igwSince, IGW_END) : zero, igwSince ? side("igw", "b", igwSince, IGW_END) : zero]);
     /* Deposit-ask test (owner, 10/28/2026): only leads who texted the AI
        back before paying can show the difference (owner, 10/29: paying on
@@ -203,6 +228,7 @@ export async function GET() {
       comp: { a: compSide("old"), b: compSide("new"), since: COMP_AB_START, fifty: fiftyFrom ?? undefined, seventy: seventyFrom ?? undefined, fiftyAgain: fiftyAgainFrom ?? undefined, ended: endAt ?? undefined, accounts: compAccounts, checked: compChecked.length, wrong: compChecked.filter((x) => x.expected !== x.line).length,
         round1: { a: compSide("old", r1Rows), b: compSide("new", r1Rows), since: COMP_AB_ROUND1_START, until: COMP_AB_START } },
       words,
+      soon,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });
