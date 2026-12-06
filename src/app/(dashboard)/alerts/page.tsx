@@ -47,6 +47,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   funnel_words: { label: "Wrong words on booking page", icon: "🔴", chip: "bg-red-50 text-red-700 border-red-200" },
   missed_booking: { label: "Next sales call not booked", icon: "📅", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   funnel_pixel: { label: "No ad tracking code", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
+  fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
 };
 
 type AlertAction = "resolve" | "mute" | "reopen" | "apply";

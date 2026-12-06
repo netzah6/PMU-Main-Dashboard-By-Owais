@@ -64,7 +64,7 @@ async function datasetName(px: string, tokens: string[]): Promise<NameRead> {
   return { name, reasons };
 }
 
-export async function fbTrackingBySlug(svc: SupabaseClient): Promise<{ bySlug: Record<string, FbTrack>; nameBySlug: Record<string, string>; nameErrors: Record<string, string[]> }> {
+export async function fbTrackingBySlug(svc: SupabaseClient, opts: { names?: boolean } = {}): Promise<{ bySlug: Record<string, FbTrack>; nameBySlug: Record<string, string>; nameErrors: Record<string, string[]> }> {
   const { data: clients, error: cErr } = await svc.from("onebox_clients")
     .select("slug, status, config, extras").neq("status", "draft");
   if (cErr) throw new Error(cErr.message);
@@ -102,6 +102,9 @@ export async function fbTrackingBySlug(svc: SupabaseClient): Promise<{ bySlug: R
       if (!tokensByPx.has(px)) tokensByPx.set(px, capiTokens(c.extras));
     }
   }
+
+  /* The alerts scan only needs the states: no extra Facebook reads (owner 12/06/2026: be careful with Facebook). */
+  if (opts.names === false) return { bySlug: out, nameBySlug: {}, nameErrors: {} };
 
   const { data: saved, error: sErr } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
   if (sErr) console.warn("[fb-tracking] stored dataset names not readable:", sErr.message);
