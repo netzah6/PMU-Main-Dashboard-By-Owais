@@ -458,7 +458,7 @@ export async function generateDraft(input: DraftInput): Promise<DraftResult> {
   if (draft && input.note?.trim()) {
     const gaps = await noteGaps(client, input.note.trim(), draft, input.inviteCall ? link : null).catch(() => null);
     if (gaps) {
-      const rewrite = `\n\nYour earlier draft was:\n"""\n${draft}\n"""\nIt did not follow the note: ${gaps}\nRewrite it so every point of the note is there and nothing is added. Keep the rest.`;
+      const rewrite = `\n\nYour earlier draft was:\n"""\n${draft}\n"""\nIt did not follow the note: ${gaps}\nRewrite it so every point of the note is there and nothing is added. Keep the rest.${input.inviteCall ? ` Keep the closing strategy-call invite with its link (${link}) — it is required, not an addition.` : ""}`;
       const fixed = await ask(rewrite);
       if (fixed && !(!input.inviteCall && callViolation(fixed, clientAskedForCall(input.thread)))) draft = fixed;
       // Owner, 12/06/2026 (Denise Size): the "nothing is added" rewrite cut
