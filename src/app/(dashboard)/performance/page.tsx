@@ -522,8 +522,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             title="Only you see this filter. The offer on each studio's booking page. Money off = $ off, voucher or a special price (also when a free gift comes with it). Free value = free consultation, aftercare kit or other."
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             <option value="All">All offers</option>
-            <option value="discount">💲 Money off</option>
-            <option value="value">🎁 Free value</option>
+            <option value="discount">Money off</option>
+            <option value="value">Free value</option>
             <option value="none">No offer set</option>
           </select>}
           {canWorth && (
@@ -619,11 +619,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {canWorth && <td className="px-2 sm:px-3 py-1">{(() => {
                       const o = offerFor(r);
                       const k = offerKind(o.text);
-                      if (!o.text) return <span className="text-[#c3cdd9]" title="No offer set">—</span>;
+                      const shown = noEmoji(o.text);
+                      if (!shown) return <span className="text-[#c3cdd9]" title="No offer set">—</span>;
                       return (
                         <span className="block max-w-[130px] truncate"
-                          title={`${o.text}\n${k === "discount" ? "Money off" : "Free value"}${o.onPage ? " · from her booking page" : " · no booking page — from her studio settings / sign-up sheet"}`}>
-                          {noEmoji(o.text)}
+                          title={`${shown}\n${k === "discount" ? "Money off" : "Free value"}${o.onPage ? " · from her booking page" : " · no booking page — from her studio settings / sign-up sheet"}`}>
+                          {shown}
                         </span>
                       );
                     })()}</td>}
