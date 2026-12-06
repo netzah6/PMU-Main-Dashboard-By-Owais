@@ -289,6 +289,22 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
     ppaPay.set(id, cur);
   }
   for (const x of ppaPay.values()) addCharge(x.owner, x.amt, x.at, "perAppt");
+  /* Owner 12/06/2026 ("why didn't it count the deposits?"): a business whose
+     owner name on the Clients sheet differs from the name on her payments
+     ("Sonia Mendez Gonzalez" vs "Sonia Gonzalez"), or a new client not on the
+     payments list yet, was never linked, so its deposits counted for no one.
+     They go to the owner's own row (no guessing by similar names: two
+     different "Maria Garcia"s exist). The Performance row finds it by business. */
+  for (const [b, o] of bizOwner) {
+    if (taken.has(b) || !depSum.has(b) || !o) continue;
+    const c = ownerOf(o);
+    if (!c || c.depBiz.includes(b)) continue;
+    taken.add(b);
+    c.deposits += depSum.get(b)?.amt ?? 0; c.refunds += refSum.get(b) ?? 0; c.depCount += depSum.get(b)?.n ?? 0;
+    c.depMo.push(...(depMonths.get(b) ?? [])); c.depBiz.push(b); c.businesses.push(bizLabel.get(b) ?? b);
+    if (!byBiz.has(b)) byBiz.set(b, c);
+    if (!c.bizKeys.includes(b)) c.bizKeys.push(b);
+  }
 
   // Months: first/last month with any money; longest stretch with no fee.
   for (const c of clients) {
