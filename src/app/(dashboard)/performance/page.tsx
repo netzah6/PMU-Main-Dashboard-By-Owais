@@ -218,10 +218,13 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
 const WORTH_H = "💰 Worth / mo";
 /* Clients sheet version → program: "(V2.3)", "V2.2", "V2" → V2.3 (the same
    grouping as the 💎 worth box). "Not Interested" = a V1 artist who won't move
-   to V2.3 / V3 → V1 (owner, 12/06/2026). */
-const PROGRAMS = ["All", "V1", "V2.3", "V3", "None"];
+   to V2.3 / V3 → its own filter "V1 · not interested" (owner, 12/06/2026). */
+const PROGRAMS = ["All", "V1", "V1NI", "V2.3", "V3", "None"];
+/* Owner 12/06/2026: two filters, "V1" (plain V1) and "V1 · not interested"
+   (the red V1s). The 💎 worth box still counts both as V1. */
+const PROGRAM_LABEL: Record<string, string> = { All: "All programs", V1NI: "V1 · not interested", None: "No program" };
 const programOf = (v: string | undefined) => {
-  if (isNotInterested(v)) return "V1";
+  if (isNotInterested(v)) return "V1NI";
   const m = String(v ?? "").match(/V\s*(\d)/i);
   return !m ? "None" : m[1] === "2" ? "V2.3" : `V${m[1]}`;
 };
@@ -229,7 +232,9 @@ const programOf = (v: string | undefined) => {
 const isPausedClient = (r: { client_status: string | null }) => String(r.client_status ?? "").trim().toLowerCase() === "paused";
 const bizNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad\s*account.*$/i, "")
   .replace(/\b(llc|pllc|inc|co|corp|ltd|the)\b/g, " ").replace(/[^a-z0-9]/g, "");
-const OFFER_H = "🎁 Offer";
+const OFFER_H = "Offer";
+/* Offer column shows the words only (owner 12/06/2026: no emojis, same font). */
+const noEmoji = (t: string) => t.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s{2,}/g, " ").trim();
 const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
@@ -517,14 +522,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             title="Only you see this filter. The offer on each studio's booking page. Money off = $ off, voucher or a special price (also when a free gift comes with it). Free value = free consultation, aftercare kit or other."
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
             <option value="All">All offers</option>
-            <option value="discount">💲 Money off</option>
-            <option value="value">🎁 Free value</option>
+            <option value="discount">Money off</option>
+            <option value="value">Free value</option>
             <option value="none">No offer set</option>
           </select>}
           {canWorth && (
             <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} title="Only you see this filter"
               className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
-              {PROGRAMS.map((p) => <option key={p} value={p}>{p === "All" ? "All programs" : p === "None" ? "No program" : p}</option>)}
+              {PROGRAMS.map((p) => <option key={p} value={p}>{PROGRAM_LABEL[p] ?? p}</option>)}
             </select>
           )}
           {canWorth && (
@@ -614,11 +619,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {canWorth && <td className="px-2 sm:px-3 py-1">{(() => {
                       const o = offerFor(r);
                       const k = offerKind(o.text);
-                      if (!o.text) return <span className="text-[#c3cdd9]" title="No offer set">—</span>;
+                      const shown = noEmoji(o.text);
+                      if (!shown) return <span className="text-[#c3cdd9]" title="No offer set">—</span>;
                       return (
-                        <span className={cn("block max-w-[190px] truncate text-xs", !o.onPage && "italic text-[#8595a8]", o.onPage && (k === "discount" ? "text-[#b45309]" : "text-[#0e8f88]"))}
-                          title={`${o.text}\n${k === "discount" ? "💲 Money off" : "🎁 Free value"}${o.onPage ? " · from her booking page" : " · no booking page — from her studio settings / sign-up sheet"}`}>
-                          {k === "discount" ? "💲 " : "🎁 "}{o.text}
+                        <span className="block max-w-[130px] truncate"
+                          title={`${shown}\n${k === "discount" ? "Money off" : "Free value"}${o.onPage ? " · from her booking page" : " · no booking page — from her studio settings / sign-up sheet"}`}>
+                          {shown}
                         </span>
                       );
                     })()}</td>}
