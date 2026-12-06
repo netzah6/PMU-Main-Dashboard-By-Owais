@@ -1,6 +1,7 @@
 import { WORTH_OVERRIDES_KEY, overrideFor, type WorthOverrides } from "@/lib/worth-overrides";
 import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/onebox-insights";
+import { getPpaRoster } from "@/lib/ppa";
 import { bizKey as biz, sortedKey } from "@/lib/ltv-keys";
 
 /* LTV → deposits (owner, 11/25/2026): next to each client's lifetime value,
@@ -53,6 +54,12 @@ export type ClientMoney = {
   off?: boolean;
   /** Months her upfront plan covers, when the owner set one. */
   planMonths?: number;
+  /* Owner 12/06/2026: V3 split into standard and pay per appointment. Only the
+     months since her first pay-per-appointment charge (whole time when none
+     yet): fees + deposits − refunds in that stretch. */
+  ppsSlice?: { from: number; fees: number; deposits: number; refunds: number } | null;
+  /** On pay per appointment today (same list as PPS Billing). */
+  pps?: boolean;
 };
 export type Version = "V1" | "V2.3" | "V3";
 /* V2 and V2.2 get leads the same way as V2.3 (funnel deposits only). */
@@ -90,6 +97,9 @@ export type LtvWorth = WorthTotals & {
      V3 from the funnel and the AI — so one deposit average over everyone means
      nothing. Same sums, one set per program (Clients Master "Version"). */
   byVersion: Record<Version | "none", WorthTotals>;
+  /* Owner 12/06/2026: V3 in two — standard (monthly) and pay per appointment
+     (on the PPS Billing list today; only her pay-per-appointment months). */
+  v3Split?: { standard: WorthTotals; pps: WorthTotals };
 };
 /* A client the owner left out counts nowhere; a client on an upfront plan
    stays at least the plan's months (one $4,500 payment for a year is
@@ -108,10 +118,14 @@ const totals = (every: ClientMoney[]): WorthTotals => {
   };
 };
 export async function getLtvWorth(): Promise<LtvWorth> {
-  const [{ clients }, ovQ] = await Promise.all([
+  const [{ clients }, ovQ, roster] = await Promise.all([
     getLtvData(),
     createServiceClient().from("app_settings").select("value").eq("key", WORTH_OVERRIDES_KEY).maybeSingle(),
+    getPpaRoster().catch(() => null),
   ]);
+  const ppsBiz = new Set((roster?.clients ?? []).map((r) => r.bizNorm).filter(Boolean));
+  const ppsName = new Set((roster?.clients ?? []).map((r) => sortedKey(r.ownerName)).filter(Boolean));
+  for (const c of clients) c.pps = c.bizKeys.some((b) => ppsBiz.has(b)) || c.nameKeys.some((k) => ppsName.has(k));
   const overrides = ((ovQ.data?.value as WorthOverrides | null) ?? {});
   for (const c of clients) {
     const hit = overrideFor(overrides, c.nameKeys);
@@ -126,6 +140,15 @@ export async function getLtvWorth(): Promise<LtvWorth> {
     overrides,
     perClient: clients,
     byVersion: { V1: of("V1"), "V2.3": of("V2.3"), V3: of("V3"), none: of(null) },
+    v3Split: roster ? {
+      standard: totals(clients.filter((c) => c.version === "V3" && !c.pps)),
+      // Her pay-per-appointment stretch only (old monthly months left out).
+      pps: totals(clients.filter((c) => c.version === "V3" && c.pps && c.ppsSlice).map((c) => ({
+        ...c, sheetFees: c.ppsSlice!.fees, monthly: 0, perAppt: 0,
+        deposits: c.ppsSlice!.deposits, refunds: c.ppsSlice!.refunds,
+        first: c.ppsSlice!.from, last: c.last != null ? Math.max(c.last, c.ppsSlice!.from) : c.ppsSlice!.from, planMonths: undefined,
+      }))),
+    } : undefined,
   };
 }
 
@@ -199,7 +222,7 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
   }
 
   // LTV rows → clients; each business goes to its highest-LTV row only
-  type Work = ClientMoney & { feeDays: { day: number; amt: number }[]; depMo: number[]; depBiz: string[] };
+  type Work = ClientMoney & { feeDays: { day: number; amt: number }[]; depMo: number[]; depBiz: string[]; ppsDay?: number };
   const ltvKeys = new Set(ltv.map(({ data: d }) => sortedKey(d["(Name On Payment)"])).filter(Boolean));
   const rows = ltv
     .map(({ data: d }) => ({ name: s(d["(Name On Payment)"]), ltv: money(d["Lifetime Value"]) }))
@@ -275,7 +298,9 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
     const day = dayNo(at);
     if (!amt || day == null) return;
     const c = ownerOf(ownerKey);
-    if (!c || inSheet(c, day, amt)) return;
+    if (!c) return;
+    if (kind === "perAppt" && (c.ppsDay == null || day < c.ppsDay)) c.ppsDay = day;
+    if (inSheet(c, day, amt)) return;
     c[kind] += amt;
     c.feeDays.push({ day, amt });
   };
@@ -339,13 +364,25 @@ async function getLtvData(): Promise<{ byName: Record<string, LtvDeposit>; clien
       }
     }
   }
+  // Pay-per-appointment stretch: from the month of her first per-appointment charge.
+  for (const c of clients) {
+    if (c.first == null) { c.ppsSlice = null; continue; }
+    const from = c.ppsDay != null ? monthOfDay(c.ppsDay) : c.first;
+    let fees = 0, deposits = 0, refunds = 0;
+    for (const p of c.feeDays) if (p.amt > 0 && monthOfDay(p.day) >= from) fees += p.amt;
+    for (const b of c.depBiz) {
+      for (const d of depList.get(b) ?? []) if (d.m >= from) deposits += d.amt;
+      for (const r of refList.get(b) ?? []) if (r.m >= from) refunds += r.amt;
+    }
+    c.ppsSlice = { from, fees, deposits, refunds };
+  }
   for (const c of clients)
     c.version = c.nameKeys.map((k) => nameVersion.get(k)).find(Boolean) ?? c.bizKeys.map((b) => bizVersion.get(b)).find(Boolean) ?? null;
   return {
     byName: out,
     clients: clients.map((w) => {
       const c: Partial<Work> = { ...w, sheetFees: Math.round(w.sheetFees * 100) / 100 };
-      delete c.feeDays; delete c.depMo; delete c.depBiz;
+      delete c.feeDays; delete c.depMo; delete c.depBiz; delete c.ppsDay;
       return c as ClientMoney;
     }),
   };
