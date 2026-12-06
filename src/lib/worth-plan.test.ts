@@ -61,4 +61,9 @@ describe("clientPerMonth", () => {
     assert.equal(r.months, 2);
     assert.equal(r.perMonth, 597);
   });
+  it("need-more-bookings months count with no fee", () => {
+    const r = clientPerMonth(undefined, fm([{ i: 1, cents: 69700 }, { i: 2, cents: 69700 }, { i: 3, cents: 69700 }, { i: 4, cat: "inactive", nmb: true }, { i: 5, cat: "inactive", nmb: true }]));
+    assert.equal(r.months, 5);
+    assert.equal(r.perMonth, 418.2);
+  });
 });
