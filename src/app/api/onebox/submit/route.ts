@@ -7,6 +7,7 @@ import { pushLeadToGhl, cleanTz } from "@/lib/ghl-push";
 import { ingestRow } from "@/lib/direct-ingest";
 import { runRepeatRestartForLead } from "@/lib/repeat-restart";
 import { depAskEndedAt } from "@/lib/dep-ask";
+import { timeReplyAtPick } from "@/lib/time-reply";
 import { waitUntil } from "@vercel/functions";
 
 // Never serve cached fetches: Supabase rows and GHL availability must be live.
@@ -103,7 +104,19 @@ export async function POST(req: NextRequest) {
           contactId = String(uj.contact?.id ?? "");
         }
         if (contactId) {
-          const fieldMap = await getSurveyFieldMap(loc, tok.token);
+          /* Time-reply test (owner, 12/06/2026): on her FIRST pick in a studio
+             on the test's list, a coin tag ("time-reply-new" / "time-reply-same")
+             goes on with "onebox-picked-time" — the survey's check reads it when
+             she answers the first text. Read BEFORE the tags below go on: an
+             existing "onebox-picked-time" is how a later pick is told apart.
+             Off, not on the list, or any doubt → null (today's reply). */
+          const [fieldMap, timeReplyTag] = await Promise.all([
+            getSurveyFieldMap(loc, tok.token),
+            timeReplyAtPick(svcSlot, {
+              slug, locationId: loc, contactId, phone, leadId: (slotLead?.id as number | undefined) ?? null,
+              extras: slotClient.extras as Record<string, unknown> | null, token: tok.token, disqualified: slotDisqualified,
+            }),
+          ]);
           /* Deposit-ask test (owner, 10/28/2026): "dep-ask-b" pickers go
              straight to "confirm your time + reservation link" in the slay
              CloseBot flow; "dep-ask-a" keeps today's conversation. Split on
@@ -114,7 +127,7 @@ export async function POST(req: NextRequest) {
           await Promise.all([
             // Additive endpoint — tags in a PUT body replace the whole list.
             fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/tags`, {
-              method: "POST", headers: H, body: JSON.stringify({ tags: depOn ? ["onebox-picked-time", `dep-ask-${depArm}`] : ["onebox-picked-time"] }),
+              method: "POST", headers: H, body: JSON.stringify({ tags: ["onebox-picked-time", ...(depOn ? [`dep-ask-${depArm}`] : []), ...(timeReplyTag ? [timeReplyTag] : [])] }),
             }),
             depOn && slotLead?.id
               ? svcSlot

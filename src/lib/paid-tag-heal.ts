@@ -5,6 +5,7 @@ import { fileOrAppendAlert, filePaidNotBookedAlert, ghlContactUrl, paidCardOnBoa
 import { REMOVED_TAG, removedHoldTime } from "@/lib/ai-hold-cleanup";
 import { everBookedSincePick, lookBeforePaidBooking } from "@/lib/paid-booking";
 import { locationTimezone, wallToIso } from "@/lib/onebox";
+import { closeTimeReply } from "@/lib/time-reply";
 
 // ── Paid-deposit safety net (owner, 2026-10-11) ──────────────────────────────
 // A Fanbasis payment reaches the client's GHL through the "FanBasis to GHL
@@ -531,6 +532,7 @@ export async function healPaidTags(svc: Svc, origin?: string): Promise<{ checked
       }
       const tg = await fetch(`${GHL}/contacts/${c.id}/tags`, { method: "POST", headers: H, body: JSON.stringify({ tags: ["fanbasis buyer"] }) });
       if (!tg.ok) { errors.push(`${biz}: tag HTTP ${tg.status}`); continue; }
+      await closeTimeReply(svc, c.id, "heal", tok.token); // a payer never gets the "time reply" text
       await svc.from("paid_tag_checks").upsert({ key, location_id: loc, contact_id: c.id, result: "healed", checked_at: new Date().toISOString() });
       healed.push(`${name} (${biz})`);
       await fileOrAppendAlert(svc, {

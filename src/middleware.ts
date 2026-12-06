@@ -63,10 +63,11 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
          added during a rewrite never reach the handler. The pick-time TEXT
          does the same with ?via=sms, counted on its own (11/21/2026), and
          the "your time has passed" text with ?via=rebook (11/29/2026), and
-         the next-day "Still want …?" text with ?via=still (12/05/2026). */
+         the next-day "Still want …?" text with ?via=still (12/05/2026), and
+         the survey's "time reply" text with ?via=reply (12/06/2026). */
       const via = request.nextUrl.searchParams.get("via");
-      if (via === "email" || via === "sms" || via === "rebook" || via === "still") {
-        url.pathname = via === "still" ? "/api/onebox/still-sms/click" : via === "rebook" ? "/api/onebox/rebook-sms/click" : via === "sms" ? "/api/onebox/pick-sms/click" : "/api/onebox/pick-email/click";
+      if (via === "email" || via === "sms" || via === "rebook" || via === "still" || via === "reply") {
+        url.pathname = via === "reply" ? "/api/onebox/time-reply/click" : via === "still" ? "/api/onebox/still-sms/click" : via === "rebook" ? "/api/onebox/rebook-sms/click" : via === "sms" ? "/api/onebox/pick-sms/click" : "/api/onebox/pick-email/click";
         url.search = "";
         const ch = new Headers(request.headers);
         ch.set("x-ob-slug", pt[1].toLowerCase());

@@ -9,6 +9,7 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 import { capiTokens, sendCapiWithTokens, recordCapi, pickFbc } from "@/lib/meta-capi";
 import { getSurveyFieldMap, fmtReservedTime, liveAppointmentsOnCalendar, wallToIso, AI_HOLD_STATUS, AI_HOLD_LIVE_MS, type ContactAppointment } from "@/lib/onebox";
 import { ensureContactOwner } from "@/lib/artist-notify";
+import { closeTimeReply } from "@/lib/time-reply";
 import { cleanTz, calendarDurationMin } from "@/lib/ghl-push";
 import { fileDoubleBookingAlert, filePaidNotBookedAlert, resolvePaidNotBookedAlert } from "@/lib/alerts";
 
@@ -438,6 +439,8 @@ export async function POST(req: NextRequest) {
           headers: { ...H, Version: "2021-07-28" },
           body: JSON.stringify({ tags: ["onebox-booked"] }),
         });
+        // She paid: the "time reply" test's window is over for her (does nothing for contacts that test never tagged).
+        await closeTimeReply(svc, contactId, "paid");
         if (tr.ok) {
           await svc.from("onebox_leads")
             .update({ artist_notified_at: new Date().toISOString(), artist_notify_note: "onebox-booked tag added — GHL workflow notifies" })
