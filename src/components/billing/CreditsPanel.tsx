@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Check, Ban, Plus, X } from "lucide-react";
+import { Loader2, Check, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type Credit = {
@@ -17,6 +17,10 @@ export type Credit = {
 };
 
 const money = (n: number) => `$${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+/** Display only: the box is all credits, so a leading "Credit for" is noise
+ *  (owner, 12/07/2026). The saved text is not changed. */
+const shortReason = (r: string) => (r ?? "").replace(/^\s*credit for\s*:?\s*/i, "") || r;
 
 /**
  * Account credit for PPS clients. A Client Success Coach asks for one and says
@@ -48,6 +52,9 @@ export function CreditsPanel({
   const [ownerKey, setOwnerKey] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  // Look only: which request shows its full text, and whether the unused list is open.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [showBalances, setShowBalances] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,6 +85,18 @@ export function CreditsPanel({
     return m;
   }, {}));
 
+  // Requests of the same client sit under one name with the total.
+  const pendingGroups = Object.values(pending.reduce<Record<string, { key: string; label: string; total: number; items: Credit[] }>>((m, c) => {
+    const g = (m[c.owner_key] ??= { key: c.owner_key, label: c.client_label || c.owner_key, total: 0, items: [] });
+    g.total += Number(c.amount); g.items.push(c);
+    return m;
+  }, {}));
+  const toggleExpanded = (id: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
   async function submit() {
     if (!ownerKey || !amount.trim() || !reason.trim() || busy) return;
     setBusy("new");
@@ -102,7 +121,8 @@ export function CreditsPanel({
   }
 
   async function decide(id: string, decision: "approve" | "deny") {
-    setBusy(id);
+    if (busy) return;
+    setBusy(`${id}:${decision}`); // remembers which button to spin
     setError(null);
     try {
       const r = await fetch("/api/credits/decide", {
@@ -138,11 +158,13 @@ export function CreditsPanel({
         <h2 className="text-sm font-bold text-[#1d4ed8]">💳 Account credit</h2>
         {pending.length > 0 && (
           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#fff7ec] text-[#b45309] border border-[#fcd9a8]">
-            {pending.length} waiting for approval
+            {pending.length} waiting<span className="hidden sm:inline"> for approval</span>
           </span>
         )}
         {active.length > 0 && (
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#e6f7ee] text-[#15803d] border border-[#c7edd4]">
+          <span className={cn("px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#e6f7ee] text-[#15803d] border border-[#c7edd4]",
+            // On a phone the open box already shows this on its own green line.
+            open && "hidden sm:inline")}>
             {money(unusedTotal)} unused
           </span>
         )}
@@ -185,46 +207,76 @@ export function CreditsPanel({
         </div>
       )}
 
-      {open && pending.length > 0 && (
+      {/* One short row per request, grouped by client, so a phone shows many
+          at once. Tap the reason to read all of it and see who asked. */}
+      {open && pendingGroups.length > 0 && (
         <div className="space-y-1.5">
-          {pending.map((c) => (
-            <div key={c.id} className="flex items-center gap-3 flex-wrap rounded-lg border border-[#f0e4cf] bg-white px-3 py-2">
-              <div className="min-w-[180px] flex-1">
-                <div className="text-sm font-semibold text-[#1f3559]">
-                  {c.client_label || c.owner_key} · <span className="text-[#1d4ed8]">{money(c.amount)}</span>
-                </div>
-                <div className="text-[11px] text-[#697a91]">
-                  requested by {c.requested_by?.split("@")[0] ?? "—"} · “{c.reason}”
-                </div>
+          {pendingGroups.map((g) => (
+            <div key={g.key} className="rounded-lg border border-[#f0e4cf] bg-white px-2.5 py-1.5">
+              <div className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 line-clamp-2 text-[13px] font-semibold leading-tight text-[#1f3559]">{g.label}</span>
+                {g.items.length > 1 && <span className="shrink-0 text-[11px] text-[#697a91]" title={`${g.items.length} requests`}>×{g.items.length}</span>}
+                <span className="shrink-0 text-[13px] font-bold text-[#1d4ed8]">{money(g.total)}</span>
               </div>
-              {isAdmin ? (
-                <>
-                  <button disabled={busy === c.id} onClick={() => decide(c.id, "approve")}
-                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#e6f7ee] hover:bg-[#d5f0e0] text-[#15803d] border border-[#86efac] disabled:opacity-50">
-                    {busy === c.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Approve
-                  </button>
-                  <button disabled={busy === c.id} onClick={() => decide(c.id, "deny")}
-                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-[#fde8ee] text-[#e11d48] border border-[#f5c2cf] disabled:opacity-50">
-                    <Ban size={12} /> Deny
-                  </button>
-                </>
-              ) : (
-                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#fff7ec] text-[#b45309] border border-[#fcd9a8]">Waiting for approval</span>
-              )}
+              {g.items.map((c) => {
+                const full = expanded.has(c.id);
+                return (
+                  <div key={c.id} className="flex items-start gap-2 pt-1">
+                    <button type="button" onClick={() => toggleExpanded(c.id)} aria-expanded={full}
+                      className="min-w-0 flex-1 text-left text-[12px] leading-5 text-[#4b5d78] py-1">
+                      <span className={cn("block", !full && "truncate")}>
+                        {g.items.length > 1 && <b className="text-[#1d4ed8]">{money(c.amount)} · </b>}
+                        {shortReason(c.reason)}
+                      </span>
+                      {full && (
+                        <span className="block text-[11px] text-[#697a91]">
+                          asked by {c.requested_by?.split("@")[0] ?? "—"}
+                          {c.requested_at ? ` · ${new Date(c.requested_at).toLocaleDateString("en-US")}` : ""}
+                        </span>
+                      )}
+                    </button>
+                    {isAdmin ? (
+                      <div className="flex shrink-0 gap-2">
+                        <button disabled={!!busy} onClick={() => decide(c.id, "approve")} aria-label="Approve" title="Approve"
+                          className="flex h-8 w-9 items-center justify-center rounded-lg bg-[#e6f7ee] hover:bg-[#d5f0e0] text-[#15803d] border border-[#86efac] disabled:opacity-50">
+                          {busy === `${c.id}:approve` ? <Loader2 size={14} className="animate-spin" /> : <Check size={15} />}
+                        </button>
+                        <button disabled={!!busy} onClick={() => decide(c.id, "deny")} aria-label="Deny" title="Deny"
+                          className="flex h-8 w-9 items-center justify-center rounded-lg bg-white hover:bg-[#fde8ee] text-[#e11d48] border border-[#f5c2cf] disabled:opacity-50">
+                          {busy === `${c.id}:deny` ? <Loader2 size={14} className="animate-spin" /> : <X size={15} />}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="shrink-0 mt-1 px-2 py-0.5 rounded text-[11px] font-bold bg-[#fff7ec] text-[#b45309] border border-[#fcd9a8]">Waiting</span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ))}
         </div>
       )}
 
+      {/* Unused credit: one line, the per-client list opens on tap. */}
       {open && balances.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {balances.map((b) => (
-            <span key={b.key}
-              title={b.parts.map((c) => `${money(Number(c.amount) - Number(c.applied))} left of ${money(c.amount)} — ${c.reason} (approved by ${c.decided_by?.split("@")[0] ?? "—"})`).join("\n")}
-              className={cn("px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f7ee] text-[#15803d] border-[#c7edd4]")}>
-              {b.label}: {money(b.left)} left{b.parts.length > 1 ? ` (${b.parts.length} credits)` : ""}
-            </span>
-          ))}
+        <div>
+          <button type="button" onClick={() => setShowBalances((v) => !v)} aria-expanded={showBalances}
+            className="flex w-full items-center gap-2 rounded-lg border border-[#c7edd4] bg-[#e6f7ee] px-2.5 py-1.5 text-left text-[12px] font-semibold text-[#15803d]">
+            <span className="flex-1">{money(unusedTotal)} unused · {balances.length} client{balances.length === 1 ? "" : "s"}</span>
+            <span className="text-[10px]">{showBalances ? "▲" : "▼"}</span>
+          </button>
+          {showBalances && (
+            <div className="mt-1 divide-y divide-[#e4f3ea] rounded-lg border border-[#c7edd4] bg-white">
+              {balances.map((b) => (
+                <div key={b.key} className="flex items-baseline gap-2 px-2.5 py-1 text-[12px]"
+                  title={b.parts.map((c) => `${money(Number(c.amount) - Number(c.applied))} left of ${money(c.amount)} — ${c.reason} (approved by ${c.decided_by?.split("@")[0] ?? "—"})`).join("\n")}>
+                  <span className="min-w-0 flex-1 truncate text-[#1f3559]">{b.label}</span>
+                  {b.parts.length > 1 && <span className="shrink-0 text-[11px] text-[#697a91]">{b.parts.length} credits</span>}
+                  <span className="shrink-0 font-semibold text-[#15803d]">{money(b.left)} left</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
