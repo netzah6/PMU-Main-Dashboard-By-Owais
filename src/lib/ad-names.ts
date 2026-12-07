@@ -22,7 +22,7 @@ const GAP_MS = 2500;
 /* Meta's "too many calls" / "key not valid" codes: stop the whole run. */
 const STOP_CODES = new Set([4, 17, 32, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014, 613, 190, 102, 368]);
 
-type Entry = { n?: string; s?: string; c?: string; p?: string; at?: string; miss?: string; tries?: number };
+type Entry = { n?: string; s?: string; c?: string; p?: string; a?: string; at?: string; miss?: string; tries?: number };
 
 export function adsReadTokens(): string[] {
   const out: string[] = [];
@@ -57,7 +57,7 @@ export async function refreshAdNames(svc: SupabaseClient): Promise<Record<string
   const todo = [...seen.keys()].filter((id) => {
     const e = cache[id];
     if (!e) return true;
-    if (e.n) return false;
+    if (e.n) return !e.a; // named before 12/06 without its ad account: read once more
     return (e.tries ?? 1) < 3 && (!e.miss || Date.parse(e.miss) < weekAgo);
   }).slice(0, PER_NIGHT);
 
@@ -66,10 +66,10 @@ export async function refreshAdNames(svc: SupabaseClient): Promise<Record<string
 
   for (const [i, id] of todo.entries()) {
     if (i) await sleep(GAP_MS);
-    let got: { name?: string; adset?: { name?: string }; campaign?: { name?: string }; creative?: { thumbnail_url?: string; image_url?: string } } | null = null;
+    let got: { name?: string; account_id?: string; adset?: { name?: string }; campaign?: { name?: string }; creative?: { thumbnail_url?: string; image_url?: string } } | null = null;
     for (const t of tokens) {
       try {
-        const r = await fetch(`${GRAPH}/${id}?fields=name,adset{name},campaign{name},creative{thumbnail_url,image_url}&thumbnail_width=160&thumbnail_height=160&access_token=${encodeURIComponent(t)}`,
+        const r = await fetch(`${GRAPH}/${id}?fields=name,account_id,adset{name},campaign{name},creative.thumbnail_width(320).thumbnail_height(320){thumbnail_url,image_url}&access_token=${encodeURIComponent(t)}`,
           { cache: "no-store", signal: AbortSignal.timeout(10000) });
         const j = await r.json().catch(() => ({}));
         const code = Number(j?.error?.code ?? 0);
@@ -79,8 +79,8 @@ export async function refreshAdNames(svc: SupabaseClient): Promise<Record<string
     }
     if (stopped) break;
     if (got?.name) {
-      let pic: string | undefined;
-      const src = got.creative?.image_url ?? got.creative?.thumbnail_url;
+      let pic: string | undefined = cache[id]?.p;
+      const src = pic ? undefined : got.creative?.image_url ?? got.creative?.thumbnail_url;
       if (src) {
         try {
           const img = await fetch(src, { signal: AbortSignal.timeout(10000) });
@@ -91,8 +91,11 @@ export async function refreshAdNames(svc: SupabaseClient): Promise<Record<string
           }
         } catch { /* picture is a nice-to-have */ }
       }
-      cache[id] = { n: got.name, s: got.adset?.name, c: got.campaign?.name, p: pic, at: new Date().toISOString() };
+      cache[id] = { n: got.name, s: got.adset?.name, c: got.campaign?.name, p: pic, a: got.account_id ? String(got.account_id) : undefined, at: new Date().toISOString() };
       read++;
+    } else if (cache[id]?.n) {
+      cache[id] = { ...cache[id], a: "?" }; // keep the name; don't try again for the account
+      missed++;
     } else {
       cache[id] = { miss: new Date().toISOString(), tries: (cache[id]?.tries ?? 0) + 1 };
       missed++;

@@ -259,6 +259,10 @@
     {
       "path": "/api/cron/ad-names",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/ad-stats",
+      "schedule": "10,16,22,28 9 * * *"
     }
   ],
   "headers": [

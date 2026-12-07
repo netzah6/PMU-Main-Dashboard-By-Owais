@@ -1,0 +1,196 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { NAMES_KEY } from "@/lib/ad-breakdown";
+import { adsReadTokens } from "@/lib/ad-names";
+
+/* Spend per ad per day, ad / ad set / campaign status and budgets, and ad
+   account health, for the Performance "Which ad brings deposits" panel and
+   the 📣 ad-problem alert (owner 12/06/2026: "cost per lead for each ad …
+   the campaign budget … if the ads are actually active and running and if
+   there is maybe any issue with the ads").
+
+   Same care as the name job (src/lib/ad-names.ts):
+   - once a night only (a few runs right after each other, each stops after
+     ~4 minutes and the next one picks up where it stopped);
+   - only ad accounts that our funnel leads came from;
+   - 2 reads per ad account (account + its ads in one, spend in the other),
+     more only when Facebook splits a long answer into pages;
+   - 2.5 seconds between reads, the read-only AdsReader key only;
+   - stops at once on any "slow down" or "key not valid" answer.
+   Spend: the first time an ad account is read, every day since 11/10/2026
+   (when the funnel started saving ad numbers); after that the last 3 days
+   (Facebook still corrects recent days). */
+
+const GRAPH = "https://graph.facebook.com/v25.0";
+const STATE_KEY = "meta_ad_stats_state";
+const GAP_MS = 2500;
+const RUN_BUDGET_MS = 230_000;
+const SINCE = "2026-11-10";
+const STOP_CODES = new Set([4, 17, 32, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014, 613, 190, 102, 368]);
+const AD_STATES = ["ACTIVE", "PAUSED", "ADSET_PAUSED", "CAMPAIGN_PAUSED", "DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW", "IN_PROCESS", "PREAPPROVED", "PENDING_BILLING_INFO"];
+/* Ad account states that mean the ads can't run (Meta's account_status). */
+const ACCOUNT_BAD: Record<number, string> = {
+  2: "the ad account is disabled", 3: "the ad account has an unpaid bill", 7: "the ad account is under review by Facebook",
+  8: "the ad account is waiting for a payment to settle", 9: "the ad account is in a grace period (payment problem)", 100: "the ad account is being closed",
+};
+const AD_BAD: Record<string, string> = { DISAPPROVED: "rejected by Facebook", WITH_ISSUES: "has a problem", PENDING_BILLING_INFO: "waiting for payment details" };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const money = (v: unknown) => (v == null || v === "" ? null : Number(v) / 100);
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+class StopError extends Error {}
+
+type Graph = Record<string, unknown> & { error?: { code?: number; message?: string }; paging?: { next?: string }; data?: unknown[] };
+
+async function graphGet(url: string, token: string): Promise<Graph> {
+  const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+  const j = (await r.json().catch(() => ({}))) as Graph;
+  const code = Number(j?.error?.code ?? 0);
+  if (STOP_CODES.has(code)) throw new StopError(`Facebook said stop (code ${code})`);
+  if (!r.ok) throw new Error(`HTTP ${r.status} code ${code || "?"}`);
+  return j;
+}
+/* Meta's "next page" link carries the key it was asked with: strip it, add ours. */
+const stripToken = (u: string) => u.replace(/([?&])access_token=[^&]*&?/, "$1").replace(/[?&]$/, "");
+
+type AdRow = {
+  id: string; name?: string; effective_status?: string;
+  issues_info?: { error_message?: string; error_summary?: string }[];
+  ad_review_feedback?: { global?: Record<string, string> };
+  adset?: { id?: string; name?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string };
+  campaign?: { id?: string; name?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string };
+};
+
+export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string, unknown>> {
+  const started = Date.now();
+  const tokens = adsReadTokens();
+  if (!tokens.length) return { skipped: "no read-ads key yet" };
+
+  /* Ad accounts = the ones the name job found for our funnel ads. */
+  const { data: namesRow } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
+  const names = (namesRow?.value ?? {}) as Record<string, { a?: string }>;
+  const accounts = [...new Set(Object.values(names).map((e) => e.a).filter((a): a is string => !!a && a !== "?"))].sort();
+  if (!accounts.length) return { skipped: "no ad accounts known yet" };
+
+  const today = ymd(new Date());
+  const { data: stRow } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
+  let state = (stRow?.value ?? {}) as { day?: string; done?: string[]; tokenFor?: Record<string, number> };
+  if (state.day !== today) state = { day: today, done: [], tokenFor: state.tokenFor ?? {} };
+  const done = new Set(state.done ?? []);
+  const tokenFor = state.tokenFor ?? {};
+  const saveState = () => svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...state, done: [...done], tokenFor }, updated_at: new Date().toISOString() });
+
+  const { data: known } = await svc.from("meta_ad_accounts").select("account_id, first_filled_at");
+  const filled = new Map((known ?? []).map((k) => [String(k.account_id), k.first_filled_at as string | null]));
+
+  let calls = 0, stopped: string | null = null, accountsRead = 0, failed = 0, adsSaved = 0, daysSaved = 0;
+  const call = async (url: string, acct: string): Promise<Graph> => {
+    /* The key that worked for this account last time first, then the rest. */
+    const order = [...tokens.keys()].sort((a, b) => (a === tokenFor[acct] ? -1 : b === tokenFor[acct] ? 1 : a - b));
+    let last: unknown = null;
+    for (const i of order) {
+      if (calls) await sleep(GAP_MS);
+      calls++;
+      try { const j = await graphGet(url, tokens[i]); tokenFor[acct] = i; return j; }
+      catch (e) { if (e instanceof StopError) throw e; last = e; }
+    }
+    throw last instanceof Error ? last : new Error("no key could read this account");
+  };
+
+  for (const acct of accounts) {
+    if (done.has(acct)) continue;
+    if (Date.now() - started > RUN_BUDGET_MS) break;
+    try {
+      /* 1) account health + its ads with status, ad set and campaign budgets. */
+      const adFields = "id,name,effective_status,issues_info,ad_review_feedback,adset{id,name,effective_status,daily_budget,lifetime_budget},campaign{id,name,effective_status,daily_budget,lifetime_budget}";
+      const first = await call(`${GRAPH}/act_${acct}?fields=name,account_status,disable_reason,ads.limit(200).effective_status(${JSON.stringify(AD_STATES)}){${adFields}}`, acct);
+      const ads: AdRow[] = [];
+      const edge = (first.ads ?? {}) as Graph;
+      ads.push(...((edge.data ?? []) as AdRow[]));
+      for (let next = edge.paging?.next; next; ) {
+        const page = await call(stripToken(next), acct);
+        ads.push(...((page.data ?? []) as AdRow[]));
+        next = page.paging?.next;
+      }
+      const now = new Date().toISOString();
+      await svc.from("meta_ad_accounts").upsert({
+        account_id: acct, name: first.name ?? null, account_status: first.account_status ?? null,
+        disable_reason: first.disable_reason ?? null, first_filled_at: filled.get(acct) ?? null, checked_at: now,
+      });
+      const statusRows = ads.map((a) => ({
+        ad_id: String(a.id), account_id: acct, ad_name: a.name ?? null, status: a.effective_status ?? null,
+        issues: [
+          ...(a.issues_info ?? []).map((x) => x.error_summary || x.error_message).filter(Boolean),
+          ...Object.values(a.ad_review_feedback?.global ?? {}),
+        ].join(" · ").slice(0, 1000) || null,
+        adset_id: a.adset?.id ?? null, adset_name: a.adset?.name ?? null, adset_status: a.adset?.effective_status ?? null,
+        adset_daily_budget: money(a.adset?.daily_budget), adset_lifetime_budget: money(a.adset?.lifetime_budget),
+        campaign_id: a.campaign?.id ?? null, campaign_name: a.campaign?.name ?? null, campaign_status: a.campaign?.effective_status ?? null,
+        campaign_daily_budget: money(a.campaign?.daily_budget), campaign_lifetime_budget: money(a.campaign?.lifetime_budget),
+        updated_at: now,
+      }));
+      for (let i = 0; i < statusRows.length; i += 500) await svc.from("meta_ad_status").upsert(statusRows.slice(i, i + 500));
+      adsSaved += statusRows.length;
+
+      /* 2) spend per ad per day. */
+      const since = filled.get(acct) ? ymd(new Date(Date.now() - 3 * 86400_000)) : SINCE;
+      const range = encodeURIComponent(JSON.stringify({ since, until: today }));
+      const rows: Record<string, string>[] = [];
+      for (let url: string | undefined = `${GRAPH}/act_${acct}/insights?level=ad&fields=ad_id,adset_id,campaign_id,spend,impressions,clicks&time_increment=1&time_range=${range}&limit=500`; url; ) {
+        const page = await call(url, acct);
+        rows.push(...((page.data ?? []) as Record<string, string>[]));
+        url = page.paging?.next ? stripToken(page.paging.next) : undefined;
+      }
+      const daily = rows.filter((r) => r.ad_id && r.date_start).map((r) => ({
+        ad_id: r.ad_id, day: r.date_start, account_id: acct, campaign_id: r.campaign_id ?? null, adset_id: r.adset_id ?? null,
+        spend: Number(r.spend ?? 0), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0), updated_at: now,
+      }));
+      for (let i = 0; i < daily.length; i += 500) await svc.from("meta_ad_daily").upsert(daily.slice(i, i + 500));
+      daysSaved += daily.length;
+      if (!filled.get(acct)) { await svc.from("meta_ad_accounts").update({ first_filled_at: now }).eq("account_id", acct); filled.set(acct, now); }
+
+      await syncAdProblemAlert(svc, acct, String(first.name ?? ""), Number(first.account_status ?? 1), statusRows);
+      accountsRead++;
+      done.add(acct);
+    } catch (e) {
+      if (e instanceof StopError) { stopped = e.message; break; }
+      failed++;
+      done.add(acct); // can't read it today: try again tomorrow
+    }
+    await saveState();
+  }
+  await saveState();
+  return { accounts: accounts.length, accountsRead, failed, doneToday: done.size, calls, adsSaved, daysSaved, stopped, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+/* One 📣 box per ad account when its ads can't run as they should: the ad
+   account itself is blocked / unpaid, or an ad in a running campaign and
+   ad set is rejected or has a problem. Closes by itself on the next night
+   with no such problem. */
+async function syncAdProblemAlert(
+  svc: SupabaseClient, acct: string, acctName: string, accountStatus: number,
+  ads: { ad_name: string | null; status: string | null; issues: string | null; adset_status: string | null; campaign_status: string | null; campaign_name: string | null }[],
+): Promise<void> {
+  const key = `adprob:${acct}`;
+  const problems: string[] = [];
+  if (ACCOUNT_BAD[accountStatus]) problems.push(`The whole ad account: ${ACCOUNT_BAD[accountStatus]}. No ads can run until this is fixed.`);
+  for (const a of ads) {
+    const why = a.status ? AD_BAD[a.status] : undefined;
+    if (!why || a.campaign_status !== "ACTIVE" || a.adset_status !== "ACTIVE") continue;
+    problems.push(`Ad "${a.ad_name ?? "?"}" (campaign "${a.campaign_name ?? "?"}"): ${why}${a.issues ? ` — Facebook says: ${a.issues}` : ""}`);
+  }
+  const { data: open } = await svc.from("alerts").select("id").eq("type", "ad_problem").eq("source_key", key).eq("status", "open").maybeSingle();
+  if (!problems.length) {
+    if (open) await svc.from("alerts").update({ status: "resolved", resolved_by: "system (Facebook shows no problem now)", resolved_at: new Date().toISOString() }).eq("id", open.id);
+    return;
+  }
+  const detail = `${problems.slice(0, 15).join("\n")}${problems.length > 15 ? `\n…and ${problems.length - 15} more` : ""}\n\nWhat to do: open this ad account in Ads Manager and fix it there. This box closes by itself the next night Facebook shows no problem.`;
+  if (open) { await svc.from("alerts").update({ detail }).eq("id", open.id); return; }
+  const { data: twin } = await svc.from("alerts").select("muted").eq("type", "ad_problem").eq("source_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (twin?.muted) return;
+  await svc.from("alerts").insert({
+    type: "ad_problem", severity: "high",
+    title: `${acctName || `Ad account ${acct}`}: Facebook ad problem`,
+    detail, source_key: key, meta: { account_id: acct, account_name: acctName },
+  });
+}
