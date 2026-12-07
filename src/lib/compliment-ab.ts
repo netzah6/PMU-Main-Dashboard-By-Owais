@@ -96,7 +96,11 @@ const PUTDOWN_RX = /too old|i'?m old|i am old|old lol|old haha|\bnot me\b|that'?
 const HAPPY_RX = /thank|thx|\bty\b|\baww+|so sweet|(you'?re|your|ur) (so )?(sweet|kind)|so kind|appreciate|\byay\b|you too|❤|♥|💕|💖|🥰|😍|😊|☺|🙏|🤗|😘|😁|🤭/i;
 const LAUGH_RX = /\blol\b|\bhaha|\bomg\b|😂/i; // happy only when she isn't asking something
 export const BOOKED_RX = /i have you (down|booked|scheduled)|you'?re (all set|booked)|booked you|got you (down|booked|scheduled)|see you (on|then)/i;
-export const CONFIRMED_RX = /has been confirmed/i; // appointment confirmed (by a payment OR by hand) = booked, not proof of a deposit
+/* The confirmation text was reworded on 12/05/2026 ("…appointment has been
+   confirmed at…" → "…appointment is confirmed for… This time is reserved…").
+   The old rule missed every deposit after that (5 of 7 in the sales words
+   test, read live 12/07/2026), so both wordings count. */
+export const CONFIRMED_RX = /has been confirmed|appointment is confirmed/i; // appointment confirmed (by a payment OR by hand) = booked, not proof of a deposit
 export const PAID_TAG = "fanbasis buyer"; // added only by a real payment
 
 type Msg = { t: number; dir: string; type: string; body: string };

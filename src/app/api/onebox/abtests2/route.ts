@@ -4,6 +4,8 @@ import { getAuth } from "@/lib/ppa";
 import { DEP_ASK_START, depAskEndedAt, depAskSlugs } from "@/lib/dep-ask";
 import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, compAbSeventyFrom, compAbFiftyAgainFrom, compAbEndAt, compExpected } from "@/lib/compliment-ab";
 import { wordsAbSummary, type WordsSummary } from "@/lib/words-ab";
+import { stillSmsSummary, type StillSide } from "@/lib/still-sms";
+import { timeReplySummary, type TimeReplySide } from "@/lib/time-reply";
 
 export const fetchCache = "force-no-store";
 
@@ -216,6 +218,24 @@ export async function GET() {
     } catch (e) {
       words = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
     }
+    /* The two text tests of the pay-step study (owner, 12/07/2026: "I want
+       to see all the A/B testing that we are running on the funnels tab").
+       Each keeps its own table and summary; shown only while its switch is
+       on. Read on their own so a failed read stays on its own card. */
+    let still: { since: string | null; sms: StillSide; hold: StillSide; ready: boolean } | { error: string } | undefined;
+    try {
+      const s = await stillSmsSummary(sb);
+      if (s.settings.enabled && !s.tableMissing) still = { since: s.settings.startAt, sms: s.sides.sms, hold: s.sides.hold, ready: s.gate.ready };
+    } catch (e) {
+      still = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
+    }
+    let reply: { since: string | null; studios: number; new: TimeReplySide; same: TimeReplySide } | { error: string } | undefined;
+    try {
+      const s = await timeReplySummary(sb);
+      if (s.settings.enabled && s.settings.studios.length && !s.tableMissing) reply = { since: s.settings.startAt, studios: s.settings.studios.length, new: s.sides.new, same: s.sides.same };
+    } catch (e) {
+      reply = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
+    }
     return NextResponse.json({
       since: TEST_START,
       started: true,
@@ -229,6 +249,8 @@ export async function GET() {
         round1: { a: compSide("old", r1Rows), b: compSide("new", r1Rows), since: COMP_AB_ROUND1_START, until: COMP_AB_START } },
       words,
       soon,
+      still,
+      reply,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });
