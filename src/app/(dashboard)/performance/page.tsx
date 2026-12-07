@@ -252,7 +252,7 @@ const bizNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad
 const OFFER_H = "Offer";
 /* Offer column shows the words only (owner 12/06/2026: no emojis, same font). */
 const noEmoji = (t: string) => t.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s{2,}/g, " ").trim();
-const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "Ad Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
+const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "PMU Services", "FB Data", "Ad Data", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
    Demand (the teammate's own number there when they have one), to ask their
@@ -336,6 +336,11 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   useEffect(() => { try { setHideWorth(localStorage.getItem("perf:hideWorth") === "1"); } catch {} }, []);
   const toggleWorth = () => setHideWorth((h) => { try { localStorage.setItem("perf:hideWorth", h ? "0" : "1"); } catch {} return !h; });
   const showWorth = canWorth && !hideWorth;
+  /* Owner 12/07/2026: the Offer column is hidden by default; a button shows it. */
+  const [showOfferCol, setShowOfferCol] = useState(false);
+  useEffect(() => { try { setShowOfferCol(localStorage.getItem("perf:showOffer") === "1"); } catch {} }, []);
+  const toggleOfferCol = () => setShowOfferCol((v) => { try { localStorage.setItem("perf:showOffer", v ? "0" : "1"); } catch {} return !v; });
+  const showOffer = canWorth && showOfferCol;
   const [rows, setRows] = useState<PerfRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -434,7 +439,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fees, setFees] = useState<RecentFees | null>(null);
   const [feesErr, setFeesErr] = useState(false);
   const worthMatch = useMemo(() => (worth ? matchWorth(worth.perClient) : null), [worth]);
-  const headers = useMemo(() => [...HEADERS.slice(0, 3), ...(canWorth ? [OFFER_H] : []), ...(showWorth ? [WORTH_H] : []), ...HEADERS.slice(3)], [canWorth, showWorth]);
+  const headers = useMemo(() => [...HEADERS.slice(0, 3), ...(showOffer ? [OFFER_H] : []), ...(showWorth ? [WORTH_H] : []), ...HEADERS.slice(3)], [showOffer, showWorth]);
   /* Owner 12/05/2026: sort by 💰 Worth / mo to see who is worth the most.
      Admin only, like the column (only the owner sees the money). Click the
      column title: highest first → lowest first → normal order. */
@@ -567,6 +572,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
               💎 {hideWorth ? "Show worth" : "Hide worth"}
             </button>
           )}
+          {canWorth && (
+            <button onClick={toggleOfferCol} title={showOfferCol ? "Hide the Offer column" : "Show each studio's offer"}
+              className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-xs font-medium text-[#34568a] hover:border-[#15B7AE]">
+              🏷️ {showOfferCol ? "Hide offer" : "Show offer"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -635,7 +646,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className={cn("sticky z-10 px-3 py-1 text-[#34568a] whitespace-nowrap overflow-hidden text-ellipsis group-hover:bg-[#a7e3df]", rowBgClass)}
                       style={{ left: 180, width: 160, minWidth: 160, maxWidth: 160, boxShadow: "2px 0 0 0 #cbd5e1, 6px 0 8px -6px rgba(0,0,0,0.20)" }} title={r.ad_account_name && r.ad_account_name !== r.business_name ? `Ad account: ${r.ad_account_name}` : (r.business_name ?? "")}>{r.business_name || r.ad_account_name || "—"}</td>
                     <td className="px-2 sm:px-3 py-1 text-center"><VersionChip version={versions.get(r.sheet_row)} /></td>
-                    {canWorth && <td className="px-2 sm:px-3 py-1">{(() => {
+                    {showOffer && <td className="px-2 sm:px-3 py-1">{(() => {
                       const o = offerFor(r);
                       const k = offerKind(o.text);
                       const shown = noEmoji(o.text);
@@ -681,13 +692,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         );
                       })()}
                     </td>
+                    {/* Owner 12/07/2026: PMU Services sits before FB Data. */}
+                    <td className="px-2 sm:px-3 py-1 align-top"><PmuServicesCell value={r.pmu_services} /></td>
                     <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
                       {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <FbTrackCell status={slug ? fbTrack[slug] : undefined} name={slug ? fbName[slug] : undefined} />; })()}
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
                       {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <AdDataCell info={slug ? adData[slug] : undefined} />; })()}
                     </td>
-                    <td className="px-2 sm:px-3 py-1 align-top"><PmuServicesCell value={r.pmu_services} /></td>
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
                       <span className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border", statusTone(r.campaign_status))}>
