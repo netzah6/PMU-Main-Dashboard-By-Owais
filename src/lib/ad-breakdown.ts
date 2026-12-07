@@ -58,7 +58,10 @@ function depDay(s: unknown): number | null {
 export async function adBreakdown(svc: SupabaseClient, slug: string, days: number, extraBiz: string[] = []): Promise<AdBreakdown> {
   const since = new Date(Math.max(Date.now() - days * 86400_000, Date.parse(AD_TRACKING_SINCE))).toISOString();
 
-  const { data: client } = await svc.from("onebox_clients").select("client_name, config").eq("slug", slug).maybeSingle();
+  const { data: client } = await svc.from("onebox_clients").select("client_name, config, extras").eq("slug", slug).maybeSingle();
+  /* Free-booking funnels stamp "paid" on a $0 booking (12/07/2026: 119 such
+     bookings since 11/10 at one studio): there only a real deposit counts. */
+  const freeBooking = !!(client?.extras as Record<string, unknown> | null)?.freeBooking;
   const bizKeys = new Set([client?.client_name, (client?.config as Record<string, unknown> | null)?.biz, ...extraBiz].map(norm).filter(Boolean));
 
   const leads = await allRows<Lead>((a, b) => svc.from("onebox_leads")
@@ -109,7 +112,7 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     const leadDay = Date.parse(l.created_at.slice(0, 10) + "T00:00:00Z") - 86400_000;
     const em = email(l.answers?.email);
     const nm = norm(l.full_name);
-    const paid = !!l.paid_at || deps.some((d) => (d.day == null || d.day >= leadDay) && ((em && d.email === em) || (nm && d.name === nm)));
+    const paid = (!freeBooking && !!l.paid_at) || deps.some((d) => (d.day == null || d.day >= leadDay) && ((em && d.email === em) || (nm && d.name === nm)));
     if (paid) { line.deposits++; paidTotal++; }
   }
 
