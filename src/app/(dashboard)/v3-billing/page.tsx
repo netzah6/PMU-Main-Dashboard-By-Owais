@@ -936,8 +936,7 @@ function AutoRunBanner({ onSummary, vBy, verifyLoading }: {
               {failed.map((r, i) => (
                 <RunLine key={i} r={r} what={failedReason(r.detail)} next={failedNext(r.detail)}>
                   <FeeCheckButton v={vBy.get(r.owner_key)} loading={verifyLoading} ownerName={r.owner_name}
-                    refusedAmount={r.amount != null ? Number(r.amount) : null}
-                    retryOn={failedNext(r.detail).match(/(\d{2}\/\d{2})$/)?.[1] ?? null} />
+                    refusedAmount={r.amount != null ? Number(r.amount) : null} />
                 </RunLine>
               ))}
             </RunGroup>
