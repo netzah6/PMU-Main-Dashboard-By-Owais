@@ -20,7 +20,7 @@ body.pt .vidnote{font-size:26px}
 .q b{display:block;font:700 15px/1 Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--teal-dark);margin-top:9px}
 body.pt .q{font-size:31px;padding:20px 26px;margin-top:20px}
 body.pt .q b{font-size:20px}
-/* DRAFT deck (12/07/2026) — not linked from anywhere, no rewrite in vercel.json yet.
+/* The Full Chair Plan (12/07/2026) — /deck/upsell-plan, linked from /deck/launch-booked.
    Same house style as /deck/quick-start: white slides, teal, Inter headings, Poppins body.
    New here: on a phone held upright the stage turns into a tall 900-wide page,
    so artists can read it without turning the phone. */
@@ -245,7 +245,7 @@ var BRUSH='<svg class="brush" viewBox="0 0 420 260" fill="none"><path d="M-20 15
 var LOGO='<img class="logo" src="/deck/assets/brand-logo.png" alt="">';
 var SLIDES=[];
 function slide(t,html){var no=SLIDES.length+1;
-  SLIDES.push({t:t,html:BRUSH+LOGO+'<div class="inner">'+html+'</div><div class="slide-no">Slide '+no+' · <span class="draft">Draft</span></div>'});}
+  SLIDES.push({t:t,html:BRUSH+LOGO+'<div class="inner">'+html+'</div><div class="slide-no">Slide '+no+'</div>'});}
 function usd(n){return "$"+n.toLocaleString("en-US");}
 
 /* ---- The example month. Every number on slides 4 and 5 is worked out here,
@@ -253,7 +253,7 @@ function usd(n){return "$"+n.toLocaleString("en-US");}
 var EX={
   aPrice:350, aClients:4,      // Artist A: affordable brows, more bookings
   bPrice:700, bClients:2,      // Artist B: double the price, we assume half the bookings
-  pkg:1000,                    // the package an upsold client buys in place of brows only (Tracy: $1,000 or $1,500)
+  pkg:1000,                    // the package an upsold client buys in place of brows only (example value)
   aYes:1                       // how many of A's clients say yes to the package
 };
 EX.up=EX.pkg-EX.aPrice;                       // extra money from one yes
@@ -346,16 +346,16 @@ slide("Your upsell menu",
 '<p class="punch">Upsells are <em>100% yours</em>. We take no fee on them.</p>');
 
 /* 7 — every quote and number below is word for word from the video's captions (minute marks in the report) */
-slide("Tracy’s story",
+slide("Tracey’s story",
 '<span class="kick">A real artist · our long-time client</span>'+
-'<h1 class="title">Tracy Colette does exactly this.</h1>'+
+'<h1 class="title">Tracey Collett does exactly this.</h1>'+
 '<div class="row">'+
   '<div><div class="vid"><wistia-player media-id="qck4njzapx" aspect="1.7777777777777777"></wistia-player></div>'+
     '<p class="vidnote">Short on time? The upsell part starts at minute 16.</p></div>'+
   '<div>'+
     '<div class="fact"><div class="n">$1,475</div><div class="l">One client, when she adds lips and eyeliner to her brows. <b>“Almost $1,500. For one client.”</b></div></div>'+
-    '<div class="q">“It’s more quantity, so I’m making way more money.”<b>Tracy, on her lower brows offer</b></div>'+
-    '<div class="q">“I can’t tell you how many people came in for brows and ended up with lips and eyeliner.”<b>Tracy</b></div>'+
+    '<div class="q">“It’s more quantity, so I’m making way more money.”<b>Tracey, on her lower brows offer</b></div>'+
+    '<div class="q">“I can’t tell you how many people came in for brows and ended up with lips and eyeliner.”<b>Tracey</b></div>'+
   '</div>'+
 '</div>');
 
@@ -387,7 +387,7 @@ slide("Before your launch call",
 '<span class="kick">Your next steps</span>'+
 '<h1 class="title">Before your launch call 🚀</h1>'+
 '<ul class="pts">'+
-  '<li><i>▶️</i><div><b>Watch Tracy’s interview.</b></div></li>'+
+  '<li><i>▶️</i><div><b>Watch Tracey’s interview.</b></div></li>'+
   '<li><i>📝</i><div><b>Write your upsell menu.</b> 2 or 3 things you can offer in the chair, with prices.</div></li>'+
   '<li><i>🎁</i><div><b>Plan one package.</b> Brows + one more service.</div></li>'+
   '<li><i>💬</i><div><b>Bring your questions</b> to your coach on the call.</div></li>'+
