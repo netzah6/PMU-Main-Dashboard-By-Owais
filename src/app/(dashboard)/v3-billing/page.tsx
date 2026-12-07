@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Loader2, RefreshCw, Search, ChevronDown, ChevronRight, Check, DollarSign, CalendarClock, Ban, RotateCcw, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyOwedButton } from "@/components/billing/CopyOwedButton";
+import { FeeCheckButton } from "@/components/billing/FeeCheckButton";
 import { useUser } from "@/lib/hooks/useUser";
 import { CardCell, ActionsCell, PaymentDetails, PayMsg, showSplit, type PayMsgData, type VReport, type VRow } from "@/components/billing/PaymentSection";
 import { CreditsPanel } from "@/components/billing/CreditsPanel";
@@ -883,7 +884,11 @@ interface AutoLogRow { owner_key: string; owner_name: string | null; status: str
 // on reload while the next run still announces itself.
 const AUTORUN_DISMISSED = "pps.autorun.dismissed";
 
-function AutoRunBanner({ onSummary }: { onSummary?: (s: { failed: number; charged: number; runAt: string } | null) => void }) {
+function AutoRunBanner({ onSummary, vBy, verifyLoading }: {
+  onSummary?: (s: { failed: number; charged: number; runAt: string } | null) => void;
+  /** The payment check rows — the "Fee check" button reads its breakdown here. */
+  vBy: Map<string, VRow>; verifyLoading: boolean;
+}) {
   const [run, setRun] = useState<{ runAt: string; rows: AutoLogRow[] } | null>(null);
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -929,7 +934,11 @@ function AutoRunBanner({ onSummary }: { onSummary?: (s: { failed: number; charge
           {failed.length > 0 && (
             <RunGroup tone="#be123c" title={`❌ Card refused — ${failed.length} (${money(failed.reduce((s, r) => s + (Number(r.amount) || 0), 0))})`}>
               {failed.map((r, i) => (
-                <RunLine key={i} r={r} what={failedReason(r.detail)} next={failedNext(r.detail)} />
+                <RunLine key={i} r={r} what={failedReason(r.detail)} next={failedNext(r.detail)}>
+                  <FeeCheckButton v={vBy.get(r.owner_key)} loading={verifyLoading} ownerName={r.owner_name}
+                    refusedAmount={r.amount != null ? Number(r.amount) : null}
+                    retryOn={failedNext(r.detail).match(/(\d{2}\/\d{2})$/)?.[1] ?? null} />
+                </RunLine>
               ))}
             </RunGroup>
           )}
@@ -962,11 +971,12 @@ function RunGroup({ tone, title, note, children }: { tone: string; title: string
 
 /** One client: name, amount, what happened in plain words. The full system
  *  note stays in the tooltip for whoever needs the detail. */
-function RunLine({ r, what, next }: { r: AutoLogRow; what: string; next?: string }) {
+function RunLine({ r, what, next, children }: { r: AutoLogRow; what: string; next?: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 pl-1" title={r.detail ?? ""}>
       <span className="font-semibold w-[150px] shrink-0 truncate">{r.owner_name ?? r.owner_key}</span>
       <span className="w-[60px] shrink-0 tabular-nums">{r.amount != null ? money(Number(r.amount)) : ""}</span>
+      {children}
       <span>{what}{next ? <span className="text-[#5b6b80]"> · {next}</span> : null}</span>
     </div>
   );
@@ -1242,7 +1252,7 @@ function AdminBilling() {
       {/* The panels themselves. They stay mounted so their chips keep showing
           live numbers, and only the open one is on screen. */}
       <div className={cn(!isOpen("auto") && "hidden")}>
-        <AutoRunBanner onSummary={setAutoRun} />
+        <AutoRunBanner onSummary={setAutoRun} vBy={vBy} verifyLoading={verifyLoading} />
       </div>
       <div className={cn(!isOpen("billing") && "hidden")}>
         {/* History is fetched only while its panel is open — it is long. */}
