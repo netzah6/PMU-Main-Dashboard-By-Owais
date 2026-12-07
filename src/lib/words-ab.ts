@@ -148,6 +148,9 @@ export async function wordsAbLocations(svc: Svc): Promise<string[]> {
   const saved = (data?.find((r) => r.key === COMP_AB_LOCATIONS_KEY)?.value as { locations?: string[] } | undefined)?.locations ?? [];
   for (const l of saved) if (l) out.add(l);
   out.delete(DEMO_LOCATION);
+  /* A form-only studio (extras.formOnly) is a unique case: left out of the readout. */
+  const { data: fo } = await svc.from("onebox_clients").select("location_id, extras").eq("extras->>formOnly", "true");
+  for (const r of fo ?? []) if (r.location_id && String(r.location_id) !== DEMO_LOCATION) out.delete(String(r.location_id));
   return [...out];
 }
 

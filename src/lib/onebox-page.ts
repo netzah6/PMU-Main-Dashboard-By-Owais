@@ -33,6 +33,11 @@ export type OneboxRow = {
        in-studio visit — the engine reframes its wording (Brows By Kali). */
     consultMode?: string;
     freeBooking?: boolean;
+    /* Form only: survey -> thank-you on the public page (no time pick, no
+       deposit step) while the studio stays (V3). The AI's pay link keeps the
+       full page. Also leaves our after-pick emails/texts and the page and
+       text tests (owner, 12/07/2026, Alluring PMU). */
+    formOnly?: boolean;
     /* Leave this funnel out of the "Next available times" 50/50 (engine SOON_V). */
     noSoon?: boolean;
     bigOffer?: boolean;
@@ -205,7 +210,7 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
     surveyRaw: surveyWithAreas(row.config.surveyRaw || ""),
     consultMode: row.extras.consultMode || "",
     freeBooking: row.extras.freeBooking ? "1" : "",
-    noSoon: row.extras.noSoon ? "1" : "",
+    noSoon: row.extras.noSoon || row.extras.formOnly ? "1" : "",
     bigOffer: row.extras.bigOffer ? "1" : "",
     tyVideos: row.extras.tyVideos?.length ? JSON.stringify(row.extras.tyVideos.map((t) => ({ v: t.v, p: t.p || "" }))) : "",
     tyExtra: tyExtraForPage(row.extras.tyExtra),
