@@ -5,6 +5,7 @@ import { agentAccess, canAct } from "@/lib/agent-access";
 import { isLiveClaim, proposeForConversation, type Proposal } from "@/lib/agent";
 import { resolveClientByHint, resolveClientLocation } from "@/lib/agent-exec";
 import { addLesson } from "@/lib/agent-lessons";
+import { mergeOwnerNotes } from "@/lib/agent-notes";
 
 export const maxDuration = 60; // re-reads the chat and plans again
 
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
   if (!row) return NextResponse.json({ error: "Card not found" }, { status: 404 });
   if (!canAct(access, row as { contact_name?: string | null; action_detail?: string | null; action_type?: string | null; client_message?: string | null })) return NextResponse.json({ error: "Only the owner can retry this card" }, { status: 403 });
   const p = row as Proposal;
+  /* Every note written on this card so far + the new one (owner, 12/07/2026:
+     a second note "and on GoHighLevel as well" made the plan forget the
+     first one, "say Marie instead"). The plan, the card and the Mac Mini all
+     get the whole list. */
+  const notes = mergeOwnerNotes(p.owner_note, note);
   if (p.status === "queued_browser" || p.status === "running") return NextResponse.json({ error: "The AI Agent is on this one — wait for it to finish" }, { status: 409 });
   if (p.status === "pending" && isLiveClaim(p)) return NextResponse.json({ error: "Already being approved — refresh in a moment" }, { status: 409 });
   const by = user.email ?? user.id;
@@ -58,7 +64,7 @@ export async function POST(req: NextRequest) {
         client_message: `${p.client_message}\n\nOwner's note (${by}): ${note}`,
         summary: p.summary, action_type: "account_change", proposed_reply: null,
         action_detail: task, action_plan: [{ type: "manual", what: task }], location_id: locationId,
-        owner_note: note, retry_of: p.id,
+        owner_note: notes, retry_of: p.id,
       }).select("*").maybeSingle();
       if (error || !data) return NextResponse.json({ error: error?.message ?? "could not save" }, { status: 500 });
       await svc.from("agent_proposals").update({
@@ -70,7 +76,7 @@ export async function POST(req: NextRequest) {
 
     const r = await proposeForConversation({
       conversationId: p.conversation_id, contactId: p.contact_id, contactName: p.contact_name, channel: p.channel,
-      requestedBy: by, fresh: true, ownerNote: note, retryOf: p.id,
+      requestedBy: by, fresh: true, ownerNote: notes, retryOf: p.id,
     });
     if (r.error || !r.proposal) return NextResponse.json({ error: r.error ?? "failed" }, { status: 502 });
     return NextResponse.json({ proposal: r.proposal });
