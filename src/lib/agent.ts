@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getLessons, lessonsBlock } from "@/lib/agent-lessons";
+import { OWNER_NOTES_MAX, ownerNotesBlock, ownerNotesRule } from "@/lib/agent-notes";
 import { createServiceClient } from "@/lib/supabase/server";
 import { fileOrAppendAlert, ghlContactUrl, loadTeamLookup } from "@/lib/alerts";
 import {
@@ -88,12 +89,8 @@ async function classify(
   convo: string,
   opts: { force?: boolean; billing?: Billing | null; ownerNote?: string; photos?: Anthropic.ContentBlockParam[] } = {},
 ): Promise<Classification | null> {
-  const ownerBlock = opts.ownerNote ? `
-INSTRUCTIONS FROM THE AGENCY OWNER about this conversation (authoritative — they override your own reading of the chat, and may name the client, correct what is being asked, or say exactly what to do):
-"""
-${opts.ownerNote}
-"""
-` : "";
+  // Every note the owner wrote on this card so far, oldest first (agent-notes.ts).
+  const ownerBlock = ownerNotesBlock(opts.ownerNote);
   const rules = lessonsBlock(await getLessons(createServiceClient()).catch(() => []));
   const prompt = `You triage messages for a PMU (permanent-makeup) marketing agency. The people writing in are the agency's CLIENTS (artists whose ads/funnels/booking systems the agency runs).
 ${ownerBlock}${rules}
@@ -108,8 +105,9 @@ Read the client's NEW messages together with what was said earlier today and yes
 
 Reply with ONLY a JSON object, no other text:
 {
-  "actionable": true/false,
-  "summary": "<one sentence: what the client wants>",
+  "actionable": true/false,${opts.ownerNote ? `
+  "owner_notes_check": "<one short sentence per owner note: what that note changes in the plan below>",` : ""}
+  "summary": "<one sentence: what the client wants${opts.ownerNote ? ", solved the way the owner's instructions say" : ""}>",
   "action_type": "reply" | "account_change",
   "proposed_reply": "<a short, warm reply in the agency's casual texting style, confirming what will be done or answering the question>",
   "action_detail": "<for account_change: exactly what to change, where (which setting/page), so a teammate could do it>",
@@ -132,11 +130,12 @@ Rules:
     ? `A teammate asked you to handle this conversation: ALWAYS return "actionable": true with a "summary" of what (if anything) is needed now. If nothing must change, use action_type "reply" and summarize what the reply should cover.`
     : `If the last message is from the Agency (already handled) or nothing is being asked: {"actionable": false}.`}
 - "upset" is SEPARATE from actionable: set it true when the client sounds like a churn risk — wants to leave or cancel the service, asks for a refund or compensation, says they're frustrated/disappointed/not seeing results, or keeps repeating the same complaint. Normal questions, small fix requests, or neutral chatting are NOT upset. Always include "upset" (false when calm).
-- Judge "upset" ONLY from the client's NEW messages. Earlier complaints were already seen and handled by the team — use them as background, never as the reason. If the NEW messages are calm (a request, a question, chatting), "upset" is false even if they complained before.`;
+- Judge "upset" ONLY from the client's NEW messages. Earlier complaints were already seen and handled by the team — use them as background, never as the reason. If the NEW messages are calm (a request, a question, chatting), "upset" is false even if they complained before.
+- The name the AI gives leads ("Hi Sara, it's <name>", "I'm <name>, the booking assistant"): every client has their own CloseBot source, and that name is the "Override Name" on THAT client's source (app.closebot.com → Sources → the client's source → Variables → Override Name). A request to change or remove that name is a "manual" step that sets the Override Name on this client's own source (add a second "manual" step for texts typed inside the client's own GoHighLevel workflows only when the chat or the owner points there). Never plan to edit the texts inside a "1️⃣ PMU Flow": that flow is shared by every studio, so an edit there changes all of them.${ownerNotesRule(opts.ownerNote)}`;
 
   const res = await client.messages.create({
     model: MODEL,
-    max_tokens: 500,
+    max_tokens: opts.ownerNote ? 900 : 500, // room for "owner_notes_check" and a step per place the owner named
     messages: [{ role: "user", content: opts.photos?.length ? [{ type: "text", text: prompt }, ...opts.photos] : prompt }],
   });
   const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
@@ -287,7 +286,9 @@ export async function proposeForConversation(opts: {
   const nameByUserId = await rosterNames(acct);
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const billing = await billingFor(svc, opts.contactName, opts.contactId).catch(() => null);
-  const ownerNote = (opts.ownerNote ?? "").trim().slice(0, 1500) || undefined;
+  // "re-read chat" on a card the owner already corrected keeps his notes:
+  // a re-read with no note must not fall back to the plan he rejected.
+  const ownerNote = (opts.ownerNote ?? (opts.fresh ? open?.owner_note : null) ?? "").trim().slice(0, OWNER_NOTES_MAX) || undefined;
   const cls = await classify(anthropic, opts.contactName,
     formatThreadForPrompt(thread, { contactName: opts.contactName, nameByUserId }),
     { force: true, billing, ownerNote, photos: await clientPhotoBlocks(thread, { contactName: opts.contactName }) });

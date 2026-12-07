@@ -1430,7 +1430,7 @@ function ProposalCard({ p, onPhase, onRetried, focused, reply: keptReply, amount
           <button onClick={() => onPhase("dismissed")} className="text-[11px] text-[#0e8f88] hover:underline">dismiss</button>
         </div>
         <p className="mt-1 text-xs text-[#697a91]">{p.summary}</p>
-        {p.owner_note && <p className="mt-1 text-[11px] text-[#34568a]"><span className="font-bold">📝 Your note:</span> {p.owner_note}</p>}
+        {p.owner_note && <p className="mt-1 text-[11px] text-[#34568a] whitespace-pre-line"><span className="font-bold">📝 {p.owner_note.includes("\n") ? "Your notes:\n" : "Your note: "}</span>{p.owner_note}</p>}
         {shown.result && <pre className="mt-2 whitespace-pre-wrap font-sans text-[12px] text-[#1f3559] bg-white/70 rounded-lg px-2.5 py-2 border border-black/5">{shown.result}</pre>}
         {["failed", "denied", "needs_teammate"].includes(shown.status) && !/↻ re-planned/.test(shown.result) && (
           correcting
@@ -1481,7 +1481,7 @@ function ProposalCard({ p, onPhase, onRetried, focused, reply: keptReply, amount
         <span className="ml-auto text-[10px] text-[#8595a8]">{timeAgo(p.created_at)}{p.channel ? ` · ${p.channel}` : ""}</span>
       </div>
       <p className="mt-1 text-sm text-[#1f3559]"><span className="text-[10px] font-bold uppercase tracking-wide text-[#8595a8] mr-1.5">Asked</span>{p.summary}</p>
-      {p.owner_note && <p className="mt-1 text-[11px] text-[#34568a]"><span className="font-bold">📝 Your note:</span> {p.owner_note}</p>}
+      {p.owner_note && <p className="mt-1 text-[11px] text-[#34568a] whitespace-pre-line"><span className="font-bold">📝 {p.owner_note.includes("\n") ? "Your notes:\n" : "Your note: "}</span>{p.owner_note}</p>}
       <div className="mt-1.5">
         <div className="text-[10px] font-bold uppercase tracking-wide text-[#8595a8]">If you Approve, the AI will</div>
         <ol className="mt-0.5 space-y-0.5 text-[12px] text-[#34568a]">
