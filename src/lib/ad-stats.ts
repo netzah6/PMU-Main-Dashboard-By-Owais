@@ -194,3 +194,47 @@ async function syncAdProblemAlert(
     detail, source_key: key, meta: { account_id: acct, account_name: acctName },
   });
 }
+
+/* Which ad accounts AdsReader holds, with their spend in the last 30 days
+   and whether one of our live funnels got a lead from them (owner
+   12/07/2026: AdsReader holds about 50 ad accounts at most; find the old
+   ones so they can be swapped for missing clients). One read, plus pages. */
+export async function listAssignedAdAccounts(svc: SupabaseClient): Promise<Record<string, unknown>> {
+  const tokens = adsReadTokens();
+  if (!tokens.length) return { skipped: "no read-ads key yet" };
+  const { data: namesRow } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
+  const names = (namesRow?.value ?? {}) as Record<string, { a?: string }>;
+  const adAcct = new Map(Object.entries(names).filter(([, e]) => e.a && e.a !== "?").map(([id, e]) => [id, e.a!]));
+  /* account → live funnels that got an ad lead from it in the last 30 days */
+  const { data: live } = await svc.from("onebox_clients").select("slug, client_name").eq("status", "live");
+  const liveName = new Map((live ?? []).map((c) => [String(c.slug), String(c.client_name)]));
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const leadClients = new Map<string, Set<string>>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await svc.from("onebox_leads").select("slug, click").gte("created_at", since).order("id").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const l of data ?? []) {
+      const a = adAcct.get(String((l.click as Record<string, string> | null)?.utm_content ?? ""));
+      if (!a || !liveName.has(l.slug)) continue;
+      if (!leadClients.has(a)) leadClients.set(a, new Set());
+      leadClients.get(a)!.add(liveName.get(l.slug)!);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  const out: Record<string, unknown>[] = [];
+  for (const [ti, t] of tokens.entries()) {
+    for (let url: string | undefined = `${GRAPH}/me/adaccounts?fields=account_id,name,account_status,insights.date_preset(last_30d){spend}&limit=100`; url; ) {
+      if (out.length || ti) await sleep(GAP_MS);
+      const page = await graphGet(url, t);
+      for (const a of (page.data ?? []) as { account_id: string; name?: string; account_status?: number; insights?: { data?: { spend?: string }[] } }[]) {
+        out.push({
+          key: ti + 1, id: a.account_id, name: a.name ?? null, status: a.account_status ?? null,
+          spend30: Number(a.insights?.data?.[0]?.spend ?? 0),
+          liveClientsWithAdLeads: [...(leadClients.get(a.account_id) ?? [])],
+        });
+      }
+      url = page.paging?.next ? stripToken(page.paging.next) : undefined;
+    }
+  }
+  return { count: out.length, accounts: out };
+}
