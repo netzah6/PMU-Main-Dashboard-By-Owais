@@ -59,6 +59,11 @@ describe("Paid = confirmation inside 8 days AND the fanbasis buyer tag", () => {
     const r = wordsOutcome([confirmed(joined + WORDS_WINDOW_MS + H)], joined, ["words-a", "fanbasis buyer"]);
     assert.equal(r.paid, false);
   });
+  it("the reworded confirmation text (12/05/2026) counts as paid too", () => {
+    const r = wordsOutcome([{ t: joined + H, dir: "outbound", body: "Hi Mary, your Eyebrows appointment is confirmed for Wednesday, December 9, 2026 3:00 PM. This time is reserved just for you" }], joined, ["fanbasis buyer"]);
+    assert.equal(r.paid, true);
+    assert.equal(r.booked, true);
+  });
   it("an inbound 'has been confirmed' (her own words) is not a confirmation", () => {
     const r = wordsOutcome([{ t: joined + H, dir: "inbound", body: "my appt has been confirmed?" }], joined, ["fanbasis buyer"]);
     assert.equal(r.paid, false);

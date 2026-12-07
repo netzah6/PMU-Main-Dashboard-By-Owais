@@ -800,7 +800,7 @@ function IntakeReviewCards() {
    effects run first), so both get the same answer. Kept 30 s only, and a
    failed read is dropped at once, so the next open asks again. */
 let abtests2Req: { at: number; p: Promise<Abtests2 | null> } | null = null;
-type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown; soon?: unknown } & Record<string, unknown>;
+type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown; soon?: unknown; still?: unknown; reply?: unknown } & Record<string, unknown>;
 function loadAbtests2(): Promise<Abtests2 | null> {
   if (abtests2Req && Date.now() - abtests2Req.at < 30_000) return abtests2Req.p;
   const p = fetch("/api/onebox/abtests2")
@@ -813,13 +813,13 @@ function loadAbtests2(): Promise<Abtests2 | null> {
 /* One rule for "ended" / "running", used by the header and both lists, so
    the count always matches what the lists show (owner 12/03/2026: "why does
    it show 2 tests active if we ended them?"). */
-function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon">) {
+function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" | "reply">) {
   const depEnded = !!(x.dep?.since && x.dep.endedAt);
   const compEnded = !!(x.comp?.ended && x.comp.a.sent + x.comp.b.sent > 0);
   return {
     depEnded,
     compEnded,
-    running: (x.words ? 1 : 0) + (x.soon ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
+    running: (x.words ? 1 : 0) + (x.soon ? 1 : 0) + (x.still ? 1 : 0) + (x.reply ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
     ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0),
   };
 }
@@ -995,6 +995,11 @@ function B2bTestsDropdown({ funnels }: { funnels: Funnel[] }) {
   );
 }
 
+/* The two text tests of the pay-step study (12/06/2026), as sent by
+   /api/onebox/abtests2 (src/lib/still-sms.ts, src/lib/time-reply.ts). */
+type StillBox = { enrolled: number; pending: number; decided: number; sent: number; paid: number; clicked: number; matured: { decided: number; paid: number }; paidPct: number | null };
+type ReplyBox = { tagged: number; answered: number; counted: number; paid: number; gotNewText: number; clicked: number; matured: { counted: number; paid: number }; paidPct: number | null };
+
 function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type Side = { leads: number; picked: number; paid: number };
   type Pair = { a: Side; b: Side; since?: string; visitorsPerArm?: number };
@@ -1002,7 +1007,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type CompSide = { sent: number; replied: number; happy: number; putdown: number; booked: number; paid: number };
   type WordsSide = { leads: number; mature: number; booked: number; paid: number; paidSoFar: number };
   type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; lopsided: { side: "A" | "B"; n: number; of: number } | null; gap: { diff: number; lo: number; hi: number } | null };
-  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string }; soon?: (Pair & { since: string }) | { error: string } } | null>(null);
+  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string }; soon?: (Pair & { since: string }) | { error: string }; still?: { since: string | null; sms: StillBox; hold: StillBox; ready: boolean } | { error: string }; reply?: { since: string | null; studios: number; new: ReplyBox; same: ReplyBox } | { error: string } } | null>(null);
   useEffect(() => {
     void loadAbtests2().then((j) => { if (j) setD(j as unknown as NonNullable<typeof d>); });
   }, []);
@@ -1301,9 +1306,96 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
         </table>
         <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. A fair answer needs about 10,000 leads a side (≈10 weeks).</div>
       </div>;
-  const anyActive = !!wordsCard || !!soonCard || (!!depCard && !depEnded) || (!!compCard && !compEnded);
+  /* Next-day text (idea 1, live 12/06/2026): a lead who picked a time, did
+     not pay and never answered gets ONE text 2–3 days later ("Still want
+     {day} at {time}?"); the other half gets no text. Paid = a deposit within
+     7 days of the moment her text was (or would have been) sent. */
+  const TH = "py-1 font-medium", TD = "py-1.5";
+  const day = (iso: string | null) => (iso ? `since ${new Date(iso).toLocaleDateString("en-US")}` : "");
+  const tPct = (v: number | null) => (v == null ? "—" : `${v}%`);
+  const st = d.still;
+  const stillCard = !st ? null
+    : "error" in st
+    ? <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]" title={st.error}>🧪 <b>Next-day text test</b>: numbers not available right now, will retry.</div>
+    : <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2 mb-1 flex-wrap">
+          <span className="text-sm font-medium text-[#1c2b3a]">🧪 Next-day text — &ldquo;Still want your time?&rdquo;, 50/50 by phone</span>
+          <span className="text-xs text-[#697a91]">{day(st.since)}</span>
+        </div>
+        <table className="w-full text-xs">
+          <thead><tr className="text-left text-[#697a91]">
+            <th className={TH}>Side</th>
+            <th className={TH} title="Leads who picked a time and did not pay, put on this side by their phone number">In the test</th>
+            <th className={TH} title="Still inside the 2–3 day wait before the text moment">Waiting</th>
+            <th className={TH} title="Reached the text moment: the text went out (A) or was held back (B)">Reached the text moment</th>
+            <th className={TH} title="Opened the link in the text">Opened the link</th>
+            <th className={TH} title="Paid a deposit within 7 days after the text moment">Paid after</th>
+            <th className={TH} title="Paid ÷ reached the text moment, only leads whose 7 days are over. Shows once each side has 600 such leads and 40 payments in all.">Deposit %</th>
+          </tr></thead>
+          <tbody>
+            {([["A — gets the text", "One text 2–3 days after her pick: “Still want {day} at {time}? It isn’t booked yet” + her pay link", st.sms, true], ["B — no text", "Nothing extra is sent (today’s way)", st.hold, false]] as [string, string, StillBox, boolean][]).map(([name, note, x, sms]) => (
+              <tr key={name} className="border-t border-[#f0f4f8]">
+                <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+                <td className={TD}>{x.enrolled}</td>
+                <td className={TD}>{x.pending}</td>
+                <td className={TD} title={sms ? `${x.sent} texts sent` : undefined}>{x.decided}</td>
+                <td className={TD}>{sms ? x.clicked : "—"}</td>
+                <td className={TD}>{x.paid}</td>
+                <td className={`${TD} font-semibold`}>{tPct(x.paidPct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-1.5 text-[11px] text-[#8595a8]">
+          {st.sms.decided + st.hold.decided === 0
+            ? "No lead has reached the text moment yet: each one waits 2–3 days after her pick."
+            : "Judge on paid after the text moment. A fair answer needs about 600 leads a side (about 6–8 weeks)."}
+        </div>
+      </div>;
+  /* Time reply (idea 2, live 12/06/2026): a lead who picked a time and then
+     answers the first text. Half get one text with her picked time + pay
+     link, half get today's question. Counted = answered in the first hour
+     and had not paid yet; paid = a deposit within 7 days of that answer. */
+  const rp = d.reply;
+  const replyCard = !rp ? null
+    : "error" in rp
+    ? <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]" title={rp.error}>🧪 <b>First reply test</b>: numbers not available right now, will retry.</div>
+    : <div className="mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2 mb-1 flex-wrap">
+          <span className="text-sm font-medium text-[#1c2b3a]">🧪 First reply shows her time — {rp.studios} studios, 50/50 by phone</span>
+          <span className="text-xs text-[#697a91]">{day(rp.since)}</span>
+        </div>
+        <table className="w-full text-xs">
+          <thead><tr className="text-left text-[#697a91]">
+            <th className={TH}>Side</th>
+            <th className={TH} title="Leads who picked a time on the booking page, put on this side by their phone number">Picked a time</th>
+            <th className={TH} title="Answered our first text within one hour of her pick and had not paid yet. Only these count.">Answered in 1 hour</th>
+            <th className={TH} title="How many got the text with her time + pay link. Side B must stay at 0.">Got the new text</th>
+            <th className={TH} title="Opened the link in the new text">Opened the link</th>
+            <th className={TH} title="Paid a deposit within 7 days of her answer">Paid after</th>
+            <th className={TH} title="Paid ÷ answered, only leads whose 7 days are over. Shows once that side has 100 such leads.">Deposit %</th>
+          </tr></thead>
+          <tbody>
+            {([["A — today’s question", "“What made you reach out?” + photo ask (no change)", rp.same, false], ["B — her time + pay link", "“I see you picked {day} {time}. It isn’t booked yet. Finish your booking here” + her pay link", rp.new, true]] as [string, string, ReplyBox, boolean][]).map(([name, note, x, isNew]) => (
+              <tr key={name} className="border-t border-[#f0f4f8]">
+                <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+                <td className={TD}>{x.tagged}</td>
+                <td className={TD}>{x.counted}</td>
+                <td className={`${TD} ${!isNew && x.gotNewText > 0 ? "text-[#b42318] font-semibold" : ""}`}>{x.gotNewText}</td>
+                <td className={TD}>{isNew ? x.clicked : "—"}</td>
+                <td className={TD}>{x.paid}</td>
+                <td className={`${TD} font-semibold`}>{tPct(x.paidPct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid after her answer. Deposit % shows from 100 answered leads a side; a fair answer is expected around mid-February 2027.</div>
+      </div>;
+  const anyActive = !!wordsCard || !!soonCard || !!stillCard || !!replyCard || (!!depCard && !depEnded) || (!!compCard && !compEnded);
   return (<>
     {soonCard}
+    {stillCard}
+    {replyCard}
     {wordsCard}
     {!depEnded && depCard}
     {!compEnded && compCard}
