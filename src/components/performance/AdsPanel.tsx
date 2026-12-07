@@ -31,7 +31,8 @@ const usDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { mont
 
 type Ranges = Record<Range, AdBreakdown>;
 type Range = (typeof RANGES)[number];
-type Nums = { spend: number | null; leads: number; deposits: number };
+/* leads / deposits null = client has no one-box funnel: shown as "—". */
+type Nums = { spend: number | null; leads: number | null; deposits: number | null };
 const ZERO: Nums = { spend: null, leads: 0, deposits: 0 };
 
 /* Same colors and limits as the Performance and Cost/Deposit tables
@@ -51,15 +52,15 @@ function NumCells({ n }: { n: Nums }) {
   const td = "py-0.5 px-2 text-right";
   const cpl = n.spend != null && n.leads ? n.spend / n.leads : null;
   const cpd = n.spend != null && n.deposits ? n.spend / n.deposits : null;
-  const paid = n.leads ? (n.deposits / n.leads) * 100 : null;
+  const paid = n.leads && n.deposits != null ? (n.deposits / n.leads) * 100 : null;
   return (
     <>
       <td className={td}>{n.spend != null ? usd(n.spend) : "—"}</td>
-      <td className={td}>{n.leads}</td>
+      <td className={td}>{n.leads ?? "—"}</td>
       <td className={cn(td, cpl != null && "font-semibold")} style={paint(cplTone(cpl))}>{cpl != null ? usd(cpl) : "—"}</td>
-      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits}</td>
+      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits ?? "—"}</td>
       <td className={cn(td, cpd != null && "font-semibold")} style={paint(cpdTone(cpd))}>{cpd != null ? usd(cpd) : "—"}</td>
-      <td className={cn("py-0.5 px-2 text-right", paid != null && "font-semibold")} style={paint(paidTone(paid))}>{paid != null ? Math.round(paid) : 0}%</td>
+      <td className={cn("py-0.5 px-2 text-right", paid != null && "font-semibold")} style={paint(paidTone(paid))}>{paid != null ? `${Math.round(paid)}%` : n.leads == null ? "—" : "0%"}</td>
     </>
   );
 }
@@ -101,37 +102,40 @@ function RangeRows({ label, get }: { label: React.ReactNode; get: (r: Range) => 
   );
 }
 
-export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) {
+export function AdsPanel({ slug, biz, acct }: { slug?: string; biz?: string | null; acct?: string | null }) {
   const [data, setData] = useState<Ranges | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!slug) return;
+    if (!slug && !acct) return;
     let alive = true;
     setLoading(true); setErr(null);
-    fetch(`/api/performance/ads?slug=${encodeURIComponent(slug)}&days=all&biz=${encodeURIComponent(biz ?? "")}`)
+    fetch(slug ? `/api/performance/ads?slug=${encodeURIComponent(slug)}&days=all&biz=${encodeURIComponent(biz ?? "")}`
+      : `/api/performance/ads?acct=${encodeURIComponent(acct ?? "")}&days=all`)
       .then((r) => r.json())
       .then((j) => { if (!alive) return; if (j.error) setErr(j.error); else setData(j.ranges as Ranges); })
       .catch(() => alive && setErr("Could not load"))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [slug, biz]);
+  }, [slug, biz, acct]);
 
   /* The 90-day list holds every ad and campaign of the shorter ranges too. */
   const all = data?.[90];
   const adNums = (r: Range, key: string | null): Nums => {
     const a = data?.[r].ads.find((x) => x.adId === key);
+    if (all?.spendOnly) return { spend: a?.spend ?? (a ? 0 : null), leads: null, deposits: null };
     return a ? { spend: a.spend ?? null, leads: a.leads, deposits: a.deposits } : ZERO;
   };
   const campNums = (r: Range, id: string): Nums => {
     const c = data?.[r].campaigns.find((x) => x.campaignId === id);
+    if (all?.spendOnly) return { spend: c?.spend ?? 0, leads: null, deposits: null };
     return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits } : { ...ZERO, spend: 0 };
   };
 
   return (
     <div className="rounded-lg border border-[#dbe4ee] bg-white p-3">
-      {!slug ? (
+      {!slug && !acct ? (
         <div className="text-xs text-[#8595a8]">This client has no one-box funnel, so we can&apos;t see which ad each lead came from.</div>
       ) : loading && !data ? (
         <div className="flex items-center gap-2 text-xs text-[#8595a8]"><Loader2 size={14} className="animate-spin" /> Counting…</div>
@@ -159,7 +163,9 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
             </div>
           )}
           {all.ads.length === 0 ? (
-            <div className="text-xs text-[#8595a8]">No funnel leads in the last 90 days.</div>
+            <div className="text-xs text-[#8595a8]">{all.spendOnly
+              ? "No ad spend found for this client's ad account yet. Every ad account AdsReader can see is read once a night; check again tomorrow."
+              : "No funnel leads in the last 90 days."}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] table-fixed text-xs">
@@ -189,11 +195,14 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
               </table>
             </div>
           )}
+          {all.spendOnly && all.ads.length > 0 && (
+            <div className="mt-2 text-[10px] text-[#8595a8]">This client has no one-box funnel, so leads and deposits per ad can&apos;t be counted. Spend, budget and on/off come from Facebook.</div>
+          )}
           {!all.spendFound && all.ads.some((a) => a.adId) && (
             <div className="mt-2 text-[10px] text-[#8595a8]">Spend, budget and on/off come from Facebook once a night. They will show here after the next night.</div>
           )}
           {all.spendUpdatedAt && (
-            <div className="mt-2 text-[10px] text-[#8595a8]">Spend and status from Facebook, last read {usDate(all.spendUpdatedAt)}. Leads and deposits are our own count.</div>
+            <div className="mt-2 text-[10px] text-[#8595a8]">Spend and status from Facebook, last read {usDate(all.spendUpdatedAt)}.{all.spendOnly ? "" : " Leads and deposits are our own count."}</div>
           )}
           {all.ads.some((a) => a.adId && !a.name) && (
             <div className="mt-2 text-[10px] text-[#8595a8]">New ad names and pictures are added once a night. Until then, hover an ad to see its number.</div>

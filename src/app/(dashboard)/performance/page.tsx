@@ -744,7 +744,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                           {/* Log on the left, this client's tasks on the right (stacks on small screens). */}
                           <div className="grid gap-3 lg:grid-cols-3">
                             <div className="lg:col-span-3">
-                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} />
+                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} />
                             </div>
                             <div className="lg:col-span-2">
                               <ActivityLog clientKey={(r.owner_name ?? "").toLowerCase().trim()} clientLabel={r.owner_name ?? undefined} />
