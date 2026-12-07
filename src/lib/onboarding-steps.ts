@@ -94,6 +94,9 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   { key: "fb_bm_adaccount", section: "Facebook BM", label: "Make the ad account name the same as the Master Google Sheet" },
   { key: "fb_bm_payment", section: "Facebook BM", label: "Payment method connected on the ad account" },
   { key: "fb_bm_partner", section: "Facebook BM", label: "Partner access to our 3 BMs", doc: "https://docs.google.com/document/d/1VpYxHBjgeWT6wmL2FRn1Lb8OHw1RjD6ksLVa7yO6sK0/edit?usp=sharing", docLabel: "Guide" },
+  /* Owner 12/07/2026: the Performance ad panel (names, pictures, spend,
+     budget, on/off) only works when AdsReader can read the ad account. */
+  { key: "fb_bm_adsreader", section: "Facebook BM", label: "In PMU Bookings BM: System users → AdsReader → Assign assets → add the client's ad account (View performance only). If the ad account is in another business, that business must share it with PMU Bookings first." },
   { key: "fb_bm_invite", section: "Facebook BM", label: "Invite the team to the BM", doc: "https://docs.google.com/document/d/12Y7G5mlbNwc-XbN9ctgzSthU-hCpSBjWsU7OuwJLwNI/edit?usp=sharing", docLabel: "Guide" },
 
   // ── Last checking ──
