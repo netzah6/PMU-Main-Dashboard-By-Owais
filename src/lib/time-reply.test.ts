@@ -71,6 +71,7 @@ describe("which studios", () => {
   });
   it("free booking and B2B funnels are out", () => {
     assert.equal(studioBlock(on, LOC, { freeBooking: true }, cb("on"), T0), "free_booking");
+    assert.equal(studioBlock(on, LOC, { formOnly: true }, cb("on"), T0), "form_only");
     assert.equal(studioBlock(on, LOC, { template: "b2b" }, cb("on"), T0), "b2b");
   });
   it("the AI must be on in a fresh daily check", () => {

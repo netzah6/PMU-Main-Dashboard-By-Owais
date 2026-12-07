@@ -109,6 +109,7 @@ export function studioBlock(s: TimeReplySettings, locationId: string, extras: Re
   const x = extras ?? {};
   if (x.template === "b2b") return "b2b";
   if (x.freeBooking) return "free_booking";
+  if (x.formOnly) return "form_only";
   if ((s.testStudios ?? []).includes(locationId)) return null;
   if (!s.studios.includes(locationId)) return "not_on_list";
   const fresh = !!cb?.at && nowMs - Date.parse(cb.at) < CB_FRESH_MS;

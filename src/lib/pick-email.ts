@@ -240,8 +240,9 @@ export async function eligibleFunnels(svc: Svc, offSwitches: string[] = ["noPick
   const out = new Map<string, Funnel>();
   for (const f of (data ?? []) as Funnel[]) {
     const x = f.extras ?? {};
+    // extras.formOnly: no time pick on the page; the AI asks for the deposit in chat, so none of our after-pick emails/texts (Alluring PMU, 12/07/2026).
     // extras.noPickEmail: the artist asked for no deposit email (Beauty Marked PMU, 11/21/2026).
-    if (f.status !== "live" || x.template === "b2b" || INTERNAL_FUNNELS.has(f.slug) || x.freeBooking || offSwitches.some((k) => x[k])) continue;
+    if (f.status !== "live" || x.template === "b2b" || INTERNAL_FUNNELS.has(f.slug) || x.freeBooking || x.formOnly || offSwitches.some((k) => x[k])) continue;
     out.set(f.slug, f);
   }
   return out;

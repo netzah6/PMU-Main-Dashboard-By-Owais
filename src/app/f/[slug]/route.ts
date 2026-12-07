@@ -208,6 +208,11 @@ export async function GET(
       if (prog?.version === "(V1)") cfg.flow = "v1";
     } catch { /* the funnel must render even if the sheet mirror is down */ }
   }
+  /* Per-studio "form only" (owner, 12/07/2026, Alluring PMU): the page is
+     survey -> thank-you like (V1), while the studio stays (V3) and its AI
+     books and asks for the deposit in chat. The AI's pay link (isPay) keeps
+     the full time + deposit page, so paying still works. */
+  if (row.extras?.formOnly && !isPay) cfg.flow = "v1";
   const boot = (
     `window.OB_CONFIG=${JSON.stringify(cfg)};` +
     `window.OB_FAQS=${JSON.stringify(faqs)};`
