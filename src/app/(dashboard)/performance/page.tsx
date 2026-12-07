@@ -11,6 +11,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
+import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
@@ -215,6 +216,22 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
   return <span className={cn("inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", t.cls)} title={t.tip}>{t.label}</span>;
 }
 
+/* "Ad Data" dot (owner 12/07/2026: "a little dot … who is having the data
+   from the campaign and who doesn't, so we will know to fix it"): can the
+   dashboard read this client's ads (names, spend, budget, on/off)? */
+const AD_DATA: Record<AdDataState, { dot: string; tip: string }> = {
+  ok: { dot: "bg-[#10b981]", tip: "We read her ads every night: names, pictures, spend, budget and on/off show when you open her row." },
+  no_access: { dot: "bg-[#ef4444]", tip: "Facebook won't let us read her ads. Fix: Business Settings → System users → AdsReader → Assign assets → add her ad account (View performance only). If her ad account is in another business, that business has to share it with PMU Bookings BM first." },
+  waiting: { dot: "bg-[#f59e0b]", tip: "Not read yet: new ads are read slowly, a few each night. Check again tomorrow." },
+  none: { dot: "bg-[#cbd5e1]", tip: "No lead from an ad link in the last 30 days, so there is nothing to read." },
+};
+function AdDataCell({ info }: { info?: AdDataInfo }) {
+  if (!info) return <span className="text-[#c3cdd9]" title="No one-box funnel">—</span>;
+  const t = AD_DATA[info.state];
+  const acct = info.account ? ` Ad account: ${info.account}.` : "";
+  return <span className={cn("inline-block h-3 w-3 rounded-full align-middle cursor-default", t.dot)} title={`${t.tip}${acct}`} />;
+}
+
 const WORTH_H = "💰 Worth / mo";
 /* Clients sheet version → program: "(V2.3)", "V2.2", "V2" → V2.3 (the same
    grouping as the 💎 worth box). "Not Interested" = a V1 artist who won't move
@@ -235,7 +252,7 @@ const bizNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad
 const OFFER_H = "Offer";
 /* Offer column shows the words only (owner 12/06/2026: no emojis, same font). */
 const noEmoji = (t: string) => t.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s{2,}/g, " ").trim();
-const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
+const HEADERS = ["Owner Name", "Business Name", "Version", "Daily Budget", "Assigned", "Media Buyer", "1-Box", "FB Data", "Ad Data", "PMU Services", "Status", "L 30", "L 14", "L 7", "L 3", "CPL 30", "CPL 14", "CPL 7", "Spent 14", "Spent 7", "Spent (All)", "Campaigns"];
 
 /* UNSETTLED ad account → one click texts the client, from PMU Bookings On
    Demand (the teammate's own number there when they have one), to ask their
@@ -356,7 +373,9 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   // Clients Master row → "Version" ((V3), (V2.3), (V1)…), same row as performance_overview.sheet_row.
   const [versions, setVersions] = useState<Map<number, string>>(new Map());
   const [fbName, setFbName] = useState<Record<string, string>>({});
+  const [adData, setAdData] = useState<Record<string, AdDataInfo>>({});
   useEffect(() => {
+    fetch("/api/performance/ad-data").then((r) => r.json()).then((j) => setAdData(j.bySlug ?? {})).catch(() => {});
     fetch("/api/performance/fb-tracking").then((r) => r.json()).then((j) => { setFbTrack(j.bySlug ?? {}); setFbName(j.nameBySlug ?? {}); }).catch(() => {});
   }, []);
   // "Ask to approve" texts: who may send them, and when each client was last asked.
@@ -664,6 +683,9 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
                       {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <FbTrackCell status={slug ? fbTrack[slug] : undefined} name={slug ? fbName[slug] : undefined} />; })()}
+                    </td>
+                    <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
+                      {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <AdDataCell info={slug ? adData[slug] : undefined} />; })()}
                     </td>
                     <td className="px-2 sm:px-3 py-1 align-top"><PmuServicesCell value={r.pmu_services} /></td>
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
