@@ -18,7 +18,8 @@ import { overrideFor } from "@/lib/worth-overrides";
 import { offerKind } from "@/lib/offer-kind";
 import { offerOnly } from "@/lib/offer-text";
 import { sortedKey } from "@/lib/ltv-keys";
-import { CostPerDepositView } from "@/components/performance/CostPerDepositView";
+import { CPD_ALL, CPD_GROUPS, CPD_SORTS, CpdCells, CpdColumnsMenu, CpdNameMarks, TextKillDialog, cpdDivider, cpdSortValue, useCpdData, type CpdGroup, type CpdSort, type TextKill } from "@/components/performance/CpdExtras";
+import { LeadBreakdown } from "@/components/clients/LeadBreakdown";
 import { AdsPanel } from "@/components/performance/AdsPanel";
 
 interface PerfRow {
@@ -297,36 +298,12 @@ function AdSpendNudge({ sheetRow, lastAskedAt, onSent }: { sheetRow: number; las
   );
 }
 
-/* CPD moved in here as an admin-only view (owner, 11/27/2026); the old
-   /cost-per-deposit link lands on ?view=cpd. Everyone else sees Performance only. */
+/* One Performance tab (owner 12/07/2026): the old 💰 CPD tab is now the
+   "➕ More columns" menu on top of it (admin only); the old /cost-per-deposit
+   link and ?view=cpd open Performance with all those columns on. */
 export default function PerformancePage() {
   const { role } = useUser();
-  const isAdmin = role === "admin";
-  const [view, setView] = useState<"perf" | "cpd">("perf");
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "cpd") setView("cpd");
-  }, []);
-  const pick = (v: "perf" | "cpd") => {
-    setView(v);
-    const u = new URL(window.location.href);
-    if (v === "cpd") u.searchParams.set("view", "cpd"); else u.searchParams.delete("view");
-    window.history.replaceState(null, "", u.toString());
-  };
-  if (!isAdmin) return <PerformanceView />;
-  return (
-    <div>
-      <div className="px-3 md:px-4 pt-3 flex gap-1 border-b border-[#e4ebf2]">
-        {([["perf", "📈 Performance"], ["cpd", "💰 CPD"]] as const).map(([k, label]) => (
-          <button key={k} onClick={() => pick(k)}
-            className={cn("px-4 py-2 text-sm font-medium border-b-2 transition-colors",
-              view === k ? "text-[#0e8f88] border-[#15B7AE]" : "text-[#697a91] border-transparent hover:text-[#1e2a3a]")}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {view === "cpd" ? <CostPerDepositView /> : <PerformanceView canWorth />}
-    </div>
-  );
+  return <PerformanceView canWorth={role === "admin"} />;
 }
 
 function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
@@ -341,6 +318,20 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   useEffect(() => { try { setShowOfferCol(localStorage.getItem("perf:showOffer") === "1"); } catch {} }, []);
   const toggleOfferCol = () => setShowOfferCol((v) => { try { localStorage.setItem("perf:showOffer", v ? "0" : "1"); } catch {} return !v; });
   const showOffer = canWorth && showOfferCol;
+  /* CPD column groups + CPD sorts (admin only), remembered on this computer. */
+  const [cpdOn, setCpdOnState] = useState<Set<CpdGroup>>(new Set());
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("view") === "cpd") { setCpdOnState(new Set(CPD_ALL)); return; }
+      const saved = JSON.parse(localStorage.getItem("perf:cpdGroups") ?? "[]") as CpdGroup[];
+      setCpdOnState(new Set(saved.filter((k) => CPD_ALL.includes(k))));
+    } catch {}
+  }, []);
+  const setCpdOn = (n: Set<CpdGroup>) => { setCpdOnState(n); try { localStorage.setItem("perf:cpdGroups", JSON.stringify([...n])); } catch {} };
+  const [cpdSort, setCpdSort] = useState<CpdSort>("normal");
+  const cpdShow = useMemo(() => (canWorth ? cpdOn : new Set<CpdGroup>()), [canWorth, cpdOn]);
+  const { data: cpd, error: cpdErr } = useCpdData(canWorth && (cpdOn.size > 0 || cpdSort !== "normal"));
+  const [textKillOpen, setTextKillOpen] = useState<{ name: string; k: TextKill } | null>(null);
   const [rows, setRows] = useState<PerfRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -439,12 +430,18 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fees, setFees] = useState<RecentFees | null>(null);
   const [feesErr, setFeesErr] = useState(false);
   const worthMatch = useMemo(() => (worth ? matchWorth(worth.perClient) : null), [worth]);
-  const headers = useMemo(() => [...HEADERS.slice(0, 3), ...(showOffer ? [OFFER_H] : []), ...(showWorth ? [WORTH_H] : []), ...HEADERS.slice(3)], [showOffer, showWorth]);
+  const headers = useMemo(() => {
+    const g = (k: CpdGroup) => (cpdShow.has(k) ? CPD_GROUPS.find((x) => x.key === k)!.headers : []);
+    const at = (h: string) => HEADERS.indexOf(h) + 1;
+    return [...HEADERS.slice(0, 3), ...(showOffer ? [OFFER_H] : []), ...(showWorth ? [WORTH_H] : []), ...g("prices"),
+      ...HEADERS.slice(3, at("Ad Data")), ...g("sched"), ...g("kill"),
+      ...HEADERS.slice(at("Ad Data"), at("CPL 7")), ...g("deposits"), ...HEADERS.slice(at("CPL 7"))];
+  }, [showOffer, showWorth, cpdShow]);
   /* Owner 12/05/2026: sort by 💰 Worth / mo to see who is worth the most.
      Admin only, like the column (only the owner sees the money). Click the
      column title: highest first → lowest first → normal order. */
   const [worthSort, setWorthSort] = useState<"none" | "desc" | "asc">("none");
-  const cycleWorthSort = () => setWorthSort((s) => (s === "none" ? "desc" : s === "desc" ? "asc" : "none"));
+  const cycleWorthSort = () => { setCpdSort("normal"); setWorthSort((s) => (s === "none" ? "desc" : s === "desc" ? "asc" : "none")); };
   const worthFor = useCallback((r: PerfRow): number | null => {
     if (!worth || !fees) return null;
     const c = worthMatch?.(r.business_name, r.owner_name, r.ad_account_name);
@@ -515,8 +512,20 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
         return (x - y) * dir || normal(a, b);
       });
     }
+    if (canWorth && cpdSort !== "normal" && cpd) {
+      const slugOf = (r: PerfRow) => oneboxMap?.get(String(r.owner_name ?? "").toLowerCase().trim())?.slug;
+      const v = new Map(list.map((r) => [r, cpdSortValue(cpdSort, cpd, r.sheet_row, r.owner_name, slugOf(r), r.spent14)]));
+      // Paused at the bottom; clients with no number last in their group.
+      return list.sort((a, b) => {
+        const pr = rank(a.client_status) - rank(b.client_status);
+        if (pr) return pr;
+        const x = v.get(a) ?? null, y = v.get(b) ?? null;
+        if (x == null || y == null) return x == null && y == null ? normal(a, b) : x == null ? 1 : -1;
+        return x - y || normal(a, b);
+      });
+    }
     return list.sort(normal);
-  }, [rows, search, assignee, statusFilter, offerFilter, offerFor, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor]);
+  }, [rows, search, assignee, statusFilter, offerFilter, offerFor, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor, cpdSort, cpd, oneboxMap]);
 
   return (
     <div className="p-3 md:p-4 space-y-3">
@@ -578,6 +587,15 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
               🏷️ {showOfferCol ? "Hide offer" : "Show offer"}
             </button>
           )}
+          {canWorth && (
+            <select value={cpdSort} onChange={(e) => { setCpdSort(e.target.value as CpdSort); setWorthSort("none"); }}
+              title="Funnel Health = combined score of Leads/Dep 30, Leads/Dep 14, Conv% 30, Conv% 14 (same color bands as the cells)"
+              className={cn("px-3 py-2 border rounded-lg text-sm focus:outline-none focus:border-[#15B7AE]",
+                cpdSort === "normal" ? "bg-white border-[#e4ebf2] text-[#34568a]" : "bg-[#e6f7f5] border-[#a7e3df] text-[#0e8f88] font-semibold")}>
+              {CPD_SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
+          )}
+          {canWorth && <CpdColumnsMenu on={cpdOn} setOn={setCpdOn} />}
         </div>
       </div>
 
@@ -598,7 +616,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
             <thead>
               <tr>
                 {headers.map((h, idx) => {
-                  const divider = h === "Status" || h === "L 3" || h === "CPL 7";
+                  const divider = h === "Status" || h === "L 3" || h === "CPL 7" || cpdDivider(h);
                   return (
                     <th
                       key={h}
@@ -640,6 +658,10 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       style={{ left: 0, width: 180, minWidth: 180, maxWidth: 180 }} title="Click to view / add activity"
                       onClick={() => setOpenRow(isOpen ? null : rowId)}>
                       <ChevronRight size={13} className={cn("inline-block -ml-0.5 mr-0.5 text-[#94a3b8] transition-transform align-[-2px]", isOpen && "rotate-90")} />
+                      {cpd && (cpdShow.has("flags") || cpdSort === "fh-best" || cpdSort === "fh-worst") && (
+                        <CpdNameMarks d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug}
+                          flags={cpdShow.has("flags")} healthDot={cpdSort === "fh-best" || cpdSort === "fh-worst"} />
+                      )}
                       {r.owner_name || "—"}
                       {paused && <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[#fff7ec] text-[#d97706] border border-[#fcd9a8]">Paused</span>}
                     </td>
@@ -665,6 +687,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       return <WorthCell c={c} fees={f} ov={ov?.o} clientPaused={isPausedClient(r)} loading={(!worth && !worthErr) || (!fees && !feesErr)} failed={feesErr}
                         onToggle={worth ? () => toggleWorthClient(ov?.key ?? c?.nameKeys[0] ?? sortedKey(r.owner_name), !ov?.o.off) : undefined} />;
                     })()}</td>}
+                    {cpdShow.has("prices") && <CpdCells group="prices" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap">{money0(r.daily_budget)}</td>
                     <td className="px-3 py-1"><UserCell name={r.assigned} /></td>
                     <td className="px-3 py-1"><UserCell name={r.media_buyer} /></td>
@@ -700,6 +723,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
                       {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <AdDataCell info={slug ? adData[slug] : undefined} />; })()}
                     </td>
+                    {cpdShow.has("sched") && <CpdCells group="sched" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
+                    {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
                       <span className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border", statusTone(r.campaign_status))}>
@@ -724,6 +749,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? "$0.00" : formatCurrency(cpl30)}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? "$0.00" : formatCurrency(cpl14)}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? "$0.00" : formatCurrency(cpl7)}</td>
+                    {cpdShow.has("deposits") && <CpdCells group="deposits" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap"
                       style={sp14 ? { background: sp14.bg, color: sp14.fg } : undefined}
                       title={sp14 === SPEND_BLUE ? "Spend too low vs daily budget × 14" : sp14 === SPEND_PURPLE ? "Spend too high vs daily budget × 14" : undefined}>
@@ -743,6 +769,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         <div className="sticky left-0 p-3" style={{ width: "min(1240px, 100vw - 2rem)" }}>
                           {/* Log on the left, this client's tasks on the right (stacks on small screens). */}
                           <div className="grid gap-3 lg:grid-cols-3">
+                            {cpdShow.has("leads") && (
+                              <div className="lg:col-span-3 rounded-xl border border-[#e4ebf2] bg-white p-4 shadow-sm">
+                                <h3 className="text-sm font-semibold text-[#1f3559] mb-2">V3 Leads &amp; Conversations</h3>
+                                <LeadBreakdown ownerKey={(r.owner_name ?? "").toLowerCase().trim()} />
+                              </div>
+                            )}
                             <div className="lg:col-span-3">
                               <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} />
                             </div>
@@ -766,6 +798,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
         </div>
         </>
       )}
+      {cpdErr && <div className="px-4 py-2 rounded-lg border border-[#f5c2cf] bg-[#fde8ee] text-[#e11d48] text-xs">Couldn&apos;t load the extra columns: {cpdErr}</div>}
+      {textKillOpen && <TextKillDialog name={textKillOpen.name} k={textKillOpen.k} onClose={() => setTextKillOpen(null)} />}
     </div>
   );
 }
