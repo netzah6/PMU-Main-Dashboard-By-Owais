@@ -128,12 +128,9 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
     const c = data?.[r].campaigns.find((x) => x.campaignId === id);
     return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits } : { ...ZERO, spend: 0 };
   };
-  const trackedNote = data && Date.now() - 90 * 86400_000 < Date.parse(data[90].trackedSince);
 
   return (
     <div className="rounded-lg border border-[#dbe4ee] bg-white p-3">
-      <div className="text-sm font-semibold text-[#1f3559] mb-2">📣 Which ad brings deposits</div>
-
       {!slug ? (
         <div className="text-xs text-[#8595a8]">This client has no one-box funnel, so we can&apos;t see which ad each lead came from.</div>
       ) : loading && !data ? (
@@ -142,12 +139,6 @@ export function AdsPanel({ slug, biz }: { slug?: string; biz?: string | null }) 
         <div className="text-xs text-[#c2410c]">Could not load: {err}</div>
       ) : data && all ? (
         <div>
-          <div className="text-xs text-[#5b6b80] mb-2">
-            Leads / paid a deposit: {RANGES.map((r, i) => (
-              <span key={r}>{i > 0 && " · "}{r} days <b>{data[r].leads}</b> / <b>{data[r].deposits}</b></span>
-            ))}. Each person counts once. Every deposit counts, no matter how many days after the click.
-            {trackedNote && <> Ad links are saved since {usDate(data[90].trackedSince)}, so a range that reaches further back starts on that day.</>}
-          </div>
           {all.campaigns.length > 0 && (
             <div className="overflow-x-auto mb-3">
               <table className="w-full min-w-[640px] table-fixed text-xs">
