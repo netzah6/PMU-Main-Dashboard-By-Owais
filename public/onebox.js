@@ -216,35 +216,6 @@
      real visitors never see it until the owner approves the 50/50. */
   var WHN_V = PREVIEW_MODE && /[?&]whn=b/.test(location.search) ? "b" : "";
 
-  /* A/B #5 — "Next available times" (owner, 12/06/2026; idea 3 of the
-     12/05/2026 pay-step study: picks 14+ days out paid about half as often
-     as near ones in the same studio). Fleet 50/50 on every funnel with a
-     booking + deposit step:
-       a = today's booking step (month calendar + the chosen day's times),
-       c = the next 3 open times first (the first time the day view shows,
-           on each of the next 3 open days); the full calendar is one tap
-           away behind "See more dates & times". Nothing is blocked.
-     A "box above the full calendar" form (b) was previewed and dropped by
-     the owner: next to a wide-open calendar it looked pointless.
-     Sticky per visitor (localStorage ob_soon), recorded on every lead as
-     answers.soon; judged on paid deposits per 100 leads (the step comes
-     after the lead): in-test funnels pay ~4 per 100, so a 20% lift needs
-     ~10,000 leads a side (~10 weeks). A pay link shows the side saved on
-     her lead (paylead returns it), never the new browser's own coin.
-     Out: FLOW_V1, free booking, extras.noSoon (Alluring, Yeni and the
-     keep-out studios). A funnel opts out with extras.noSoon (cfg noSoon).
-     Team ?preview= links never flip the coin: &soon=c shows C, &soon=b
-     the dropped box, anything else today's page. */
-  var SOON_ON = !FLOW_V1 && !FREE && !C.noSoon;
-  var SOON_V = PREVIEW_MODE ? ((location.search.match(/[?&]soon=([bc])/) || [])[1] || "")
-    : !SOON_ON ? "" : (function () {
-      try {
-        var v = localStorage.getItem("ob_soon");
-        if (v !== "a" && v !== "c") { v = Math.random() < 0.5 ? "a" : "c"; localStorage.setItem("ob_soon", v); }
-        return v;
-      } catch (e) { return ""; }
-    })();
-
   /* Fonts: real Google Fonts on GHL (no CSP here). */
   var fl = document.createElement("link");
   fl.rel = "stylesheet";
@@ -368,23 +339,6 @@
     "#onebox-root .obslots button:hover:not(:disabled){border-color:var(--teal);background:#f2fbfb}" +
     "#onebox-root .obslots button.sel,#onebox-root .obslots button.sel:hover{background:linear-gradient(100deg,#3ed2cb,var(--teal) 55%,var(--teal-deep));color:#fff;border-color:transparent;box-shadow:0 8px 18px -8px rgba(23,195,195,.65)}" +
     "#onebox-root .obreserve{margin:14px auto 0;max-width:340px}" +
-    "#onebox-root .obsoon{margin:0 auto 16px;max-width:420px;padding:12px 12px 10px;border:1px solid #bfe9e7;border-radius:14px;background:#f2fbfb}" +
-    "#onebox-root .obsoon-h{margin:0 0 9px;font-family:var(--form);font-size:14px;font-weight:700;color:var(--ink);text-align:center}" +
-    "#onebox-root .obsoon-row{display:flex;gap:7px}" +
-    "#onebox-root .obsoon-row button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 4px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-family:var(--form);cursor:pointer;box-shadow:0 3px 8px -6px rgba(17,19,21,.18);transition:border-color .15s,background .15s,box-shadow .15s}" +
-    "#onebox-root .obsoon-row button span{font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}" +
-    "#onebox-root .obsoon-row button b{font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}" +
-    "#onebox-root .obsoon-row button:hover:not(:disabled){border-color:var(--teal)}" +
-    "#onebox-root .obsoon-row button.sel{background:linear-gradient(100deg,#3ed2cb,var(--teal) 55%,var(--teal-deep));border-color:transparent;box-shadow:0 8px 18px -8px rgba(23,195,195,.65)}" +
-    "#onebox-root .obsoon-row button.sel span,#onebox-root .obsoon-row button.sel b{color:#fff}" +
-    "#onebox-root .obsoon-c{padding:16px 12px 14px}" +
-    "#onebox-root .obsoon-c .obsoon-row{flex-direction:column;gap:9px}" +
-    "#onebox-root .obsoon-c .obsoon-row button{flex:none;flex-direction:row;justify-content:space-between;padding:15px 18px;border-radius:12px}" +
-    "#onebox-root .obsoon-c .obsoon-row button span{font-size:15px;color:var(--ink)}" +
-    "#onebox-root .obsoon-c .obsoon-row button b{font-size:15px;color:var(--teal-deep)}" +
-    "#onebox-root .obsoon-c .obsoon-row button.sel span,#onebox-root .obsoon-c .obsoon-row button.sel b{color:#fff}" +
-    "#onebox-root .obsoon-more{display:block;margin:4px auto 0;padding:12px 18px;border:1px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-family:var(--form);font-size:14.5px;font-weight:600;color:var(--teal-deep);cursor:pointer}" +
-    "#onebox-root .obsoon-or{margin:9px 0 0;font-size:12.5px;color:var(--muted);text-align:center}" +
     "#onebox-root .obslots button:disabled{opacity:.5;cursor:wait}" +
     "#onebox-root .obslots p{margin:0;font-size:13px;color:var(--muted);text-align:center;padding:16px 0;grid-column:1/-1}" +
     /* V2 experiment layout */
@@ -680,7 +634,6 @@
       shortq2: AB2_ON ? SHORTQ_V : "",
       offer3: OFFER_V,
       igw: IGW_V,
-      soon: SOON_V === "a" || SOON_V === "c" ? SOON_V : "",
       source: "onebox"
     };
     /* Genuinely new custom-survey questions ride along too — anything in
@@ -1014,16 +967,7 @@
     } else {
       slots = "<p>Pick a day to see open times.</p>";
     }
-    /* Side C, late in a month: wait for next month's times (soonWait)
-       rather than draw 1–2 rows that then grow under her thumb. */
-    if (SOON_V === "c" && !calState.full && calState.soonWait && soonList().length < 3) {
-      return '<div class="skel"><div></div><div></div><div></div></div>' +
-      '<p class="obcal-note">Finding open times&hellip;</p>';
-    }
-    var soonTop = soonHTML();
-    // soon=c: until she asks for more, the 3 times ARE the booking step.
-    if (SOON_V === "c" && !calState.full && soonTop) return soonTop;
-    return soonTop + '<div class="cal-nav">' +
+    return '<div class="cal-nav">' +
         '<button type="button" id="ob-pm" aria-label="Previous month">&lsaquo;</button>' +
         "<strong>" + MONTHS[m] + " " + y + "</strong>" +
         '<button type="button" id="ob-nm" aria-label="Next month">&rsaquo;</button>' +
@@ -1033,63 +977,6 @@
       scarce +
       '<p class="obmore" id="ob-more">&darr; Scroll for more times</p>' +
       '<p class="obcal-note" id="ob-note"></p>';
-  }
-
-  /* SOON_V box: every month loaded so far (the current one plus the
-     prefetched next one), the next 3 open days, one time on each, taken
-     from the times that day's own view shows (so a row never offers a time
-     the day view hides). Row 1 takes that day's morning pick, row 2 its
-     midday pick, row 3 its afternoon pick: real picks spread over the day
-     (~58% at 1 PM or later), and three late-morning rows left most of them
-     nothing that fits. A time already gone (page left open) never shows. */
-  function soonList() {
-    var all = {}, k, now = Date.now();
-    var ahead = function (iso) {
-      return !/(Z|[+-]\d\d:\d\d)$/.test(iso) || Date.parse(iso) > now;
-    };
-    for (var mk in calState.memo) {
-      var md = calState.memo[mk].dates || {};
-      for (k in md) if (md[k] && md[k].length) all[k] = md[k];
-    }
-    for (k in calState.dates) if (calState.dates[k] && calState.dates[k].length) all[k] = calState.dates[k];
-    var cap = SCAR_V === "b" ? 3 : 5;
-    var out = [];
-    Object.keys(all).sort().forEach(function (day) {
-      if (out.length >= 3) return;
-      var l = all[day];
-      // Same cut as the day view first, THEN drop gone times — so a row is
-      // always one of the times "See more" shows for that day.
-      var shown = (V2 && l.length > cap ? pickSlots(l, cap) : l).filter(ahead);
-      if (!shown.length) return;
-      out.push(shown[Math.min(out.length, shown.length - 1)]);
-    });
-    return out;
-  }
-  function soonDay(iso) {
-    var rd = relDay(iso);
-    if (rd === "Today" || rd === "Tomorrow") return rd;
-    var y = +iso.slice(0, 4), m = +iso.slice(5, 7), d = +iso.slice(8, 10);
-    return DAYS[new Date(y, m - 1, d).getDay()].slice(0, 3) + ", " + MONTHS[m - 1].slice(0, 3) + " " + d;
-  }
-  function soonHTML() {
-    if (SOON_V !== "b" && SOON_V !== "c") return "";
-    var list = soonList();
-    if (!list.length) return "";
-    if (SOON_V === "c" && !calState.full) {
-      return '<div class="obsoon obsoon-c"><p class="obsoon-h">&#9889; Next available times</p>' +
-        '<div class="obsoon-row" id="ob-soon">' + list.map(function (iso) {
-          return '<button type="button" data-slot="' + esc(iso) + '" class="' + (calState.selIso === iso ? "sel" : "") + '">' +
-            "<span>" + soonDay(iso) + "</span><b>" + fmtTime(iso) + "</b></button>";
-        }).join("") + "</div></div>" +
-        '<button type="button" class="obsoon-more" id="ob-soon-more">&#128197; See more dates &amp; times</button>';
-    }
-    if (SOON_V === "c") return "";
-    return '<div class="obsoon"><p class="obsoon-h">&#9889; Soonest openings</p>' +
-      '<div class="obsoon-row" id="ob-soon">' + list.map(function (iso) {
-        return '<button type="button" data-slot="' + esc(iso) + '" class="' + (calState.selIso === iso ? "sel" : "") + '">' +
-          "<span>" + soonDay(iso) + "</span><b>" + fmtTime(iso) + "</b></button>";
-      }).join("") + "</div>" +
-      '<p class="obsoon-or">or pick any day below</p></div>';
   }
 
   /* Which openings to show when the day is capped. Taking the first N
@@ -1177,29 +1064,11 @@
       loadMonth();
       return;
     }
+    paintCal();
     // Warm the following month in the background — the arrows feel instant.
     var ny = calState.y, nm = calState.m + 1;
     if (nm > 11) { nm = 0; ny++; }
-    var needNext = !calState.memo[ny + "-" + nm];
-    if (needNext && SOON_V === "c" && !calState.full) calState.soonWait = true;
-    /* Side C with no time to put in the box shows the grid — from then on
-       as "opened", so the month arrows behave exactly like side A. */
-    if (SOON_V === "c" && !calState.full && !calState.soonWait && !soonList().length) calState.full = true;
-    paintCal();
-    if (needNext) {
-      var soonDone = function () {
-        if (!calState.soonWait && SOON_V !== "b") return;
-        calState.soonWait = false;
-        if (SOON_V === "c" && !calState.full && !soonList().length) { calState.full = true; paintCal(); return; }
-        // Only while the 3-times box is on screen and still short of 3 —
-        // never a repaint on today's page (side A) or the opened calendar.
-        if ((SOON_V === "b" || (SOON_V === "c" && !calState.full)) && !calState.booking && !calState.selIso &&
-          document.querySelectorAll("#ob-soon button").length < 3) paintCal();
-      };
-      fetchMonth(ny, nm, soonDone);
-      // Never a skeleton forever if next month's times are slow to come.
-      if (calState.soonWait) setTimeout(soonDone, 4000);
-    }
+    if (!calState.memo[ny + "-" + nm]) fetchMonth(ny, nm, function () {});
   }
 
   function loadMonth() {
@@ -1253,23 +1122,6 @@
       paintCal();
       // straight to the deposit step — no confirm interstitial, matching
       // the original funnel's pick -> pay shape (Netzah, 2026-08-22)
-      setTimeout(function () {
-        if (calState.booking || !calState.selIso) return;
-        book(calState.selIso);
-      }, 250);
-    };
-    var soonMore = document.getElementById("ob-soon-more");
-    if (soonMore) soonMore.onclick = function () { calState.full = true; paintCal(); };
-    var soon = document.getElementById("ob-soon");
-    if (soon) soon.onclick = function (e) {
-      var b = e.target.closest("button[data-slot]");
-      if (!b || calState.booking) return;
-      var iso = b.getAttribute("data-slot");
-      if (/(Z|[+-]\d\d:\d\d)$/.test(iso) && Date.parse(iso) <= Date.now()) { paintCal(); return; }
-      calState.selIso = iso;
-      // Same month on screen: light up her day too, so the grid agrees.
-      if (calState.dates[iso.slice(0, 10)]) calState.day = iso.slice(0, 10);
-      paintCal();
       setTimeout(function () {
         if (calState.booking || !calState.selIso) return;
         book(calState.selIso);
@@ -1845,7 +1697,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "135";
+  var ENGINE_V = "136";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
@@ -2292,9 +2144,6 @@
           try { document.cookie = "_fbc=" + j.fbc + "; path=/; max-age=7776000; SameSite=Lax"; } catch (e) {}
         }
         pixelStart(pud);
-        /* "Next available times" test: show the side her lead is counted
-           under ("" = today's page for a lead from before the test). */
-        if (!PREVIEW_MODE) SOON_V = SOON_ON && (j.soon === "a" || j.soon === "c") ? j.soon : "";
         if (j.slotIso) {
           /* book() re-syncs the slot to the server (idempotent) and
              opens the deposit step with the hold + checkout. */
@@ -2359,12 +2208,6 @@
       }
       if (!calState.memo[calState.y + "-" + calState.m]) {
         fetchMonth(calState.y, calState.m, function () {});
-      }
-      /* Side C's box spans the next 3 open days, often into next month. */
-      if (SOON_V === "c") {
-        var wy = calState.y, wm = calState.m + 1;
-        if (wm > 11) { wm = 0; wy++; }
-        if (!calState.memo[wy + "-" + wm]) fetchMonth(wy, wm, function () {});
       }
     }, 2500);
   }
