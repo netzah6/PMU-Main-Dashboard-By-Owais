@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { refreshAdStats } from "@/lib/ad-stats";
+import { refreshAdStats, listAssignedAdAccounts } from "@/lib/ad-stats";
 
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
@@ -14,6 +14,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
+    /* ?list=1 → which ad accounts AdsReader holds (owner check, no writes). */
+    if (req.nextUrl.searchParams.get("list") === "1") return NextResponse.json(await listAssignedAdAccounts(createServiceClient()));
     return NextResponse.json({ timestamp: new Date().toISOString(), result: await refreshAdStats(createServiceClient()) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
