@@ -89,14 +89,20 @@ export function wordsEnteredAt(msgs: WordsMsg[], lowerMs: number, seenMs: number
   return Number.isFinite(first) ? first : seenMs;
 }
 
-/** Booked / paid inside the 8 days after she joined (paid = confirmation text AND the paid tag). */
-export function wordsOutcome(msgs: WordsMsg[], enteredMs: number, tags: string[]): { booked: boolean; paid: boolean; confirmedAt: number | null } {
+/** Booked / paid inside the 8 days after she joined. Paid = the payment our
+    own pay page recorded (onebox_leads.paid_at, the direct proof; owner
+    12/07/2026: "the box is supposed to know when the deposit actually went
+    through"), or, for a payment the page did not record, the confirmation
+    text AND the paid tag. A rule tied to a text's wording alone broke when
+    the text was reworded on 12/05/2026. */
+export function wordsOutcome(msgs: WordsMsg[], enteredMs: number, tags: string[], paidAtMs: number[] = []): { booked: boolean; paid: boolean; confirmedAt: number | null } {
   const after = msgs.filter((m) => m.dir === "outbound" && m.t >= enteredMs && m.t < enteredMs + WORDS_WINDOW_MS).sort((x, y) => x.t - y.t);
   const confirmed = after.find((m) => CONFIRMED_RX.test(m.body));
+  const paidRecord = paidAtMs.filter((t) => t >= enteredMs && t < enteredMs + WORDS_WINDOW_MS).sort((x, y) => x - y)[0];
   return {
-    booked: !!confirmed || after.some((m) => BOOKED_RX.test(m.body)),
-    paid: !!confirmed && tags.includes(PAID_TAG),
-    confirmedAt: confirmed ? confirmed.t : null,
+    booked: !!confirmed || paidRecord !== undefined || after.some((m) => BOOKED_RX.test(m.body)),
+    paid: paidRecord !== undefined || (!!confirmed && tags.includes(PAID_TAG)),
+    confirmedAt: confirmed ? confirmed.t : paidRecord ?? null,
   };
 }
 
@@ -341,7 +347,10 @@ export async function checkWords(svc: Svc, deadlineMs = 250_000) {
         const digits = String(c.phone ?? "").replace(/\D/g, "");
         const phoneLast = prev?.phone_last ?? (digits ? digits.slice(-1) : null);
         const enteredMs = prev ? Date.parse(prev.entered_at) : wordsEnteredAt(msgs, it.lowerMs, it.seenMs);
-        const out = wordsOutcome(msgs, enteredMs, tags);
+        // The pay page's own payment stamps for this lead (a failed read falls back to the text + tag rule).
+        const { data: pays } = await svc.from("onebox_leads").select("paid_at").eq("ghl_contact_id", it.contact).not("paid_at", "is", null);
+        const paidAtMs = (pays ?? []).map((r) => Date.parse(String(r.paid_at))).filter(Number.isFinite);
+        const out = wordsOutcome(msgs, enteredMs, tags, paidAtMs);
         // Once seen, booked / paid stay: a thread past 100 messages may hide the confirmation later.
         const paid = (prev?.paid ?? false) || out.paid;
         const booked = (prev?.booked ?? false) || out.booked || paid;
