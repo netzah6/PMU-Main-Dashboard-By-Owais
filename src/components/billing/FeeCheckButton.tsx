@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Loader2, MessageSquareText } from "lucide-react";
+import { Check, Copy, Loader2, MessageSquareText, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { VRow } from "@/components/billing/PaymentSection";
 
@@ -8,10 +8,13 @@ import type { VRow } from "@/components/billing/PaymentSection";
    the auto-charge box (owner, 12/07/2026: "a little button here that will ask
    the client to verify the service fee with a little breakdown").
 
-   It only PREPARES a message: a preview with the breakdown and one "Copy
-   message" action. Nothing is sent from here — the wording is the owner's
-   own (12/07/2026), and this tab has no text-sending path. The "Card on file"
-   line is the card the charge would use today (brand + last 4 only).
+   It opens a preview with the breakdown and two actions: "Copy message" and
+   "Send message" (owner, 12/07/2026). Send never fires on its own: it first
+   asks the server who the text would go to, shows "Send this text to NAME
+   (…1234)?", and only "Send now" sends — once per client per run, enforced by
+   /api/ppa/fee-check, which also holds the on/off switch. The wording is the
+   owner's own. The "Card on file" line is the card the charge would use
+   today (brand + last 4 only).
 
    The breakdown is the payment check's row for this client (/api/ppa/verify,
    already loaded by the page): the same visits, fee and credit the Charge
@@ -85,10 +88,21 @@ export function feeCheckText(name: string, f: FeeCheck, card: string | null): st
   return out.join("\n");
 }
 
-export function FeeCheckButton({ v, loading, ownerName, refusedAmount }: {
+export type FeeCheckSent = { at: string; by: string | null };
+type Target = { toName: string; phoneLast4: string; from: string; contactId: string; sendEnabled: boolean; sent: FeeCheckSent | null };
+const clock = (iso: string) => {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "" : d.toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" });
+};
+
+export function FeeCheckButton({ v, loading, ownerKey, ownerName, refusedAmount, runAt, alreadySent }: {
   /** The payment check's row for this client; undefined = nothing owed now. */
   v: VRow | undefined; loading: boolean;
-  ownerName: string | null; refusedAmount: number | null;
+  ownerKey: string; ownerName: string | null; refusedAmount: number | null;
+  /** The auto-charge run this row belongs to — one sent text per client per run. */
+  runAt: string;
+  /** Set when this run's message was already sent to her (from the server). */
+  alreadySent?: FeeCheckSent | null;
 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<"idle" | "done" | "error">("idle");
@@ -99,6 +113,45 @@ export function FeeCheckButton({ v, loading, ownerName, refusedAmount }: {
   const card = cardOnFile(v);
   const text = check ? feeCheckText(firstName(v?.ownerName || ownerName), check, card) : "";
   const differs = check != null && refusedAmount != null && cents(check.total) !== cents(refusedAmount);
+
+  // Send: "idle" → "finding" (who would get it) → "confirm" → "sending" → sent.
+  const [step, setStep] = useState<"idle" | "finding" | "confirm" | "sending">("idle");
+  const [target, setTarget] = useState<Target | null>(null);
+  const [sendErr, setSendErr] = useState<string | null>(null);
+  const [sentNow, setSentNow] = useState<FeeCheckSent | null>(null);
+  const sending = useRef(false); // a fast second click never reaches the server
+  const sent = sentNow ?? target?.sent ?? alreadySent ?? null;
+
+  const askSend = async () => {
+    if (step !== "idle" || sent) return;
+    setStep("finding"); setSendErr(null); setTarget(null);
+    try {
+      const r = await fetch(`/api/ppa/fee-check?owner_key=${encodeURIComponent(ownerKey)}&run_at=${encodeURIComponent(runAt)}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Could not find her contact");
+      setTarget(j as Target);
+      setStep((j as Target).sent ? "idle" : "confirm");
+    } catch (e) {
+      setSendErr(`${e}`.replace("Error: ", "")); setStep("idle");
+    }
+  };
+  const sendNow = async () => {
+    if (sending.current || !target || !target.sendEnabled || sent) return;
+    sending.current = true; setStep("sending"); setSendErr(null);
+    try {
+      const r = await fetch("/api/ppa/fee-check", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner_key: ownerKey, run_at: runAt, contactId: target.contactId, message: text }),
+      });
+      const j = await r.json();
+      if (j.sent) setSentNow(j.sent as FeeCheckSent);
+      if (!r.ok) throw new Error(j.error || "Send failed");
+    } catch (e) {
+      setSendErr(`${e}`.replace("Error: ", ""));
+    } finally {
+      sending.current = false; setStep("idle");
+    }
+  };
 
   const copy = async () => {
     let ok = false;
@@ -123,11 +176,12 @@ export function FeeCheckButton({ v, loading, ownerName, refusedAmount }: {
       <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} disabled={loading}
         title="Prepare a message asking her to check the service fee — nothing is sent"
         aria-label="Fee check message" aria-expanded={open}
-        className={cn("ml-auto sm:order-last self-center inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap disabled:opacity-60",
+        className={cn("ml-auto sm:ml-0 sm:order-1 self-center inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap disabled:opacity-60",
           open ? "bg-[#fde8ee] border-[#f5c2cf] text-[#be123c]" : "bg-white border-[#f5c2cf] text-[#be123c] hover:bg-[#fff1f4]")}>
         {loading ? <Loader2 size={11} className="animate-spin" /> : <MessageSquareText size={11} />}
         {/* Phone: icon only, so it sits on the name line and the row stays short. */}
         <span className="hidden sm:inline">{loading ? "Loading…" : "Fee check"}</span>
+        {sent && <Check size={11} className="text-[#15803d]" aria-label="Sent" />}
       </button>
       {open && !loading && (
         <div className="order-last basis-full w-full mt-1 mb-1.5 rounded-lg border border-[#f5c2cf] bg-white px-2.5 py-2 text-[12px] text-[#1e2a3a]" title="">
@@ -155,8 +209,43 @@ export function FeeCheckButton({ v, loading, ownerName, refusedAmount }: {
                   {copied === "done" ? <Check size={11} /> : <Copy size={11} />}
                   {copied === "done" ? "Copied" : copied === "error" ? "Copy failed — try again" : "Copy message"}
                 </button>
-                <span className="text-[10px] text-[#5b6b80]">Nothing is sent from here</span>
+                {sent ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap bg-[#e6f7ee] border-[#c7edd4] text-[#15803d]"
+                    title={sent.by ? `Sent by ${sent.by}` : undefined}>
+                    <Check size={11} /> Sent ✓ {clock(sent.at)}
+                  </span>
+                ) : (
+                  <button onClick={askSend} disabled={step !== "idle"}
+                    title="Text this message to her from PMU Bookings On Demand — asks you to confirm first"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap bg-white border-[#0e8f88] text-[#0e8f88] hover:bg-[#e6f7f5] disabled:opacity-60">
+                    {step === "finding" ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+                    {step === "finding" ? "Finding her…" : "Send message"}
+                  </button>
+                )}
               </div>
+              {sendErr && (
+                <div className="mt-1.5 rounded-md bg-[#fde8ee] border border-[#f5c2cf] px-2 py-1 text-[11px] text-[#be123c]">{sendErr}</div>
+              )}
+              {!sent && target && (step === "confirm" || step === "sending") && (
+                <div className="mt-1.5 rounded-md border border-[#a7e3df] bg-[#f0fbfa] px-2 py-1.5">
+                  <div className="font-semibold">Send this text to {target.toName} (…{target.phoneLast4})?</div>
+                  <div className="text-[11px] text-[#5b6b80]">From {target.from}. The text is exactly the message above.</div>
+                  {!target.sendEnabled && (
+                    <div className="mt-1 text-[11px] text-[#b45309]">Sending is switched off until it is tested. Use Copy message for now.</div>
+                  )}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <button onClick={sendNow} disabled={step === "sending" || !target.sendEnabled}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold whitespace-nowrap bg-[#0e8f88] border-[#0e8f88] text-white hover:bg-[#0c7d77] disabled:opacity-50">
+                      {step === "sending" ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+                      {step === "sending" ? "Sending…" : "Send now"}
+                    </button>
+                    <button onClick={() => { setStep("idle"); setTarget(null); }} disabled={step === "sending"}
+                      className="px-2 py-1 rounded-md border text-[11px] font-semibold bg-white border-[#e2e8f0] text-[#5b6b80] hover:bg-[#f8fafc] disabled:opacity-50">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
