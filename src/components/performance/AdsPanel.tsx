@@ -34,17 +34,32 @@ type Range = (typeof RANGES)[number];
 type Nums = { spend: number | null; leads: number; deposits: number };
 const ZERO: Nums = { spend: null, leads: 0, deposits: 0 };
 
+/* Same colors and limits as the Performance and Cost/Deposit tables
+   (owner 12/07/2026: "add colors so we know when it's high, when it's okay"). */
+type Vivid = { bg: string; fg: string };
+const V = {
+  green: { bg: "#33d15b", fg: "#0a3d18" }, yellow: { bg: "#ffe000", fg: "#5c4600" },
+  orange: { bg: "#ff9f1a", fg: "#5c3200" }, red: { bg: "#ff4d40", fg: "#5c0000" },
+};
+const cplTone = (v: number | null): Vivid | null => (v == null || v <= 0 ? null : v < 6 ? V.green : v < 8 ? V.yellow : v < 10 ? V.orange : V.red);
+const cpdTone = (v: number | null): Vivid | null => (v == null || v <= 0 ? null : v < 75 ? V.green : v < 150 ? V.yellow : v < 250 ? V.orange : V.red);
+const paidTone = (v: number | null): Vivid | null => (v == null ? null : v >= 10 ? V.green : v >= 5.5 ? V.yellow : v >= 3.3 ? V.orange : V.red);
+const paint = (t: Vivid | null) => (t ? { background: t.bg, color: t.fg } : undefined);
+
 /* One row per time range: Spent, Leads, Per lead, Deposits, Per deposit, Paid %. */
 function NumCells({ n }: { n: Nums }) {
   const td = "py-0.5 px-2 text-right";
+  const cpl = n.spend != null && n.leads ? n.spend / n.leads : null;
+  const cpd = n.spend != null && n.deposits ? n.spend / n.deposits : null;
+  const paid = n.leads ? (n.deposits / n.leads) * 100 : null;
   return (
     <>
       <td className={td}>{n.spend != null ? usd(n.spend) : "—"}</td>
       <td className={td}>{n.leads}</td>
-      <td className={td}>{n.spend != null && n.leads ? usd(n.spend / n.leads) : "—"}</td>
+      <td className={cn(td, cpl != null && "font-semibold")} style={paint(cplTone(cpl))}>{cpl != null ? usd(cpl) : "—"}</td>
       <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits}</td>
-      <td className={td}>{n.spend != null && n.deposits ? usd(n.spend / n.deposits) : "—"}</td>
-      <td className="py-0.5 pl-2 text-right">{n.leads ? Math.round((n.deposits / n.leads) * 100) : 0}%</td>
+      <td className={cn(td, cpd != null && "font-semibold")} style={paint(cpdTone(cpd))}>{cpd != null ? usd(cpd) : "—"}</td>
+      <td className={cn("py-0.5 px-2 text-right", paid != null && "font-semibold")} style={paint(paidTone(paid))}>{paid != null ? Math.round(paid) : 0}%</td>
     </>
   );
 }
@@ -67,7 +82,7 @@ function NumHead({ first }: { first: string }) {
       <th className={th}>Per lead</th>
       <th className={th}>Deposits</th>
       <th className={th}>Per deposit</th>
-      <th className="py-1 pl-2 font-medium text-right">Paid %</th>
+      <th className="py-1 px-2 font-medium text-right">Paid %</th>
     </tr>
   );
 }
