@@ -35,6 +35,8 @@ export type CampaignLine = {
 export type AdBreakdown = {
   since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean;
   campaigns: CampaignLine[]; spendFound: boolean; spendUpdatedAt: string | null;
+  /* true = client has no one-box funnel: spend, budget and status only, no leads / deposits per ad. */
+  spendOnly?: boolean;
 };
 
 type Lead = { id: number; slug: string; phone: string | null; created_at: string; full_name: string | null; answers: Record<string, unknown> | null; paid_at: string | null; click: Record<string, string> | null };
@@ -148,8 +150,8 @@ type StatusRow = {
   adset_status: string | null; adset_daily_budget: number | null; adset_lifetime_budget: number | null; campaign_id: string | null;
   campaign_name: string | null; campaign_status: string | null; campaign_daily_budget: number | null; campaign_lifetime_budget: number | null; updated_at: string;
 };
-async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string): Promise<{ campaigns: CampaignLine[]; spendFound: boolean; spendUpdatedAt: string | null }> {
-  const campIds = [...new Set(ads.map((a) => a.campaignId).filter((x): x is string => !!x))];
+async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, extraCampIds: string[] = []): Promise<{ campaigns: CampaignLine[]; spendFound: boolean; spendUpdatedAt: string | null }> {
+  const campIds = [...new Set([...ads.map((a) => a.campaignId), ...extraCampIds].filter((x): x is string => !!x))];
   if (!campIds.length) return { campaigns: [], spendFound: false, spendUpdatedAt: null };
   const sinceDay = since.slice(0, 10);
   const [{ data: st }, daily] = await Promise.all([
@@ -200,4 +202,34 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string): P
   }).sort((a, b) => b.spend - a.spend || b.leads - a.leads);
   const spendUpdatedAt = [...status.values()].map((r) => r.updated_at).sort().pop() ?? null;
   return { campaigns, spendFound, spendUpdatedAt };
+}
+
+/* Owner 12/07/2026: clients with no one-box funnel still get their campaigns
+   and ads (spend, budget, on/off, problems) from the nightly Facebook read;
+   leads and deposits per ad stay empty because their ad links don't reach
+   our funnel. The ad account is found by name (the Performance row's ad
+   account name), ignoring case, punctuation, LLC/Inc and "- Ad Account". */
+const acctNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad\s*account.*$/i, "")
+  .replace(/\b(llc|pllc|inc|co|corp|ltd|the)\b/g, " ").replace(/[^a-z0-9]/g, "");
+export async function adAccountBreakdown(svc: SupabaseClient, acctName: string, days: number): Promise<AdBreakdown> {
+  const since = new Date(Math.max(Date.now() - days * 86400_000, Date.parse(AD_TRACKING_SINCE))).toISOString();
+  const empty: AdBreakdown = { since, trackedSince: AD_TRACKING_SINCE, leads: 0, deposits: 0, ads: [], namesFound: false, campaigns: [], spendFound: false, spendUpdatedAt: null, spendOnly: true };
+  const want = acctNorm(acctName);
+  if (!want) return empty;
+  const { data: accts } = await svc.from("meta_ad_accounts").select("account_id, name");
+  const ids = (accts ?? []).filter((a) => acctNorm(a.name) === want).map((a) => String(a.account_id));
+  if (!ids.length) return empty;
+  /* Campaigns that spent in the last 90 days or are running now. */
+  const since90 = new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10);
+  const [spent, { data: running }] = await Promise.all([
+    allRows<{ campaign_id: string | null }>((a, b) => svc.from("meta_ad_daily").select("campaign_id").in("account_id", ids).gte("day", since90).gt("spend", 0).order("ad_id").order("day").range(a, b)),
+    svc.from("meta_ad_status").select("campaign_id").in("account_id", ids).eq("campaign_status", "ACTIVE"),
+  ]);
+  const campIds = [...new Set([...spent, ...(running ?? [])].map((r) => r.campaign_id).filter((x): x is string => !!x))];
+  if (!campIds.length) return { ...empty, spendFound: true };
+  const ads: AdLine[] = [];
+  const { campaigns, spendFound, spendUpdatedAt } = await fillAdStats(svc, ads, since, campIds);
+  await fillAdNames(svc, ads);
+  ads.sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0));
+  return { ...empty, ads, campaigns, spendFound, spendUpdatedAt, namesFound: ads.some((a) => a.name) };
 }
