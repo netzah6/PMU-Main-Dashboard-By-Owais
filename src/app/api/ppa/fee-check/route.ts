@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getReplyAccount, sendConversationMessage } from "@/lib/ghl-conversations";
 import { GHL_BASE, GHL_VERSION } from "@/lib/ghl-tasks";
+import { getCheckSettings } from "@/lib/discovery-call-check";
 
 export const maxDuration = 30;
 
@@ -26,7 +27,15 @@ export const maxDuration = 30;
 
    Switch: app_settings "fee_check_send" → { "enabled": true }. OFF until the
    send has been tested on a safe contact — with it off, the confirm still
-   opens but nothing can be sent. Admin only, like every /api/ppa route. */
+   opens but nothing can be sent. Admin only, like every /api/ppa route.
+
+   Test: owner_key "__owner_test__" runs the very same GET/POST, but the
+   recipient is the OWNER's own phone (the number his dashboard alerts already
+   text — getCheckSettings), found in the agency account by that phone. It is
+   the only key that works while the switch is off, and it can never reach a
+   client. GET with &status=1 reads back the last text sent to that contact. */
+
+const OWNER_TEST = "__owner_test__";
 
 const SWITCH_KEY = "fee_check_send";
 const sentKey = (runAt: string, ownerKey: string) => `fee_check_sent:${runAt}:${ownerKey}`;
@@ -37,7 +46,24 @@ type Contact = { id: string; firstName?: string; lastName?: string; email?: stri
 type Found = { contact: Contact; owner: string } | { error: string; status: number };
 type Sent = { at: string; by: string | null };
 
+/** The owner's own contact, by the phone his alerts go to. Never created here:
+ *  no contact with that phone = stop. */
+async function findOwnerContact(): Promise<Found> {
+  const { phone } = await getCheckSettings(createServiceClient());
+  const want = digits(phone);
+  if (want.length < 10) return { error: "No owner phone is set for alerts — no test target", status: 404 };
+  const acct = await getReplyAccount();
+  if (!acct) return { error: "PMU Bookings On Demand token not found", status: 503 };
+  const H = { Authorization: `Bearer ${acct.token}`, Version: GHL_VERSION, Accept: "application/json" };
+  const r = await fetch(`${GHL_BASE}/contacts/search/duplicate?locationId=${acct.locationId}&number=${encodeURIComponent(`+1${want}`)}`, { headers: H, cache: "no-store" });
+  const c = r.ok ? ((await r.json()) as { contact?: Contact | null }).contact ?? null : null;
+  if (!c || digits(c.phone) !== want) return { error: "No contact with the owner's phone in PMU Bookings On Demand — no test target", status: 404 };
+  if (c.dnd) return { error: "The owner's contact is on Do Not Disturb — not texting", status: 422 };
+  return { contact: c, owner: "Owner (test)" };
+}
+
 async function findClientContact(ownerKey: string): Promise<Found> {
+  if (ownerKey === OWNER_TEST) return findOwnerContact();
   const svc = createServiceClient();
   const { data } = await svc.from("clients_master").select("data");
   const rows = ((data ?? []) as Array<{ data: Record<string, unknown> | null }>)
@@ -116,6 +142,23 @@ export async function GET(req: NextRequest) {
     svc.from("app_settings").select("value").eq("key", sentKey(runAt, ownerKey)).maybeSingle(),
   ]);
   if ("error" in f) return NextResponse.json({ error: f.error }, { status: f.status });
+  // Test read-back: the last text that went out to the owner's own contact.
+  if (ownerKey === OWNER_TEST && q.get("status")) {
+    const acct = await getReplyAccount();
+    if (!acct) return NextResponse.json({ error: "PMU Bookings On Demand token not found" }, { status: 503 });
+    const H = { Authorization: `Bearer ${acct.token}`, Version: "2021-04-15", Accept: "application/json" };
+    const cr = await fetch(`${GHL_BASE}/conversations/search?locationId=${acct.locationId}&contactId=${encodeURIComponent(f.contact.id)}&limit=5`, { headers: H, cache: "no-store" });
+    const convs = cr.ok ? ((await cr.json()) as { conversations?: Array<{ id: string }> }).conversations ?? [] : [];
+    type Msg = { direction?: string; status?: string; body?: string; dateAdded?: string; messageType?: string };
+    const out: Msg[] = [];
+    for (const cv of convs) {
+      const mr = await fetch(`${GHL_BASE}/conversations/${cv.id}/messages?limit=20`, { headers: H, cache: "no-store" });
+      const ms = mr.ok ? ((await mr.json()) as { messages?: { messages?: Msg[] } }).messages?.messages ?? [] : [];
+      out.push(...ms.filter((m) => m.direction === "outbound"));
+    }
+    out.sort((a, b) => String(b.dateAdded ?? "").localeCompare(String(a.dateAdded ?? "")));
+    return NextResponse.json({ last: out.slice(0, 3).map((m) => ({ at: m.dateAdded ?? null, status: m.status ?? null, type: m.messageType ?? null, body: String(m.body ?? "").slice(0, 400) })) });
+  }
   return NextResponse.json({
     toName: [f.contact.firstName, f.contact.lastName].filter(Boolean).join(" ").trim() || f.owner,
     phoneLast4: digits(f.contact.phone).slice(-4),
@@ -137,7 +180,7 @@ export async function POST(req: NextRequest) {
   if (!ownerKey || !runAt || !body.contactId) return NextResponse.json({ error: "owner_key, run_at and contactId required" }, { status: 400 });
   if (!message) return NextResponse.json({ error: "Empty message — nothing sent" }, { status: 400 });
   if (message.length > 1500) return NextResponse.json({ error: "Message too long (1500 max) — nothing sent" }, { status: 400 });
-  if (!(await sendEnabled())) {
+  if (ownerKey !== OWNER_TEST && !(await sendEnabled())) {
     return NextResponse.json({ error: "Sending from here is switched off until it has been tested — copy the message instead (nothing sent)" }, { status: 403 });
   }
   const f = await findClientContact(ownerKey);

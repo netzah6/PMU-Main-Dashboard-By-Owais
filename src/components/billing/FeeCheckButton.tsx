@@ -13,8 +13,7 @@ import type { VRow } from "@/components/billing/PaymentSection";
    asks the server who the text would go to, shows "Send this text to NAME
    (…1234)?", and only "Send now" sends — once per client per run, enforced by
    /api/ppa/fee-check, which also holds the on/off switch. The wording is the
-   owner's own. The "Card on file" line is the card the charge would use
-   today (brand + last 4 only).
+   owner's own: only the clients, no amount and no card.
 
    The breakdown is the payment check's row for this client (/api/ppa/verify,
    already loaded by the page): the same visits, fee and credit the Charge
@@ -56,34 +55,13 @@ export function feeCheckFrom(v: Pick<VRow, "shows" | "fee" | "amount" | "grossAm
 /** Closing line — the owner's own words (12/07/2026). One place to change it. */
 export const FEE_CHECK_CLOSING = "You are welcome!";
 
-const BRANDS: Record<string, string> = {
-  VISA: "Visa", MASTERCARD: "Mastercard", AMERICAN_EXPRESS: "American Express", DISCOVER: "Discover",
-  DISCOVER_DINERS: "Diners Club", JCB: "JCB", CHINA_UNIONPAY: "UnionPay",
-};
-/** "Visa ending in 1234" for the card the charge uses (the payment check's
- *  "will charge" card). Brand + last 4 only. Null when it cannot be read —
- *  the line is then left out, never guessed. */
-export function cardOnFile(v: Pick<VRow, "cards"> | undefined): string | null {
-  const c = v?.cards.find((k) => k.wouldCharge);
-  const last4 = (c?.last4 ?? "").trim();
-  if (!c || !/^\d{4}$/.test(last4)) return null;
-  const raw = (c.brand ?? "").trim();
-  const brand = BRANDS[raw.toUpperCase()] ?? (raw && !/^(OTHER_BRAND|UNKNOWN)$/i.test(raw) ? raw : "Card");
-  return `${brand} ending in ${last4}`;
-}
-
 /** The owner's wording (12/07/2026), grammar tidied only. Short, for a phone.
- *  No emoji and no "we will try again" line — his rule. */
-export function feeCheckText(name: string, f: FeeCheck, card: string | null): string {
-  const out = [`Hey ${name || "there"}, can you approve the service fee? It didn't go through yet.`];
-  if (card) out.push(`Card on file: ${card}`);
-  out.push("", "These are for these clients:");
+ *  His rules: no emoji, no "we will try again" line, no total or any amount,
+ *  no card on file — only who the fee is for. The row on the dashboard still
+ *  shows the amount for the team. */
+export function feeCheckText(name: string, f: Pick<FeeCheck, "lines">): string {
+  const out = [`Hey ${name || "there"}, can you approve the service fee? It didn't go through yet.`, "", "These are for these clients:"];
   f.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.date ? ` — ${l.date}` : ""}`));
-  out.push("");
-  if (f.math) out.push(f.math);
-  if (f.credit > 0) out.push(`Your credit: − ${usd(f.credit)}`);
-  // The math line already ends with the total when there is no credit.
-  if (!f.math || f.credit > 0) out.push(`Total: ${usd(f.total)}`);
   out.push("", FEE_CHECK_CLOSING);
   return out.join("\n");
 }
@@ -110,8 +88,7 @@ export function FeeCheckButton({ v, loading, ownerKey, ownerName, refusedAmount,
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const check = v && v.shows.length > 0 ? feeCheckFrom(v) : null;
-  const card = cardOnFile(v);
-  const text = check ? feeCheckText(firstName(v?.ownerName || ownerName), check, card) : "";
+  const text = check ? feeCheckText(firstName(v?.ownerName || ownerName), check) : "";
   const differs = check != null && refusedAmount != null && cents(check.total) !== cents(refusedAmount);
 
   // Send: "idle" → "finding" (who would get it) → "confirm" → "sending" → sent.
@@ -191,12 +168,7 @@ export function FeeCheckButton({ v, loading, ownerKey, ownerName, refusedAmount,
             <>
               {differs && (
                 <div className="mb-1.5 rounded-md bg-[#fff7ec] border border-[#fcd9a8] px-2 py-1 text-[11px] text-[#b45309]">
-                  The card was refused for {usd(refusedAmount!)}. She owes {usd(check.total)} today — the message uses today&apos;s number.
-                </div>
-              )}
-              {!card && (
-                <div className="mb-1.5 rounded-md bg-[#fff7ec] border border-[#fcd9a8] px-2 py-1 text-[11px] text-[#b45309]">
-                  Could not read her card — the &quot;Card on file&quot; line is left out.
+                  The card was refused for {usd(refusedAmount!)}. She owes {usd(check.total)} today (the message lists today&apos;s clients).
                 </div>
               )}
               <pre className="whitespace-pre-wrap break-words font-sans leading-snug rounded-md bg-[#f8fafc] border border-[#e2e8f0] px-2 py-1.5">{text}</pre>
