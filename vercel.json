@@ -262,7 +262,7 @@
     },
     {
       "path": "/api/cron/ad-stats",
-      "schedule": "10,16,22,28 9 * * *"
+      "schedule": "10,16,22,28,34,40,46,52 9 * * *"
     }
   ],
   "headers": [

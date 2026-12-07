@@ -11,7 +11,10 @@ import { adsReadTokens } from "@/lib/ad-names";
    Same care as the name job (src/lib/ad-names.ts):
    - once a night only (a few runs right after each other, each stops after
      ~4 minutes and the next one picks up where it stopped);
-   - only ad accounts that our funnel leads came from;
+   - only ad accounts that our funnel leads came from, plus (owner
+     12/07/2026, to replace the Google Sheet spend numbers) every ad account
+     AdsReader holds that spent money in the last 30 days — the list is read
+     once a day (1 read per 100 accounts);
    - 2 reads per ad account (account + its ads in one, spend in the other),
      more only when Facebook splits a long answer into pages;
    - 2.5 seconds between reads, the read-only AdsReader key only;
@@ -66,24 +69,51 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
   const tokens = adsReadTokens();
   if (!tokens.length) return { skipped: "no read-ads key yet" };
 
-  /* Ad accounts = the ones the name job found for our funnel ads. */
+  /* Ad accounts = the ones the name job found for our funnel ads … */
   const { data: namesRow } = await svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle();
   const names = (namesRow?.value ?? {}) as Record<string, { a?: string }>;
-  const accounts = [...new Set(Object.values(names).map((e) => e.a).filter((a): a is string => !!a && a !== "?"))].sort();
-  if (!accounts.length) return { skipped: "no ad accounts known yet" };
+  const funnelAccounts = new Set(Object.values(names).map((e) => e.a).filter((a): a is string => !!a && a !== "?"));
 
   const today = ymd(new Date());
   const { data: stRow } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
-  let state = (stRow?.value ?? {}) as { day?: string; done?: string[]; tokenFor?: Record<string, number> };
+  let state = (stRow?.value ?? {}) as { day?: string; done?: string[]; tokenFor?: Record<string, number>; spending?: string[] };
   if (state.day !== today) state = { day: today, done: [], tokenFor: state.tokenFor ?? {} };
   const done = new Set(state.done ?? []);
   const tokenFor = state.tokenFor ?? {};
   const saveState = () => svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...state, done: [...done], tokenFor }, updated_at: new Date().toISOString() });
 
-  const { data: known } = await svc.from("meta_ad_accounts").select("account_id, first_filled_at");
-  const filled = new Map((known ?? []).map((k) => [String(k.account_id), k.first_filled_at as string | null]));
-
   let calls = 0, stopped: string | null = null, accountsRead = 0, failed = 0, adsSaved = 0, daysSaved = 0;
+
+  /* … plus every account AdsReader holds that spent in the last 30 days (read once a day). */
+  if (!state.spending) {
+    const spending: string[] = [];
+    try {
+      for (const t of tokens) {
+        for (let url: string | undefined = `${GRAPH}/me/adaccounts?fields=account_id,insights.date_preset(last_30d){spend}&limit=100`; url; ) {
+          if (calls) await sleep(GAP_MS);
+          calls++;
+          const page = await graphGet(url, t);
+          for (const a of (page.data ?? []) as { account_id: string; insights?: { data?: { spend?: string }[] } }[]) {
+            if (Number(a.insights?.data?.[0]?.spend ?? 0) > 0) spending.push(String(a.account_id));
+          }
+          url = page.paging?.next ? stripToken(page.paging.next) : undefined;
+        }
+      }
+      state.spending = [...new Set(spending)];
+      await saveState();
+    } catch (e) {
+      if (e instanceof StopError) { await saveState(); return { stopped: e.message, calls }; }
+      state.spending = []; // list failed today: read the funnel accounts only
+    }
+  }
+
+  const { data: known } = await svc.from("meta_ad_accounts").select("account_id, first_filled_at, checked_at");
+  const filled = new Map((known ?? []).map((k) => [String(k.account_id), k.first_filled_at as string | null]));
+  const checked = new Map((known ?? []).map((k) => [String(k.account_id), (k.checked_at as string | null) ?? ""]));
+  /* Least recently read first, so if one night runs out of time no account is skipped two nights in a row. */
+  const accounts = [...new Set([...funnelAccounts, ...(state.spending ?? [])])]
+    .sort((a, b) => (checked.get(a) ?? "").localeCompare(checked.get(b) ?? "") || a.localeCompare(b));
+  if (!accounts.length) return { skipped: "no ad accounts known yet" };
   const call = async (url: string, acct: string): Promise<Graph> => {
     /* The key that worked for this account last time first, then the rest. */
     const order = [...tokens.keys()].sort((a, b) => (a === tokenFor[acct] ? -1 : b === tokenFor[acct] ? 1 : a - b));
