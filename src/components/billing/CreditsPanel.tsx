@@ -18,6 +18,10 @@ export type Credit = {
 
 const money = (n: number) => `$${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
+/** Display only: the box is all credits, so a leading "Credit for" is noise
+ *  (owner, 12/07/2026). The saved text is not changed. */
+const shortReason = (r: string) => (r ?? "").replace(/^\s*credit for\s*:?\s*/i, "") || r;
+
 /**
  * Account credit for PPS clients. A Client Success Coach asks for one and says
  * why; an admin approves it here. Approved credit comes off the client's next
@@ -222,7 +226,7 @@ export function CreditsPanel({
                       className="min-w-0 flex-1 text-left text-[12px] leading-5 text-[#4b5d78] py-1">
                       <span className={cn("block", !full && "truncate")}>
                         {g.items.length > 1 && <b className="text-[#1d4ed8]">{money(c.amount)} · </b>}
-                        {c.reason}
+                        {shortReason(c.reason)}
                       </span>
                       {full && (
                         <span className="block text-[11px] text-[#697a91]">
