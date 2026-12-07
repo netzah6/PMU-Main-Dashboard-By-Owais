@@ -59,6 +59,16 @@ describe("Paid = confirmation inside 8 days AND the fanbasis buyer tag", () => {
     const r = wordsOutcome([confirmed(joined + WORDS_WINDOW_MS + H)], joined, ["words-a", "fanbasis buyer"]);
     assert.equal(r.paid, false);
   });
+  it("a payment the pay page recorded counts as paid, whatever the texts say", () => {
+    const r = wordsOutcome([], joined, [], [joined + 2 * H]);
+    assert.equal(r.paid, true);
+    assert.equal(r.booked, true);
+    assert.equal(r.confirmedAt, joined + 2 * H);
+  });
+  it("a recorded payment from before she joined, or after her 8 days, is not counted", () => {
+    assert.equal(wordsOutcome([], joined, ["fanbasis buyer"], [joined - H]).paid, false);
+    assert.equal(wordsOutcome([], joined, ["fanbasis buyer"], [joined + 9 * 24 * H]).paid, false);
+  });
   it("the reworded confirmation text (12/05/2026) counts as paid too", () => {
     const r = wordsOutcome([{ t: joined + H, dir: "outbound", body: "Hi Mary, your Eyebrows appointment is confirmed for Wednesday, December 9, 2026 3:00 PM. This time is reserved just for you" }], joined, ["fanbasis buyer"]);
     assert.equal(r.paid, true);
