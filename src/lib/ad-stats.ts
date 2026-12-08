@@ -21,7 +21,13 @@ import { adsReadTokens } from "@/lib/ad-names";
    - stops at once on any "slow down" or "key not valid" answer.
    Spend: the first time an ad account is read, every day since 11/10/2026
    (when the funnel started saving ad numbers); after that the last 3 days
-   (Facebook still corrects recent days). */
+   (Facebook still corrects recent days).
+   Leads (owner 12/08/2026: cost per lead from Facebook, not the sheet):
+   the same spend read also carries Facebook's own website lead count per ad
+   per day (meta_ad_daily.leads; the same number as the sheet's "Website
+   leads" column). The first night after this was added each account is read
+   once more from 11/10/2026 so the older days get their lead count too
+   (state.leadsFilled remembers which accounts are done). */
 
 const GRAPH = "https://graph.facebook.com/v25.0";
 const STATE_KEY = "meta_ad_stats_state";
@@ -36,6 +42,12 @@ const ACCOUNT_BAD: Record<number, string> = {
   8: "the ad account is waiting for a payment to settle", 9: "the ad account is in a grace period (payment problem)", 100: "the ad account is being closed",
 };
 const AD_BAD: Record<string, string> = { DISAPPROVED: "rejected by Facebook", WITH_ISSUES: "has a problem", PENDING_BILLING_INFO: "waiting for payment details" };
+
+/* Facebook's name for "Website leads" (a lead counted by the pixel on the booking page). */
+const LEAD_ACTION = "offsite_conversion.fb_pixel_lead";
+type InsightRow = { ad_id?: string; adset_id?: string; campaign_id?: string; date_start?: string; spend?: string; impressions?: string; clicks?: string; actions?: { action_type?: string; value?: string }[] };
+export const websiteLeads = (r: { actions?: { action_type?: string; value?: string }[] }): number =>
+  (r.actions ?? []).filter((a) => a.action_type === LEAD_ACTION).reduce((n, a) => n + (Number(a.value) || 0), 0);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const money = (v: unknown) => (v == null || v === "" ? null : Number(v) / 100);
@@ -76,11 +88,13 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
 
   const today = ymd(new Date());
   const { data: stRow } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
-  let state = (stRow?.value ?? {}) as { day?: string; done?: string[]; tokenFor?: Record<string, number>; spending?: string[] };
-  if (state.day !== today) state = { day: today, done: [], tokenFor: state.tokenFor ?? {} };
+  let state = (stRow?.value ?? {}) as { day?: string; done?: string[]; tokenFor?: Record<string, number>; spending?: string[]; leadsFilled?: string[] };
+  if (state.day !== today) state = { day: today, done: [], tokenFor: state.tokenFor ?? {}, leadsFilled: state.leadsFilled ?? [] };
   const done = new Set(state.done ?? []);
   const tokenFor = state.tokenFor ?? {};
-  const saveState = () => svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...state, done: [...done], tokenFor }, updated_at: new Date().toISOString() });
+  /* Accounts whose days since 11/10/2026 already carry Facebook's lead count. */
+  const leadsFilled = new Set(state.leadsFilled ?? []);
+  const saveState = () => svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...state, done: [...done], tokenFor, leadsFilled: [...leadsFilled] }, updated_at: new Date().toISOString() });
 
   let calls = 0, stopped: string | null = null, accountsRead = 0, failed = 0, adsSaved = 0, daysSaved = 0;
 
@@ -162,21 +176,25 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
       for (let i = 0; i < statusRows.length; i += 500) await svc.from("meta_ad_status").upsert(statusRows.slice(i, i + 500));
       adsSaved += statusRows.length;
 
-      /* 2) spend per ad per day. */
-      const since = filled.get(acct) ? ymd(new Date(Date.now() - 3 * 86400_000)) : SINCE;
+      /* 2) spend and website leads per ad per day. */
+      const since = filled.get(acct) && leadsFilled.has(acct) ? ymd(new Date(Date.now() - 3 * 86400_000)) : SINCE;
       const range = encodeURIComponent(JSON.stringify({ since, until: today }));
-      const rows: Record<string, string>[] = [];
-      for (let url: string | undefined = `${GRAPH}/act_${acct}/insights?level=ad&fields=ad_id,adset_id,campaign_id,spend,impressions,clicks&time_increment=1&time_range=${range}&limit=500`; url; ) {
+      const rows: InsightRow[] = [];
+      for (let url: string | undefined = `${GRAPH}/act_${acct}/insights?level=ad&fields=ad_id,adset_id,campaign_id,spend,impressions,clicks,actions&time_increment=1&time_range=${range}&limit=500`; url; ) {
         const page = await call(url, acct);
-        rows.push(...((page.data ?? []) as Record<string, string>[]));
+        rows.push(...((page.data ?? []) as InsightRow[]));
         url = page.paging?.next ? stripToken(page.paging.next) : undefined;
       }
       const daily = rows.filter((r) => r.ad_id && r.date_start).map((r) => ({
         ad_id: r.ad_id, day: r.date_start, account_id: acct, campaign_id: r.campaign_id ?? null, adset_id: r.adset_id ?? null,
-        spend: Number(r.spend ?? 0), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0), updated_at: now,
+        spend: Number(r.spend ?? 0), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0), leads: websiteLeads(r), updated_at: now,
       }));
-      for (let i = 0; i < daily.length; i += 500) await svc.from("meta_ad_daily").upsert(daily.slice(i, i + 500));
+      for (let i = 0; i < daily.length; i += 500) {
+        const { error } = await svc.from("meta_ad_daily").upsert(daily.slice(i, i + 500));
+        if (error) throw new Error(`saving spend: ${error.message}`);
+      }
       daysSaved += daily.length;
+      leadsFilled.add(acct);
       if (!filled.get(acct)) { await svc.from("meta_ad_accounts").update({ first_filled_at: now }).eq("account_id", acct); filled.set(acct, now); }
 
       await syncAdProblemAlert(svc, acct, String(first.name ?? ""), Number(first.account_status ?? 1), statusRows);

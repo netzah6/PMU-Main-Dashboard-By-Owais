@@ -47,3 +47,10 @@ create table if not exists meta_ad_accounts (
 alter table meta_ad_daily enable row level security;
 alter table meta_ad_status enable row level security;
 alter table meta_ad_accounts enable row level security;
+
+-- Owner 12/08/2026: cost per lead from Facebook's own numbers, not the sheet.
+-- Facebook's website lead count per ad per day (action
+-- offsite_conversion.fb_pixel_lead = the sheet's "Website leads").
+-- NULL = that day was not read with the lead count yet.
+-- Applied on the live database 12/08/2026 (migration meta_ad_daily_leads).
+alter table public.meta_ad_daily add column if not exists leads numeric;

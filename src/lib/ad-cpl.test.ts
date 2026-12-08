@@ -1,0 +1,94 @@
+/* Performance CPL / Spent from Facebook's own numbers (owner, 12/08/2026).
+   Run: npx tsx --test src/lib/ad-cpl.test.ts */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { computeCpl, type CplInput } from "@/lib/ad-cpl";
+import { websiteLeads } from "@/lib/ad-stats";
+
+const NOW = Date.parse("2026-12-12T12:00:00Z");
+const READ = "2026-12-12T09:30:00Z"; // last full day = 12/11
+const base = (): CplInput => ({
+  rows: [{ sheet_row: 1, acct_key: "blossom beauty.", ad_account_name: "Blossom Beauty" }],
+  accounts: [{ account_id: "A", name: "Blossom Beauty.", checked_at: READ }],
+  campaigns: [
+    { campaign_id: "c1", account_id: "A", campaign_name: "Ad.Shark (FU) - Copy", campaign_status: "ACTIVE" },
+    { campaign_id: "c2", account_id: "A", campaign_name: "Ad.Shark (T).", campaign_status: "PAUSED" },
+    { campaign_id: "c3", account_id: "A", campaign_name: "Ad.Shark (FU) old", campaign_status: "PAUSED" },
+  ],
+  days: [
+    { account_id: "A", campaign_id: "c1", day: "2026-12-11", spend: 20, leads: 4 },
+    { account_id: "A", campaign_id: "c1", day: "2026-12-05", spend: 10, leads: 1 },
+    { account_id: "A", campaign_id: "c1", day: "2026-12-04", spend: 30, leads: 5 }, // outside 7, inside 14
+    { account_id: "A", campaign_id: "c1", day: "2026-12-12", spend: 99, leads: 9 }, // today: never counted
+    { account_id: "A", campaign_id: "c2", day: "2026-12-10", spend: 43.8, leads: 2 }, // not a tracked campaign
+    { account_id: "A", campaign_id: "c3", day: "2026-12-10", spend: 7, leads: 1 }, // tracked but paused
+  ],
+  patterns: ["adsharkfu", "adsharkfu", "adsharke"],
+  overrides: [],
+});
+const one = (i: CplInput) => computeCpl(i, NOW).get(1)!;
+
+describe("CPL from Facebook", () => {
+  it("adds up tracked, running campaigns over full days only", () => {
+    const r = one(base());
+    assert.deepEqual(r.w7, { spend: 30, leads: 5, cpl: 6, from: "2026-12-05", to: "2026-12-11" });
+    assert.deepEqual(r.w14, { spend: 60, leads: 10, cpl: 6, from: "2026-11-28", to: "2026-12-11" });
+    assert.equal(r.w30?.from, "2026-11-12");
+    assert.equal(r.account, "Blossom Beauty.");
+  });
+
+  it("the team's campaign switch wins over Facebook's on/off", () => {
+    const i = base();
+    i.overrides = [{ account_key: "blossom beauty.", campaign_norm: "adsharkfuold", include: true }, { account_key: "blossom beauty.", campaign_norm: "adsharkfucopy", include: false }];
+    assert.deepEqual(one(i).w7, { spend: 7, leads: 1, cpl: 7, from: "2026-12-05", to: "2026-12-11" });
+  });
+
+  it("old account + new one with a dot are added up", () => {
+    const i = base();
+    i.accounts.push({ account_id: "B", name: "Blossom Beauty", checked_at: READ });
+    i.campaigns.push({ campaign_id: "c9", account_id: "B", campaign_name: "Ad.Shark (FU)", campaign_status: "ACTIVE" });
+    i.days.push({ account_id: "B", campaign_id: "c9", day: "2026-12-06", spend: 5, leads: 0 });
+    assert.equal(one(i).w7?.spend, 35);
+  });
+
+  it("no leads gives no cost per lead", () => {
+    const i = base();
+    i.days = [{ account_id: "A", campaign_id: "c1", day: "2026-12-11", spend: 20, leads: 0 }];
+    assert.equal(one(i).w7?.cpl, null);
+  });
+
+  it("keeps the sheet (null + reason) when the window is not fully saved", () => {
+    // 30 days not saved yet on 12/09 (data starts 11/10)
+    const early = computeCpl({ ...base(), accounts: [{ account_id: "A", name: "Blossom Beauty.", checked_at: "2026-12-09T09:30:00Z" }] }, Date.parse("2026-12-09T12:00:00Z")).get(1)!;
+    assert.equal(early.w30, null);
+    assert.match(early.why.w30!, /12\/10\/2026/);
+    assert.ok(early.w14);
+    // lead count missing on a day with spend
+    const i = base();
+    i.days[0].leads = null;
+    assert.deepEqual(one(i).w7, { spend: 30, leads: null, cpl: null, from: "2026-12-05", to: "2026-12-11" });
+    assert.match(one(i).why.w7!, /lead count/);
+    // lead count not switched on yet: spend from Facebook, no Facebook CPL
+    const off = one({ ...base(), leadsOn: false });
+    assert.equal(off.w7?.spend, 30);
+    assert.equal(off.w7?.leads, null);
+    assert.equal(off.w7?.cpl, null);
+    // old read
+    const old = base();
+    old.accounts[0].checked_at = "2026-12-10T09:30:00Z";
+    assert.equal(one(old).w7, null);
+    // no account by that name
+    const none = base();
+    none.accounts = [];
+    assert.equal(one(none).w7, null);
+    // spend on a campaign with no name
+    const unk = base();
+    unk.days.push({ account_id: "A", campaign_id: "zzz", day: "2026-12-10", spend: 15, leads: 1 });
+    assert.equal(one(unk).w7, null);
+  });
+
+  it("reads Facebook's website lead count", () => {
+    assert.equal(websiteLeads({ actions: [{ action_type: "lead", value: "9" }, { action_type: "offsite_conversion.fb_pixel_lead", value: "7" }, { action_type: "link_click", value: "40" }] }), 7);
+    assert.equal(websiteLeads({}), 0);
+  });
+});

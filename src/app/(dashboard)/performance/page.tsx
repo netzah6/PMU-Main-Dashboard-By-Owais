@@ -13,6 +13,7 @@ import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
 import type { ResolvedStatus } from "@/lib/ad-account-status";
+import { usDate, type CplCell, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
@@ -41,11 +42,16 @@ interface PerfRow {
   daily_budget: number | string | null;
   booking_pct: number | string | null;
   l3: number; l7: number; l14: number; l30: number;
+  /* CPL and Spent: after load these hold Facebook's own numbers when the
+     whole window is saved (src/lib/ad-cpl.ts), else the sheet's. fb_cpl says
+     which, per window, for the hover and the small "sheet" mark. */
   cpl30: number | string | null;
   cpl14: number | string | null;
   cpl7: number | string | null;
   spent14: number | string | null;
   spent7: number | string | null;
+  fb_cpl?: RowCpl;
+  sheet_nums?: { cpl30: number | null; cpl14: number | null; cpl7: number | null; spent14: number | null; spent7: number | null };
   spent_all: number | string | null;
   // acct: set only when the campaign belongs to a second account of the same
   // ad-account family (e.g. "Blossom Beauty" + "Blossom Beauty."), so its
@@ -131,6 +137,25 @@ function statusTitle(i: ResolvedStatus | undefined): string {
   if (i.source === "sheet") return "From the Google Sheet (7-day Facebook export). No fresh Facebook reading for this ad account.";
   return "No status: Facebook has no fresh reading for this ad account, and the Google Sheet has no line for it (no spend in the last 7 days).";
 }
+
+/* Hover text on a CPL / Spent cell: the source and the dates. */
+function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
+  const c: CplCell | null | undefined = r.fb_cpl?.[`w${w}`];
+  if (fromFb(r, w, kind) && c) {
+    const sheet = kind === "cpl" ? r.sheet_nums?.[`cpl${w}`] : w === 30 ? null : r.sheet_nums?.[`spent${w}`];
+    return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}`;
+  }
+  const why = r.fb_cpl?.why[`w${w}`] ?? "Facebook's numbers could not be loaded";
+  return `From the Google Sheet (last ${w} days). Not from Facebook because: ${why}.`;
+}
+/* Is this cell's number Facebook's own? Spent needs the window's spend, CPL also its lead count. */
+const fromFb = (r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): boolean => {
+  const c = r.fb_cpl?.[`w${w}`];
+  return !!c && (kind === "spent" || c.leads != null);
+};
+/* Small mark on a number that still comes from the sheet. */
+const SheetMark = ({ r, w, kind }: { r: PerfRow; w: 7 | 14 | 30; kind: "cpl" | "spent" }) =>
+  fromFb(r, w, kind) ? null : <sup className="ml-0.5 text-[8px] font-bold opacity-60">sheet</sup>;
 
 function UserCell({ name }: { name: string | null }) {
   if (!name) return <span className="text-[#a6b3c4]">—</span>;
@@ -401,19 +426,30 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   }, [canNudge]);
   const load = useCallback(async () => {
     const supabase = createClient();
-    const [{ data, error }, obRes, verRes, fbStatus] = await Promise.all([
+    const [{ data, error }, obRes, verRes, fbStatus, fbCpl] = await Promise.all([
       supabase.from("performance_overview").select("*"),
       supabase.from("onebox_active_clients").select("owner_name, business_name, onebox_status, slug"),
       supabase.from("clients_master").select("sheet_row, version:data->>Version, offer:data->>Offer, owner:data->\"Owner Full Name\", biz:data->\"Business Name\""),
       // Facebook's own ad account status per row (if this fails the sheet's status stays).
       fetch("/api/performance/account-status").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, ResolvedStatus> | null).catch(() => null),
+      // Facebook's own spend and lead count per row (if this fails the sheet's numbers stay, marked).
+      fetch("/api/performance/fb-cpl").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, RowCpl> | null).catch(() => null),
     ]);
     // The offer live in each studio's GHL settings (synced daily) wins over the sheet's.
     const liveOffers = await supabase.from("client_offers").select("owner_key, offer");
     if (error) { setError(error.message); setLoading(false); return; }
-    setRows(((data as PerfRow[]) ?? []).map((r) => {
-      const info = fbStatus?.[String(r.sheet_row)];
-      return info ? { ...r, campaign_status: info.status, status_info: info } : r;
+    setRows(((data as PerfRow[]) ?? []).map((r0) => {
+      const info = fbStatus?.[String(r0.sheet_row)];
+      const r: PerfRow = info ? { ...r0, campaign_status: info.status, status_info: info } : { ...r0 };
+      const f = fbCpl?.[String(r.sheet_row)];
+      r.sheet_nums = { cpl30: num(r.cpl30), cpl14: num(r.cpl14), cpl7: num(r.cpl7), spent14: num(r.spent14), spent7: num(r.spent7) };
+      if (f) {
+        r.fb_cpl = f;
+        if (f.w30 && f.w30.leads != null) r.cpl30 = f.w30.cpl;
+        if (f.w14) { r.spent14 = f.w14.spend; if (f.w14.leads != null) r.cpl14 = f.w14.cpl; }
+        if (f.w7) { r.spent7 = f.w7.spend; if (f.w7.leads != null) r.cpl7 = f.w7.cpl; }
+      }
+      return r;
     }));
     if (!verRes.error && verRes.data) {
       setVersions(new Map((verRes.data as { sheet_row: number; version: string | null }[]).map((v) => [v.sheet_row, v.version ?? ""])));
@@ -768,19 +804,19 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className="px-2 sm:px-3 py-1 text-center font-bold" style={{ background: leadCellTone(r.l14, 43, 33, paused).bg, color: leadCellTone(r.l14, 43, 33, paused).fg }}>{r.l14}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-bold" style={{ background: leadCellTone(r.l7, 22, 17, paused).bg, color: leadCellTone(r.l7, 22, 17, paused).fg }}>{r.l7}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-bold border-r-2 border-[#cbd5e1]" style={{ background: leadCellTone(r.l3, 11, 8, paused).bg, color: leadCellTone(r.l3, 11, 8, paused).fg }}>{r.l3}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? "$0.00" : formatCurrency(cpl30)}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? "$0.00" : formatCurrency(cpl14)}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? "$0.00" : formatCurrency(cpl7)}</td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 30, "cpl")} style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? "$0.00" : formatCurrency(cpl30)}<SheetMark r={r} w={30} kind="cpl" /></td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 14, "cpl")} style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? "$0.00" : formatCurrency(cpl14)}<SheetMark r={r} w={14} kind="cpl" /></td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" title={numTitle(r, 7, "cpl")} style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? "$0.00" : formatCurrency(cpl7)}<SheetMark r={r} w={7} kind="cpl" /></td>
                     {cpdShow.has("deposits") && <CpdCells group="deposits" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap"
                       style={sp14 ? { background: sp14.bg, color: sp14.fg } : undefined}
-                      title={sp14 === SPEND_BLUE ? "Spend too low vs daily budget × 14" : sp14 === SPEND_PURPLE ? "Spend too high vs daily budget × 14" : undefined}>
-                      {num(r.spent14) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent14))}
+                      title={`${sp14 === SPEND_BLUE ? "Spend too low vs daily budget × 14. " : sp14 === SPEND_PURPLE ? "Spend too high vs daily budget × 14. " : ""}${numTitle(r, 14, "spent")}`}>
+                      {num(r.spent14) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent14))}<SheetMark r={r} w={14} kind="spent" />
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap"
                       style={sp7 ? { background: sp7.bg, color: sp7.fg } : undefined}
-                      title={sp7 === SPEND_BLUE ? "Spend too low vs daily budget × 7" : sp7 === SPEND_PURPLE ? "Spend too high vs daily budget × 7" : undefined}>
-                      {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}
+                      title={`${sp7 === SPEND_BLUE ? "Spend too low vs daily budget × 7. " : sp7 === SPEND_PURPLE ? "Spend too high vs daily budget × 7. " : ""}${numTitle(r, 7, "spent")}`}>
+                      {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}<SheetMark r={r} w={7} kind="spent" />
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap">{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}</td>
                     <td className="px-2 sm:px-3 py-1 align-top"><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} /></td>
