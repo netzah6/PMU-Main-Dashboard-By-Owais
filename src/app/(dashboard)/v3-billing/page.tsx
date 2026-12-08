@@ -384,6 +384,23 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                 <span className="font-semibold">{a.contactName || a.email || "—"}</span>
                 <span className={cn("px-1.5 py-0.5 rounded text-[9px] font-semibold border", (CS[a.chargeStatus] ?? CS.no_appt).cls)}>{(CS[a.chargeStatus] ?? CS.no_appt).label}</span>
                 <span className="text-[#8595a8]">{fmtDate(a.appointmentDate ?? a.depositDate)}</span>
+                {/* Owner, 12/08/2026: on a phone the Void button sat far to the
+                    right of the table below. Decide "don't charge" right here. */}
+                <div className="relative ml-auto">
+                  <button onClick={() => setMenuFor(menuFor === "r:" + a.apptId ? null : "r:" + a.apptId)} disabled={busy.has(a.apptId)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-white text-[#be123c] border-[#fecdd3] hover:bg-[#fff1f2] whitespace-nowrap">
+                    {busy.has(a.apptId) ? <Loader2 size={11} className="animate-spin" /> : <Ban size={11} />} Don&apos;t charge
+                  </button>
+                  {menuFor === "r:" + a.apptId && (
+                    <div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[#e4ebf2] bg-white py-1" style={{ boxShadow: "0 8px 20px -6px rgba(0,0,0,0.25)" }}>
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#697a91]">Why not?</div>
+                      {EXCLUDE_REASONS.map((r) => (
+                        <button key={r.key} onClick={() => { setMenuFor(null); setExclude(a, true, r.key); }}
+                          className="block w-full text-left px-3 py-2 text-xs text-[#34568a] hover:bg-[#f1f5f9]">{r.label}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -443,7 +460,7 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
             <thead>
               <tr className="border-b border-[#e4ebf2] bg-[#f8fafc]">
                 {["Contact", "Deposit", "Appt date", "Stage", "Status", "Bill / Void"].map((h) => (
-                  <th key={h} className="px-2.5 py-1 text-left text-[10px] font-bold uppercase tracking-wider text-[#697a91] whitespace-nowrap">{h}</th>
+                  <th key={h} className={cn(h === "Deposit" || h === "Stage" ? "hidden sm:table-cell" : "", "px-2.5 py-1 text-left text-[10px] font-bold uppercase tracking-wider text-[#697a91] whitespace-nowrap")}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -459,7 +476,7 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                       <div className={cn("font-medium", a.excluded ? "text-[#94a3b8] line-through" : "text-[#1f3559]")}>{a.contactName || "—"}</div>
                       {a.email && <div className="text-[10px] text-[#8595a8]">{a.email}</div>}
                     </td>
-                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                    <td className="hidden sm:table-cell px-2.5 py-1.5 whitespace-nowrap">
                       <span className={cn("font-semibold", a.excluded ? "text-[#94a3b8]" : "text-[#0e8f88]")}>{a.amount ? (a.amount.startsWith("$") ? a.amount : "$" + a.amount) : "—"}</span>
                       <div className="text-[10px] text-[#a6b3c4]">{fmtDate(a.depositDate)}</div>
                     </td>
@@ -477,7 +494,7 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                         </span>
                       )}
                     </td>
-                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                    <td className="hidden sm:table-cell px-2.5 py-1.5 whitespace-nowrap">
                       {a.currentStage ? <span className="text-[#697a91]">{a.currentStage}</span> : <span className="text-[10px] text-[#b9c3d0]">no lead match</span>}
                     </td>
                     <td className="px-2.5 py-1.5">
