@@ -4,7 +4,7 @@ import type { AlertRow } from "@/lib/alerts";
 import { applyAddressFix } from "@/lib/address-check";
 import { fixPayLink } from "@/lib/pay-link-alert";
 import type { AddrFields } from "@/lib/address-format";
-import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex, loadPausedCheck } from "@/lib/coach-alerts";
+import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex, loadPausedCheck, neverOwnerAlert } from "@/lib/coach-alerts";
 
 /* Split (owner 12/04/2026): the owner's own alerts, plus coach alerts whose
    coach has no coach login (left the team, never had one, or no coach) —
@@ -17,6 +17,7 @@ async function splitAlerts(svc: ReturnType<typeof createServiceClient>, all: Ale
     if (!isCoachAlert(a)) { mine.push(a); continue; }
     const w = who(a);
     const row = { ...a, ...w };
+    if (neverOwnerAlert(a)) { coach.push(active.has(coachKey(w.coach)) ? row : { ...row, coach: null }); continue; }
     if (active.has(coachKey(w.coach))) coach.push(row);
     if (isOwnerAlert(a) || !active.has(coachKey(w.coach))) mine.push(row);
   }
