@@ -58,6 +58,11 @@
   var IDLE_STOP_MS = 180000;   // list empty this long → finished
   var REFRESH_MS = 8000;       // how often to reload an empty list
   var on = false, run = 0, busy = false, ask = null, st = {}, lastNext = null;
+  /* A task that is not this rep's (owner 12/08/2026: one old stuck task of another
+     user stopped Jennifer's whole run): hang up, skip it and go back to the rep's own
+     list. Stop only if the SAME task opens again or 3 foreign tasks come in a row,
+     so another rep's lead is never dialed over and over. */
+  var skipId = "", skipAt = 0, skipSeen = {}, skipRow = 0;
   var stats = { calls: 0, texts: 0, talked: 0 }, emptySince = 0, lastStart = 0, lastRefresh = 0, offListSince = 0, lastFilter = 0, timers = [];
 
   var vis = function (e) { return !!(e && e.offsetParent !== null); };
@@ -206,11 +211,23 @@
       if (!ask.stopping && (id !== ask.id || !summary())) halt("⚠ GHL moved on by itself. If you talked to the last lead, remove them from the dialer by hand. Then press Start.");
       return;
     }
+    if (!id && skipId) { if (now - skipAt < 3000) hangUp(); else skipId = ""; }   // the skipped task may have started dialing: make sure it is cut
     if (id) {
       emptySince = 0; offListSince = 0;
-      if (!st[id] && param("assignee") && param("assignee") !== ME) { hangUp(); halt("⚠ This task is not yours — stopped. If a call started, hang up."); return; }
+      if (!st[id] && param("assignee") && param("assignee") !== ME) {
+        hangUp();
+        if (skipId === id) {                        // already leaving this one: keep hanging up, give GHL 6 s to move
+          if (now - skipAt > 6000) halt("⚠ Could not leave a task that is not yours — stopped. If a call started, hang up.");
+          return;
+        }
+        if (skipSeen[id] || skipRow >= 2) { halt("⚠ A task that is not yours keeps opening — stopped. If a call started, hang up. Ask your manager to delete that task in Manual Actions, then press Start."); return; }
+        skipSeen[id] = true; skipRow++; skipId = id; skipAt = now;
+        say("Not your lead → skipping");
+        if (!toMyList()) halt("⚠ This task is not yours — stopped. If a call started, hang up.");
+        return;
+      }
       if (!st[id] && !param("assignee") && !param("campaignId")) { hangUp(); halt("⚠ This task was opened without your own-leads filter — stopped. If a call started, hang up."); return; }
-      if (!st[id]) st[id] = { seen: now, clear: false };
+      if (!st[id]) { st[id] = { seen: now, clear: false }; skipRow = 0; skipId = ""; }   // an own task: the skip streak is over
       var s = st[id], sum = summary();
       if (!sum) s.clear = true;
       if (sum && !s.call && !s.clear && (sum.next === lastNext || now - s.seen < 1500)) { say("Loading next lead…"); return; }  // last lead's summary still on screen
