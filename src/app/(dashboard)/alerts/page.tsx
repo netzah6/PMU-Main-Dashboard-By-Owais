@@ -49,6 +49,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   funnel_pixel: { label: "No ad tracking code", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
   ad_problem: { label: "Facebook ad problem", icon: "📣", chip: "bg-red-50 text-red-700 border-red-200" },
   fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
+  pay_link: { label: "Pay link broken", icon: "💳", chip: "bg-red-50 text-red-700 border-red-200" },
 };
 
 type AlertAction = "resolve" | "mute" | "reopen" | "apply";
@@ -158,6 +159,8 @@ function ago(iso: string): string {
 function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, action: AlertAction) => void; busy: boolean }) {
   const m = typeMeta(a.type);
   const [expanded, setExpanded] = useState(false);
+  // Cards with a one-press save: an address to approve, a pay link to fix.
+  const canApply = (a.type === "address_fix" && !!a.meta?.suggested) || (a.type === "pay_link" && !!a.meta?.fixable);
   const open = a.status === "open";
   return (
     <div className={cn("rounded-xl border bg-white p-3 sm:p-4", open ? "border-[#e4ebf2]" : "border-[#eef2f6] opacity-70")}>
@@ -200,7 +203,7 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
               {link && (
                 <a href={link} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f7f5] text-[#0e8f88] border-[#a7e3df] hover:bg-[#d5f0ee]">
-                  {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
+                  {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : a.type === "pay_link" ? "Open the value in GHL" : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
                 </a>
               )}
             </div>
@@ -223,15 +226,15 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
             {expanded ? "Less" : "More"}
           </button>
         )}
-        {open && a.type === "address_fix" && !!a.meta?.suggested && (
+        {open && canApply && (
           <button
             onClick={() => onAction(a.id, "apply")}
             disabled={busy}
-            title="Save the suggested address in GoHighLevel, then read it back to check"
+            title={a.type === "pay_link" ? "Save the right pay link in GoHighLevel, then read it back to check" : "Save the suggested address in GoHighLevel, then read it back to check"}
             className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#15B7AE] text-white border-[#15B7AE] hover:bg-[#0e8f88] disabled:opacity-50"
           >
             {busy && <Loader2 size={12} className="animate-spin" />}
-            Approve
+            {a.type === "pay_link" ? "Fix" : "Approve"}
           </button>
         )}
         <button
@@ -239,8 +242,8 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
           disabled={busy}
           className={cn(
             "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50",
-            !(open && a.type === "address_fix" && !!a.meta?.suggested) && "ml-auto",
-            open && !(a.type === "address_fix" && !!a.meta?.suggested)
+            !(open && canApply) && "ml-auto",
+            open && !canApply
               ? "bg-[#15B7AE] text-white border-[#15B7AE] hover:bg-[#0e8f88]"
               : "bg-white text-[#34568a] border-[#d7e0ea] hover:border-[#15B7AE]"
           )}
