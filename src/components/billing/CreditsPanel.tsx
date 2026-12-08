@@ -181,28 +181,28 @@ export function CreditsPanel({
 
       {open && adding && (
         <div className="rounded-lg border border-[#e4ebf2] bg-white p-2.5 space-y-2">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex gap-2">
             <select value={ownerKey} onChange={(e) => setOwnerKey(e.target.value)}
-              className="flex-1 min-w-[180px] px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]">
+              className="flex-1 min-w-0 sm:min-w-[180px] px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]">
               <option value="">Choose a client…</option>
               {clients.map((c) => <option key={c.ownerKey} value={c.ownerKey}>{c.label}</option>)}
             </select>
             <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$ amount" inputMode="decimal"
-              className="w-[110px] px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]" />
+              className="w-[84px] sm:w-[110px] px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]" />
           </div>
-          <input value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="Why is this credit owed? (the client sees nothing — this is for the approval)"
-            className="w-full px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]" />
+          {/* Phone: reason + button share one line, and the helper note is
+              desktop-only, so the form is 2 lines tall (owner, 12/08/2026). */}
           <div className="flex items-center gap-2">
+            <input value={reason} onChange={(e) => setReason(e.target.value)}
+              placeholder="Why is this credit owed?"
+              title="The client sees nothing — this is for the approval"
+              className="flex-1 min-w-0 px-2 py-1.5 bg-[#eef2f7] border border-[#d7e0ea] rounded-lg text-sm text-[#1f3559]" />
             <button onClick={submit} disabled={busy === "new" || !ownerKey || !amount.trim() || !reason.trim()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#15B7AE] text-[#1f3559] disabled:opacity-50">
+              title={isAdmin ? "Admins still approve it in the list below before it comes off a charge." : "Nicolas reviews it before it comes off a charge."}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#15B7AE] text-[#1f3559] disabled:opacity-50 whitespace-nowrap">
               {busy === "new" ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-              {isAdmin ? "Add (you approve below)" : "Send for approval"}
+              {isAdmin ? "Add" : "Send"}
             </button>
-            <span className="text-[11px] text-[#697a91]">
-              {isAdmin ? "Admins still approve it in the list below before it comes off a charge."
-                       : "Nicolas reviews it before it comes off a charge."}
-            </span>
           </div>
         </div>
       )}
