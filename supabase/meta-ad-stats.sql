@@ -54,3 +54,21 @@ alter table meta_ad_accounts enable row level security;
 -- NULL = that day was not read with the lead count yet.
 -- Applied on the live database 12/08/2026 (migration meta_ad_daily_leads).
 alter table public.meta_ad_daily add column if not exists leads numeric;
+
+-- Owner 12/08/2026: Spent (All) from Facebook. Lifetime spend per campaign,
+-- re-read about once a week per ad account by /api/cron/ad-stats with the
+-- time left after the nightly read; lifetime_through = the last day the
+-- lifetime numbers of that account cover (later days come from meta_ad_daily).
+-- Service role only. Applied on the live database 12/08/2026 (migration
+-- meta_campaign_lifetime).
+create table if not exists public.meta_campaign_lifetime (
+  campaign_id text primary key,
+  account_id text not null,
+  campaign_name text,
+  spend numeric not null default 0,
+  updated_at timestamptz not null default now()
+);
+create index if not exists meta_campaign_lifetime_account on public.meta_campaign_lifetime (account_id);
+alter table public.meta_campaign_lifetime enable row level security;
+alter table public.meta_ad_accounts add column if not exists lifetime_checked_at timestamptz;
+alter table public.meta_ad_accounts add column if not exists lifetime_through date;

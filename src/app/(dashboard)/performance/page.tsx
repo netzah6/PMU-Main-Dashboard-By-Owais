@@ -51,7 +51,7 @@ interface PerfRow {
   spent14: number | string | null;
   spent7: number | string | null;
   fb_cpl?: RowCpl;
-  sheet_nums?: { cpl30: number | null; cpl14: number | null; cpl7: number | null; spent14: number | null; spent7: number | null };
+  sheet_nums?: { cpl30: number | null; cpl14: number | null; cpl7: number | null; spent14: number | null; spent7: number | null; spent_all: number | null; l30: number; l14: number; l7: number };
   spent_all: number | string | null;
   // acct: set only when the campaign belongs to a second account of the same
   // ad-account family (e.g. "Blossom Beauty" + "Blossom Beauty."), so its
@@ -148,6 +148,30 @@ function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
   const why = r.fb_cpl?.why[`w${w}`] ?? "Facebook's numbers could not be loaded";
   return `From the Google Sheet (last ${w} days). Not from Facebook because: ${why}.`;
 }
+/* L 30 / 14 / 7 are our own lead records (leads_master: each studio's
+   sub-account webhook, the booking page, and the GHL safety net), not the
+   sheet. When they are clearly incomplete for a studio (under half of what
+   Facebook itself counted, e.g. leads filed under another business name),
+   the cell shows Facebook's count instead, marked "FB" (owner 12/08/2026:
+   do not show a wrong low number). Needs Facebook's lead count for the
+   window, so it starts once that is switched on. */
+function leadsLow(r: PerfRow, w: 7 | 14 | 30): number | null {
+  const fb = r.fb_cpl?.[`w${w}`]?.leads;
+  const ours = r.sheet_nums?.[`l${w}`] ?? 0;
+  return fb != null && fb >= (w === 7 ? 10 : 20) && ours < fb * 0.5 ? fb : null;
+}
+function leadTitle(r: PerfRow, w: 3 | 7 | 14 | 30): string {
+  const low = w === 3 ? null : leadsLow(r, w);
+  if (low != null) return `Facebook's own lead count for the last ${w} full days. Our lead records show only ${r.sheet_nums?.[`l${w as 7 | 14 | 30}`] ?? 0}, which looks incomplete (lead pipe not connected, or leads filed under another business name).`;
+  return `Our own lead records, last ${w} days: leads that came in from this studio's sub-account and booking page.`;
+}
+function allTitle(r: PerfRow): string {
+  const a = r.fb_cpl?.all;
+  if (a) return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"): all-time spend of our campaigns up to ${usDate(a.to)}.${r.sheet_nums?.spent_all != null ? ` The Google Sheet says: $${r.sheet_nums.spent_all.toFixed(2)}.` : ""}`;
+  return `From the Google Sheet (all-time). Not from Facebook because: ${r.fb_cpl?.why.all ?? "Facebook's numbers could not be loaded"}.`;
+}
+const SMALL_MARK = "ml-0.5 text-[8px] font-bold opacity-60";
+
 /* Is this cell's number Facebook's own? Spent needs the window's spend, CPL also its lead count. */
 const fromFb = (r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): boolean => {
   const c = r.fb_cpl?.[`w${w}`];
@@ -442,12 +466,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       const info = fbStatus?.[String(r0.sheet_row)];
       const r: PerfRow = info ? { ...r0, campaign_status: info.status, status_info: info } : { ...r0 };
       const f = fbCpl?.[String(r.sheet_row)];
-      r.sheet_nums = { cpl30: num(r.cpl30), cpl14: num(r.cpl14), cpl7: num(r.cpl7), spent14: num(r.spent14), spent7: num(r.spent7) };
+      r.sheet_nums = { cpl30: num(r.cpl30), cpl14: num(r.cpl14), cpl7: num(r.cpl7), spent14: num(r.spent14), spent7: num(r.spent7), spent_all: num(r.spent_all), l30: r.l30, l14: r.l14, l7: r.l7 };
       if (f) {
         r.fb_cpl = f;
         if (f.w30 && f.w30.leads != null) r.cpl30 = f.w30.cpl;
         if (f.w14) { r.spent14 = f.w14.spend; if (f.w14.leads != null) r.cpl14 = f.w14.cpl; }
         if (f.w7) { r.spent7 = f.w7.spend; if (f.w7.leads != null) r.cpl7 = f.w7.cpl; }
+        if (f.all) r.spent_all = f.all.spend;
+        for (const w of [30, 14, 7] as const) { const low = leadsLow(r, w); if (low != null) r[`l${w}`] = low; }
       }
       return r;
     }));
@@ -800,10 +826,10 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       )}
                       </div>
                     </td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-bold" style={{ background: leadCellTone(r.l30, 86, 65, paused).bg, color: leadCellTone(r.l30, 86, 65, paused).fg }}>{r.l30}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-bold" style={{ background: leadCellTone(r.l14, 43, 33, paused).bg, color: leadCellTone(r.l14, 43, 33, paused).fg }}>{r.l14}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-bold" style={{ background: leadCellTone(r.l7, 22, 17, paused).bg, color: leadCellTone(r.l7, 22, 17, paused).fg }}>{r.l7}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-bold border-r-2 border-[#cbd5e1]" style={{ background: leadCellTone(r.l3, 11, 8, paused).bg, color: leadCellTone(r.l3, 11, 8, paused).fg }}>{r.l3}</td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-bold" title={leadTitle(r, 30)} style={{ background: leadCellTone(r.l30, 86, 65, paused).bg, color: leadCellTone(r.l30, 86, 65, paused).fg }}>{r.l30}{leadsLow(r, 30) != null && <sup className={SMALL_MARK}>FB</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-bold" title={leadTitle(r, 14)} style={{ background: leadCellTone(r.l14, 43, 33, paused).bg, color: leadCellTone(r.l14, 43, 33, paused).fg }}>{r.l14}{leadsLow(r, 14) != null && <sup className={SMALL_MARK}>FB</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-bold" title={leadTitle(r, 7)} style={{ background: leadCellTone(r.l7, 22, 17, paused).bg, color: leadCellTone(r.l7, 22, 17, paused).fg }}>{r.l7}{leadsLow(r, 7) != null && <sup className={SMALL_MARK}>FB</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-bold border-r-2 border-[#cbd5e1]" title={leadTitle(r, 3)} style={{ background: leadCellTone(r.l3, 11, 8, paused).bg, color: leadCellTone(r.l3, 11, 8, paused).fg }}>{r.l3}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 30, "cpl")} style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? "$0.00" : formatCurrency(cpl30)}<SheetMark r={r} w={30} kind="cpl" /></td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 14, "cpl")} style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? "$0.00" : formatCurrency(cpl14)}<SheetMark r={r} w={14} kind="cpl" /></td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" title={numTitle(r, 7, "cpl")} style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? "$0.00" : formatCurrency(cpl7)}<SheetMark r={r} w={7} kind="cpl" /></td>
@@ -818,7 +844,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       title={`${sp7 === SPEND_BLUE ? "Spend too low vs daily budget × 7. " : sp7 === SPEND_PURPLE ? "Spend too high vs daily budget × 7. " : ""}${numTitle(r, 7, "spent")}`}>
                       {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}<SheetMark r={r} w={7} kind="spent" />
                     </td>
-                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap">{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}</td>
+                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={allTitle(r)}>{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}{!r.fb_cpl?.all && <sup className={SMALL_MARK}>sheet</sup>}</td>
                     <td className="px-2 sm:px-3 py-1 align-top"><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} /></td>
                   </tr>
                   {isOpen && (

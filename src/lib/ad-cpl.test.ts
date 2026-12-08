@@ -87,6 +87,27 @@ describe("CPL from Facebook", () => {
     assert.equal(one(unk).w7, null);
   });
 
+  it("Spent (All) = lifetime spend up to its last day + the saved days after it, every tracked campaign", () => {
+    const i: CplInput = { ...base(), allOn: true, daysFrom: "2026-11-09" };
+    i.rows[0].spent_all = "1,000.00";
+    i.accounts[0].lifetime_through = "2026-12-08";
+    i.lifetime = [
+      { campaign_id: "c1", account_id: "A", campaign_name: "Ad.Shark (FU) - Copy", spend: 900 },
+      { campaign_id: "c3", account_id: "A", campaign_name: "Ad.Shark (FU) old", spend: 100 }, // paused but tracked: counts
+      { campaign_id: "c2", account_id: "A", campaign_name: "Ad.Shark (T).", spend: 500 }, // not tracked
+    ];
+    // days after 12/08 up to 12/11: c1 12/11 = 20, c3 12/10 = 7 (c2 not tracked, 12/12 is today)
+    assert.deepEqual(one(i).all, { spend: 1027, to: "2026-12-11" });
+    // switched off, not read yet, or clearly below the sheet: the sheet stays, with the reason
+    assert.equal(one({ ...i, allOn: false }).all, null);
+    assert.match(one({ ...i, allOn: false }).why.all!, /checked/);
+    const noRead = { ...i, accounts: [{ ...i.accounts[0], lifetime_through: null }] };
+    assert.equal(one(noRead).all, null);
+    const less = { ...i, rows: [{ ...i.rows[0], spent_all: 5000 }] };
+    assert.equal(one(less).all, null);
+    assert.match(one(less).why.all!, /less history/);
+  });
+
   it("reads Facebook's website lead count", () => {
     assert.equal(websiteLeads({ actions: [{ action_type: "lead", value: "9" }, { action_type: "offsite_conversion.fb_pixel_lead", value: "7" }, { action_type: "link_click", value: "40" }] }), 7);
     assert.equal(websiteLeads({}), 0);
