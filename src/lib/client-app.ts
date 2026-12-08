@@ -6,6 +6,7 @@ import { findConversationByContact, getRecentConversations, getThread, type Conv
 import { locationTimezone } from "@/lib/onebox";
 import type { GReviews } from "@/lib/g-reviews";
 import { appGate } from "@/lib/client-app-auth";
+import { applyFbStatus, loadFbIndex } from "@/lib/ad-account-status";
 
 /* Client app (owner, 11/11/2026): the "PMU Bookings On Demand" app a client
    keeps on her phone — Home, Chats, Bookings, Leads, Billing (+ Google
@@ -36,7 +37,7 @@ export type AppReviews = {
    we say "Live" and claim nothing about the ads. */
 export type CampaignState = "live" | "unsettled" | "grace" | "disabled" | "paused" | "unknown";
 export type AppCampaign = { state: CampaignState; coach: string | null; sheetRow: number | null };
-type PerfRow = { sheet_row: number; owner_name: string | null; client_status: string | null; campaign_status: string | null; campaign_paused: boolean | null; assigned: string | null };
+type PerfRow = { sheet_row: number; owner_name: string | null; client_status: string | null; campaign_status: string | null; campaign_paused: boolean | null; assigned: string | null; acct_key: string | null; ad_account_name: string | null };
 const stateOf = (r: PerfRow): CampaignState => {
   const st = (r.campaign_status ?? "").toUpperCase();
   if ((r.client_status ?? "").trim().toLowerCase() !== "live") return "paused";
@@ -49,10 +50,13 @@ const stateOf = (r: PerfRow): CampaignState => {
 // Several businesses under one owner: an action she must take wins, then live.
 const RANK: CampaignState[] = ["unsettled", "grace", "disabled", "live", "unknown", "paused"];
 export const loadCampaign = cache(async (ownerKey: string): Promise<AppCampaign | null> => {
-  const { data } = await createServiceClient().from("performance_overview")
-    .select("sheet_row, owner_name, client_status, campaign_status, campaign_paused, assigned");
+  const svc = createServiceClient();
+  const { data } = await svc.from("performance_overview")
+    .select("sheet_row, owner_name, client_status, campaign_status, campaign_paused, assigned, acct_key, ad_account_name");
   const mine = ((data ?? []) as PerfRow[]).filter((r) => (r.owner_name ?? "").trim().toLowerCase() === ownerKey);
   if (!mine.length) return null;
+  // Facebook's own account status wins over the sheet when it is fresh.
+  applyFbStatus(mine, await loadFbIndex(svc));
   const best = [...mine].sort((a, b) => RANK.indexOf(stateOf(a)) - RANK.indexOf(stateOf(b)))[0];
   return { state: stateOf(best), coach: (best.assigned ?? "").trim() || null, sheetRow: best.sheet_row };
 });

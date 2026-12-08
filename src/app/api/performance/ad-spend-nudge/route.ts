@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getReplyAccount, sendConversationMessage } from "@/lib/ghl-conversations";
 import { GHL_BASE, GHL_VERSION } from "@/lib/ghl-tasks";
+import { accountStatusByRow } from "@/lib/ad-account-status";
 
 export const maxDuration = 30;
 
@@ -29,13 +30,16 @@ type Plan = {
 
 async function plan(sheetRow: number, email: string | null): Promise<Plan | { error: string; status: number }> {
   const svc = createServiceClient();
-  const [{ data: row }, { data: perf }] = await Promise.all([
+  /* Same status the Performance tab shows: Facebook's own reading when it
+     is fresh, else the sheet (src/lib/ad-account-status.ts). */
+  const [{ data: row }, status] = await Promise.all([
     svc.from("clients_master").select("data").eq("sheet_row", sheetRow).maybeSingle(),
-    svc.from("performance_overview").select("campaign_status").eq("sheet_row", sheetRow).maybeSingle(),
+    accountStatusByRow(svc, sheetRow).then((m) => m.get(sheetRow)?.status ?? "").catch(() => null),
   ]);
   const d = ((row as { data?: Record<string, unknown> } | null)?.data ?? null);
   if (!d) return { error: "Client row not found", status: 404 };
-  if (!/unsettled/i.test(String((perf as { campaign_status?: string } | null)?.campaign_status ?? ""))) {
+  if (status === null) return { error: "Couldn't read the ad account status — try again (nothing sent)", status: 503 };
+  if (!/unsettled/i.test(status)) {
     return { error: "This ad account isn't UNSETTLED anymore — nothing to ask", status: 409 };
   }
   const owner = String(d["Owner Full Name"] ?? "").trim();
