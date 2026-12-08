@@ -386,7 +386,7 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                 <span className="text-[#8595a8]">{fmtDate(a.appointmentDate ?? a.depositDate)}</span>
                 {/* Owner, 12/08/2026: on a phone the Void button sat far to the
                     right of the table below. Decide "don't charge" right here. */}
-                <div className="relative ml-auto">
+                <div className="relative">
                   <button onClick={() => setMenuFor(menuFor === "r:" + a.apptId ? null : "r:" + a.apptId)} disabled={busy.has(a.apptId)}
                     className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-white text-[#be123c] border-[#fecdd3] hover:bg-[#fff1f2] whitespace-nowrap">
                     {busy.has(a.apptId) ? <Loader2 size={11} className="animate-spin" /> : <Ban size={11} />} Don&apos;t charge
