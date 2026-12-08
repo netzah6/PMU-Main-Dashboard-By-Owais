@@ -99,11 +99,17 @@ describe("card form → Square", () => {
     assert.equal(w.created.length, 0);
   });
 
-  it("no email and no phone → nothing searched, nothing created", async () => {
-    const w = world([]);
-    const r = await checkCardFormClient({ name: "Jane Doe", email: "", phone: "123", company: "" }, w.deps);
-    assert.equal(r.status, "nothing_to_match");
+  it("name only (today's form): never creates; lists same-name profiles as possible", async () => {
+    const none = world([]);
+    const r0 = await checkCardFormClient({ name: "Jane Doe", email: "", phone: "123", company: "" }, none.deps);
+    assert.equal(r0.status, "nothing_to_match");
+    assert.equal(none.created.length, 0);
+    const w = world([cust("N1", "Jane Doe", "a@example.com", null), cust("N2", "Jane Doe", "b@example.com", null)], { N2: [card("4242", 1, 2030)] });
+    const r = await checkCardFormClient({ name: "Jane Doe", email: "", phone: "", company: "" }, w.deps);
+    assert.equal(r.status, "possible_name");
+    assert.equal(r.profiles.length, 2);
     assert.equal(w.created.length, 0);
+    assert.match(slackText({ name: "Jane Doe", email: "", phone: "", company: "" }, r), /possible match by name[\s\S]*••4242/);
   });
 
   it("only name, email, phone, company are taken from the request", () => {
