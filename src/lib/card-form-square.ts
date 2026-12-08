@@ -120,7 +120,7 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
   // 4: nothing → one new empty profile.
   if (opts.dryRun) return { ...base, status: "dry_would_create" };
   const parts = raw.name.split(/\s+/).filter(Boolean);
-  const created = await deps.create({
+  const args = {
     givenName: parts[0] || undefined,
     familyName: parts.slice(1).join(" ") || undefined,
     email: email || undefined,
@@ -128,7 +128,17 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
     company: raw.company || undefined,
     note: "Created by the dashboard from the card-on-file form.",
     idempotencyKey: idempotencyKey(email, p10),
-  });
+  };
+  let created: SquareCustomer;
+  try {
+    created = await deps.create(args);
+  } catch (e) {
+    // Square refuses a phone it calls invalid (seen live 12/08/2026 with a
+    // 555-01xx number). With an email, make the profile without the phone.
+    if (!email || !args.phone || !/phone/i.test(e instanceof Error ? e.message : "")) throw e;
+    created = await deps.create({ ...args, phone: undefined, idempotencyKey: idempotencyKey(email, "") });
+    notes.push("Square did not accept her phone number, so the profile has no phone.");
+  }
   return {
     ...base, status: "new", created: true,
     profiles: [{ id: created.id, name: created.name, email: created.email, phone: created.phone ?? null, link: SQUARE_PROFILE_URL(created.id), matchedBy: "new", cards: [] }],

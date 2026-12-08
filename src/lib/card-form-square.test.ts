@@ -85,6 +85,17 @@ describe("card form → Square", () => {
     assert.match(slackText(jane, r), /NEW profile created for Jane Doe/);
   });
 
+  it("Square refuses the phone → profile made once without it", async () => {
+    const w = world([]);
+    const real = w.deps.create;
+    w.deps.create = async (a) => { if (a.phone) throw new Error("Square refused to create the customer (400): Expected phone_number to be a valid phone number"); return real(a); };
+    const r = await checkCardFormClient(jane, w.deps);
+    assert.equal(r.status, "new");
+    assert.equal(w.created.length, 1);
+    assert.equal(w.created[0].phone, undefined);
+    assert.match(slackText(jane, r), /did not accept her phone/);
+  });
+
   it("dry run never creates", async () => {
     const w = world([]);
     const r = await checkCardFormClient(jane, w.deps, { dryRun: true });
