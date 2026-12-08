@@ -30,20 +30,34 @@ import { FB_FRESH_MS, acctFamily } from "@/lib/ad-account-status";
    it is switched on after the saved counts were checked against the sheet
    (first lead counts arrive with the nightly read of 12/09/2026). */
 
+/* Spent (All) (owner 12/08/2026: "take the spent (all) as well from Facebook")
+   = for every ad account of the family, every tracked campaign (running or
+   not, like the sheet's all-time number): Facebook's lifetime spend up to
+   meta_ad_accounts.lifetime_through (meta_campaign_lifetime, re-read about
+   once a week) + the saved days after that (meta_ad_daily).
+   Given only when: app_settings "fb_spent_all_on" is true (switched on after
+   the first lifetime numbers were checked against the sheet), every account
+   of the family has a lifetime read, and Facebook's total is not clearly
+   below the sheet's (an old closed ad account that Facebook no longer gives
+   us, or campaigns older than Facebook's 37 months, are only in the sheet). */
+export const SPENT_ALL_ON_KEY = "fb_spent_all_on";
+export type CplLifetime = { campaign_id: string; account_id: string; campaign_name: string | null; spend: number };
+export type AllCell = { spend: number; to: string };
+
 export const FB_DATA_SINCE = "2026-11-10"; // first day the nightly read saved (ad-stats.ts SINCE)
 export const CPL_WINDOWS = [7, 14, 30] as const;
 export type CplWindow = (typeof CPL_WINDOWS)[number];
 export const LEADS_ON_KEY = "fb_cpl_leads_on";
 /** leads = null: Facebook's lead count is not usable for this window (see why), so no Facebook CPL. */
 export type CplCell = { spend: number; leads: number | null; cpl: number | null; from: string; to: string };
-export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { account: string | null; why: { [K in `w${CplWindow}`]?: string } };
+export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { all: AllCell | null; account: string | null; why: { [K in `w${CplWindow}` | "all"]?: string } };
 
-export type CplAccount = { account_id: string; name: string | null; checked_at: string | null };
+export type CplAccount = { account_id: string; name: string | null; checked_at: string | null; lifetime_through?: string | null };
 export type CplDay = { account_id: string; campaign_id: string | null; day: string; spend: number; leads: number | null };
 export type CplCampaign = { campaign_id: string; account_id: string; campaign_name: string | null; campaign_status: string | null };
 export type CplOverride = { account_key: string; campaign_norm: string; include: boolean };
-export type CplRow = { sheet_row: number; acct_key: string | null; ad_account_name: string | null };
-export type CplInput = { rows: CplRow[]; accounts: CplAccount[]; days: CplDay[]; campaigns: CplCampaign[]; patterns: string[]; overrides: CplOverride[]; leadsOn?: boolean };
+export type CplRow = { sheet_row: number; acct_key: string | null; ad_account_name: string | null; spent_all?: number | string | null };
+export type CplInput = { rows: CplRow[]; accounts: CplAccount[]; days: CplDay[]; campaigns: CplCampaign[]; patterns: string[]; overrides: CplOverride[]; leadsOn?: boolean; lifetime?: CplLifetime[]; allOn?: boolean; daysFrom?: string };
 
 const campNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -63,6 +77,12 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
     if (c.campaign_status === "ACTIVE") activeNow.add(`${c.account_id}|${norm}`);
   }
   const override = new Map(input.overrides.map((o) => [`${o.account_key}|${o.campaign_norm}`, o.include]));
+  const lifeByAcct = new Map<string, CplLifetime[]>();
+  for (const l of input.lifetime ?? []) {
+    if (!campName.has(l.campaign_id) && l.campaign_name != null) campName.set(l.campaign_id, campNorm(l.campaign_name));
+    if (!lifeByAcct.has(l.account_id)) lifeByAcct.set(l.account_id, []);
+    lifeByAcct.get(l.account_id)!.push(l);
+  }
 
   const byFamily = new Map<string, CplAccount[]>();
   for (const a of input.accounts) {
@@ -79,10 +99,10 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
 
   const out = new Map<number, RowCpl>();
   for (const r of input.rows) {
-    const res: RowCpl = { w7: null, w14: null, w30: null, account: null, why: {} };
+    const res: RowCpl = { w7: null, w14: null, w30: null, all: null, account: null, why: {} };
     out.set(r.sheet_row, res);
     const fam = byFamily.get(acctFamily(r.acct_key)) ?? byFamily.get(acctFamily(r.ad_account_name));
-    const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; };
+    const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; res.why.all = k; };
     if (!fam?.length) { all("Facebook has no ad account with this name in our nightly read"); continue; }
     const isFresh = (a: CplAccount) => !!a.checked_at && now - Date.parse(a.checked_at) <= FB_FRESH_MS;
     const fresh = fam.filter(isFresh);
@@ -90,6 +110,28 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
     if (!fresh.length) { all("Facebook was not read for this ad account in the last 36 hours"); continue; }
     /* Last full day = the day before the oldest of the fresh reads. */
     const end = addDays(fresh.map((a) => String(a.checked_at).slice(0, 10)).sort()[0], -1);
+
+    /* Spent (All). */
+    res.why.all = (() => {
+      if (input.allOn !== true) return "Facebook's all-time spend is being checked against the sheet first";
+      if (fam.some((a) => !a.lifetime_through)) return "Facebook's all-time spend was not read yet for this ad account";
+      if (input.daysFrom && fam.some((a) => addDays(String(a.lifetime_through), 1) < input.daysFrom!)) return "Facebook's all-time spend was read too long ago";
+      let total = 0, unknown = 0;
+      for (const a of fam) {
+        for (const l of lifeByAcct.get(a.account_id) ?? []) if (tracked(campNorm(l.campaign_name))) total += l.spend;
+        for (const d of daysByAcct.get(a.account_id) ?? []) {
+          if (d.day <= String(a.lifetime_through) || d.day > end) continue;
+          const norm = d.campaign_id ? campName.get(d.campaign_id) : undefined;
+          if (norm == null) unknown += d.spend; else if (tracked(norm)) total += d.spend;
+        }
+      }
+      if (unknown > Math.max(1, total * 0.01)) return "some spend is on a campaign whose name we could not read";
+      const sheet = Number(String(r.spent_all ?? "").replace(/[$,]/g, "")) || 0;
+      if (total < sheet * 0.95) return "Facebook gives less history than the sheet for this client (an old closed ad account, or campaigns older than 37 months)";
+      res.all = { spend: round2(total), to: end };
+      return undefined;
+    })();
+    if (!res.why.all) delete res.why.all;
 
     for (const w of CPL_WINDOWS) {
       const from = addDays(end, -(w - 1));
@@ -136,22 +178,25 @@ async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T
 /* The saved Facebook numbers change once a night: keep them 10 minutes per
    server instance. Rows, tracked patterns and the team's campaign switches
    are read fresh every time (a switch must show at once). */
-type FbSaved = Pick<CplInput, "accounts" | "days" | "campaigns">;
+type FbSaved = Pick<CplInput, "accounts" | "days" | "campaigns" | "lifetime" | "daysFrom">;
 let saved: { at: number; data: FbSaved } | null = null;
 
 async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
   if (saved && Date.now() - saved.at < 10 * 60_000) return saved.data;
   const since = new Date(Date.now() - 33 * 86400_000).toISOString().slice(0, 10);
-  const [{ data: accounts, error }, days, campaigns] = await Promise.all([
-    svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
+  const [{ data: accounts, error }, days, campaigns, lifetime] = await Promise.all([
+    svc.from("meta_ad_accounts").select("account_id, name, checked_at, lifetime_through"),
     allRows<CplDay>((a, b) => svc.from("meta_ad_daily").select("account_id, campaign_id, day, spend, leads").gte("day", since).order("ad_id").order("day").range(a, b)),
     allRows<CplCampaign>((a, b) => svc.from("meta_ad_status").select("campaign_id, account_id, campaign_name, campaign_status").order("ad_id").range(a, b)),
+    allRows<CplLifetime>((a, b) => svc.from("meta_campaign_lifetime").select("campaign_id, account_id, campaign_name, spend").order("campaign_id").range(a, b)),
   ]);
   if (error) throw new Error(error.message);
   const data: FbSaved = {
     accounts: (accounts ?? []) as CplAccount[],
     days: days.map((d) => ({ ...d, spend: Number(d.spend ?? 0), leads: d.leads == null ? null : Number(d.leads) })),
     campaigns,
+    lifetime: lifetime.map((l) => ({ ...l, spend: Number(l.spend ?? 0) })),
+    daysFrom: since,
   };
   saved = { at: Date.now(), data };
   return data;
@@ -160,17 +205,19 @@ async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
 export async function cplByRow(svc: SupabaseClient): Promise<Map<number, RowCpl>> {
   const [fb, rows, pats, ovr, on] = await Promise.all([
     loadSaved(svc),
-    svc.from("performance_overview").select("sheet_row, acct_key, ad_account_name"),
+    svc.from("performance_overview").select("sheet_row, acct_key, ad_account_name, spent_all"),
     svc.from("tracked_campaigns").select("pattern"),
     svc.from("campaign_overrides").select("account_key, campaign_norm, include"),
-    svc.from("app_settings").select("value").eq("key", LEADS_ON_KEY).maybeSingle(),
+    svc.from("app_settings").select("key, value").in("key", [LEADS_ON_KEY, SPENT_ALL_ON_KEY]),
   ]);
+  const isOn = (k: string) => ((on.data ?? []) as { key: string; value: unknown }[]).some((s) => s.key === k && s.value === true);
   const err = rows.error ?? pats.error ?? ovr.error;
   if (err) throw new Error(err.message);
   return computeCpl({
     ...fb, rows: (rows.data ?? []) as CplRow[],
     patterns: ((pats.data ?? []) as { pattern: string | null }[]).map((p) => String(p.pattern ?? "")),
     overrides: (ovr.data ?? []) as CplOverride[],
-    leadsOn: on.data?.value === true,
+    leadsOn: isOn(LEADS_ON_KEY),
+    allOn: isOn(SPENT_ALL_ON_KEY),
   });
 }

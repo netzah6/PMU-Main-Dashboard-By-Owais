@@ -27,7 +27,15 @@ import { adsReadTokens } from "@/lib/ad-names";
    per day (meta_ad_daily.leads; the same number as the sheet's "Website
    leads" column). The first night after this was added each account is read
    once more from 11/10/2026 so the older days get their lead count too
-   (state.leadsFilled remembers which accounts are done). */
+   (state.leadsFilled remembers which accounts are done).
+   All-time spend (owner 12/08/2026: "take the spent (all) as well from
+   Facebook"): our saved days start 11/10/2026, so once every account was
+   read for the night, the time that is left in the run reads the lifetime
+   spend per campaign (1 read per ad account, plus pages) for the accounts
+   whose lifetime number is older than 6 days, oldest first. Saved in
+   meta_campaign_lifetime + meta_ad_accounts.lifetime_through (the last day
+   the number covers). The days after that come from meta_ad_daily. This
+   step never runs before the nightly read is complete. */
 
 const GRAPH = "https://graph.facebook.com/v25.0";
 const STATE_KEY = "meta_ad_stats_state";
@@ -35,6 +43,9 @@ const GAP_MS = 2500;
 const RUN_BUDGET_MS = 230_000;
 const SINCE = "2026-11-10";
 const STOP_CODES = new Set([4, 17, 32, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014, 613, 190, 102, 368]);
+const LIFETIME_EVERY_MS = 6 * 86400_000;
+/* Facebook keeps numbers for 37 months; ask for a little less so the range is always accepted. */
+const LIFETIME_DAYS = 36 * 30;
 const AD_STATES = ["ACTIVE", "PAUSED", "ADSET_PAUSED", "CAMPAIGN_PAUSED", "DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW", "IN_PROCESS", "PREAPPROVED", "PENDING_BILLING_INFO"];
 /* Ad account states that mean the ads can't run (Meta's account_status). */
 const ACCOUNT_BAD: Record<number, string> = {
@@ -121,7 +132,7 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
     }
   }
 
-  const { data: known } = await svc.from("meta_ad_accounts").select("account_id, first_filled_at, checked_at");
+  const { data: known } = await svc.from("meta_ad_accounts").select("account_id, first_filled_at, checked_at, lifetime_checked_at");
   const filled = new Map((known ?? []).map((k) => [String(k.account_id), k.first_filled_at as string | null]));
   const checked = new Map((known ?? []).map((k) => [String(k.account_id), (k.checked_at as string | null) ?? ""]));
   /* Least recently read first, so if one night runs out of time no account is skipped two nights in a row. */
@@ -208,7 +219,49 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
     await saveState();
   }
   await saveState();
-  return { accounts: accounts.length, accountsRead, failed, doneToday: done.size, calls, adsSaved, daysSaved, stopped, seconds: Math.round((Date.now() - started) / 1000) };
+
+  /* Lifetime spend per campaign, only with the time left after every account was read. */
+  let lifetimeRead = 0, lifetimeFailed = 0;
+  if (!stopped && accounts.every((a) => done.has(a))) {
+    const lifeAt = new Map((known ?? []).map((k) => [String(k.account_id), (k.lifetime_checked_at as string | null) ?? ""]));
+    const due = accounts.filter((a) => !lifeAt.get(a) || Date.now() - Date.parse(lifeAt.get(a)!) > LIFETIME_EVERY_MS)
+      .sort((a, b) => (lifeAt.get(a) ?? "").localeCompare(lifeAt.get(b) ?? "") || a.localeCompare(b));
+    const until = ymd(new Date(Date.now() - 86400_000)); // yesterday: the last full day
+    const range = encodeURIComponent(JSON.stringify({ since: ymd(new Date(Date.now() - LIFETIME_DAYS * 86400_000)), until }));
+    /* Also campaigns that were archived or deleted since (their old spend still counts). */
+    const everyState = encodeURIComponent(JSON.stringify([{ field: "campaign.effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "ARCHIVED", "DELETED"] }]));
+    for (const acct of due) {
+      if (Date.now() - started > RUN_BUDGET_MS) break;
+      try {
+        const read = async (extra: string) => {
+          const rows: { campaign_id?: string; campaign_name?: string; spend?: string }[] = [];
+          for (let url: string | undefined = `${GRAPH}/act_${acct}/insights?level=campaign&fields=campaign_id,campaign_name,spend&time_range=${range}&limit=500${extra}`; url; ) {
+            const page = await call(url, acct);
+            rows.push(...((page.data ?? []) as typeof rows));
+            url = page.paging?.next ? stripToken(page.paging.next) : undefined;
+          }
+          return rows;
+        };
+        let rows: Awaited<ReturnType<typeof read>>;
+        try { rows = await read(`&filtering=${everyState}`); }
+        catch (e) { if (e instanceof StopError) throw e; rows = await read(""); } // filter refused: running + paused campaigns only
+        const now = new Date().toISOString();
+        const life = rows.filter((r) => r.campaign_id).map((r) => ({ campaign_id: String(r.campaign_id), account_id: acct, campaign_name: r.campaign_name ?? null, spend: Number(r.spend ?? 0), updated_at: now }));
+        for (let i = 0; i < life.length; i += 500) {
+          const { error } = await svc.from("meta_campaign_lifetime").upsert(life.slice(i, i + 500));
+          if (error) throw new Error(`saving lifetime spend: ${error.message}`);
+        }
+        const { error } = await svc.from("meta_ad_accounts").update({ lifetime_checked_at: now, lifetime_through: until }).eq("account_id", acct);
+        if (error) throw new Error(`saving lifetime date: ${error.message}`);
+        lifetimeRead++;
+      } catch (e) {
+        if (e instanceof StopError) { stopped = e.message; break; }
+        lifetimeFailed++;
+      }
+    }
+    await saveState(); // which key worked for which account
+  }
+  return { accounts: accounts.length, accountsRead, failed, doneToday: done.size, calls, adsSaved, daysSaved, lifetimeRead, lifetimeFailed, stopped, seconds: Math.round((Date.now() - started) / 1000) };
 }
 
 /* One 📣 box per ad account when its ads can't run as they should: the ad
