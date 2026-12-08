@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
 import { applyAddressFix } from "@/lib/address-check";
+import { fixPayLink } from "@/lib/pay-link-alert";
 import type { AddrFields } from "@/lib/address-format";
 import { coachKey, isCoachAlert, isOwnerAlert, loadActiveCoaches, loadCoachIndex, loadPausedCheck } from "@/lib/coach-alerts";
 
@@ -88,6 +89,34 @@ export async function POST(req: NextRequest) {
      puts it back to open with the reason. */
   if (action === "apply") {
     const who = user.email ?? user.id;
+    /* Fix on a "Pay link broken" card (12/08/2026): the studio is checked
+       again live, the right link is saved only if it is still wrong, then
+       read back. Same claim-first rule as the address card below. */
+    const { data: kind } = await svc.from("alerts").select("type").eq("id", id).maybeSingle();
+    if (kind?.type === "pay_link") {
+      const { data: card } = await svc.from("alerts")
+        .update({ status: "resolved", resolved_by: `${who} (saving…)`, resolved_at: new Date().toISOString() })
+        .eq("id", id).eq("type", "pay_link").eq("status", "open")
+        .select("id, meta").maybeSingle();
+      if (!card) return NextResponse.json({ error: "This card was already handled — refresh the page." }, { status: 409 });
+      const m = (card.meta ?? {}) as Record<string, unknown>;
+      const reopen = async (error: string, code = 502) => {
+        await svc.from("alerts").update({ status: "open", resolved_by: null, resolved_at: null, meta: { ...m, error, error_at: new Date().toISOString() } }).eq("id", id);
+        return NextResponse.json({ error }, { status: code });
+      };
+      try {
+        const r = await fixPayLink(svc, String(m.location_id ?? ""));
+        if (!r.ok && r.final) {
+          await svc.from("alerts").update({ resolved_by: `system (${r.error})`, meta: { ...m, error: r.error } }).eq("id", id);
+          return NextResponse.json({ error: r.error }, { status: 409 });
+        }
+        if (!r.ok) return reopen(r.error);
+        await svc.from("alerts").update({ resolved_by: `${who} (${r.note})`, meta: { ...m, error: null } }).eq("id", id);
+        return NextResponse.json({ success: true });
+      } catch (e) {
+        return reopen(e instanceof Error ? e.message : "saving failed");
+      }
+    }
     const { data: row } = await svc.from("alerts")
       .update({ status: "resolved", resolved_by: `${who} (saving…)`, resolved_at: new Date().toISOString() })
       .eq("id", id).eq("type", "address_fix").eq("status", "open")

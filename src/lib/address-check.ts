@@ -53,7 +53,7 @@ export async function readLocation(locationId: string): Promise<Record<string, u
   return ((JSON.parse(t) as { location?: Record<string, unknown> }).location ?? {}) as Record<string, unknown>;
 }
 
-async function skipList(svc: Svc): Promise<Set<string>> {
+export async function skipList(svc: Svc): Promise<Set<string>> {
   const { data, error } = await svc.from("app_settings").select("value").eq("key", SKIP_KEY).maybeSingle();
   // Fail closed: a failed read must never widen what may be changed.
   if (error) throw new Error(`could not read the do-not-change list: ${error.message}`);

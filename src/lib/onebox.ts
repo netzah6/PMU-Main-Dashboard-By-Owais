@@ -519,7 +519,7 @@ export async function getAreaFieldOptions(locationId: string): Promise<string[]>
    2026-09-23). Accounts carry the CV under two historical names; update
    every variant that exists so no workflow reads a stale copy, and only
    create the canonical 🔵 name when none exists at all. */
-const DEPOSIT_URL_CV_NAMES = ["CC - Deposit Funnel URL (V3)🔵", "CC - Deposit Funnel URL"];
+export const DEPOSIT_URL_CV_NAMES = ["CC - Deposit Funnel URL (V3)🔵", "CC - Deposit Funnel URL"];
 export async function setDepositFunnelUrl(locationId: string, url: string): Promise<{ ok: boolean; updated: string[]; error?: string }> {
   try {
     const tok = await getAppLocationToken(locationId);
