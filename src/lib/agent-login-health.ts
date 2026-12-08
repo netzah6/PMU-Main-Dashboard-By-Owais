@@ -56,7 +56,7 @@ export async function onLoginHealth(svc: Svc, raw: LoginHealth): Promise<void> {
 
   if (!problems.length) {
     await svc.from("alerts").update({ status: "resolved", resolved_by: "system (Mac Mini logins OK again)", resolved_at: h.at })
-      .eq("type", "agent_logins").eq("status", "open");
+      .eq("type", "agent_logins").eq("source_key", "mac-mini-logins").eq("status", "open");
     return;
   }
   const filed = await fileAlert(svc, {
@@ -70,6 +70,30 @@ export async function onLoginHealth(svc: Svc, raw: LoginHealth): Promise<void> {
   });
   if (filed) {
     try { await textOwner(svc, `🔑 Mac Mini lost a saved login: ${problems.join("; ")}. On the Mini: Terminal → node ~/.pmu-agent/agent-worker.mjs login → sign in, save the password → Cmd+Q.`); }
+    catch { /* the alert is on the board */ }
+  }
+}
+
+/* The Mini's own Claude sign-in (owner, 12/08/2026). It ran out on 11/10 and
+   12/08; every task then died in 2 seconds and the owner found out from a red
+   "could not finish". The worker now stops taking tasks and pings
+   claude: "signed_out" each poll; the first one files the alert and sends ONE
+   text. claude: "ok" closes the alert. */
+export async function onClaudeSignIn(svc: Svc, ok: boolean): Promise<void> {
+  const at = new Date().toISOString();
+  if (ok) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (Mac Mini Claude sign-in OK again)", resolved_at: at })
+      .eq("type", "agent_logins").eq("source_key", "mac-mini-claude").eq("status", "open");
+    return;
+  }
+  const filed = await fileAlert(svc, {
+    type: "agent_logins", severity: "high", source_key: "mac-mini-claude", resurfaceAfterDays: 1,
+    title: "Mac Mini: Claude sign-in ran out",
+    detail: "The Mac Mini cannot run any task until someone signs in again. On the Mini, in Terminal: claude auth login → sign in in the browser → quit Chrome with Cmd+Q. "
+      + "The Mini starts again by itself within a minute. For a sign-in that lasts about a year, see worker/README.md (claude setup-token).",
+  });
+  if (filed) {
+    try { await textOwner(svc, "🔑 Mac Mini stopped: its Claude sign-in ran out. On the Mini: Terminal → claude auth login → sign in → Cmd+Q. It starts again by itself."); }
     catch { /* the alert is on the board */ }
   }
 }

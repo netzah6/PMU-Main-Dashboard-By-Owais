@@ -33,6 +33,18 @@ if (existsSync(envFile)) for (const l of readFileSync(envFile, "utf8").split("\n
 const BASE = (env.DASHBOARD_URL || "https://pmu-main-dashboard-by-owais1.vercel.app").replace(/\/$/, "");
 const SECRET = env.AGENT_WORKER_SECRET;
 const CLAUDE = env.CLAUDE_BIN || "claude";
+/* Long Claude sign-in (owner, 12/08/2026: "I need the Mac Mini to work 24/7").
+   The normal `claude auth login` sign-in ran out on 11/10 and 12/08 and every
+   task died in 2 seconds. `claude setup-token` gives a ~1-year token; put it
+   in ~/.pmu-agent/.env as CLAUDE_CODE_OAUTH_TOKEN=... and every Claude run
+   below uses it. No line in the file = the old behaviour (the stored login). */
+const CLAUDE_ENV = env.CLAUDE_CODE_OAUTH_TOKEN ? { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN } : process.env;
+const SIGNED_OUT_RE = /failed to authenticate|reached its time limit|not logged in|please run \/login|invalid api key|oauth token (has )?expired|authentication_error/i;
+let claudeSignedOut = false; // set by a task that died on the sign-in; the loop then stops taking tasks until a tiny test run works again
+function claudeWorks() {
+  const r = spawnSync(CLAUDE, ["-p", "Reply with the single word ok", "--max-turns", "1"], { encoding: "utf8", timeout: 90_000, env: CLAUDE_ENV });
+  return r.status === 0 && !SIGNED_OUT_RE.test(`${r.stdout}\n${r.stderr}`);
+}
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ── One Chrome profile, one cookie key (10/20/2026) ──────────────────────────
@@ -52,7 +64,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 //    shutdown, never a kill);
 //  • Chrome-level Google sign-in is switched off in the profile (web Gmail still
 //    works), so Chrome's account reconcilor can never log the mailbox out.
-const WORKER_VERSION = 11; // self-update refuses to downgrade below this
+const WORKER_VERSION = 12; // self-update refuses to downgrade below this
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const LOGIN_LOCK = join(HOME, "login.lock");
 // --profile-directory=Default: without it Chrome may open the "Who's using
@@ -303,7 +315,7 @@ function runClaude(prompt, dir) {
   const mcpFile = join(dir, "mcp.json");
   writeFileSync(mcpFile, JSON.stringify(mcp));
   return new Promise((resolve) => {
-    const child = spawn(CLAUDE, ["-p", prompt, "--mcp-config", mcpFile, "--strict-mcp-config", "--allowedTools", "mcp__playwright", "--output-format", "json", "--max-turns", "400"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(CLAUDE, ["-p", prompt, "--mcp-config", mcpFile, "--strict-mcp-config", "--allowedTools", "mcp__playwright", "--output-format", "json", "--max-turns", "400"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: CLAUDE_ENV });
     let out = "", err = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
@@ -394,10 +406,11 @@ async function doTask(t) {
   finally { clearInterval(ping); taskStartedAt = 0; }
   // Claude Code signed out / lost its session on the Mini: the owner must
   // re-sign in by hand, so say that instead of a vague "did not finish".
-  const needsSignIn = !rep && /not logged in|please run \/login|authentication|invalid api key|unauthorized|oauth token/i.test(err || out);
+  const needsSignIn = !rep && (SIGNED_OUT_RE.test(`${resultText(out)}\n${err}`) || /not logged in|please run \/login|authentication|invalid api key|unauthorized|oauth token/i.test(err || out));
+  if (needsSignIn) claudeSignedOut = true;
   const status = needsSignIn ? "needs_teammate" : ["done", "failed", "needs_teammate"].includes(rep?.status) ? rep.status : "failed";
   const summary = needsSignIn
-    ? "The Mac Mini's Claude is signed out — open Claude on the Mini, sign in again, and the task will retry"
+    ? "The Mac Mini's Claude sign-in ran out — on the Mini, in Terminal: claude auth login → sign in → then press Try again"
     : rep?.summary || (code === null ? "Timed out after 45 minutes — check the account by hand" : `The browser run ended without a report — last words: ${(resultText(out).trim() || err.trim()).slice(-400).trim() || runEnding(out) || `exit ${code}`}`);
 
   // Upload the screenshots it named, else any image it saved.
@@ -481,6 +494,12 @@ async function loop(once) {
         if (Date.now() - lastLoginHealth > 60 * 60_000) {
           lastLoginHealth = Date.now();
           try { await api("ping", { host: hostname(), logins: loginHealth() }); } catch (e) { log("login health: skipped —", e.message); }
+        }
+        // Claude signed out: do not take (and burn) tasks. Test every poll with a
+        // tiny run; tell the dashboard, which texts the owner once.
+        if (claudeSignedOut) {
+          if (claudeWorks()) { claudeSignedOut = false; log("Claude sign-in works again"); await api("ping", { host: hostname(), claude: "ok" }); }
+          else { await api("ping", { host: hostname(), claude: "signed_out" }); if (once) { log("Claude is signed out"); return; } await new Promise((r) => setTimeout(r, POLL_MS)); continue; }
         }
         // First claim after a (re)start: hand back any task the previous
         // process left "running" (watchdog / self-update / crash) right away.
