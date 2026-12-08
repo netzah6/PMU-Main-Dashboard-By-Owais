@@ -13,7 +13,8 @@
        (max 5), create nothing.
      name / business name only → NOT a match ("possible match by name"), list
        them, create nothing.
-     nothing → create one empty profile (idempotency key = email + phone). */
+     nothing → create one empty profile (idempotency key = email + phone).
+     no email AND no phone from the form → name check only, never create. */
 import { createHash } from "node:crypto";
 import type { SquareCard, SquareCustomer } from "@/lib/square";
 
@@ -76,10 +77,9 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
   const notes: string[] = [];
   const base = { created: false, profiles: [] as ProfileOut[], moreNotListed: 0, notes };
 
-  if (!email && !p10) {
-    notes.push("The form gave no email and no usable phone, so nothing was searched or created.");
-    return { ...base, status: "nothing_to_match" };
-  }
+  // The form today asks only for a full name (no email, no phone). Then there
+  // is nothing safe to match or create on: only the name check below runs.
+  const nameOnly = !email && !p10;
 
   const withCards = async (list: Array<{ c: SquareCustomer; by: ProfileOut["matchedBy"] }>): Promise<ProfileOut[]> =>
     Promise.all(list.slice(0, MAX_LISTED).map(async ({ c, by }) => {
@@ -112,6 +112,10 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
     return { ...base, status: "possible_name", profiles: await withCards(named), moreNotListed: Math.max(0, named.length - MAX_LISTED) };
   }
   if (all.truncated) notes.push("Square has more profiles than the name check reads, so a same-name profile could exist.");
+  if (nameOnly) {
+    notes.push("The form gave no email and no phone, so no profile was created. Find her in Square by hand.");
+    return { ...base, status: "nothing_to_match" };
+  }
 
   // 4: nothing → one new empty profile.
   if (opts.dryRun) return { ...base, status: "dry_would_create" };
@@ -147,13 +151,13 @@ export function slackText(input: CardFormInput, r: CardFormResult): string {
     case "several":
       return `🟨 Square: FOUND ${r.profiles.length + r.moreNotListed} profiles for ${who}. Nothing created. Pick one:\n${r.profiles.map(block).join("\n")}${more}${notes}`;
     case "possible_name":
-      return `🟧 Square: possible match by name for ${who} (email and phone did not match). Nothing created. Check:\n${r.profiles.map(block).join("\n")}${more}${notes}`;
+      return `🟧 Square: possible match by name for ${who} (no match by email or phone). Nothing created. Check:\n${r.profiles.map(block).join("\n")}${more}${notes}`;
     case "new":
       return `🟦 Square: NEW profile created for ${who}\n${r.profiles[0].link}\nCards: none on file${notes}`;
     case "dry_would_create":
       return `Square: ${who} not found (test run, nothing created).${notes}`;
     default:
-      return `⚠️ Square: ${who} not checked.${notes}`;
+      return `⚠️ Square: ${who} not found by name.${notes}`;
   }
 }
 
