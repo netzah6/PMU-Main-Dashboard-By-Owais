@@ -24,9 +24,18 @@ import { createServiceClient } from "@/lib/supabase/server";
    through Make, and Make also retries timed-out executions — so replaying
    on every deposits POST would double-run client automations and could
    even loop (replay -> workflow -> sheet row -> /api/webhooks -> replay).
-   deposits.routed_at is claimed atomically per external_id before any
-   send, released only if the send fails, so each payment routes at most
-   once no matter how many times its row is (re)delivered. */
+   Each payment is claimed atomically (payment_router_claims) before any
+   send, so it routes at most once no matter how many times its row is
+   (re)delivered.
+
+   The claim is given back ONLY when GHL answered with a refusal. A send
+   that got no answer in time stays claimed: GHL may well have taken it,
+   and sending again runs the client's workflow again. That is exactly what
+   happened on 12/05/2026 (Noelle Tessitore, Valeria Vidal): GHL was slow,
+   two sends "timed out" but had landed, each gave its claim back, and each
+   echo of the payment was sent again: one $50 payment, three workflow
+   runs, three Deposits sheet lines. A payment with no real id is held by
+   email + product + amount for a few minutes instead. */
 
 /* Same character set the Make-blueprint extractor matches for these URLs
    (make-routes.ts): no dots or "@" past the fixed host, so neither
@@ -129,7 +138,9 @@ export type RouteResult = {
      the client's router flag is off); conflict/error/sent describe
      themselves. Every outcome for a payload that carried a product id is
      logged by the caller — silence only for rows that were never payments. */
-  outcome: "sent" | "skipped" | "conflict" | "error";
+  /* unconfirmed = sent, but GHL gave no answer in time. It may have landed,
+     so the payment stays claimed and is never sent a second time. */
+  outcome: "sent" | "skipped" | "conflict" | "error" | "unconfirmed";
   note: string;
   slug?: string;
 };
@@ -140,12 +151,12 @@ export type RouteResult = {
    accounts — routing there would fire a stranger's automations). A product id
    matching more than one live client is a hard conflict: surface it and do
    nothing, never silently pick a side. */
-export async function resolvePaymentClient(productId: string): Promise<
+export async function resolvePaymentClient(productId: string, db?: ReturnType<typeof createServiceClient>): Promise<
   { row: ClientRow } | { conflict: string } | { dbError: string } | { pausedOnly: string } | null
 > {
   const pid = productId.trim();
   if (!pid) return null;
-  const svc = createServiceClient();
+  const svc = db ?? createServiceClient();
   const { data, error } = await svc
     .from("onebox_clients")
     .select("slug, client_name, location_id, status, config, extras")
@@ -164,30 +175,40 @@ export async function resolvePaymentClient(productId: string): Promise<
   return { row: live[0] };
 }
 
+/* How long we wait for GHL to answer. 15 s was too short on a slow GHL day
+   (12/05/2026: two sends in a row passed it, yet both had landed). */
+export const HOOK_TIMEOUT_MS = 30_000;
+
+/* delivered: "yes" = GHL said OK; "no" = GHL answered with a refusal, so
+   the workflow did not run; "unknown" = no answer (timeout, dropped
+   connection), so the workflow MAY have run. */
+export type ReplayOutcome = { ok: boolean; note: string; delivered: "yes" | "no" | "unknown" };
+
 /* POST the payment to the client's own "FanBasis to GHL workflow" inbound
    webhook — the exact call the Make route makes today. Bounded: a hung GHL
    endpoint must not pin the serverless function until its own timeout. */
-export async function replayToClientHook(hookUrl: string, payload: ReplayPayload): Promise<{ ok: boolean; note: string }> {
+export async function replayToClientHook(hookUrl: string, payload: ReplayPayload): Promise<ReplayOutcome> {
   try {
     const r = await fetch(hookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(HOOK_TIMEOUT_MS),
     });
-    if (!r.ok) return { ok: false, note: `hook ${r.status}: ${(await r.text().catch(() => "")).slice(0, 120)}` };
-    return { ok: true, note: "replayed to GHL inbound webhook" };
+    if (!r.ok) return { ok: false, delivered: "no", note: `hook ${r.status}: ${(await r.text().catch(() => "")).slice(0, 120)}` };
+    return { ok: true, delivered: "yes", note: "replayed to GHL inbound webhook" };
   } catch (e) {
-    return { ok: false, note: String(e).slice(0, 160) };
+    return { ok: false, delivered: "unknown", note: `no answer from GHL in time (it may still have landed): ${String(e).slice(0, 110)}` };
   }
 }
+
+type Db = ReturnType<typeof createServiceClient>;
 
 /* Atomic once-only claim per payment, in its own table so it works for
    route-only payloads too (those never create a deposits row). INSERT with
    ON CONFLICT DO NOTHING semantics: the call that inserts the row wins; a
    re-delivered or loop-generated duplicate hits the primary key and loses. */
-async function claimRouting(externalId: string): Promise<boolean> {
-  const svc = createServiceClient();
+async function claimRouting(svc: Db, externalId: string): Promise<boolean> {
   const { error } = await svc
     .from("payment_router_claims")
     .insert({ external_id: externalId });
@@ -196,11 +217,53 @@ async function claimRouting(externalId: string): Promise<boolean> {
   throw new Error(`claim failed: ${error.message}`);
 }
 
-/* A failed send releases the claim, so the next re-delivery (Make retries
-   timed-out executions) gets another attempt instead of losing the payment. */
-async function releaseRouting(externalId: string): Promise<void> {
-  const svc = createServiceClient();
+/* Given back only when GHL answered with a refusal (see the header). */
+async function releaseRouting(svc: Db, externalId: string): Promise<void> {
   await svc.from("payment_router_claims").delete().eq("external_id", externalId);
+}
+
+/* A real payment id comes from the payment company (ORD-…, 01K…). A
+   "derived:" id is only our own hash of the row's content. */
+export function isRealPaymentId(externalId: string | undefined | null): boolean {
+  const id = String(externalId ?? "").trim();
+  return !!id && !id.startsWith("derived:");
+}
+
+/* Same person + same product + same amount: the only way to recognise a
+   repeat of a payment that carries no real id. */
+export const REPEAT_WINDOW_MS = 10 * 60_000;
+export function paymentWindowKey(p: Pick<ReplayPayload, "email" | "fanbasis_product" | "fanbasis_total_price">): string {
+  const amount = Number(String(p.fanbasis_total_price).replace(/[^0-9.]/g, ""));
+  return `recent:${p.email.trim().toLowerCase()}|${p.fanbasis_product.trim()}|${Number.isFinite(amount) ? amount : ""}`;
+}
+
+/* Take the few-minutes hold. Wins when nobody holds the key, or the last
+   hold is older than the window (then it is a new payment, e.g. the same
+   lead paying again next month). The takeover is one conditional UPDATE,
+   so two calls at the same moment can not both win. */
+async function claimWindow(svc: Db, key: string, nowMs = Date.now()): Promise<boolean> {
+  const stamp = new Date(nowMs).toISOString();
+  const { error } = await svc.from("payment_router_claims").insert({ external_id: key, routed_at: stamp });
+  if (!error) return true;
+  if (error.code !== "23505") throw new Error(`claim failed: ${error.message}`);
+  const cutoff = new Date(nowMs - REPEAT_WINDOW_MS).toISOString();
+  const { data, error: upErr } = await svc
+    .from("payment_router_claims")
+    .update({ routed_at: stamp })
+    .eq("external_id", key)
+    .lt("routed_at", cutoff)
+    .select("external_id");
+  if (upErr) throw new Error(`claim failed: ${upErr.message}`);
+  return (data ?? []).length > 0;
+}
+
+/* A payment WITH a real id marks the hold too (never blocked by it — two
+   real ids are two real payments), so an id-less echo of it that arrives in
+   the next minutes is recognised. Best effort. */
+async function stampWindow(svc: Db, key: string): Promise<void> {
+  await svc
+    .from("payment_router_claims")
+    .upsert({ external_id: key, routed_at: new Date().toISOString() }, { onConflict: "external_id" });
 }
 
 /* Fire-and-forget entry for the /api/webhooks intake: never throws, never
@@ -209,14 +272,15 @@ async function releaseRouting(externalId: string): Promise<void> {
    everyone else keeps flowing through their Make route untouched. */
 export async function routeIncomingPayment(
   raw: Record<string, unknown>,
-  opts: { externalId?: string } = {}
+  opts: { externalId?: string; db?: Db } = {}
 ): Promise<RouteResult> {
   try {
     const payload = buildReplayPayload(raw);
     if (!payload.fanbasis_product) return { routed: false, outcome: "skipped", note: "no product id in payload" };
     if (!payload.email) return { routed: false, outcome: "skipped", note: `no email in payload (product ${payload.fanbasis_product})` };
 
-    const resolved = await resolvePaymentClient(payload.fanbasis_product);
+    const svc = opts.db ?? createServiceClient();
+    const resolved = await resolvePaymentClient(payload.fanbasis_product, svc);
     if (!resolved) return { routed: false, outcome: "skipped", note: `no client matches product ${payload.fanbasis_product}` };
     if ("dbError" in resolved) return { routed: false, outcome: "error", note: `client lookup failed: ${resolved.dbError}` };
     if ("conflict" in resolved) return { routed: false, outcome: "conflict", note: resolved.conflict };
@@ -235,12 +299,37 @@ export async function routeIncomingPayment(
       return { routed: false, outcome: "error", note: "router enabled but the webhook URL is missing, invalid, or not this client's location", slug: row.slug };
     }
 
-    if (opts.externalId) {
-      const won = await claimRouting(opts.externalId);
-      if (!won) return { routed: false, outcome: "skipped", note: "already routed (re-delivery or duplicate)", slug: row.slug };
+    /* Once only. Every id we were given (real or derived) is claimed for
+       good. Without a REAL payment id the payment must also win the
+       few-minutes hold on email + product + amount, so a repeat that
+       carries no id (or only our own content hash) is not sent again. */
+    const externalId = String(opts.externalId ?? "").trim();
+    const realId = isRealPaymentId(externalId);
+    const windowKey = paymentWindowKey(payload);
+    const held: string[] = [];
+    if (externalId) {
+      if (!(await claimRouting(svc, externalId))) {
+        return { routed: false, outcome: "skipped", note: "already routed (re-delivery or duplicate)", slug: row.slug };
+      }
+      held.push(externalId);
     }
+    if (!realId) {
+      if (!(await claimWindow(svc, windowKey))) {
+        return { routed: false, outcome: "skipped", note: "already routed (same email, product and amount in the last minutes, no payment id)", slug: row.slug };
+      }
+      held.push(windowKey);
+    } else {
+      await stampWindow(svc, windowKey).catch(() => {});
+    }
+
     const sent = await replayToClientHook(hookUrl, payload);
-    if (!sent.ok && opts.externalId) await releaseRouting(opts.externalId).catch(() => {});
+    if (sent.delivered === "no") {
+      // GHL refused it: nothing ran, so a later delivery may try again.
+      for (const k of realId ? [...held, windowKey] : held) await releaseRouting(svc, k).catch(() => {});
+    }
+    if (sent.delivered === "unknown") {
+      return { routed: false, outcome: "unconfirmed", note: sent.note, slug: row.slug };
+    }
     return { routed: sent.ok, outcome: sent.ok ? "sent" : "error", note: sent.note, slug: row.slug };
   } catch (e) {
     return { routed: false, outcome: "error", note: String(e).slice(0, 160) };
