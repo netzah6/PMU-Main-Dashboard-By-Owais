@@ -13,17 +13,30 @@ export const maxDuration = 300;
    back from GHL here (its custom fields hold the card).
    Result: a short text written to the agency contact field "Square Profile
    Check", which the workflow posts to Slack as its second message.
-   ?dry=1 = look only: creates nothing and writes nothing to GHL. */
+   ?dry=1 = look only: creates nothing and writes nothing to GHL (needs the
+   x-webhook-secret header, because it answers with the result). */
 
 const GHL = "https://services.leadconnectorhq.com";
 const FIELD_KEY = "contact.square_profile_check";
 
-function authed(req: NextRequest): boolean {
+function hasSecret(req: NextRequest): boolean {
   const expected = cardFormSecret();
   if (!expected) return false;
   const got = req.headers.get("x-webhook-secret") || (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "") || "";
   const a = Buffer.from(got), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/* The workflow sends no secret (same as /api/webhooks/clients-master): the
+   caller must name a contact that EXISTS in the agency account, and gets
+   nothing back but "ok"; the result goes only into that contact's field.
+   The notes list is asked, not the contact itself, because the contact's
+   own fields hold the card. */
+async function contactExists(contactId: string): Promise<boolean> {
+  const a = await agencyHeaders();
+  if ("error" in a) return false;
+  const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/notes`, { headers: a.H }).catch(() => null);
+  return !!r?.ok;
 }
 
 async function writeField(contactId: string, text: string): Promise<string | null> {
@@ -37,11 +50,15 @@ async function writeField(contactId: string, text: string): Promise<string | nul
 }
 
 export async function POST(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const trusted = hasSecret(req);
   const dry = req.nextUrl.searchParams.get("dry") === "1";
+  if (dry && !trusted) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const contactId = String(body.contact_id ?? "").trim();
-  if (!dry && !/^[A-Za-z0-9]{8,40}$/.test(contactId)) return NextResponse.json({ error: "contact_id missing" }, { status: 400 });
+  if (!dry) {
+    if (!/^[A-Za-z0-9]{8,40}$/.test(contactId)) return NextResponse.json({ error: "contact_id missing" }, { status: 400 });
+    if (!trusted && !(await contactExists(contactId))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
   const input = pickInput(body);
 
   let text: string;
@@ -66,5 +83,6 @@ export async function POST(req: NextRequest) {
   if (dry) return NextResponse.json({ ok: !failed, dry: true, text, result, error: failed });
   const fieldError = await writeField(contactId, text);
   if (fieldError) console.error("[card-form-square] field", fieldError);
+  if (!trusted) return NextResponse.json({ ok: !failed && !fieldError }, { status: fieldError ? 502 : 200 }); // no client data to a caller without the secret
   return NextResponse.json({ ok: !failed && !fieldError, text, result, error: failed, fieldError }, { status: fieldError ? 502 : 200 });
 }
