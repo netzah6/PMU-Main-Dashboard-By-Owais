@@ -386,13 +386,13 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                 <span className="text-[#8595a8]">{fmtDate(a.appointmentDate ?? a.depositDate)}</span>
                 {/* Owner, 12/08/2026: on a phone the Void button sat far to the
                     right of the table below. Decide "don't charge" right here. */}
-                <div className="relative ml-auto">
+                <div className="relative">
                   <button onClick={() => setMenuFor(menuFor === "r:" + a.apptId ? null : "r:" + a.apptId)} disabled={busy.has(a.apptId)}
                     className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-white text-[#be123c] border-[#fecdd3] hover:bg-[#fff1f2] whitespace-nowrap">
                     {busy.has(a.apptId) ? <Loader2 size={11} className="animate-spin" /> : <Ban size={11} />} Don&apos;t charge
                   </button>
                   {menuFor === "r:" + a.apptId && (
-                    <div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[#e4ebf2] bg-white py-1" style={{ boxShadow: "0 8px 20px -6px rgba(0,0,0,0.25)" }}>
+                    <div className="absolute left-0 z-30 mt-1 w-44 rounded-lg border border-[#e4ebf2] bg-white py-1" style={{ boxShadow: "0 8px 20px -6px rgba(0,0,0,0.25)" }}>
                       <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#697a91]">Why not?</div>
                       {EXCLUDE_REASONS.map((r) => (
                         <button key={r.key} onClick={() => { setMenuFor(null); setExclude(a, true, r.key); }}
