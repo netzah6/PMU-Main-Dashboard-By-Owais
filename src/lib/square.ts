@@ -257,6 +257,29 @@ export function searchCustomersByPhone(phone: string): Promise<SquareCustomer[]>
   return searchCustomers({ phone_number: { fuzzy: phone } });
 }
 
+/** Creates ONE customer profile (no card, no charge). `idempotencyKey` makes
+ *  a retry or a double-fired form return the same profile instead of a second
+ *  one. Needs CUSTOMERS_WRITE on the token; Square's refusal is thrown as-is. */
+export async function createCustomer(args: {
+  givenName?: string; familyName?: string; email?: string; phone?: string; company?: string; note?: string;
+  idempotencyKey: string;
+}): Promise<SquareCustomer> {
+  const body: Record<string, string> = { idempotency_key: args.idempotencyKey };
+  if (args.givenName) body.given_name = args.givenName;
+  if (args.familyName) body.family_name = args.familyName;
+  if (args.email) body.email_address = args.email;
+  if (args.phone) body.phone_number = args.phone;
+  if (args.company) body.company_name = args.company;
+  if (args.note) body.note = args.note;
+  const r = await squareFetch(`${BASE}/v2/customers`, { method: "POST", body: JSON.stringify(body) });
+  const j = (await r.json().catch(() => ({}))) as { customer?: Record<string, unknown>; errors?: Array<{ code?: string; detail?: string }> };
+  if (!r.ok || !j.customer?.id) {
+    const detail = (j.errors ?? []).map((e) => e.detail || e.code).filter(Boolean).join("; ");
+    throw new Error(`Square refused to create the customer (${r.status}): ${detail || "unknown error"}`);
+  }
+  return customerFromRaw(String(j.customer.id), j.customer);
+}
+
 /** Customers created since `sinceIso`, newest first — always live, never
  *  from the cached bulk list, so a profile the admin created in Square a
  *  minute ago is findable right away (Tara Edge, 2026-09-21: the tab said
