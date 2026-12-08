@@ -61,7 +61,10 @@ export async function POST(req: NextRequest) {
              clients stay sheet-recorded — their skips never reach this.
              ingestRow is idempotent on the payment id, so a re-delivered
              webhook can't double-record. */
-          if (r.outcome === "sent" || r.outcome === "conflict") {
+          /* "unconfirmed" (GHL gave no answer in time) is recorded too: if
+             the send did not land, this is the only trace of the payment;
+             if it did land, the sheet line retires this copy as usual. */
+          if (r.outcome === "sent" || r.outcome === "conflict" || r.outcome === "unconfirmed") {
             try {
               const rec = await ingestRow("deposits", body);
               console.log("[payment-router] recorded:", JSON.stringify(rec).slice(0, 200));

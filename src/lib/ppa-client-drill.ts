@@ -2,6 +2,23 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { isCollected } from "@/lib/ppa-collected";
 import type { getV3Roster } from "@/lib/ppa";
 
+/* The Deposits sheet writes its date as day/month/year text ("05/12/2026" =
+   December 5). Screens read dates with new Date(), which takes that text
+   the US way round and showed "May 12, 2026" (owner 12/08/2026). Hand the
+   screens a plain date at midday instead, so it reads right and can not
+   slip a day in any US time zone. Anything else (ISO, empty) is passed on
+   untouched. Billing maths never used this text (the database reads the
+   sheet date day-first itself), so only what people SEE changes. */
+export function depositDateIso(raw: string | null): string | null {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return s;
+  const day = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return s;
+  return `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T12:00:00`;
+}
+
 /* One PPA client's full billing picture: every appointment with its charge
    status, the payments that went through, credits, and the activity log.
    Moved out of /api/ppa/client (11/11/2026) so the admin drill-down and the
@@ -87,7 +104,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
       apptId: d.appt_id,
       contactName: d.contact_name,
       email: d.email,
-      depositDate: d.deposit_date,
+      depositDate: depositDateIso(d.deposit_date),
       amount: d.amount,
       status: d.status,
       notes: d.notes,
