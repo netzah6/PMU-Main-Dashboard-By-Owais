@@ -392,7 +392,7 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                     {busy.has(a.apptId) ? <Loader2 size={11} className="animate-spin" /> : <Ban size={11} />} Don&apos;t charge
                   </button>
                   {menuFor === "r:" + a.apptId && (
-                    <div className="absolute left-0 z-30 mt-1 w-44 rounded-lg border border-[#e4ebf2] bg-white py-1" style={{ boxShadow: "0 8px 20px -6px rgba(0,0,0,0.25)" }}>
+                    <div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[#e4ebf2] bg-white py-1" style={{ boxShadow: "0 8px 20px -6px rgba(0,0,0,0.25)" }}>
                       <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#697a91]">Why not?</div>
                       {EXCLUDE_REASONS.map((r) => (
                         <button key={r.key} onClick={() => { setMenuFor(null); setExclude(a, true, r.key); }}
