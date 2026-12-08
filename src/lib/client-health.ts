@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { accountStatusByRow, type ResolvedStatus } from "@/lib/ad-account-status";
 import { getAgencyFinance } from "@/lib/ceo-finance";
 import { nk, sameClient } from "@/lib/ceo-growth";
 
@@ -150,9 +151,13 @@ const isDepositProgram = (version: string, pps: boolean) => pps || /v3/i.test(ve
 
 export async function getClientHealth(ownerKeys: Set<string> | null): Promise<{ clients: ClientHealth[]; financeError?: string; unmatchedPayers: number }> {
   const svc = createServiceClient();
-  const [{ data, error }, finance] = await Promise.all([
+  /* Ad account status: Facebook's own reading wins over the sheet when it
+     is fresh (src/lib/ad-account-status.ts); if that can't be read the
+     sheet's value stays. */
+  const [{ data, error }, finance, fbStatus] = await Promise.all([
     svc.from("client_health_base").select("*"),
     getAgencyFinance(),
+    accountStatusByRow(svc).catch(() => new Map<number, ResolvedStatus>()),
   ]);
   if (error) throw new Error(error.message);
   const all = (data ?? []) as Base[];
@@ -306,7 +311,8 @@ export async function getClientHealth(ownerKeys: Set<string> | null): Promise<{ 
     const l7 = num(r.leads7) ?? 0, l30 = num(r.leads30) ?? 0;
     const d14 = num(r.dep14) ?? 0, d30 = num(r.dep30) ?? 0, dPrev = num(r.dep_prev30) ?? 0;
     const cpl7 = num(r.cpl7), cpl30 = num(r.cpl30);
-    const status = (r.campaign_status as string | null) || null;
+    const fb = fbStatus.get(Number(r.sheet_row));
+    const status = (fb ? fb.status : (r.campaign_status as string | null)) || null;
     const paused = r.campaign_paused === true;
     // No tracked campaign spend while leads come in = we can't see their ad cost.
     const adsTracked = ads > 0 || l30 === 0;

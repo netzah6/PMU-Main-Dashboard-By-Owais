@@ -2,6 +2,7 @@
 // client's row (see fell-causes.ts for the rules). Server only.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { applyFbStatus, loadFbIndex } from "@/lib/ad-account-status";
 import { DEP_ASK_KEY, DEP_ASK_START } from "@/lib/dep-ask";
 import { INTERNAL_FUNNELS as INTERNAL } from "@/lib/funnel-freeze-server";
 import type { BoardRow, FreezeStatRow, Peak } from "@/lib/funnel-freeze";
@@ -10,7 +11,7 @@ import { addDays, pacificDay } from "@/lib/funnel-timeline-view";
 import { fellCauses, fellWhy, peakEndDay, type BriefIssue, type CauseFacts, type CauseInput } from "@/lib/fell-causes";
 
 type BriefRow = { slug: string; issues: BriefIssue[] | null; facts: (CauseFacts & { status?: string }) | null; computed_at: string | null };
-type AdRow = { owner_name: string | null; client_status: string | null; campaign_status: string | null; campaign_paused: boolean | null; media_buyer: string | null; assigned: string | null; daily_budget: number | string | null; spent7: number | string | null };
+type AdRow = { owner_name: string | null; client_status: string | null; campaign_status: string | null; campaign_paused: boolean | null; media_buyer: string | null; assigned: string | null; daily_budget: number | string | null; spent7: number | string | null; acct_key: string | null; ad_account_name: string | null };
 
 /* A check-up older than this is not "today" any more: its lines say they can't check. */
 const FRESH_MS = 36 * 3_600_000;
@@ -37,7 +38,7 @@ export async function addFellCauses(svc: SupabaseClient, rows: BoardRow[], stats
   /* Newest first with a cap, so a long history can only lose its oldest rows. */
   const [briefs, adRows, noteRows, changeRows, testRows, pageRows, depAsk] = await Promise.all([
     svc.from("cpd_briefs").select("slug, issues, facts, computed_at"),
-    svc.from("performance_overview").select("owner_name, client_status, campaign_status, campaign_paused, media_buyer, assigned, daily_budget, spent7"),
+    svc.from("performance_overview").select("owner_name, client_status, campaign_status, campaign_paused, media_buyer, assigned, daily_budget, spent7, acct_key, ad_account_name"),
     keys.length
       ? svc.from("client_activity").select("client_key, action_date, note").in("client_key", keys).gte("action_date", firstStart)
         .not("created_by", "is", null).order("action_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000)
@@ -63,7 +64,8 @@ export async function addFellCauses(svc: SupabaseClient, rows: BoardRow[], stats
   /* An owner can have more than one row: the live one with a campaign status wins. */
   const adByOwner = new Map<string, AdRow>();
   const adScore = (a: AdRow) => ((a.client_status ?? "").toLowerCase() === "live" ? 2 : 0) + (a.campaign_status ? 1 : 0);
-  for (const a of (adRows.data ?? []) as AdRow[]) {
+  // Facebook's own account status wins over the sheet when it is fresh.
+  for (const a of applyFbStatus((adRows.data ?? []) as AdRow[], await loadFbIndex(svc))) {
     const key = String(a.owner_name ?? "").toLowerCase().trim();
     const had = adByOwner.get(key);
     if (key && (!had || adScore(a) > adScore(had))) adByOwner.set(key, a);

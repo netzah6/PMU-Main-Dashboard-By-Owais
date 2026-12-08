@@ -12,6 +12,7 @@ import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
+import type { ResolvedStatus } from "@/lib/ad-account-status";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
@@ -31,7 +32,11 @@ interface PerfRow {
   assigned: string | null;
   media_buyer: string | null;
   pmu_services: string | null;
+  /* The ad account status every part of this screen uses. After load it is
+     Facebook's own reading when that is fresh, else the sheet's value
+     (src/lib/ad-account-status.ts); status_info says which, for the hover. */
   campaign_status: string | null;
+  status_info?: ResolvedStatus;
   campaign_paused: boolean | null;
   daily_budget: number | string | null;
   booking_pct: number | string | null;
@@ -113,6 +118,18 @@ function statusTone(s: string | null): string {
   if (u.includes("GRACE") || u.includes("PENDING") || u.includes("REVIEW")) return "bg-[#fff7ec] text-[#d97706] border-[#fcd9a8]";
   if (u.includes("UNSETTLED") || u.includes("DISABLE") || u.includes("CLOSED")) return "bg-[#fde8ee] text-[#e11d48] border-[#f5c2cf]";
   return "bg-[#f1f5f9] text-[#64748b] border-[#d7e0ea]";
+}
+
+/* Hover text on the Status chip: where the status came from and when. */
+function statusTitle(i: ResolvedStatus | undefined): string {
+  if (!i) return "From the Google Sheet (7-day Facebook export). Facebook's own reading could not be loaded.";
+  if (i.source === "facebook") {
+    const when = i.checkedAt ? new Date(i.checkedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" }) : "?";
+    const sheet = i.sheet ? shortStatus(i.sheet) : "empty";
+    return `From Facebook (ad account "${i.fbName ?? "?"}"), read ${when}.${sheet !== shortStatus(i.status) ? ` The Google Sheet says: ${sheet}.` : ""}`;
+  }
+  if (i.source === "sheet") return "From the Google Sheet (7-day Facebook export). No fresh Facebook reading for this ad account.";
+  return "No status: Facebook has no fresh reading for this ad account, and the Google Sheet has no line for it (no spend in the last 7 days).";
 }
 
 function UserCell({ name }: { name: string | null }) {
@@ -384,15 +401,20 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   }, [canNudge]);
   const load = useCallback(async () => {
     const supabase = createClient();
-    const [{ data, error }, obRes, verRes] = await Promise.all([
+    const [{ data, error }, obRes, verRes, fbStatus] = await Promise.all([
       supabase.from("performance_overview").select("*"),
       supabase.from("onebox_active_clients").select("owner_name, business_name, onebox_status, slug"),
       supabase.from("clients_master").select("sheet_row, version:data->>Version, offer:data->>Offer, owner:data->\"Owner Full Name\", biz:data->\"Business Name\""),
+      // Facebook's own ad account status per row (if this fails the sheet's status stays).
+      fetch("/api/performance/account-status").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, ResolvedStatus> | null).catch(() => null),
     ]);
     // The offer live in each studio's GHL settings (synced daily) wins over the sheet's.
     const liveOffers = await supabase.from("client_offers").select("owner_key, offer");
     if (error) { setError(error.message); setLoading(false); return; }
-    setRows((data as PerfRow[]) ?? []);
+    setRows(((data as PerfRow[]) ?? []).map((r) => {
+      const info = fbStatus?.[String(r.sheet_row)];
+      return info ? { ...r, campaign_status: info.status, status_info: info } : r;
+    }));
     if (!verRes.error && verRes.data) {
       setVersions(new Map((verRes.data as { sheet_row: number; version: string | null }[]).map((v) => [v.sheet_row, v.version ?? ""])));
       const live = new Map(((liveOffers.data ?? []) as { owner_key: string; offer: string | null }[])
@@ -727,7 +749,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
-                      <span className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border", statusTone(r.campaign_status))}>
+                      <span title={statusTitle(r.status_info)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
                         {shortStatus(r.campaign_status)}
                       </span>
                       {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
