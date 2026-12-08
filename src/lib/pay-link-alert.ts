@@ -96,14 +96,14 @@ async function opens(url: string): Promise<{ ok: boolean; status: number }> {
 
 /* One studio, read live. `checked: false` = GHL gave no answer: say nothing
    and close nothing. */
-export async function checkPayLink(svc: SupabaseClient, a: Account): Promise<{ checked: boolean; finding?: PayLinkFinding }> {
+export async function checkPayLink(svc: SupabaseClient, a: Account): Promise<{ checked: boolean; finding?: PayLinkFinding; why?: string }> {
   const tok = await getAppLocationToken(a.loc).catch(() => ({ token: undefined }));
-  if (!tok.token) return { checked: false };
+  if (!tok.token) return { checked: false, why: "no token" };
   const r = await fetch(`${GHL}/locations/${a.loc}/customValues`, {
     headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", Accept: "application/json" },
     cache: "no-store", signal: AbortSignal.timeout(20_000),
   }).catch(() => null);
-  if (!r?.ok) return { checked: false };
+  if (!r?.ok) return { checked: false, why: `GHL answered ${r?.status ?? "nothing"}` };
   const cvs = ((await r.json().catch(() => null)) as { customValues?: Array<{ name?: string; value?: string }> } | null)?.customValues;
   if (!Array.isArray(cvs)) return { checked: false };
   const values = cvs.filter((v) => DEPOSIT_URL_CV_NAMES.includes(String(v.name ?? ""))).map((v) => String(v.value ?? ""));
@@ -153,25 +153,40 @@ async function aiOnAccounts(svc: SupabaseClient): Promise<Set<string>> {
   return new Set(clients.filter((c) => c.s === "on" && c.loc).map((c) => String(c.loc)));
 }
 
-export async function scanPayLinks(svc: SupabaseClient, opts: { dryRun?: boolean } = {}): Promise<{ studios: number; checked: number; bad: PayLinkFinding[]; emptyNoAi: PayLinkFinding[]; filed: number; resolved: number }> {
+export async function scanPayLinks(svc: SupabaseClient, opts: { dryRun?: boolean } = {}): Promise<{ studios: number; checked: number; bad: PayLinkFinding[]; emptyNoAi: PayLinkFinding[]; notChecked: Array<{ name: string; why: string }>; filed: number; resolved: number }> {
   const [accounts, aiOn] = await Promise.all([payLinkAccounts(svc), aiOnAccounts(svc)]);
   const emptyNoAi: PayLinkFinding[] = [];
   const checked = new Set<string>();
   const bad: PayLinkFinding[] = [];
   const list = [...accounts.values()];
-  // 4 at a time with a short breath: ~170 accounts stay far under GHL's limits.
-  for (let i = 0; i < list.length; i += 4) {
-    await Promise.all(list.slice(i, i + 4).map(async (a) => {
-      const r = await checkPayLink(svc, a).catch(() => ({ checked: false as const, finding: undefined }));
-      if (!r.checked) return;
-      checked.add(a.loc);
-      if (!r.finding) return;
-      if (r.finding.problem === "empty" && !aiOn.has(a.loc)) emptyNoAi.push(r.finding); // no AI = nobody builds a pay link here
-      else bad.push(r.finding);
-    }));
-    await new Promise((res) => setTimeout(res, 250));
+  const why = new Map<string, string>();
+  const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+  const run = async (group: Account[], size: number, pause: number) => {
+    for (let i = 0; i < group.length; i += size) {
+      await Promise.all(group.slice(i, i + size).map(async (a) => {
+        const r = await checkPayLink(svc, a).catch((e) => ({ checked: false as const, finding: undefined, why: String(e).slice(0, 80) }));
+        if (!r.checked) { why.set(a.loc, r.why ?? "no answer"); return; }
+        checked.add(a.loc);
+        if (!r.finding) return;
+        if (r.finding.problem === "empty" && !aiOn.has(a.loc)) emptyNoAi.push(r.finding); // no AI = nobody builds a pay link here
+        else bad.push(r.finding);
+      }));
+      await sleep(pause);
+    }
+  };
+  // 3 at a time with a breath: ~170 accounts stay under GHL's limits.
+  await run(list, 3, 400);
+  /* GHL sometimes gives no answer on the first try (first production run,
+     12/08/2026: 33 of 157). A studio that was not read is a studio that is
+     not watched, so ask again, slowly — up to two more rounds. */
+  for (let round = 0; round < 2; round++) {
+    const left = list.filter((a) => !checked.has(a.loc));
+    if (!left.length) break;
+    await sleep(8000);
+    await run(left, 1, 600);
   }
-  if (opts.dryRun) return { studios: list.length, checked: checked.size, bad, emptyNoAi, filed: 0, resolved: 0 };
+  const notChecked = list.filter((a) => !checked.has(a.loc)).map((a) => ({ name: a.name, why: why.get(a.loc) ?? "no answer" }));
+  if (opts.dryRun) return { studios: list.length, checked: checked.size, bad, emptyNoAi, notChecked, filed: 0, resolved: 0 };
 
   const { data: open } = await svc.from("alerts").select("id, source_key, detail").eq("type", TYPE).eq("status", "open");
   const openByKey = new Map(((open ?? []) as Array<{ id: string; source_key: string; detail: string | null }>).map((o) => [o.source_key, o]));
@@ -193,7 +208,7 @@ export async function scanPayLinks(svc: SupabaseClient, opts: { dryRun?: boolean
   if (toClose.length) {
     await svc.from("alerts").update({ status: "resolved", resolved_by: "system (pay link works again)", resolved_at: new Date().toISOString() }).in("id", toClose);
   }
-  return { studios: list.length, checked: checked.size, bad, emptyNoAi, filed, resolved: toClose.length };
+  return { studios: list.length, checked: checked.size, bad, emptyNoAi, notChecked, filed, resolved: toClose.length };
 }
 
 /* The card's Fix button: check the studio again, live; save the right link

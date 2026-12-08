@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       .then(({ error }) => { if (error) console.error("[pay-link-check] could not save the run status:", error.message); });
   try {
     const r = await scanPayLinks(svc, { dryRun });
-    const out = { started_at: started, at: new Date().toISOString(), dry: dryRun, studios: r.studios, checked: r.checked, filed: r.filed, resolved: r.resolved, bad: r.bad.map((f) => ({ name: f.name, slug: f.slug, problem: f.problem, value: f.value })), empty_no_ai: r.emptyNoAi.map((f) => f.name) };
+    const out = { started_at: started, at: new Date().toISOString(), dry: dryRun, studios: r.studios, checked: r.checked, filed: r.filed, resolved: r.resolved, bad: r.bad.map((f) => ({ name: f.name, slug: f.slug, problem: f.problem, value: f.value })), empty_no_ai: r.emptyNoAi.map((f) => f.name), not_checked: r.notChecked };
     if (!dryRun) await save(out);
     return NextResponse.json(out);
   } catch (e) {
