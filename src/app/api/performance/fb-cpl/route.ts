@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { cplByRow } from "@/lib/ad-cpl";
+import { cplByRow, fbReadSummary } from "@/lib/ad-cpl";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 30;
@@ -13,7 +13,9 @@ export async function GET() {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    return NextResponse.json({ byRow: Object.fromEntries(await cplByRow(createServiceClient())) });
+    const svc = createServiceClient();
+    const [byRow, read] = await Promise.all([cplByRow(svc), fbReadSummary(svc)]);
+    return NextResponse.json({ byRow: Object.fromEntries(byRow), read });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }

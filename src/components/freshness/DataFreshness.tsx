@@ -4,19 +4,31 @@ import { createClient } from "@/lib/supabase/client";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { useUser } from "@/lib/hooks/useUser";
 
-// When each tab of the Facebook Campaign Stats workbook last synced. Green
-// when a tab is from TODAY (Pacific), red when it is from any past day — and
-// a stale tab is called out on its own line above the pills so it cannot hide
-// behind the others. The old version read only the 7-day tab, so a stalled
-// 14- or 30-day sync showed a green badge (that is how Aug 20-25 slipped by).
+// The boxes at the top of the Performance tab: is every number column fresh
+// today? (owner 12/09/2026: "the goal of those boxes is to let me know the
+// daily refresh was synced properly and that all the data is accurate".)
 //
-// Refresh now runs the same sync the 5/6 AM cron runs, on demand.
+// Since 12/08/2026 most numbers come from Facebook's own nightly read
+// (src/lib/ad-cpl.ts); the Google Sheet is only the backup for the clients
+// and columns Facebook cannot give yet. So each box follows the source MOST
+// active clients get that column from:
+//   - Facebook: green when the nightly read ran in the last 26 hours and
+//     reached at least 9 in 10 ad accounts;
+//   - Sheet: green when the sheet was pulled in the last 26 hours (it used
+//     to be "today Pacific", which showed red every day from midnight Pacific
+//     until the morning pull), is not paused and its
+//     numbers moved in the last 2 days (the old rule).
+// The box says the source and the time; clients still on the sheet number
+// are counted on the box and named in the hover.
+//
+// Refresh now pulls the Google Sheet backup. The Facebook read runs by
+// itself every night.
 
 const TABS: Array<{ key: string; label: string }> = [
   { key: "cpl_7days", label: "7 Days CPL" },
   { key: "cpl_14days", label: "14 Days CPL" },
   { key: "cpl_30days", label: "30 Days CPL" },
-  { key: "campaign_spent", label: "Spend" },
+  { key: "campaign_spent", label: "Spent (All)" },
 ];
 
 const TZ = "America/Los_Angeles";
@@ -24,7 +36,11 @@ const dayOf = (d: Date) => d.toLocaleDateString("en-US", { timeZone: TZ });
 const timeOf = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
 const dateOf = (d: Date) => d.toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
 
-export function DataFreshness({ onRefreshed }: { onRefreshed?: () => void } = {}) {
+type FbRead = { lastAt: string | null; total: number; recent: number };
+const ROUND_MS = 26 * 3_600_000; // one daily round plus a little room
+type Sources = Record<string, { fb: number; sheet: string[] }>;
+
+export function DataFreshness({ onRefreshed, fbRead, sources }: { onRefreshed?: () => void; fbRead?: FbRead | null; sources?: Sources } = {}) {
   const { role } = useUser();
   type Row = { synced_at: string | null; source_status: string | null; source_note: string | null; data_changed_at: string | null };
   const [rows, setRows] = useState<Record<string, Row>>({});
@@ -59,6 +75,12 @@ export function DataFreshness({ onRefreshed }: { onRefreshed?: () => void } = {}
 
   if (!Object.keys(rows).length) return null;
   const today = dayOf(new Date());
+  const fbAt = fbRead?.lastAt ? new Date(fbRead.lastAt) : null;
+  const inRound = (d: Date | null) => !!d && Date.now() - d.getTime() <= ROUND_MS;
+  const fbOk = !!fbRead && inRound(fbAt) && fbRead.recent >= fbRead.total * 0.9;
+  const fbWhy = !fbRead || !fbAt ? "Facebook was never read"
+    : !inRound(fbAt) ? "Facebook was not read in the last day"
+    : !fbOk ? `Facebook read only ${fbRead.recent} of ${fbRead.total} ad accounts in the last day` : "";
   const status = TABS.map((t) => {
     const r = rows[t.key];
     const at = r?.synced_at ? new Date(r.synced_at) : null;
@@ -66,11 +88,20 @@ export function DataFreshness({ onRefreshed }: { onRefreshed?: () => void } = {}
     const paused = r?.source_status === "paused";
     // Numbers that have not moved for 2+ days are frozen even if the pull is green.
     const frozen = !paused && !!changed && Date.now() - changed.getTime() > 2 * 86400_000;
-    const pulledToday = !!at && dayOf(at) === today;
-    const why = paused ? `Facebook report PAUSED in the Google Sheet (${(r?.source_note ?? "").slice(0, 80)}) — open the sheet and press Refresh there`
+    const pulledToday = inRound(at);
+    const sheetWhy = paused ? `Facebook report PAUSED in the Google Sheet (${(r?.source_note ?? "").slice(0, 80)}) — open the sheet and press Refresh there`
       : frozen ? `numbers unchanged since ${dateOf(changed!)} — check the Google Sheet report`
-      : !pulledToday ? "not pulled today" : "";
-    return { ...t, at, fresh: pulledToday && !paused && !frozen, why };
+      : !pulledToday ? "sheet not pulled in the last day" : "";
+    const src = sources?.[t.key];
+    const onFb = !!src && src.fb > 0 && src.fb >= src.sheet.length;
+    const when = onFb ? fbAt : at;
+    const why = onFb ? fbWhy : sheetWhy;
+    const fresh = onFb ? fbOk : pulledToday && !paused && !frozen;
+    const names = src?.sheet ?? [];
+    const hover = onFb
+      ? `${t.label} — from Facebook for ${src!.fb} active client${src!.fb === 1 ? "" : "s"}${when ? `, read ${dateOf(when)} at ${timeOf(when)} Pacific` : ""}${fbRead ? ` (${fbRead.recent} of ${fbRead.total} ad accounts read in the last day)` : ""}.${why ? ` Problem: ${why}.` : ""}${names.length ? ` Still on the Google Sheet number (${names.length}): ${names.slice(0, 25).join(", ")}${names.length > 25 ? "…" : ""}.` : ""}`
+      : `${t.label} — from the Google Sheet${src && src.fb ? ` (Facebook gives it for ${src.fb} client${src.fb === 1 ? "" : "s"} only so far)` : ""}${when ? `, pulled ${dateOf(when)} at ${timeOf(when)} Pacific` : ", never pulled"}.${why ? ` Problem: ${why}.` : ""}`;
+    return { ...t, at: when, fresh, why, onFb, sheetN: onFb ? names.length : 0, hover };
   });
   const stale = status.filter((s) => !s.fresh);
 
@@ -82,23 +113,23 @@ export function DataFreshness({ onRefreshed }: { onRefreshed?: () => void } = {}
         {stale.length > 0 && (
           <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"
             title={stale.map((s) => `${s.label} — ${s.why}${s.at ? ` (last pull ${dateOf(s.at)} ${timeOf(s.at)})` : ""}`).join(" · ")}>
-            ⚠ {stale.some((s) => s.why.startsWith("Facebook report PAUSED")) ? "Sheet report paused — refresh it in Google Sheets" : stale.some((s) => s.why.startsWith("numbers unchanged")) ? "Numbers not updating" : "Not refreshed today"}
+            ⚠ {stale.some((s) => s.onFb) ? "Facebook numbers not refreshed" : stale.some((s) => s.why.startsWith("Facebook report PAUSED")) ? "Sheet report paused — refresh it in Google Sheets" : stale.some((s) => s.why.startsWith("numbers unchanged")) ? "Sheet numbers not updating" : "Sheet not refreshed"}
           </span>
         )}
         {status.map((s) => (
           <span key={s.key}
-            title={s.why ? `${s.label} — ${s.why}` : s.at ? `${s.label} — last synced ${dateOf(s.at)} at ${timeOf(s.at)} Pacific, numbers up to date` : `${s.label} — never synced`}
+            title={s.hover}
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
               s.fresh ? "bg-[#e6f7ee] text-[#15803d] border-[#86efac]" : "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${s.fresh ? "bg-[#22c55e]" : "bg-[#e11d48]"}`} />
-            {s.label} {s.at ? (s.fresh ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}
+            {s.label} · {s.onFb ? "Facebook" : "Sheet"} {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? ` · ${s.sheetN} on sheet` : ""}
           </span>
         ))}
         {/* Admins and media buyers — the buyers are the ones waiting on fresh CPL numbers (user, 2026-09-15). */}
         {(role === "admin" || role === "media_buyer") && (
-          <button onClick={refresh} disabled={busy} title="Pull all four tabs from the Google Sheet right now (about 10 seconds)"
+          <button onClick={refresh} disabled={busy} title="Pull the Google Sheet backup right now (about 10 seconds). The Facebook numbers refresh by themselves every night."
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border border-[#d7e0ea] bg-white text-[#34568a] hover:bg-[#f6f9fc] disabled:opacity-60">
-            {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {busy ? "Pulling…" : "Refresh now"}
+            {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {busy ? "Pulling…" : "Refresh sheet"}
           </button>
         )}
         {msg && <span className="text-[11px] text-[#697a91]">{msg}</span>}
