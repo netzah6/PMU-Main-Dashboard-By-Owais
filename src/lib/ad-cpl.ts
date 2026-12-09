@@ -75,7 +75,7 @@ export type CplWindow = (typeof CPL_WINDOWS)[number];
 export const LEADS_ON_KEY = "fb_cpl_leads_on";
 /** leads = null: Facebook's lead count is not usable for this window (see why), so no Facebook CPL. */
 export type CplCell = { spend: number; leads: number | null; cpl: number | null; from: string; to: string };
-export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { all: AllCell | null; camp: CampCell | null; account: string | null; why: { [K in `w${CplWindow}` | "all" | "camp"]?: string } };
+export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { all: AllCell | null; camp: CampCell | null; /** false = Facebook's nightly read has no ad account of this client's name family at all. */ connected: boolean; account: string | null; why: { [K in `w${CplWindow}` | "all" | "camp"]?: string } };
 
 export type CplAccount = { account_id: string; name: string | null; checked_at: string | null; lifetime_through?: string | null; account_status?: number | null };
 export type CplDay = { account_id: string; campaign_id: string | null; day: string; spend: number; leads: number | null };
@@ -191,11 +191,11 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
 
   const out = new Map<number, RowCpl>();
   for (const r of input.rows) {
-    const res: RowCpl = { w7: null, w14: null, w30: null, all: null, camp: null, account: null, why: {} };
+    const res: RowCpl = { w7: null, w14: null, w30: null, all: null, camp: null, connected: true, account: null, why: {} };
     out.set(r.sheet_row, res);
     const fam = byFamily.get(acctFamily(r.acct_key)) ?? byFamily.get(acctFamily(r.ad_account_name));
     const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; res.why.all = k; res.why.camp = k; };
-    if (!fam?.length) { all("Facebook has no ad account with this name in our nightly read"); continue; }
+    if (!fam?.length) { res.connected = false; all("Facebook has no ad account with this name in our nightly read"); continue; }
     const isFresh = (a: CplAccount) => !!a.checked_at && now - Date.parse(a.checked_at) <= FB_FRESH_MS;
     const fresh = fam.filter(isFresh);
     res.account = (fresh[0] ?? fam[0]).name;
