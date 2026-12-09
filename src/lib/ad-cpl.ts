@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { FB_FRESH_MS, acctFamily } from "@/lib/ad-account-status";
+import { FB_ACCOUNT_STATUS, FB_FRESH_MS, acctFamily } from "@/lib/ad-account-status";
 
 /* Performance tab: spend and cost per lead from Facebook's own numbers
    (owner 12/08/2026: "the CPL data comes from the google sheet right? I want
@@ -41,6 +41,31 @@ import { FB_FRESH_MS, acctFamily } from "@/lib/ad-account-status";
    below the sheet's (an old closed ad account that Facebook no longer gives
    us, or campaigns older than Facebook's 37 months, are only in the sheet). */
 export const SPENT_ALL_ON_KEY = "fb_spent_all_on";
+
+/* Daily Budget, the Campaigns column and the "Paused" chip (owner 12/09/2026:
+   "we will only take the data from Facebook … rather than … the Google
+   sheet"). From the ads Facebook gave in the nightly read (meta_ad_status:
+   every ad with its campaign and ad set, their on/off state and budgets).
+   Same idea as the sheet rule in the performance_overview view:
+   - "front" ad accounts of the family only: the ones that are fine on
+     Facebook (ACTIVE), else the other open ones; when every account is
+     disabled or closed, only one (most spend in the last 7 days). So an old
+     disabled account never doubles the budget.
+   - tracked campaigns only, grouped by name (the team's tick is saved per
+     account + campaign name).
+   - a campaign is "Active" when Facebook says it is ACTIVE now.
+   - its budget = the campaign's own daily budget, else the daily budgets of
+     its ad sets that are switched on (the sheet shows nothing for these).
+   - Daily Budget = the budgets of the campaigns that are Active now or
+     spent in the last 7 days (the sheet's rule: every tracked campaign in
+     its 7-day tab, also one paused a few days ago).
+   - the list shows a campaign when it is Active, or spent in the last 7
+     days, or the team ticked it on.
+   - "Paused" = the client has tracked campaigns and none is Active.
+   Given whenever Facebook was read for the family in the last 36 hours;
+   otherwise the screen keeps the sheet's values, marked. */
+export type CampItem = { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string };
+export type CampCell = { budget: number; paused: boolean; campaigns: CampItem[] };
 export type CplLifetime = { campaign_id: string; account_id: string; campaign_name: string | null; spend: number };
 export type AllCell = { spend: number; to: string };
 
@@ -50,11 +75,15 @@ export type CplWindow = (typeof CPL_WINDOWS)[number];
 export const LEADS_ON_KEY = "fb_cpl_leads_on";
 /** leads = null: Facebook's lead count is not usable for this window (see why), so no Facebook CPL. */
 export type CplCell = { spend: number; leads: number | null; cpl: number | null; from: string; to: string };
-export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { all: AllCell | null; account: string | null; why: { [K in `w${CplWindow}` | "all"]?: string } };
+export type RowCpl = { [K in `w${CplWindow}`]: CplCell | null } & { all: AllCell | null; camp: CampCell | null; /** false = Facebook's nightly read has no ad account of this client's name family at all. */ connected: boolean; account: string | null; why: { [K in `w${CplWindow}` | "all" | "camp"]?: string } };
 
-export type CplAccount = { account_id: string; name: string | null; checked_at: string | null; lifetime_through?: string | null };
+export type CplAccount = { account_id: string; name: string | null; checked_at: string | null; lifetime_through?: string | null; account_status?: number | null };
 export type CplDay = { account_id: string; campaign_id: string | null; day: string; spend: number; leads: number | null };
-export type CplCampaign = { campaign_id: string; account_id: string; campaign_name: string | null; campaign_status: string | null };
+/* One line per AD (meta_ad_status). The budget / ad set / updated_at fields are only needed for the Campaigns column. */
+export type CplCampaign = {
+  campaign_id: string; account_id: string; campaign_name: string | null; campaign_status: string | null;
+  campaign_daily_budget?: number | string | null; adset_id?: string | null; adset_status?: string | null; adset_daily_budget?: number | string | null; updated_at?: string | null;
+};
 export type CplOverride = { account_key: string; campaign_norm: string; include: boolean };
 export type CplRow = { sheet_row: number; acct_key: string | null; ad_account_name: string | null; spent_all?: number | string | null };
 export type CplInput = { rows: CplRow[]; accounts: CplAccount[]; days: CplDay[]; campaigns: CplCampaign[]; patterns: string[]; overrides: CplOverride[]; leadsOn?: boolean; lifetime?: CplLifetime[]; allOn?: boolean; daysFrom?: string };
@@ -97,19 +126,84 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
     daysByAcct.get(d.account_id)!.push(d);
   }
 
+  /* Daily Budget, Campaigns column, "Paused" chip (see CampCell above). */
+  const adsByAcct = new Map<string, CplCampaign[]>();
+  for (const c of input.campaigns) {
+    if (!c.campaign_id || c.campaign_name == null) continue;
+    if (!adsByAcct.has(c.account_id)) adsByAcct.set(c.account_id, []);
+    adsByAcct.get(c.account_id)!.push(c);
+  }
+  const moneyOrNull = (v: unknown) => { const n = v == null || v === "" ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
+  const DEAD = new Set(["DISABLED", "CLOSED", "PENDING_CLOSURE"]);
+  const tier = (a: CplAccount) => { const w = a.account_status == null ? "" : FB_ACCOUNT_STATUS[Number(a.account_status)] ?? ""; return w === "ACTIVE" ? 1 : DEAD.has(w) ? 3 : 2; };
+  function campCell(r: CplRow, fresh: CplAccount[], end: string): CampCell {
+    const from7 = addDays(end, -6);
+    const spent7 = (a: CplAccount, ids?: Set<string>) => {
+      let s = 0;
+      for (const d of daysByAcct.get(a.account_id) ?? []) if (d.day >= from7 && d.day <= end && (!ids || (d.campaign_id != null && ids.has(d.campaign_id)))) s += d.spend;
+      return s;
+    };
+    const best = Math.min(...fresh.map(tier));
+    const front = best < 3 ? fresh.filter((a) => tier(a) === best)
+      : [[...fresh].sort((a, b) => spent7(b) - spent7(a) || String(a.name).localeCompare(String(b.name)))[0]];
+    const mainKey = String(r.acct_key ?? "").trim().toLowerCase();
+    const items: (CampItem & { rn: number })[] = [];
+    let budget = 0, nTracked = 0, anyActive = false;
+    front.forEach((a, rn) => {
+      const key = String(a.name ?? "").trim().toLowerCase();
+      /* An ad that Facebook no longer gives (deleted, archived) keeps its old line: skip lines not refreshed by the last read. */
+      const cut = Date.parse(String(a.checked_at)) - 6 * 3_600_000;
+      type Camp = { active: boolean; own: number | null; sets: Map<string, { on: boolean; budget: number | null }> };
+      const groups = new Map<string, { name: string; camps: Map<string, Camp> }>();
+      for (const c of adsByAcct.get(a.account_id) ?? []) {
+        if (c.updated_at && Date.parse(c.updated_at) < cut) continue;
+        const norm = campNorm(c.campaign_name);
+        if (!tracked(norm)) continue;
+        if (!groups.has(norm)) groups.set(norm, { name: String(c.campaign_name), camps: new Map() });
+        const g = groups.get(norm)!;
+        if (String(c.campaign_name) < g.name) g.name = String(c.campaign_name);
+        if (!g.camps.has(c.campaign_id)) g.camps.set(c.campaign_id, { active: c.campaign_status === "ACTIVE", own: moneyOrNull(c.campaign_daily_budget), sets: new Map() });
+        if (c.adset_id) g.camps.get(c.campaign_id)!.sets.set(c.adset_id, { on: c.adset_status === "ACTIVE" || c.adset_status === "CAMPAIGN_PAUSED", budget: moneyOrNull(c.adset_daily_budget) });
+      }
+      for (const l of lifeByAcct.get(a.account_id) ?? []) if (tracked(campNorm(l.campaign_name)) && !groups.has(campNorm(l.campaign_name))) nTracked++;
+      for (const [norm, g] of groups) {
+        nTracked++;
+        const camps = [...g.camps.values()];
+        const active = camps.some((c) => c.active);
+        let b: number | null = null;
+        for (const c of camps) {
+          if (active && !c.active) continue;
+          const sets = [...c.sets.values()].filter((s) => s.on && s.budget != null);
+          const one = c.own ?? (sets.length ? sets.reduce((x, s) => x + (s.budget ?? 0), 0) : null);
+          if (one != null) b = (b ?? 0) + one;
+        }
+        const spent = round2(spent7(a, new Set(g.camps.keys())));
+        const ovr = override.get(`${key}|${norm}`);
+        if (active) anyActive = true;
+        if (active || spent > 0) budget += b ?? 0;
+        if (!active && !(spent > 0) && ovr !== true) continue;
+        items.push({ name: g.name, norm, budget: b == null ? null : round2(b), spent, active, included: ovr ?? active, ...(key !== mainKey ? { acct: key } : {}), rn });
+      }
+    });
+    items.sort((x, y) => Number(y.included) - Number(x.included) || x.name.localeCompare(y.name) || x.rn - y.rn);
+    return { budget: round2(budget), paused: nTracked > 0 && !anyActive, campaigns: items.map((c) => ({ name: c.name, norm: c.norm, budget: c.budget, spent: c.spent, active: c.active, included: c.included, ...(c.acct ? { acct: c.acct } : {}) })) };
+  }
+
   const out = new Map<number, RowCpl>();
   for (const r of input.rows) {
-    const res: RowCpl = { w7: null, w14: null, w30: null, all: null, account: null, why: {} };
+    const res: RowCpl = { w7: null, w14: null, w30: null, all: null, camp: null, connected: true, account: null, why: {} };
     out.set(r.sheet_row, res);
     const fam = byFamily.get(acctFamily(r.acct_key)) ?? byFamily.get(acctFamily(r.ad_account_name));
-    const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; res.why.all = k; };
-    if (!fam?.length) { all("Facebook has no ad account with this name in our nightly read"); continue; }
+    const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; res.why.all = k; res.why.camp = k; };
+    if (!fam?.length) { res.connected = false; all("Facebook has no ad account with this name in our nightly read"); continue; }
     const isFresh = (a: CplAccount) => !!a.checked_at && now - Date.parse(a.checked_at) <= FB_FRESH_MS;
     const fresh = fam.filter(isFresh);
     res.account = (fresh[0] ?? fam[0]).name;
     if (!fresh.length) { all("Facebook was not read for this ad account in the last 36 hours"); continue; }
     /* Last full day = the day before the oldest of the fresh reads. */
     const end = addDays(fresh.map((a) => String(a.checked_at).slice(0, 10)).sort()[0], -1);
+
+    res.camp = campCell(r, fresh, end);
 
     /* Spent (All). */
     res.why.all = (() => {
@@ -185,9 +279,9 @@ async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
   if (saved && Date.now() - saved.at < 10 * 60_000) return saved.data;
   const since = new Date(Date.now() - 33 * 86400_000).toISOString().slice(0, 10);
   const [{ data: accounts, error }, days, campaigns, lifetime] = await Promise.all([
-    svc.from("meta_ad_accounts").select("account_id, name, checked_at, lifetime_through"),
+    svc.from("meta_ad_accounts").select("account_id, name, checked_at, lifetime_through, account_status"),
     allRows<CplDay>((a, b) => svc.from("meta_ad_daily").select("account_id, campaign_id, day, spend, leads").gte("day", since).order("ad_id").order("day").range(a, b)),
-    allRows<CplCampaign>((a, b) => svc.from("meta_ad_status").select("campaign_id, account_id, campaign_name, campaign_status").order("ad_id").range(a, b)),
+    allRows<CplCampaign>((a, b) => svc.from("meta_ad_status").select("campaign_id, account_id, campaign_name, campaign_status, campaign_daily_budget, adset_id, adset_status, adset_daily_budget, updated_at").order("ad_id").range(a, b)),
     allRows<CplLifetime>((a, b) => svc.from("meta_campaign_lifetime").select("campaign_id, account_id, campaign_name, spend").order("campaign_id").range(a, b)),
   ]);
   if (error) throw new Error(error.message);

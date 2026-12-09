@@ -113,3 +113,78 @@ describe("CPL from Facebook", () => {
     assert.equal(websiteLeads({}), 0);
   });
 });
+
+describe("Daily Budget, Campaigns column and Paused chip from Facebook", () => {
+  const ad = (campaign_id: string, name: string, status: string, extra: Partial<CplInput["campaigns"][number]> = {}) =>
+    ({ campaign_id, account_id: "A", campaign_name: name, campaign_status: status, updated_at: READ, ...extra });
+  const camps = (): CplInput => ({
+    ...base(),
+    campaigns: [
+      ad("c1", "Ad.Shark (FU) - Copy", "ACTIVE", { campaign_daily_budget: 20 }),
+      ad("c2", "Ad.Shark (T).", "ACTIVE", { campaign_daily_budget: 50 }), // not ours
+      ad("c3", "Ad.Shark (FU) old", "PAUSED", { campaign_daily_budget: 10 }), // paused, spent $7 on 12/10
+      ad("c4", "Ad.Shark (FU) dead", "PAUSED", { campaign_daily_budget: 99 }), // paused, no spend
+    ],
+  });
+
+  it("lists running campaigns and ones that spent in 7 days; budget follows the same list", () => {
+    const c = one(camps()).camp!;
+    assert.deepEqual(c.campaigns, [
+      { name: "Ad.Shark (FU) - Copy", norm: "adsharkfucopy", budget: 20, spent: 30, active: true, included: true },
+      { name: "Ad.Shark (FU) old", norm: "adsharkfuold", budget: 10, spent: 7, active: false, included: false },
+    ]);
+    assert.equal(c.budget, 30);
+    assert.equal(c.paused, false);
+  });
+
+  it("no campaign budget: adds the ad sets that are switched on, once each", () => {
+    const i = camps();
+    i.campaigns = [
+      ad("c1", "Ad.Shark (FU)", "ACTIVE", { adset_id: "s1", adset_status: "ACTIVE", adset_daily_budget: "12" }),
+      ad("c1", "Ad.Shark (FU)", "ACTIVE", { adset_id: "s1", adset_status: "ACTIVE", adset_daily_budget: "12" }),
+      ad("c1", "Ad.Shark (FU)", "ACTIVE", { adset_id: "s2", adset_status: "PAUSED", adset_daily_budget: "40" }),
+      ad("c1", "Ad.Shark (FU)", "ACTIVE", { adset_id: "s3", adset_status: "ACTIVE", adset_daily_budget: "8" }),
+    ];
+    assert.equal(one(i).camp!.budget, 20);
+  });
+
+  it("Paused = has our campaigns and none is running", () => {
+    const i = camps();
+    for (const c of i.campaigns) c.campaign_status = "PAUSED";
+    const c = one(i).camp!;
+    assert.equal(c.paused, true);
+    assert.equal(c.budget, 30); // both spent in the last 7 days
+    i.campaigns = [ad("c2", "Ad.Shark (T).", "PAUSED")];
+    i.days = [];
+    assert.equal(one(i).camp!.paused, false); // no campaign of ours at all
+  });
+
+  it("the team's tick shows a paused campaign in the list, without adding its budget", () => {
+    const i = camps();
+    i.overrides = [{ account_key: "blossom beauty.", campaign_norm: "adsharkfudead", include: true }];
+    const c = one(i).camp!;
+    assert.deepEqual(c.campaigns.map((x) => [x.norm, x.included]), [["adsharkfucopy", true], ["adsharkfudead", true], ["adsharkfuold", false]]);
+    assert.equal(c.budget, 30);
+  });
+
+  it("an old disabled account next to the new one adds nothing; a second good account carries its own key", () => {
+    const i = camps();
+    i.accounts = [{ account_id: "A", name: "Blossom Beauty.", checked_at: READ, account_status: 1 }, { account_id: "B", name: "Blossom Beauty", checked_at: READ, account_status: 2 }];
+    i.campaigns.push({ ...ad("c9", "Ad.Shark (FU)", "ACTIVE", { campaign_daily_budget: 500 }), account_id: "B" });
+    assert.equal(one(i).camp!.budget, 30);
+    i.accounts[1].account_status = 1;
+    const c = one(i).camp!;
+    assert.equal(c.budget, 530);
+    assert.equal(c.campaigns.find((x) => x.norm === "adsharkfu")?.acct, "blossom beauty");
+  });
+
+  it("skips ad lines Facebook no longer gives, and keeps the sheet when Facebook was not read", () => {
+    const i = camps();
+    i.campaigns[0].updated_at = "2026-12-01T09:00:00Z";
+    assert.deepEqual(one(i).camp!.campaigns.map((x) => x.norm), ["adsharkfuold"]);
+    i.accounts[0].checked_at = "2026-12-09T09:00:00Z";
+    const r = one(i);
+    assert.equal(r.camp, null);
+    assert.ok(r.why.camp);
+  });
+});
