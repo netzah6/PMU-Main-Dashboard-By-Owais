@@ -31,6 +31,7 @@ const LAST_KEY = "leakscan:last";
 const READ_MODEL = process.env.LEAKSCAN_READ_MODEL || "claude-sonnet-5-5"; // 11/23: the small model missed a clear busy-later goodbye
 const GROUP_MODEL = process.env.LEAKSCAN_GROUP_MODEL || "claude-opus-5-5";
 const PAID_TAG = "fanbasis buyer";
+const EVERY_DAYS = Math.max(1, Number(process.env.LEAKSCAN_EVERY_DAYS) || 14); // days between checks
 const PER_RUN = 30;
 const PARALLEL = 6;
 
@@ -228,6 +229,13 @@ export async function leakScanTick(svc: Svc, opts: { now?: Date; budgetMs?: numb
   let run = await getSetting<Run>(svc, RUN_KEY);
   const today = ptDay(new Date(now.getTime() - 36 * 3600_000)); // same day label as buildQueue
   if (!run || (run.day !== today && run.summarized_at) || (run.day !== today && Date.now() - Date.parse(run.built_at) > 20 * 3600_000)) {
+    /* Owner, 12/09/2026: once every 2 weeks, not every night (the nightly
+       reading cost about $550 a month). A new check starts only when the
+       last finished one is EVERY_DAYS old; it still reads one day of chats. */
+    if (run?.summarized_at) {
+      const age = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${run.day}T12:00:00Z`)) / 86_400_000);
+      if (age < EVERY_DAYS) return { day: run.day, done: true, next_in_days: EVERY_DAYS - age };
+    }
     run = await buildQueue(svc, now);
     await putSetting(svc, RUN_KEY, run);
   }
@@ -273,7 +281,7 @@ async function summarize(svc: Svc, run: Run, leaks: Leak[], budgetMs: number): P
   const day = mmdd(new Date(`${run.day}T12:00:00Z`));
   for (const lk of leaks) {
     const k = known[lk.id];
-    const seen = k ? `Last night (${day}): ${k.chats} unpaid chat${k.chats === 1 ? "" : "s"} in ${k.accounts} account${k.accounts === 1 ? "" : "s"} looked like this.` : `Last night (${day}): not seen.`;
+    const seen = k ? `Last check (${day}): ${k.chats} unpaid chat${k.chats === 1 ? "" : "s"} in ${k.accounts} account${k.accounts === 1 ? "" : "s"} looked like this.` : `Last check (${day}): not seen.`;
     if (lk.seen !== seen) await saveLeak(svc, { ...lk, seen }, "nightly leak check");
   }
 

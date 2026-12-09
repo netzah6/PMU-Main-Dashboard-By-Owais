@@ -18,7 +18,7 @@ type Leak = {
 type Scan = { day: string; at: string; chats: number; read: number; paid: number; errors: number; normal: number; fine: number; known: Record<string, { chats: number; accounts: number }>; other: number; new_leaks: string[] };
 
 const GROUPS: { key: Status; label: string; cls: string; collapsed?: boolean }[] = [
-  { key: "new", label: "🆕 New — found by the nightly check", cls: "bg-[#eef6ff] text-[#1d4ed8] border-[#bfdbfe]" },
+  { key: "new", label: "🆕 New — found by the leak check", cls: "bg-[#eef6ff] text-[#1d4ed8] border-[#bfdbfe]" },
   { key: "owner", label: "✋ Waiting for your OK", cls: "bg-[#fff7e6] text-[#b45309] border-[#fcd34d]" },
   { key: "progress", label: "🔧 In progress", cls: "bg-[#effaf9] text-[#0e8f88] border-[#a7e3df]" },
   { key: "batch", label: "📦 Ready — in the big batch", cls: "bg-[#f5f3ff] text-[#6d28d9] border-[#ddd6fe]" },
@@ -132,13 +132,13 @@ export default function LeaksPage() {
       <div className="mb-4 rounded-xl border border-[#e4ebf2] bg-[#fafcfd] px-3 py-2.5 text-xs text-[#34568a]">
         {scan ? (
           <>
-            <span className="font-semibold text-[#1f3559]">🌙 Nightly check, {new Date(`${scan.day}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", timeZone: "UTC" })}:</span>{" "}
+            <span className="font-semibold text-[#1f3559]">🌙 Leak check (every 2 weeks), {new Date(`${scan.day}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", timeZone: "UTC" })}:</span>{" "}
             read {scan.read} chats in your live V3 accounts ({scan.paid} already paid).{" "}
             {Object.values(scan.known).reduce((a, k) => a + k.chats, 0)} matched known leaks · {scan.other} new kind of problem
             {scan.new_leaks.length ? <> · <strong className="text-[#1d4ed8]">{scan.new_leaks.length} new leak{scan.new_leaks.length === 1 ? "" : "s"} added</strong></> : " · no new leak"}.
           </>
         ) : (
-          <span>🌙 The nightly check reads every chat in your live V3 accounts each night and adds new leaks here. First results after tonight.</span>
+          <span>🌙 The leak check reads one day of chats in your live V3 accounts every 2 weeks and adds new leaks here.</span>
         )}
       </div>
       {error && <div className="mb-3 text-sm bg-[#fef2f2] border border-[#fecaca] text-[#b91c1c] rounded-lg px-3 py-2">{error}</div>}
