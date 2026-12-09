@@ -67,7 +67,27 @@ export const SPENT_ALL_ON_KEY = "fb_spent_all_on";
 export type CampItem = { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string };
 export type CampCell = { budget: number; paused: boolean; campaigns: CampItem[] };
 export type CplLifetime = { campaign_id: string; account_id: string; campaign_name: string | null; spend: number };
-export type AllCell = { spend: number; to: string };
+/** old = the part that comes from the saved old history (0 or absent: all of it is Facebook's). */
+export type AllCell = { spend: number; to: string; old?: number };
+
+/* Old history (owner 12/09/2026: "save it once from the sheet before anything
+   is switched"). Facebook gives about 37 months of spend and nothing for ad
+   accounts our reader no longer sees (closed or replaced accounts, studios
+   not connected). The Google Sheet had all of it. Table ad_spend_old_history
+   holds, per ad account name family, ONE frozen number: what the sheet's
+   all-time total was on the freeze day MINUS what Facebook gives up to that
+   same day ("extra", never below 0; the whole sheet total when Facebook has
+   no account of that family). From then on
+     Spent (All) = Facebook's all-time spend + extra
+   which equals the sheet on the freeze day and grows with Facebook's own
+   days after it. A gap under $50 or under 2% is saved as 0 (it is the sheet
+   and Facebook cutting the last day at a different hour, not history).
+   A family with no Facebook account shows the frozen total.
+   With a saved row the "Facebook is clearly below the sheet" test is not
+   needed any more (the gap is exactly what was saved). */
+export const OLD_HISTORY_MIN = 50; // dollars; and over 2% of the sheet total
+export type CplHistory = { fam: string; extra: number; through: string };
+export type OldHistoryRow = { fam: string; sheet_total: number; fb_total: number | null; extra: number; through: string };
 
 export const FB_DATA_SINCE = "2026-11-10"; // first day the nightly read saved (ad-stats.ts SINCE)
 export const CPL_WINDOWS = [7, 14, 30] as const;
@@ -86,7 +106,7 @@ export type CplCampaign = {
 };
 export type CplOverride = { account_key: string; campaign_norm: string; include: boolean };
 export type CplRow = { sheet_row: number; acct_key: string | null; ad_account_name: string | null; spent_all?: number | string | null };
-export type CplInput = { rows: CplRow[]; accounts: CplAccount[]; days: CplDay[]; campaigns: CplCampaign[]; patterns: string[]; overrides: CplOverride[]; leadsOn?: boolean; lifetime?: CplLifetime[]; allOn?: boolean; daysFrom?: string };
+export type CplInput = { rows: CplRow[]; accounts: CplAccount[]; days: CplDay[]; campaigns: CplCampaign[]; patterns: string[]; overrides: CplOverride[]; leadsOn?: boolean; lifetime?: CplLifetime[]; allOn?: boolean; daysFrom?: string; history?: CplHistory[] };
 
 const campNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -189,13 +209,21 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
     return { budget: round2(budget), paused: nTracked > 0 && !anyActive, campaigns: items.map((c) => ({ name: c.name, norm: c.norm, budget: c.budget, spent: c.spent, active: c.active, included: c.included, ...(c.acct ? { acct: c.acct } : {}) })) };
   }
 
+  const hist = new Map((input.history ?? []).map((h) => [h.fam, h]));
+  const histOf = (r: CplRow) => hist.get(acctFamily(r.acct_key)) ?? hist.get(acctFamily(r.ad_account_name));
+
   const out = new Map<number, RowCpl>();
   for (const r of input.rows) {
     const res: RowCpl = { w7: null, w14: null, w30: null, all: null, camp: null, connected: true, account: null, why: {} };
     out.set(r.sheet_row, res);
     const fam = byFamily.get(acctFamily(r.acct_key)) ?? byFamily.get(acctFamily(r.ad_account_name));
     const all = (k: string) => { for (const w of CPL_WINDOWS) res.why[`w${w}`] = k; res.why.all = k; res.why.camp = k; };
-    if (!fam?.length) { res.connected = false; all("Facebook has no ad account with this name in our nightly read"); continue; }
+    if (!fam?.length) {
+      res.connected = false; all("Facebook has no ad account with this name in our nightly read");
+      const h = histOf(r);
+      if (h && input.allOn === true) { res.all = { spend: round2(h.extra), to: h.through, old: round2(h.extra) }; delete res.why.all; }
+      continue;
+    }
     const isFresh = (a: CplAccount) => !!a.checked_at && now - Date.parse(a.checked_at) <= FB_FRESH_MS;
     const fresh = fam.filter(isFresh);
     res.account = (fresh[0] ?? fam[0]).name;
@@ -208,21 +236,13 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
     /* Spent (All). */
     res.why.all = (() => {
       if (input.allOn !== true) return "Facebook's all-time spend is being checked against the sheet first";
-      if (fam.some((a) => !a.lifetime_through)) return "Facebook's all-time spend was not read yet for this ad account";
-      if (input.daysFrom && fam.some((a) => addDays(String(a.lifetime_through), 1) < input.daysFrom!)) return "Facebook's all-time spend was read too long ago";
-      let total = 0, unknown = 0;
-      for (const a of fam) {
-        for (const l of lifeByAcct.get(a.account_id) ?? []) if (tracked(campNorm(l.campaign_name))) total += l.spend;
-        for (const d of daysByAcct.get(a.account_id) ?? []) {
-          if (d.day <= String(a.lifetime_through) || d.day > end) continue;
-          const norm = d.campaign_id ? campName.get(d.campaign_id) : undefined;
-          if (norm == null) unknown += d.spend; else if (tracked(norm)) total += d.spend;
-        }
-      }
-      if (unknown > Math.max(1, total * 0.01)) return "some spend is on a campaign whose name we could not read";
+      const fb = fbAllTime(input, fam, end, tracked, campName, lifeByAcct, daysByAcct);
+      if (typeof fb === "string") return fb;
+      const h = histOf(r);
+      if (h) { res.all = { spend: round2(fb + h.extra), to: end, ...(h.extra > 0 ? { old: round2(h.extra) } : {}) }; return undefined; }
       const sheet = Number(String(r.spent_all ?? "").replace(/[$,]/g, "")) || 0;
-      if (total < sheet * 0.95) return "Facebook gives less history than the sheet for this client (an old closed ad account, or campaigns older than 37 months)";
-      res.all = { spend: round2(total), to: end };
+      if (fb < sheet * 0.95) return "Facebook gives less history than the sheet for this client (an old closed ad account, or campaigns older than 37 months)";
+      res.all = { spend: round2(fb), to: end };
       return undefined;
     })();
     if (!res.why.all) delete res.why.all;
@@ -256,6 +276,67 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
   return out;
 }
 
+/* Facebook's all-time spend of a family's tracked campaigns up to and including
+   `upTo`: the lifetime read (up to each account's lifetime_through) plus the
+   saved days after it; when the lifetime read is newer than `upTo`, the saved
+   days after `upTo` are taken off again. A string = why it cannot be given. */
+function fbAllTime(input: CplInput, fam: CplAccount[], upTo: string, tracked: (norm: string) => boolean, campName: Map<string, string>,
+  lifeByAcct: Map<string, CplLifetime[]>, daysByAcct: Map<string, CplDay[]>): number | string {
+  if (fam.some((a) => !a.lifetime_through)) return "Facebook's all-time spend was not read yet for this ad account";
+  if (input.daysFrom && fam.some((a) => addDays(String(a.lifetime_through), 1) < input.daysFrom! || addDays(upTo, 1) < input.daysFrom!)) return "Facebook's all-time spend was read too long ago";
+  let total = 0, unknown = 0;
+  for (const a of fam) {
+    const life = String(a.lifetime_through);
+    for (const l of lifeByAcct.get(a.account_id) ?? []) if (tracked(campNorm(l.campaign_name))) total += l.spend;
+    for (const d of daysByAcct.get(a.account_id) ?? []) {
+      const sign = d.day > life && d.day <= upTo ? 1 : d.day > upTo && d.day <= life ? -1 : 0;
+      if (!sign) continue;
+      const norm = d.campaign_id ? campName.get(d.campaign_id) : undefined;
+      if (norm == null) unknown += d.spend; else if (tracked(norm)) total += sign * d.spend;
+    }
+  }
+  if (unknown > Math.max(1, total * 0.01)) return "some spend is on a campaign whose name we could not read";
+  return total;
+}
+
+/* The one-time fill of ad_spend_old_history (scripts/fill-ad-spend-old-history.mts).
+   rows[].spent_all must be the SHEET's all-time number, and `through` the last
+   day that number covers. One row per family key; a client whose family
+   Facebook cannot total yet is left out and named in `skipped`. */
+export function computeOldHistory(input: CplInput, through: string): { rows: OldHistoryRow[]; skipped: { fam: string; why: string }[] } {
+  const patterns = [...new Set(input.patterns.map((p) => p.trim()).filter(Boolean))];
+  const tracked = (norm: string) => patterns.some((p) => norm.includes(p));
+  const campName = new Map<string, string>();
+  for (const c of input.campaigns) if (c.campaign_id && c.campaign_name != null) campName.set(c.campaign_id, campNorm(c.campaign_name));
+  const lifeByAcct = new Map<string, CplLifetime[]>();
+  for (const l of input.lifetime ?? []) {
+    if (!campName.has(l.campaign_id) && l.campaign_name != null) campName.set(l.campaign_id, campNorm(l.campaign_name));
+    if (!lifeByAcct.has(l.account_id)) lifeByAcct.set(l.account_id, []);
+    lifeByAcct.get(l.account_id)!.push(l);
+  }
+  const byFamily = new Map<string, CplAccount[]>();
+  for (const a of input.accounts) { const f = acctFamily(a.name); if (!f) continue; if (!byFamily.has(f)) byFamily.set(f, []); byFamily.get(f)!.push(a); }
+  const daysByAcct = new Map<string, CplDay[]>();
+  for (const d of input.days) { if (!daysByAcct.has(d.account_id)) daysByAcct.set(d.account_id, []); daysByAcct.get(d.account_id)!.push(d); }
+
+  const rows = new Map<string, OldHistoryRow>();
+  const skipped: { fam: string; why: string }[] = [];
+  for (const r of input.rows) {
+    const k1 = acctFamily(r.acct_key), k2 = acctFamily(r.ad_account_name);
+    const key = k1 || k2;
+    if (!key || rows.has(key)) continue;
+    const sheet = Number(String(r.spent_all ?? "").replace(/[$,]/g, "")) || 0;
+    const fam = byFamily.get(k1) ?? byFamily.get(k2);
+    if (!fam?.length) { rows.set(key, { fam: key, sheet_total: round2(sheet), fb_total: null, extra: round2(sheet), through }); continue; }
+    const fb = fbAllTime(input, fam, through, tracked, campName, lifeByAcct, daysByAcct);
+    if (typeof fb === "string") { skipped.push({ fam: key, why: fb }); continue; }
+    /* A gap of a few dollars is only the sheet and Facebook cutting the last day at a different hour: not history. */
+    const gap = sheet - fb;
+    rows.set(key, { fam: key, sheet_total: round2(sheet), fb_total: round2(fb), extra: gap > Math.max(OLD_HISTORY_MIN, sheet * 0.02) ? round2(gap) : 0, through });
+  }
+  return { rows: [...rows.values()], skipped };
+}
+
 export const usDate = (ymd: string) => `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}/${ymd.slice(0, 4)}`;
 
 /* ── server side ── */
@@ -272,17 +353,19 @@ async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T
 /* The saved Facebook numbers change once a night: keep them 10 minutes per
    server instance. Rows, tracked patterns and the team's campaign switches
    are read fresh every time (a switch must show at once). */
-type FbSaved = Pick<CplInput, "accounts" | "days" | "campaigns" | "lifetime" | "daysFrom">;
+type FbSaved = Pick<CplInput, "accounts" | "days" | "campaigns" | "lifetime" | "daysFrom" | "history">;
 let saved: { at: number; data: FbSaved } | null = null;
 
 async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
   if (saved && Date.now() - saved.at < 10 * 60_000) return saved.data;
   const since = new Date(Date.now() - 33 * 86400_000).toISOString().slice(0, 10);
-  const [{ data: accounts, error }, days, campaigns, lifetime] = await Promise.all([
+  const [{ data: accounts, error }, days, campaigns, lifetime, history] = await Promise.all([
     svc.from("meta_ad_accounts").select("account_id, name, checked_at, lifetime_through, account_status"),
     allRows<CplDay>((a, b) => svc.from("meta_ad_daily").select("account_id, campaign_id, day, spend, leads").gte("day", since).order("ad_id").order("day").range(a, b)),
     allRows<CplCampaign>((a, b) => svc.from("meta_ad_status").select("campaign_id, account_id, campaign_name, campaign_status, campaign_daily_budget, adset_id, adset_status, adset_daily_budget, updated_at").order("ad_id").range(a, b)),
     allRows<CplLifetime>((a, b) => svc.from("meta_campaign_lifetime").select("campaign_id, account_id, campaign_name, spend").order("campaign_id").range(a, b)),
+    /* No table yet, or it cannot be read: no saved history, Spent (All) keeps its old rule. */
+    svc.from("ad_spend_old_history").select("fam, extra, through").then((r) => (r.error ? [] : (r.data ?? []) as CplHistory[]), () => [] as CplHistory[]),
   ]);
   if (error) throw new Error(error.message);
   const data: FbSaved = {
@@ -291,6 +374,7 @@ async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
     campaigns,
     lifetime: lifetime.map((l) => ({ ...l, spend: Number(l.spend ?? 0) })),
     daysFrom: since,
+    history: history.map((h) => ({ fam: String(h.fam), extra: Number(h.extra ?? 0), through: String(h.through).slice(0, 10) })),
   };
   saved = { at: Date.now(), data };
   return data;
