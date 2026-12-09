@@ -160,10 +160,7 @@ export async function recordLaunchCall(svc: SupabaseClient, contactId: string, o
   const H = a.H;
   const { contact } = await readContact(H, contactId);
   const cals = (await fetch(`${GHL}/calendars/?locationId=${MAIN_LOC}`, { headers: { ...H, Version: "2021-04-15" } }).then((x) => x.json())) as { calendars?: Array<{ id: string; name: string }> };
-  // Pay per appointment (owner, 12/09/2026): the ⚡ Quick Start Call is their launch call, there is no
-  // second call. So a confirmed Quick Start Call fills the same "Launch Call" cell. Standard clients
-  // never have a Quick Start Call, so nothing changes for them.
-  const launchIds = new Set((cals.calendars ?? []).filter((c) => /launch\s*call|quick\s*start\s*call/i.test(c.name)).map((c) => c.id));
+  const launchIds = new Set((cals.calendars ?? []).filter((c) => /launch\s*call/i.test(c.name)).map((c) => c.id));
   const ap = (await fetch(`${GHL}/contacts/${encodeURIComponent(contact.id)}/appointments`, { headers: H }).then((x) => x.json())) as { events?: Array<{ calendarId: string; startTime: string; appointmentStatus?: string; assignedUserId?: string; dateUpdated?: string }> };
   const calls = (ap.events ?? []).filter((e) => launchIds.has(e.calendarId) && /confirmed/i.test(String(e.appointmentStatus)));
   if (!calls.length) return { ok: false as const, skipped: "no confirmed launch call" };

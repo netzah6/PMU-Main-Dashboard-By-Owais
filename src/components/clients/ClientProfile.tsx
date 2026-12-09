@@ -794,7 +794,6 @@ export function ClientProfile({
             canEdit={canEdit}
             onChange={(i, key, val) => saveStep(i, key, val)}
             igOn={igOn}
-            ppa={program === "PPS (Pay Per Show)"}
           />
         </Section>
 
