@@ -90,7 +90,22 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
 
   // 1 + 2: email exact, then phone. A search that FAILS stops everything:
   // creating a profile after a failed search is how duplicates are made.
-  const byEmail = email ? (await deps.searchByEmail(email)).filter((c) => normEmail(c.email) === email) : [];
+  // One exception (Valeria Vidal, 12/09/2026: "…@gmail.clm"): Square refuses to
+  // even search an email it calls invalid. That is a typo in the form, not a
+  // failed search, so the phone and name checks still run. Nothing is ever
+  // created from a refused email (step 4 below).
+  let emailRefused = false;
+  let byEmail: SquareCustomer[] = [];
+  if (email) {
+    try {
+      byEmail = (await deps.searchByEmail(email)).filter((c) => normEmail(c.email) === email);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/INVALID_VALUE/i.test(msg) || !/email/i.test(msg)) throw e;
+      emailRefused = true;
+      notes.push(`Her email looks mistyped (${email}), so Square was searched by phone and name only.`);
+    }
+  }
   const byPhone = p10 ? (await deps.searchByPhone(p10)).filter((c) => phone10(c.phone) === p10) : [];
   const hits = new Map<string, { c: SquareCustomer; by: ProfileOut["matchedBy"] }>();
   for (const c of byEmail) hits.set(c.id, { c, by: "email" });
@@ -114,6 +129,11 @@ export async function checkCardFormClient(raw: CardFormInput, deps: CardFormDeps
   if (all.truncated) notes.push("Square has more profiles than the name check reads, so a same-name profile could exist.");
   if (nameOnly) {
     notes.push("The form gave no email and no phone, so no profile was created. Find her in Square by hand.");
+    return { ...base, status: "nothing_to_match" };
+  }
+
+  if (emailRefused) {
+    notes.push("No profile was created, because the email is not usable. Find her in Square by hand.");
     return { ...base, status: "nothing_to_match" };
   }
 
