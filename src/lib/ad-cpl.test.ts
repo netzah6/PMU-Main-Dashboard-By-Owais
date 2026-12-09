@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/ad-cpl.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeCpl, type CplInput } from "@/lib/ad-cpl";
+import { computeCpl, computeOldHistory, type CplInput } from "@/lib/ad-cpl";
 import { websiteLeads } from "@/lib/ad-stats";
 
 const NOW = Date.parse("2026-12-12T12:00:00Z");
@@ -186,5 +186,57 @@ describe("Daily Budget, Campaigns column and Paused chip from Facebook", () => {
     const r = one(i);
     assert.equal(r.camp, null);
     assert.ok(r.why.camp);
+  });
+});
+
+describe("Spent (All) with the saved old history", () => {
+  const life = (): CplInput => ({
+    ...base(), allOn: true, daysFrom: "2026-11-09",
+    accounts: [{ account_id: "A", name: "Blossom Beauty.", checked_at: READ, lifetime_through: "2026-12-09" }],
+    lifetime: [{ campaign_id: "c1", account_id: "A", campaign_name: "Ad.Shark (FU) - Copy", spend: 1000 }, { campaign_id: "c2", account_id: "A", campaign_name: "Ad.Shark (T).", spend: 500 }],
+    days: [
+      { account_id: "A", campaign_id: "c1", day: "2026-12-08", spend: 40, leads: 1 }, // inside the lifetime read
+      { account_id: "A", campaign_id: "c1", day: "2026-12-09", spend: 30, leads: 1 }, // inside the lifetime read
+      { account_id: "A", campaign_id: "c1", day: "2026-12-10", spend: 20, leads: 1 },
+      { account_id: "A", campaign_id: "c1", day: "2026-12-11", spend: 10, leads: 1 },
+    ],
+  });
+
+  it("the fill saves the sheet's surplus over Facebook on the freeze day, small gaps as 0", () => {
+    const i = life();
+    i.rows = [
+      { sheet_row: 1, acct_key: "blossom beauty.", ad_account_name: "Blossom Beauty", spent_all: 3500 },
+      { sheet_row: 2, acct_key: "no fb studio", ad_account_name: "No FB Studio", spent_all: "$1,234.50" },
+    ];
+    // Facebook up to 12/08 = 1000 lifetime (to 12/09) minus the $30 of 12/09 = 970.
+    assert.deepEqual(computeOldHistory(i, "2026-12-08").rows, [
+      { fam: "blossom beauty", sheet_total: 3500, fb_total: 970, extra: 2530, through: "2026-12-08" },
+      { fam: "no fb studio", sheet_total: 1234.5, fb_total: null, extra: 1234.5, through: "2026-12-08" },
+    ]);
+    i.rows[0].spent_all = 985; // $15 apart: a cut-off difference, not history
+    assert.equal(computeOldHistory(i, "2026-12-08").rows[0].extra, 0);
+    i.accounts[0].lifetime_through = null;
+    assert.deepEqual(computeOldHistory(i, "2026-12-08").skipped.map((x) => x.fam), ["blossom beauty"]);
+  });
+
+  it("Spent (All) = Facebook + saved extra, and keeps growing with Facebook's days", () => {
+    const i = life();
+    i.rows = [{ sheet_row: 1, acct_key: "blossom beauty.", ad_account_name: "Blossom Beauty", spent_all: 99999 }];
+    assert.equal(one(i).all, null); // no saved history: Facebook far below the sheet keeps the sheet
+    i.history = [{ fam: "blossom beauty", extra: 2530, through: "2026-12-08" }];
+    assert.deepEqual(one(i).all, { spend: 3560, to: "2026-12-11", old: 2530 }); // 1000 + 20 + 10 + 2530
+    i.history = [{ fam: "blossom beauty", extra: 0, through: "2026-12-08" }];
+    assert.deepEqual(one(i).all, { spend: 1030, to: "2026-12-11" });
+  });
+
+  it("a client Facebook's read does not have shows the frozen total, only when the switch is on", () => {
+    const i = life();
+    i.rows = [{ sheet_row: 1, acct_key: "no fb studio", ad_account_name: "No FB Studio", spent_all: 1234.5 }];
+    i.history = [{ fam: "no fb studio", extra: 1234.5, through: "2026-12-08" }];
+    const r = one(i);
+    assert.equal(r.connected, false);
+    assert.deepEqual(r.all, { spend: 1234.5, to: "2026-12-08", old: 1234.5 });
+    i.allOn = false;
+    assert.equal(one(i).all, null);
   });
 });
