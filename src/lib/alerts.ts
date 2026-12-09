@@ -485,12 +485,8 @@ export async function scanMakeScenarios(svc: Svc): Promise<{ checked: number; fi
 // 2. launch_call_missing: moved into 🎉 Closed Paying Client / 🧾 Pay Per
 //    Appointment 7+ days ago with NO launch call on the 🚀 Launch Call
 //    calendar (past or future).
-//    Pay per appointment (owner, 12/09/2026): the ⚡ Quick Start Call IS their
-//    launch call — there is no second call. So for that stage a Quick Start
-//    Call counts as the call, and the alert asks for a Quick Start Call.
 const MAIN_LOC = "SfpNMJ5YU9lBkxss47lK";
 const LAUNCH_CAL_ID = "cxvzMMBnJvcp0LK6CYsy";
-const QUICK_START_CAL_ID = "AMoGjbDqJENonYdUnJuL";
 const SALES_PIPELINE_ID = "YA9eFBz6BVKNN8381dbx";
 const STAGE_CLOSED_PAYING = "7b9d4113-8bbb-4394-a736-024dea2c11bb";
 const STAGE_PAY_PER_APPT = "867aa647-7ce0-48e1-90a9-c7d3674544c5";
@@ -563,21 +559,6 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
   // launch call" — on 2026-09-19 one such blip filed 7 false "no launch call"
   // alerts (incl. clients who were long Live). Only trust a non-empty list.
   const eventsTrusted = evR.ok && events.length > 0;
-  // Pay per appointment: their Quick Start Call is the launch call. Same
-  // window, same "a failed or empty read proves nothing" rule.
-  const qsR = await fetch(
-    `${GHL}/calendars/events?locationId=${MAIN_LOC}&calendarId=${QUICK_START_CAL_ID}&startTime=${now - 90 * 86400_000}&endTime=${now + 60 * 86400_000}`,
-    { headers: ghlHeaders(tok, "2021-04-15") }
-  ).catch(() => null);
-  const qsEvents = qsR?.ok
-    ? (((await qsR.json()).events ?? []) as Array<Record<string, unknown>>).filter(
-        (e) => !/cancel/i.test(String(e.appointmentStatus ?? ""))
-      )
-    : [];
-  const qsTrusted = !!qsR?.ok && qsEvents.length > 0;
-  const qsContactIds = new Set(qsEvents.map((e) => String(e.contactId ?? "")));
-  const hasQuickStart = (contactId: string, name: string) =>
-    (!!contactId && qsContactIds.has(contactId)) || (!!name && qsEvents.some((e) => nameMatches(String(e.title ?? ""), name)));
 
   // Clients Master snapshot (owner -> status), for the "is it Live yet" check.
   const { data: cm } = await svc.from("clients_master").select("data");
@@ -688,20 +669,11 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
     // Name-level fallback (launch call sometimes booked under a second contact record).
     const byName = events.some((e) => nameMatches(String(e.title ?? ""), oname));
     if (byName) continue;
-    const ppa = stageId === STAGE_PAY_PER_APPT;
-    if (ppa) {
-      if (!qsTrusted) continue;                    // can't tell who had a Quick Start Call — file nothing
-      if (hasQuickStart(contactId, oname)) continue; // the Quick Start Call is their launch call
-    }
     const stageName = stageId === STAGE_CLOSED_PAYING ? "🎉 Closed Paying Client" : "🧾 Pay Per Appointment";
     const ok = await fileAlert(svc, {
       type: "onboarding",
-      title: ppa
-        ? `${oname}: no Quick Start Call ${Math.floor(daysIn)} days after moving to ${stageName}`
-        : `${oname}: no launch call ${Math.floor(daysIn)} days after moving to ${stageName}`,
-      detail: ppa
-        ? `They entered "${stageName}" on ${entered.slice(0, 10)} and there is NO ⚡ Quick Start Call (or 🚀 Launch Call) booked for them (past or upcoming). Get their Quick Start Call scheduled — for pay per appointment it is the launch call.`
-        : `They entered "${stageName}" on ${entered.slice(0, 10)} and there is NO 🚀 Launch Call booked for them (past or upcoming). Get their launch call scheduled.`,
+      title: `${oname}: no launch call ${Math.floor(daysIn)} days after moving to ${stageName}`,
+      detail: `They entered "${stageName}" on ${entered.slice(0, 10)} and there is NO 🚀 Launch Call booked for them (past or upcoming). Get their launch call scheduled.`,
       source_key: `launch-missing:${contactId || oname}`,
       meta: {
         contact_id: contactId, contact_name: oname, stage: stageName, entered,
@@ -736,9 +708,6 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
         (!!cname && events.some((e) => nameMatches(String(e.title ?? ""), cname)))
       );
       if (hasCall) toClose.push({ id: a.id, why: "launch call booked" });
-      // pay per appointment: the Quick Start Call is the launch call (owner, 12/09/2026)
-      else if (qsTrusted && /Pay Per Appointment/i.test(String(a.meta?.stage ?? "")) && hasQuickStart(contactId, cname))
-        toClose.push({ id: a.id, why: "Quick Start Call booked (pay per appointment)" });
       else if (setUp) toClose.push({ id: a.id, why: `status is ${client!.status}` });
     }
   }

@@ -67,11 +67,6 @@ TITLES = {
 # 66 is a page of spare illustrations, not a slide. Owner 11/26/2026: the journey is 3 steps — the "filter out"
 # picture (9) is now part of the booking-page slide (8), and the AI chat (11) left because the AI block later shows it.
 ORDER = [n for n in range(1, 71) if n not in (9, 11, 66)]
-# Owner 12/09/2026, pay per appointment deck ONLY: no 7 steps success formula (12-25, with its
-# "calling is optional" question 99, its dashboard board 16, its disclaimer 17 and the Diamond Script
-# roleplay 65), no private Facebook group / posting for a free month (38-40), no referral program (41).
-# "Referrals vs. online ads" (26-28) stays: it explains lead quality, it is not the referral program.
-PPA_DROP = tuple(range(12, 26)) + (38, 39, 40, 41, 65)
 # round 3 (11/26): real pipeline stages (16), $50 only (22-25), pictures on text-only slides (19, 26, 29, 46, 48, 68);
 # 4, 39, 54, 69 only get a fresh thumbnail (the old one was taken before their picture had loaded)
 R3 = (4, 16, 19, 22, 23, 24, 25, 26, 29, 39, 46, 48, 54, 68, 69)
@@ -565,12 +560,12 @@ def build(variant):
     ppa = variant == "ppa"
     data = copy.deepcopy(RAW)
     if ppa:
-        # the "today we'll go over" list loses the two parts that left this deck
-        gone = 0
-        for h in data[6]["shapes"]:
-            keep = [b for b in h["blocks"] if not plain(b).startswith(("The 7-Step Success Formula", "The Facebook Group"))]
-            gone += len(h["blocks"]) - len(keep); h["blocks"] = keep
-        assert gone == 2, ("agenda lines", gone)
+        b = find_block(data, 6, "The 7-Step Success Formula")
+        b["runs"].append(dict(b["runs"][-1], t=" (optional)", c="rgb(1, 201, 191)", w=600))
+        b = find_block(data, 24, "You will FAIL")
+        b["runs"] = [dict(b["runs"][0], t="Optional — but artists who follow these 7 steps book more.", c="rgb(106, 168, 79)")]
+        b = find_block(data, 25, "Can we get 100%")
+        b["runs"] = [dict(b["runs"][0], t="Want to maximize your results? These 7 steps are how our top artists do it.")]
     fifty = 0                                             # owner 11/26/2026: "only mention the $50 deposit, not the 25"
     for sl in data.values():
         for h in sl["shapes"]:
@@ -582,7 +577,6 @@ def build(variant):
     js = [HELPERS]
     def th(n):
         changed = ppa and (n in CALLING or n in (6, 24, 25, 99))
-        if ppa and n == 6: return "t-lcp-06b"              # redone 12/09: shorter list
         if n in (2, 30): return "t-lc-%02db" % n          # redone 11/26: no coach photo / team email
         if n in (7, 8, 10): return "t-lc-%02dc" % n       # redone 11/26: the 3-step journey
         if n == 99: return "t-lcp-99c"                    # redone 11/26: the two buttons
@@ -597,8 +591,6 @@ def build(variant):
         js.append("live(%d,%s,%s);" % (100 + n, J(H.escape(TITLES[n], quote=False)), expr))
         js.append('SLIDES[SLIDES.length-1].th=%s;' % J(th(n)))
     for n in ORDER:
-        if ppa and n in PPA_DROP:
-            continue
         if n == 7:
             a = sub(ADS, "'<h1 class=\"title\">Premium Facebook &amp;<br>Instagram Ad System</h1>'+", "'<h1 class=\"title\">The Client Journey</h1>'+")
             a = sub(a, "'<p class=\"lede\">The <b>proven method</b> we use to deliver <b>high-quality bookings</b> every month:</p>'+",
@@ -627,13 +619,14 @@ def build(variant):
         elif n == 58:
             live(n, slide_pause())
         else:
+            if ppa and n == 12:
+                TITLES[99] = "Calling is optional"
+                live(99, slide_optional())
             art(n)
     s = PRE + "\n".join(js) + "\n\n" + POST
     s = sub(s, "<title>Quick Start Call — PMU Bookings On Demand</title>",
             "<title>Launch Call%s — PMU Bookings On Demand</title>" % (" (Pay Per Appointment)" if ppa else ""))
     s = sub(s, "</style>", CSS)
-    # the counter text before the page script runs: the standard deck keeps what it always had
-    s = sub(s, 'id="pos" title="All slides (O)">1 / 11</span>', 'id="pos" title="All slides (O)">1 / %s</span>' % ("__COUNT__" if ppa else "12"))
     # ---- step 4 board: the real stages, two rows of columns, and a tip in the free cell
     cols = part("var COLS=[", "var IC={", s)
     s = sub(s, cols, "var COLS=" + J([{"h": h, "n": c, "names": list(names)} for h, c, names in STAGES]) + ";\n")
@@ -652,7 +645,6 @@ def build(variant):
             "  var num=SLIDES[i].n;\n"
             "  try{history.replaceState(null,\"\",location.pathname+location.search+\"#\"+(i+1));}catch(e){}\n"
             "  if(num===152) runBook();\n  if(num===158) runPause();\n")
-    s = s.replace("__COUNT__", str(len([n for n in ORDER if n not in PPA_DROP])))
     out = os.path.join(root, "public/deck/launch-ppa/index.html" if ppa else "public/deck/launch/index.html")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "w", encoding="utf-8").write(s)

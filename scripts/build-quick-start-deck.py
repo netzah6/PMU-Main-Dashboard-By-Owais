@@ -60,9 +60,7 @@ SLIDES[SLIDES.length-1].th="t-qs-name";
 '''
 sub('orig(6,"Easy Bookings On Demand");\n', NAME)
 
-# --- drop the private Facebook group (17, owner 12/09/2026), guarantee (18), calculator (19), prices (20);
-#     put the two new slides there. Owner 12/09/2026: for pay per appointment the Quick Start Call IS the
-#     launch call, so the last step says "Your ads go live" (no separate Launch Call).
+# --- drop guarantee (18), calculator (19), prices (20); put the two new slides there
 NEW = r'''/* ---- quick start: everything included ---- */
 live(21,"Everything you get",(function(){
   /* [name, line under it, value in dollars] — the values are what each piece
@@ -72,8 +70,8 @@ live(21,"Everything you get",(function(){
             ["Instant lead alerts","Every qualified lead lands on your phone",197],
             ["Your CRM","Every lead and every answer in one place",297],
             ["Smart AI PMU Assistant","Replies in 2 minutes and warms them up for you",997]],
-      BONUS=[["Client education videos","Clients learn about PMU before they speak to you",497]
-             ],   /* owner 12/09/2026: the private Facebook group left the deck (was "PMU Success Society", $497) */
+      BONUS=[["Client education videos","Clients learn about PMU before they speak to you",497],
+             ["PMU Success Society","Our private group for PMU artists",497]],
       /* what the artist pays (owner, 11/26/2026): [emoji, headline, line under it] */
       PAY=[["💵","$50 deposit","Paid by each new client when she books. It goes to PMU Bookings On Demand."],
            ["🤝","$80 per appointment","Only after you get paid."],
@@ -87,12 +85,12 @@ live(21,"Everything you get",(function(){
   var main=MAIN.map(row(0.2)).join(''), bonus=BONUS.map(row(0.56)).join('');
   var pay=PAY.map(function(r,k){
     return '<li class="rx" style="animation-delay:'+(1.0+k*0.1)+'s"><i>'+r[0]+'</i><div><b>'+r[1]+'</b><span>'+r[2]+'</span></div></li>';}).join('');
-  return HEAD_NEW(10)+
+  return HEAD_NEW(11)+
 '<h1 class="title rv" style="animation-delay:.06s;position:relative;z-index:2;margin-bottom:16px">Everything You Get With Us</h1>'+
 '<div class="incl">'+
   '<div class="incl-card main rv" style="animation-delay:.14s">'+
     '<h3>Your Deposit-First Booking System</h3><ul>'+main+'</ul>'+
-    '<h3 class="bon">+ Bonus</h3><ul>'+bonus+'</ul>'+
+    '<h3 class="bon">+ Bonuses</h3><ul>'+bonus+'</ul>'+
     '<div class="incl-total"><span>Total value</span><b id="incl-total" data-n="'+tot+'">'+usd(tot)+'</b></div>'+
   '</div>'+
   '<div class="incl-card pay rv" style="animation-delay:.8s">'+
@@ -102,11 +100,11 @@ live(21,"Everything you get",(function(){
   '</div>'+
 '</div>';
 })());
-SLIDES[SLIDES.length-1].th="t-qs-included7";
+SLIDES[SLIDES.length-1].th="t-qs-included6";
 
 /* ---- quick start: next steps ---- */
 live(22,"Let&rsquo;s get you started",
-HEAD_NEW(11)+
+HEAD_NEW(12)+
 '<div class="row"><div class="col-copy">'+
   '<h1 class="title" style="margin-bottom:18px;white-space:nowrap">Let&rsquo;s Get You Started <span class="rocket-in">🚀</span></h1>'+
   '<p class="lede">Two quick things today.<br>Then <b>we take it from here</b>.</p>'+
@@ -115,18 +113,18 @@ HEAD_NEW(11)+
   '<div class="num rv" style="animation-delay:.2s"><b>01</b><span><em>Today</em>🔗 Connect your Facebook so we can run your ads</span></div>'+
   '<div class="num rv" style="animation-delay:.32s"><b>02</b><span><em>Today</em>📝 Fill out your onboarding form</span></div>'+
   '<div class="num rv" style="animation-delay:.44s"><b>03</b><span><em>Next</em>🛠️ We build everything for you</span></div>'+
-  '<div class="num go rv" style="animation-delay:.6s"><b>04</b><span><em>Then</em>🚀 Your ads go live!</span></div>'+
+  '<div class="num go rv" style="animation-delay:.6s"><b>04</b><span><em>Then</em>🚀 Launch Call &mdash; you go live!</span></div>'+
 '</div></div></div>');
-SLIDES[SLIDES.length-1].th="t-qs-start4";
+SLIDES[SLIDES.length-1].th="t-qs-start3";
 
 '''
-cut("/* ---- 17: facebook group ---- */", "/* ============ render ============ */", repl=NEW)
+cut("/* ---- 18: guarantee ---- */", "/* ============ render ============ */", repl=NEW)
 
 # --- the calculator's code needs its slide; without the slide it must go too
 cut("/* ---- slide 19: their real calculator ---- */", "show(0); window.focus();")
 
 # --- "Slide N" labels follow the new order
-MAP = {8:3, 9:4, 10:5, 11:6, 12:7, 16:9}
+MAP = {8:3, 9:4, 10:5, 11:6, 12:7, 16:9, 17:10}
 seen = []
 def renum(m):
     n = int(m.group(1)); seen.append(n)
@@ -135,9 +133,11 @@ s = re.sub(r"(?<![A-Z_])head\((\d+)(,true)?\)", renum, s)
 assert sorted(seen) == sorted(MAP), seen
 s = s.replace("HEAD_NEW(", "head(")
 
-# --- one bonus is left (the Facebook group slide is gone)
-sub('live(16,"Bonus #2 — Educate Your Clients",', 'live(16,"Bonus — Educate Your Clients",')
-sub('<span style="font-weight:400">Bonus #2:</span> Educate Your Clients', '<span style="font-weight:400">Bonus:</span> Educate Your Clients')
+# --- bonuses are now #1 and #2
+sub('live(16,"Bonus #2 — Educate Your Clients",', 'live(16,"Bonus #1 — Educate Your Clients",')
+sub('<span style="font-weight:400">Bonus #2:</span> Educate Your Clients', '<span style="font-weight:400">Bonus #1:</span> Educate Your Clients')
+sub('live(17,"Bonus #3 — PMU Success Society",', 'live(17,"Bonus #2 — PMU Success Society",')
+sub('<span style="font-weight:500">Bonus #3:</span><br>PMU Success Society', '<span style="font-weight:500">Bonus #2:</span><br>PMU Success Society')
 
 # --- the AI conversation plays when its slide opens
 AIJS = r'''/* ---- quick start: the AI conversation ---- */
@@ -197,7 +197,7 @@ sub("  if(num===11) runCrm();\n", "  if(num===11) runCrm();\n  if(num===23) runA
 # --- "all slides" grid: own thumbnails for the new slides, position instead of the old slide number
 sub("""<img src="/deck/assets/thumbs/t-'+pad(s.n)+'.jpg" alt="" loading="lazy">""", """<img src="/deck/assets/thumbs/'+(s.th||('t-'+pad(s.n)))+'.jpg" alt="" loading="lazy">""")
 sub("""'<em>'+s.n+'</em>'""", """'<em>'+(k+1)+'</em>'""")
-sub('id="pos" title="All slides (O)">1 / 22</span>', 'id="pos" title="All slides (O)">1 / 11</span>')
+sub('id="pos" title="All slides (O)">1 / 22</span>', 'id="pos" title="All slides (O)">1 / 12</span>')
 
 # --- styles for the two new slides
 CSS = '''
