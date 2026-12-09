@@ -13,7 +13,7 @@ import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
 import type { ResolvedStatus } from "@/lib/ad-account-status";
-import { usDate, type CplCell, type RowCpl } from "@/lib/ad-cpl";
+import { usDate, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
@@ -413,6 +413,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
      (Free Consultation + Aftercare Kit…). Clients Master row → offer text. */
   const [offerFilter, setOfferFilter] = useState("All");
   const [offers, setOffers] = useState<Map<number, string>>(new Map());
+  const [fbRead, setFbRead] = useState<FbRead | null>(null);
   const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
   useEffect(() => {
     if (!canWorth) return;
@@ -457,7 +458,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       // Facebook's own ad account status per row (if this fails the sheet's status stays).
       fetch("/api/performance/account-status").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, ResolvedStatus> | null).catch(() => null),
       // Facebook's own spend and lead count per row (if this fails the sheet's numbers stay, marked).
-      fetch("/api/performance/fb-cpl").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, RowCpl> | null).catch(() => null),
+      fetch("/api/performance/fb-cpl").then((r) => (r.ok ? r.json() : null)).then((j) => { setFbRead((j?.read ?? null) as FbRead | null); return (j?.byRow ?? null) as Record<string, RowCpl> | null; }).catch(() => null),
     ]);
     // The offer live in each studio's GHL settings (synced daily) wins over the sheet's.
     const liveOffers = await supabase.from("client_offers").select("owner_key, offer");
@@ -611,13 +612,36 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
     return list.sort(normal);
   }, [rows, search, assignee, statusFilter, offerFilter, offerFor, programFilter, payFilter, pps, canWorth, versions, showWorth, worthSort, worth, fees, worthFor, cpdSort, cpd, oneboxMap]);
 
+  /* Top boxes: for each number column, how many active clients get it from
+     Facebook's nightly read and which ones still show the sheet number. Active
+     = not paused, with spend in the column (a client with no ads has nothing
+     to refresh). */
+  const sources = useMemo(() => {
+    const cols = [
+      { key: "cpl_7days", fb: (f?: RowCpl) => !!f?.w7 && f.w7.leads != null, has: (r: PerfRow) => (num(r.spent7) ?? 0) > 0 },
+      { key: "cpl_14days", fb: (f?: RowCpl) => !!f?.w14 && f.w14.leads != null, has: (r: PerfRow) => (num(r.spent14) ?? 0) > 0 },
+      { key: "cpl_30days", fb: (f?: RowCpl) => !!f?.w30 && f.w30.leads != null, has: (r: PerfRow) => (num(r.cpl30) ?? 0) > 0 },
+      { key: "campaign_spent", fb: (f?: RowCpl) => !!f?.all, has: (r: PerfRow) => (num(r.spent_all) ?? 0) > 0 },
+    ];
+    const out: Record<string, { fb: number; sheet: string[] }> = {};
+    for (const c of cols) {
+      const o = { fb: 0, sheet: [] as string[] };
+      for (const r of rows) {
+        if (isPausedClient(r) || !c.has(r)) continue;
+        if (c.fb(r.fb_cpl)) o.fb++; else o.sheet.push(r.business_name || r.owner_name || r.ad_account_name || "?");
+      }
+      out[c.key] = o;
+    }
+    return out;
+  }, [rows]);
+
   return (
     <div className="p-3 md:p-4 space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-semibold text-[#1f3559]">Performance</h1>
-            <DataFreshness onRefreshed={() => { void load(); }} />
+            <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} />
           </div>
         </div>
         <div className="flex items-center gap-2">

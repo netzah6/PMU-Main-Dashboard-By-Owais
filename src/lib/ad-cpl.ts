@@ -221,3 +221,14 @@ export async function cplByRow(svc: SupabaseClient): Promise<Map<number, RowCpl>
     allOn: isOn(SPENT_ALL_ON_KEY),
   });
 }
+
+/* For the boxes at the top of the Performance tab: when the nightly Facebook
+   read last ran and how many ad accounts it reached in its last round (the
+   last 26 hours: one night plus a little room, so the box does not turn red
+   between midnight and the read itself). */
+export type FbRead = { lastAt: string | null; total: number; recent: number };
+export async function fbReadSummary(svc: SupabaseClient, now = Date.now()): Promise<FbRead> {
+  const { accounts } = await loadSaved(svc);
+  const times = accounts.map((a) => a.checked_at).filter((t): t is string => !!t).sort();
+  return { lastAt: times[times.length - 1] ?? null, total: accounts.length, recent: times.filter((t) => now - Date.parse(t) <= 26 * 3_600_000).length };
+}
