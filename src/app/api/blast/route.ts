@@ -22,6 +22,19 @@ async function requireAdmin() {
   return auth;
 }
 
+/* Owner (12/09/2026): "The textbot should always use the original stages that
+   we set up." A studio can have a second pipeline (GHL's default New Lead /
+   Contacted / Proposal Sent / Closed, or one somebody added). Ticking stages
+   from both made the preview count one pipeline and the confirm step another
+   ("Audience changed: now 3 recipients (you confirmed 200)"). When exactly
+   one pipeline holds our "Very Hot-Lead" stage, only that pipeline's stages
+   are offered and accepted. None or several: as before. */
+function originalStagesOnly<T extends { pipeline_id: unknown; stage_name?: string | null }>(stages: T[]): T[] {
+  const ours = new Set(stages.filter((s) => /very\s*hot[-\s]*lead/i.test(String(s.stage_name ?? ""))).map((s) => String(s.pipeline_id)));
+  if (ours.size !== 1) return stages;
+  return stages.filter((s) => ours.has(String(s.pipeline_id)));
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireAdmin();
   if (!auth) return NextResponse.json({ error: "Admins and coaches only" }, { status: 403 });
@@ -76,6 +89,7 @@ export async function GET(req: NextRequest) {
   let stages = stageRows ?? [];
   const live = await livePipelineIds(locationId);
   if (live) stages = stages.filter((s) => live.has(String(s.pipeline_id)));
+  stages = originalStagesOnly(stages);
   const stagesParam = sp.get("stages");
   if (!stagesParam) return NextResponse.json({ stages, timezone: await locationTimezone(locationId).catch(() => null) });
 
@@ -172,11 +186,16 @@ export async function POST(req: NextRequest) {
   // Re-fetch the audience server-side at schedule time — the confirmed count
   // must match what the admin saw, or we refuse (audience changed under them).
   const svc2 = createServiceClient();
-  const { data: stageRows } = await svc2.from("ghl_stage_map").select("pipeline_id,stage_id").eq("location_id", locationId);
+  const { data: stageRows } = await svc2.from("ghl_stage_map").select("pipeline_id,stage_id,stage_name,position").eq("location_id", locationId).order("position");
   const liveAtSchedule = await livePipelineIds(locationId);
-  const pipelineId = (stageRows ?? [])
-    .filter((s) => !liveAtSchedule || liveAtSchedule.has(String(s.pipeline_id)))
-    .find((s) => stageIds.includes(s.stage_id))?.pipeline_id;
+  const allowed = originalStagesOnly((stageRows ?? []).filter((s) => !liveAtSchedule || liveAtSchedule.has(String(s.pipeline_id))));
+  const pipelineId = allowed.find((s) => stageIds.includes(s.stage_id))?.pipeline_id;
+  /* One blast = one pipeline: the audience search takes a single pipeline, so
+     a stage from another one can never be counted right. */
+  const okIds = new Set(allowed.filter((s) => s.pipeline_id === pipelineId).map((s) => s.stage_id));
+  if (pipelineId && stageIds.some((id) => !okIds.has(id))) {
+    return NextResponse.json({ error: "One of the picked stages is not in this studio's main stage list. Refresh the page, pick the stages again and preview." }, { status: 400 });
+  }
   if (!pipelineId) return NextResponse.json({ error: "unknown stages" }, { status: 400 });
   const audience = await fetchAudience(locationId, pipelineId, stageIds, Math.max(0, Number(excludeDays ?? 10) || 0), Number(maxContacts ?? 250) || 250, blastContactCap(auth.role));
   if (audience.error) return NextResponse.json({ error: `audience fetch failed: ${audience.error}` }, { status: 502 });
