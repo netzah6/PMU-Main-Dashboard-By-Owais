@@ -119,6 +119,22 @@ HEAD_NEW(11)+
 '</div></div></div>');
 SLIDES[SLIDES.length-1].th="t-qs-start4";
 
+/* ---- quick start: part 2 of the same call (owner 12/09/2026: no separate launch call) ---- */
+live(24,"Part 2 — How your bookings work",
+HEAD_NEW(12)+
+'<div class="row"><div class="col-copy">'+
+  '<div class="rv" style="animation-delay:.05s;display:inline-block;margin-bottom:20px;background:var(--teal-soft);color:var(--teal-dark);border-radius:999px;padding:9px 20px;font:700 17px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase">Part 2 of 2</div>'+
+  '<h1 class="title" style="margin-bottom:18px;white-space:nowrap">How Your Bookings Work</h1>'+
+  '<p class="lede">A few quick things <b>before your ads go live</b>.</p>'+
+  '<a id="p2go" class="rv" href="/deck/quick-start-part-2" onclick="this.href=\'/deck/quick-start-part-2\'+location.search" style="animation-delay:.6s;display:inline-flex;align-items:center;gap:14px;margin-top:6px;background:var(--teal);color:#fff;text-decoration:none;border-radius:18px;padding:20px 34px;font:700 30px/1 Poppins,sans-serif;box-shadow:0 18px 40px -18px rgba(46,196,198,.9)">Open Part 2 &rarr;</a>'+
+'</div><div class="col-visual"><div class="panel steps" style="width:100%">'+
+  '<div class="num rv" style="animation-delay:.2s"><b>💰</b><span>The $50 deposit and how a booking is confirmed</span></div>'+
+  '<div class="num rv" style="animation-delay:.32s"><b>📆</b><span>Your calendar: block time, cancel, reschedule</span></div>'+
+  '<div class="num rv" style="animation-delay:.44s"><b>🤖</b><span>The AI: how to jump in or pause it</span></div>'+
+  '<div class="num rv" style="animation-delay:.56s;margin-bottom:0"><b>📱</b><span>Facebook, your phone number and how to reach us</span></div>'+
+'</div></div></div>');
+SLIDES[SLIDES.length-1].th="t-qs-part2";
+
 '''
 cut("/* ---- 17: facebook group ---- */", "/* ============ render ============ */", repl=NEW)
 
@@ -197,7 +213,12 @@ sub("  if(num===11) runCrm();\n", "  if(num===11) runCrm();\n  if(num===23) runA
 # --- "all slides" grid: own thumbnails for the new slides, position instead of the old slide number
 sub("""<img src="/deck/assets/thumbs/t-'+pad(s.n)+'.jpg" alt="" loading="lazy">""", """<img src="/deck/assets/thumbs/'+(s.th||('t-'+pad(s.n)))+'.jpg" alt="" loading="lazy">""")
 sub("""'<em>'+s.n+'</em>'""", """'<em>'+(k+1)+'</em>'""")
-sub('id="pos" title="All slides (O)">1 / 22</span>', 'id="pos" title="All slides (O)">1 / 11</span>')
+sub('id="pos" title="All slides (O)">1 / 22</span>', 'id="pos" title="All slides (O)">1 / 12</span>')
+# --- on the last slide (the Part 2 step) the "next" key opens part 2, so the coach never hunts for a link
+sub('if(k==="ArrowRight"||k==="Right"||k==="PageDown"||k===" "){show(i+1);e.preventDefault();}',
+    'if(k==="ArrowRight"||k==="Right"||k==="PageDown"||k===" "){if(i===nodes.length-1&&document.getElementById("p2go"))document.getElementById("p2go").click();else show(i+1);e.preventDefault();}')
+sub('document.getElementById("next").onclick=function(){show(i+1);};',
+    'document.getElementById("next").onclick=function(){if(i===nodes.length-1&&document.getElementById("p2go"))document.getElementById("p2go").click();else show(i+1);};')
 
 # --- styles for the two new slides
 CSS = '''

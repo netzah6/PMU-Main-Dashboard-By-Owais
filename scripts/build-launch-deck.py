@@ -1,6 +1,8 @@
 # Builds the two Launch Call decks:
 #   public/deck/launch/index.html      -> standard program
-#   public/deck/launch-ppa/index.html  -> pay per appointment (calling framed as optional)
+#   public/deck/quick-start-part-2/index.html -> pay per appointment: part 2 of the Quick Start Call
+#     (owner 12/09/2026: no separate launch call for pay per appointment). 15 slides picked from the
+#     launch deck. public/deck/launch-ppa/index.html is only a forward to it, for old links.
 #
 # usage: python3 scripts/build-launch-deck.py <repo root>
 #
@@ -20,6 +22,7 @@ root = sys.argv[1]
 SRC = open(os.path.join(root, "public/deck/quick-start/index.html"), encoding="utf-8").read()
 RAW = {s["n"]: s for s in json.load(open(os.path.join(root, "scripts/launch-deck/slides.json"), encoding="utf-8"))}
 SC = 1.25                      # Google Slides canvas is 1280 wide, our stage is 1600
+QS_NEXT = 'if(i===nodes.length-1&&document.getElementById("p2go"))document.getElementById("p2go").click();else show(i+1);e.preventDefault();}'
 
 def part(a, b, src=None):
     src = SRC if src is None else src
@@ -72,6 +75,11 @@ ORDER = [n for n in range(1, 71) if n not in (9, 11, 66)]
 # roleplay 65), no private Facebook group / posting for a free month (38-40), no referral program (41).
 # "Referrals vs. online ads" (26-28) stays: it explains lead quality, it is not the referral program.
 PPA_DROP = tuple(range(12, 26)) + (38, 39, 40, 41, 65)
+# Owner 12/09/2026 (later the same day): the Quick Start Call is ONE call in TWO parts. Part 2 = only what
+# a pay-per-appointment artist must still hear, in the order the coach tells it: deposit, booking,
+# her calendar, the AI, payment links, Facebook, phone number, questions, contact.
+PPA_ORDER = [46, 47, 48, 52, 53, 49, 50, 54, 58, 61, 34, 35, 69, 44, 70]
+assert not set(PPA_ORDER) & set(PPA_DROP)
 # round 3 (11/26): real pipeline stages (16), $50 only (22-25), pictures on text-only slides (19, 26, 29, 46, 48, 68);
 # 4, 39, 54, 69 only get a fresh thumbnail (the old one was taken before their picture had loaded)
 R3 = (4, 16, 19, 22, 23, 24, 25, 26, 29, 39, 46, 48, 54, 68, 69)
@@ -565,12 +573,7 @@ def build(variant):
     ppa = variant == "ppa"
     data = copy.deepcopy(RAW)
     if ppa:
-        # the "today we'll go over" list loses the two parts that left this deck
-        gone = 0
-        for h in data[6]["shapes"]:
-            keep = [b for b in h["blocks"] if not plain(b).startswith(("The 7-Step Success Formula", "The Facebook Group"))]
-            gone += len(h["blocks"]) - len(keep); h["blocks"] = keep
-        assert gone == 2, ("agenda lines", gone)
+        pass                                              # part 2 has no agenda slide and no calling slides
     fifty = 0                                             # owner 11/26/2026: "only mention the $50 deposit, not the 25"
     for sl in data.values():
         for h in sl["shapes"]:
@@ -582,7 +585,6 @@ def build(variant):
     js = [HELPERS]
     def th(n):
         changed = ppa and (n in CALLING or n in (6, 24, 25, 99))
-        if ppa and n == 6: return "t-lcp-06b"              # redone 12/09: shorter list
         if n in (2, 30): return "t-lc-%02db" % n          # redone 11/26: no coach photo / team email
         if n in (7, 8, 10): return "t-lc-%02dc" % n       # redone 11/26: the 3-step journey
         if n == 99: return "t-lcp-99c"                    # redone 11/26: the two buttons
@@ -596,9 +598,12 @@ def build(variant):
     def live(n, expr):
         js.append("live(%d,%s,%s);" % (100 + n, J(H.escape(TITLES[n], quote=False)), expr))
         js.append('SLIDES[SLIDES.length-1].th=%s;' % J(th(n)))
-    for n in ORDER:
-        if ppa and n in PPA_DROP:
-            continue
+    if ppa:
+        # Part 2 does not show the ads / booking page / lead alert / board slides, but the page script
+        # (shared with the other decks) looks for their pieces when it starts. They are built here and
+        # kept in a hidden box, so the script finds them and nothing is shown.
+        js.append(ADS + FUNNEL + SMS + CRM + "var HID=SLIDES.splice(0,SLIDES.length);")
+    for n in (PPA_ORDER if ppa else ORDER):
         if n == 7:
             a = sub(ADS, "'<h1 class=\"title\">Premium Facebook &amp;<br>Instagram Ad System</h1>'+", "'<h1 class=\"title\">The Client Journey</h1>'+")
             a = sub(a, "'<p class=\"lede\">The <b>proven method</b> we use to deliver <b>high-quality bookings</b> every month:</p>'+",
@@ -630,10 +635,10 @@ def build(variant):
             art(n)
     s = PRE + "\n".join(js) + "\n\n" + POST
     s = sub(s, "<title>Quick Start Call — PMU Bookings On Demand</title>",
-            "<title>Launch Call%s — PMU Bookings On Demand</title>" % (" (Pay Per Appointment)" if ppa else ""))
+            "<title>%s — PMU Bookings On Demand</title>" % ("Quick Start Call · Part 2" if ppa else "Launch Call"))
     s = sub(s, "</style>", CSS)
     # the counter text before the page script runs: the standard deck keeps what it always had
-    s = sub(s, 'id="pos" title="All slides (O)">1 / 11</span>', 'id="pos" title="All slides (O)">1 / %s</span>' % ("__COUNT__" if ppa else "12"))
+    s = sub(s, 'id="pos" title="All slides (O)">1 / 12</span>', 'id="pos" title="All slides (O)">1 / %s</span>' % ("__COUNT__" if ppa else "12"))
     # ---- step 4 board: the real stages, two rows of columns, and a tip in the free cell
     cols = part("var COLS=[", "var IC={", s)
     s = sub(s, cols, "var COLS=" + J([{"h": h, "n": c, "names": list(names)} for h, c, names in STAGES]) + ";\n")
@@ -652,11 +657,30 @@ def build(variant):
             "  var num=SLIDES[i].n;\n"
             "  try{history.replaceState(null,\"\",location.pathname+location.search+\"#\"+(i+1));}catch(e){}\n"
             "  if(num===152) runBook();\n  if(num===158) runPause();\n")
-    s = s.replace("__COUNT__", str(len([n for n in ORDER if n not in PPA_DROP])))
-    out = os.path.join(root, "public/deck/launch-ppa/index.html" if ppa else "public/deck/launch/index.html")
+    s = s.replace("__COUNT__", str(len(PPA_ORDER)))
+    if ppa:
+        s = sub(s, "var nodes=[].slice.call(stage.children);\n",
+                "var nodes=[].slice.call(stage.children);\n"
+                '(function(){var h=document.createElement("div");h.style.display="none";h.setAttribute("aria-hidden","true");'
+                'h.innerHTML=HID.map(function(x){return x.html.replace(/<video[^>]*><\\/video>/g,"");}).join("");document.body.appendChild(h);})();\n')
+    # the quick start page's "next" key opens part 2 from its last slide; these decks keep the plain key
+    s = sub(s, QS_NEXT, "show(i+1);e.preventDefault();}")
+    s = sub(s, 'document.getElementById("next").onclick=function(){if(i===nodes.length-1&&document.getElementById("p2go"))document.getElementById("p2go").click();else show(i+1);};',
+            'document.getElementById("next").onclick=function(){show(i+1);};')
+    out = os.path.join(root, "public/deck/quick-start-part-2/index.html" if ppa else "public/deck/launch/index.html")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "w", encoding="utf-8").write(s)
     print("wrote", out, len(s), "chars;", s.count("SLIDES.push({n:") + s.count("\nlive("), "slides")
 
 build("std")
 build("ppa")
+# old links to the pay-per-appointment launch deck land on part 2 (same ?coach= and #slide)
+FORWARD = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick Start Call · Part 2 — PMU Bookings On Demand</title><meta name="robots" content="noindex">
+<script>location.replace("/deck/quick-start-part-2"+location.search+location.hash);</script>
+<meta http-equiv="refresh" content="0;url=/deck/quick-start-part-2">
+</head><body></body></html>
+"""
+open(os.path.join(root, "public/deck/launch-ppa/index.html"), "w", encoding="utf-8").write(FORWARD)
+print("wrote the forward page public/deck/launch-ppa/index.html")

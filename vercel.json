@@ -317,6 +317,10 @@
       "destination": "/deck/launch-ppa/index.html"
     },
     {
+      "source": "/deck/quick-start-part-2",
+      "destination": "/deck/quick-start-part-2/index.html"
+    },
+    {
       "source": "/deck/call-script",
       "destination": "/deck/call-script/index.html"
     },

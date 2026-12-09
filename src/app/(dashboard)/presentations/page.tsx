@@ -18,9 +18,9 @@ const BASE = "https://book.pmu-care.com";
 
 const DECKS: Array<{ icon: string; name: string; path: string; when: string; what: string; personal?: boolean }> = [
   {
-    icon: "⚡", name: "Quick Start Call", path: "/deck/quick-start",
+    icon: "⚡", name: "Quick Start Call", path: "/deck/quick-start", personal: true,
     when: "Right after the setter closes a pay-per-appointment artist (brows under $400).",
-    what: "Show what they get, connect their Facebook, fill the onboarding form. One call: it is also their launch call.",
+    what: "One call, two parts. Part 1: what they get, connect their Facebook, the onboarding form. The last slide opens Part 2. There is no separate launch call.",
   },
   {
     icon: "🚀", name: "Launch Call · Standard", path: "/deck/launch", personal: true,
@@ -28,9 +28,9 @@ const DECKS: Array<{ icon: string; name: string; path: string; when: string; wha
     what: "The client journey, the 7 steps, what to expect, the Facebook group, questions, go live.",
   },
   {
-    icon: "🚀", name: "Launch Call · Pay Per Appointment", path: "/deck/launch-ppa", personal: true,
-    when: "Not a separate call anymore: for pay-per-appointment clients the Quick Start Call is the launch call. Open it in that call if you need these slides.",
-    what: "The client journey, what to expect, the $50 deposit, how booking works, calendar, the AI, questions. No 7 steps, no Facebook group, no referral program.",
+    icon: "⚡", name: "Quick Start Call · Part 2", path: "/deck/quick-start-part-2", personal: true,
+    when: "Same call, right after Part 1. It opens from the last slide of the Quick Start deck; this link is only a shortcut.",
+    what: "15 slides: the $50 deposit, how booking works, her calendar, pausing the AI, payment links, Facebook, phone number, questions, your contact info.",
   },
   {
     icon: "🧮", name: "ROI Calculator", path: "/roi-calculator",
