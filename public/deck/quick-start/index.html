@@ -598,7 +598,7 @@ ul.bullets.one-line li{white-space:nowrap;font-size:23px}
 <div id="fit"><div id="stage"></div></div>
 <div id="grid"><h3>All slides — click to jump</h3><div class="gg" id="gg"></div></div>
 <div id="nav"><button id="prev" title="Previous (←)">&#8249;</button>
-  <span class="pos" id="pos" title="All slides (O)">1 / 12</span>
+  <span class="pos" id="pos" title="All slides (O)">1 / 11</span>
   <button id="next" title="Next (→)">&#8250;</button></div>
 <div class="hint">← → move · O all slides · F fullscreen</div>
 
@@ -780,28 +780,12 @@ head(8,true)+
 '</div></div></div></div>');
 SLIDES[SLIDES.length-1].th="t-qs-ai3";
 
-live(16,"Bonus #1 — Educate Your Clients",
+live(16,"Bonus — Educate Your Clients",
 head(9,true)+
-'<h1 class="title rv" style="animation-delay:.06s;position:relative;z-index:2;margin-bottom:6px"><span style="font-weight:400">Bonus #1:</span> Educate Your Clients</h1>'+
+'<h1 class="title rv" style="animation-delay:.06s;position:relative;z-index:2;margin-bottom:6px"><span style="font-weight:400">Bonus:</span> Educate Your Clients</h1>'+
 '<p class="lede rv" style="animation-delay:.14s;position:relative;z-index:2;margin-bottom:12px;max-width:none">Pre-educate clients about PMU before they ever speak to you \u2014 tap a question to read the answer, tap the video to play it.</p>'+
 '<div style="position:relative;z-index:2;flex:1;min-height:0;display:flex;flex-direction:column">'+
 '<div class="faqbar">FAQs \ud83d\udc47</div><div class="faqgrid" id="faqgrid"></div></div>');
-
-/* ---- 17: facebook group ---- */
-live(17,"Bonus #2 — PMU Success Society",
-head(10)+
-'<div class="row"><div class="col-copy" style="flex:1 1 57%">'+
-  '<h1 class="title"><span style="font-weight:500">Bonus #2:</span><br>PMU Success Society</h1>'+
-  '<p class="lede">Our private growth community — real artists, real numbers, no gurus.</p>'+
-  '<ul class="bullets one-line">'+["Access our private Facebook group for PMU artists","Grow faster with connection and support","Tips, strategies and support from other successful artists"].map(function(t,k){return '<li class="rx" style="animation-delay:'+(0.12+k*0.085)+'s">'+CHEV+t+'</li>';}).join('')+'</ul>'+
-'</div><div class="col-visual"><div class="fbg rv" style="animation-delay:.18s">'+
-  '<div class="cover"><img src="/deck/assets/fbgroup-cover.jpg" alt=""></div>'+
-  '<div class="bd"><h4>PMU Bookings On Demand [Private Group]</h4>'+
-    '<div class="meta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'+
-      'Private group · <b>333 members</b> · Created Sept 2019</div>'+
-    '<div class="mem">'+[1,2,3,4,5,6].map(function(n){return '<i style="background-image:url(/deck/assets/member'+n+'.jpg)"></i>';}).join('')+'<span>+327 permanent makeup artists</span></div>'+
-    '<div class="btns"><b>+ Join group</b><u>Share</u></div></div>'+
-'</div></div></div>');
 
 /* ---- quick start: everything included ---- */
 live(21,"Everything you get",(function(){
@@ -812,8 +796,8 @@ live(21,"Everything you get",(function(){
             ["Instant lead alerts","Every qualified lead lands on your phone",197],
             ["Your CRM","Every lead and every answer in one place",297],
             ["Smart AI PMU Assistant","Replies in 2 minutes and warms them up for you",997]],
-      BONUS=[["Client education videos","Clients learn about PMU before they speak to you",497],
-             ["PMU Success Society","Our private group for PMU artists",497]],
+      BONUS=[["Client education videos","Clients learn about PMU before they speak to you",497]
+             ],   /* owner 12/09/2026: the private Facebook group left the deck (was "PMU Success Society", $497) */
       /* what the artist pays (owner, 11/26/2026): [emoji, headline, line under it] */
       PAY=[["💵","$50 deposit","Paid by each new client when she books. It goes to PMU Bookings On Demand."],
            ["🤝","$80 per appointment","Only after you get paid."],
@@ -827,12 +811,12 @@ live(21,"Everything you get",(function(){
   var main=MAIN.map(row(0.2)).join(''), bonus=BONUS.map(row(0.56)).join('');
   var pay=PAY.map(function(r,k){
     return '<li class="rx" style="animation-delay:'+(1.0+k*0.1)+'s"><i>'+r[0]+'</i><div><b>'+r[1]+'</b><span>'+r[2]+'</span></div></li>';}).join('');
-  return head(11)+
+  return head(10)+
 '<h1 class="title rv" style="animation-delay:.06s;position:relative;z-index:2;margin-bottom:16px">Everything You Get With Us</h1>'+
 '<div class="incl">'+
   '<div class="incl-card main rv" style="animation-delay:.14s">'+
     '<h3>Your Deposit-First Booking System</h3><ul>'+main+'</ul>'+
-    '<h3 class="bon">+ Bonuses</h3><ul>'+bonus+'</ul>'+
+    '<h3 class="bon">+ Bonus</h3><ul>'+bonus+'</ul>'+
     '<div class="incl-total"><span>Total value</span><b id="incl-total" data-n="'+tot+'">'+usd(tot)+'</b></div>'+
   '</div>'+
   '<div class="incl-card pay rv" style="animation-delay:.8s">'+
@@ -842,11 +826,11 @@ live(21,"Everything you get",(function(){
   '</div>'+
 '</div>';
 })());
-SLIDES[SLIDES.length-1].th="t-qs-included6";
+SLIDES[SLIDES.length-1].th="t-qs-included7";
 
 /* ---- quick start: next steps ---- */
 live(22,"Let&rsquo;s get you started",
-head(12)+
+head(11)+
 '<div class="row"><div class="col-copy">'+
   '<h1 class="title" style="margin-bottom:18px;white-space:nowrap">Let&rsquo;s Get You Started <span class="rocket-in">🚀</span></h1>'+
   '<p class="lede">Two quick things today.<br>Then <b>we take it from here</b>.</p>'+
@@ -855,9 +839,9 @@ head(12)+
   '<div class="num rv" style="animation-delay:.2s"><b>01</b><span><em>Today</em>🔗 Connect your Facebook so we can run your ads</span></div>'+
   '<div class="num rv" style="animation-delay:.32s"><b>02</b><span><em>Today</em>📝 Fill out your onboarding form</span></div>'+
   '<div class="num rv" style="animation-delay:.44s"><b>03</b><span><em>Next</em>🛠️ We build everything for you</span></div>'+
-  '<div class="num go rv" style="animation-delay:.6s"><b>04</b><span><em>Then</em>🚀 Launch Call &mdash; you go live!</span></div>'+
+  '<div class="num go rv" style="animation-delay:.6s"><b>04</b><span><em>Then</em>🚀 Your ads go live!</span></div>'+
 '</div></div></div>');
-SLIDES[SLIDES.length-1].th="t-qs-start3";
+SLIDES[SLIDES.length-1].th="t-qs-start4";
 
 /* ============ render ============ */
 var stage=document.getElementById("stage");

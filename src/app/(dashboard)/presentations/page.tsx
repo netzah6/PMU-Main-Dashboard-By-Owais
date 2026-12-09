@@ -20,7 +20,7 @@ const DECKS: Array<{ icon: string; name: string; path: string; when: string; wha
   {
     icon: "⚡", name: "Quick Start Call", path: "/deck/quick-start",
     when: "Right after the setter closes a pay-per-appointment artist (brows under $400).",
-    what: "Show what they get, connect their Facebook, fill the onboarding form. One call.",
+    what: "Show what they get, connect their Facebook, fill the onboarding form. One call: it is also their launch call.",
   },
   {
     icon: "🚀", name: "Launch Call · Standard", path: "/deck/launch", personal: true,
@@ -29,8 +29,8 @@ const DECKS: Array<{ icon: string; name: string; path: string; when: string; wha
   },
   {
     icon: "🚀", name: "Launch Call · Pay Per Appointment", path: "/deck/launch-ppa", personal: true,
-    when: "Just before the ads go live, for pay-per-appointment clients.",
-    what: "Same slides. Calling the leads is shown as optional, to maximize their results.",
+    when: "Not a separate call anymore: for pay-per-appointment clients the Quick Start Call is the launch call. Open it in that call if you need these slides.",
+    what: "The client journey, what to expect, the $50 deposit, how booking works, calendar, the AI, questions. No 7 steps, no Facebook group, no referral program.",
   },
   {
     icon: "🧮", name: "ROI Calculator", path: "/roi-calculator",
