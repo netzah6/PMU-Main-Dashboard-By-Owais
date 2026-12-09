@@ -20,6 +20,9 @@ interface StepTrackerProps {
      configured and showing, false = not, null/undefined = no one-box
      funnel (or still loading) — the manual dropdown is gone. */
   igOn?: boolean | null;
+  /* Pay per appointment (owner, 12/09/2026): the Quick Start Call is their
+     launch call, so the same step is shown under that name. Same sheet column. */
+  ppa?: boolean;
 }
 
 function isComplete(val: unknown): boolean {
@@ -28,7 +31,7 @@ function isComplete(val: unknown): boolean {
   return false;
 }
 
-export function StepTracker({ data, canEdit, onChange, igOn }: StepTrackerProps) {
+export function StepTracker({ data, canEdit, onChange, igOn, ppa }: StepTrackerProps) {
   const ig: "On" | "Off" | "" = igOn === true ? "On" : igOn === false ? "Off" : "";
   const completed = TOGGLE_STEPS.filter(({ key }) => isComplete(data[key])).length + (ig === "On" ? 1 : 0);
   const total = TOGGLE_STEPS.length + 1; // toggle steps + Instagram Widget
@@ -51,7 +54,8 @@ export function StepTracker({ data, canEdit, onChange, igOn }: StepTrackerProps)
       {/* Compact toggle chips (2 columns) */}
       <div className="grid grid-cols-2 gap-1.5">
         {TOGGLE_STEPS.map((step, i) => {
-          const { key, label } = step;
+          const { key } = step;
+          const label = ppa && key === "Launch Call" ? "Quick Start Call" : step.label;
           const done = isComplete(data[key]);
           return (
             <button
