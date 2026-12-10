@@ -2,7 +2,7 @@
 import Script from "next/script";
 import { Montserrat } from "next/font/google";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowRight, Clock, ExternalLink, Lock } from "lucide-react";
 import { LAUNCH_CALENDAR_ID, ONBOARDING_SURVEY_ID, TOTAL_STEPS, VIDEOS, type VideoKey } from "@/lib/ppa-onboarding-config";
 
 /* Same words and videos as the GHL onboarding funnel (checked 12/10/2026),
@@ -17,7 +17,7 @@ const LOGO = "https://images.leadconnectorhq.com/image/f_webp/q_80/r_120/u_https
 const TEAL = "#28c4bc";
 const TEAL_DARK = "#0e8f88";
 
-type Props = { contactId: string; step: number; name: string; email: string; phone: string; launchCallAt: string | null; watched: Record<string, number> };
+type Props = { contactId: string; step: number; name: string; email: string; phone: string; launchCallAt: string | null; watched: Record<string, number>; formDone: boolean };
 
 function post(body: Record<string, unknown>, beacon = false) {
   if (body.c === "preview") return; // the look-only page saves nothing
@@ -115,17 +115,26 @@ function Wistia({ contactId, video, start }: { contactId: string; video: VideoKe
   );
 }
 
-function NextButton({ contactId, step, label }: { contactId: string; step: number; label?: string }) {
+/* "Next step (3/10) →" — the step count lives on the button (owner 12/10).
+   locked = grey, can't be pressed (step 3 until her form is really sent). */
+function NextButton({ contactId, step, label, locked }: { contactId: string; step: number; label?: string; locked?: string }) {
   const [busy, setBusy] = useState(false);
+  if (locked) {
+    return (
+      <div className="mx-auto mt-5 flex w-full max-w-[420px] cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#e5e7eb] px-5 py-3 text-[15px] font-semibold text-[#6b7280] shadow-[0_2px_6px_rgba(15,23,42,0.08)]" aria-disabled="true">
+        <Lock size={16} /> {locked}
+      </div>
+    );
+  }
   return (
     <button
       type="button"
       disabled={busy}
       onClick={() => { setBusy(true); post({ c: contactId, kind: "done", step }, true); window.location.href = `/welcome/${contactId}/${step + 1}`; }}
-      className="mx-auto mt-5 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-[16px] font-semibold tracking-[0.01em] text-white shadow-[0_6px_18px_rgba(14,143,136,0.28)] transition active:scale-[0.99] disabled:opacity-70"
+      className="mx-auto mt-5 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-[16px] font-semibold tracking-[0.01em] text-white shadow-[0_3px_8px_rgba(15,23,42,0.16),0_8px_20px_rgba(14,143,136,0.22)] transition active:scale-[0.99] disabled:opacity-70"
       style={{ background: `linear-gradient(180deg, ${TEAL} 0%, #1fb3ab 100%)` }}
     >
-      {label ?? "Next step"} <ArrowRight size={18} strokeWidth={2.4} />
+      {label ?? `Next step (${step}/${TOTAL_STEPS})`} <ArrowRight size={18} strokeWidth={2.4} />
     </button>
   );
 }
@@ -145,17 +154,13 @@ function fmtCall(iso: string | null) {
   try { return new Date(iso).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return null; }
 }
 
-/* Small logo bar on top: "Step n of 10" + a thin progress line. */
-function TopBar({ step }: { step: number }) {
+/* Just the logo on top (owner 12/10: no step count up here). */
+function TopBar() {
   return (
-    <header className="sticky top-0 z-10 border-b border-[#eef2f6] bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-12 w-full max-w-[720px] items-center justify-between px-4">
+    <header className="border-b border-[#eef2f6] bg-white">
+      <div className="mx-auto flex h-12 w-full max-w-[720px] items-center justify-center px-4">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO} alt="PMU Bookings On Demand" width={34} height={34} className="h-[34px] w-[34px] object-contain" />
-        <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#6b7280]">Step {step} of {TOTAL_STEPS}</span>
-      </div>
-      <div className="h-[3px] w-full bg-[#eef2f6]">
-        <div className="h-full rounded-r-full transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%`, background: TEAL }} />
+        <img src={LOGO} alt="PMU Bookings On Demand" width={36} height={36} className="h-9 w-9 object-contain" />
       </div>
     </header>
   );
@@ -163,18 +168,42 @@ function TopBar({ step }: { step: number }) {
 
 function Interview({ n, who, contactId, video, start, big, small }: { n: number; who: string; contactId: string; video: VideoKey; start: number; big: string; small: string }) {
   return (
-    <section className="mt-5">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="text-[13px] font-bold tracking-[0.06em]" style={{ color: TEAL_DARK }}>{n} · {who}</p>
-        <p className="text-[13px] text-[#4b5563]"><b className="text-[15px]" style={{ color: TEAL_DARK }}>{big}</b> {small}</p>
+    <section className="mt-6">
+      <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-[#bfe9e5] bg-[#f2fbfa] px-4 py-2.5">
+        <span className="text-[34px] font-extrabold leading-none tracking-[-0.02em]" style={{ color: TEAL_DARK }}>{big}</span>
+        <span className="text-[14px] leading-tight text-[#1f2937]"><b className="block text-[12px] tracking-[0.06em]" style={{ color: TEAL_DARK }}>{n} · {who}</b>{small}</span>
       </div>
       <Wistia contactId={contactId} video={video} start={start} />
     </section>
   );
 }
 
-export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched }: Props) {
+export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched, formDone }: Props) {
   const [callAt, setCallAt] = useState<string | null>(launchCallAt);
+  const formSent = formDone; // came back after sending → normal Next button
+
+  /* Step 3: no button. When her form answers show on her GHL contact
+     (our server checks), she moves to step 4 by itself. We check every 5 s,
+     and right away when the form frame sends any signal (e.g. on submit). */
+  useEffect(() => {
+    if (step !== 3 || formSent || contactId === "preview") return;
+    let stop = false;
+    const check = async () => {
+      try {
+        const r = await fetch(`/api/welcome?c=${contactId}&check=form`, { cache: "no-store" });
+        const j = (await r.json()) as { formDone?: boolean };
+        if (!stop && j.formDone) { stop = true; window.location.href = `/welcome/${contactId}/4`; }
+      } catch { /* try again */ }
+    };
+    const onMsg = (e: MessageEvent) => {
+      if (!/leadconnectorhq\.com|msgsndr\.com/.test(e.origin)) return;
+      [1_500, 4_000, 8_000].forEach((ms) => setTimeout(() => { if (!stop) void check(); }, ms));
+    };
+    window.addEventListener("message", onMsg);
+    void check();
+    const t = setInterval(check, 5_000);
+    return () => { stop = true; clearInterval(t); window.removeEventListener("message", onMsg); };
+  }, [step, contactId, formSent]);
   useEffect(() => { post({ c: contactId, kind: "open", step }); }, [contactId, step]);
 
   /* Step 9: the GHL calendar sits in a frame we can't read, so we ask GHL
@@ -188,12 +217,12 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
         const j = (await r.json()) as { launchCallAt?: string | null };
         if (!stop && j.launchCallAt) {
           setCallAt(j.launchCallAt);
-          post({ c: contactId, kind: "done", step: 9 }, true);
           window.location.href = `/welcome/${contactId}/10`;
         }
       } catch { /* try again */ }
     };
-    const t = setInterval(check, 10_000);
+    void check();
+    const t = setInterval(check, 8_000);
     return () => { stop = true; clearInterval(t); };
   }, [step, contactId]);
 
@@ -203,7 +232,7 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
 
   return (
     <main className={`${font.className} min-h-screen bg-white text-[#111827]`}>
-      <TopBar step={step} />
+      <TopBar />
       <div className="mx-auto w-full max-w-[720px] px-4 pb-6 pt-4">
 
         {step === 1 && (<>
@@ -230,11 +259,12 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
           <iframe
             src={`https://api.leadconnectorhq.com/widget/survey/${ONBOARDING_SURVEY_ID}?${pre}`}
             id={ONBOARDING_SURVEY_ID} title="Onboarding form" scrolling="no"
-            className="mt-2 block w-full border-0" style={{ minHeight: 560 }}
+            className="mt-2 block w-full border-0" style={{ minHeight: 400 }}
           />
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
-          <p className="mt-2 text-center text-[13px] text-[#6b7280]">Please send the form first, then go on.</p>
-          <NextButton contactId={contactId} step={3} />
+          {formSent
+            ? <NextButton contactId={contactId} step={3} />
+            : <p className="mt-3 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>After you send the form, the next step opens by itself.</p>}
         </>)}
 
         {step === 4 && (<>
@@ -272,17 +302,22 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
 
         {step === 9 && (<>
           <H1>Book Your Launch Call 🚀</H1>
-          <p className="mx-auto mt-2 max-w-[520px] rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-center text-[13.5px] font-semibold leading-snug text-[#dc2626]">
+          <div className="mx-auto mt-2 max-w-[520px] rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-center text-[13.5px] font-semibold leading-snug text-[#dc2626]">
+            <span className="mb-0.5 flex items-center justify-center gap-1.5 text-[14px] font-bold text-[#111827]"><Clock size={14} /> Launch call · 45 min</span>
             Important: join from a desktop or iPad, logged in to your Facebook and Instagram.
-          </p>
-          <iframe
-            src={`https://api.leadconnectorhq.com/widget/booking/${LAUNCH_CALENDAR_ID}?${pre}`}
-            id={`${LAUNCH_CALENDAR_ID}_welcome`} title="Book your launch call" scrolling="no"
-            className="mt-2 block w-full border-0" style={{ minHeight: 760 }}
-          />
+          </div>
+          {/* The red box already says "Launch call · 45 min", so the calendar's own
+              title + "45 min" box (top ~150px, same at phone and desktop widths) is cut off. */}
+          <div className="mt-2 overflow-hidden border-t border-[#e5e7eb]">
+            <iframe
+              src={`https://api.leadconnectorhq.com/widget/booking/${LAUNCH_CALENDAR_ID}?${pre}`}
+              id={`${LAUNCH_CALENDAR_ID}_welcome`} title="Book your launch call" scrolling="no"
+              className="block w-full border-0" style={{ minHeight: 640, marginTop: -150 }}
+            />
+          </div>
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
           <p className="mt-2 text-center text-[13px] leading-snug text-[#6b7280]">No good time soon? Text us and we’ll set up your launch call as soon as possible.</p>
-          <NextButton contactId={contactId} step={9} label="I booked my call" />
+          <p className="mt-1 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>Once your call is booked, the last step (10/{TOTAL_STEPS}) opens by itself.</p>
         </>)}
 
         {step === 10 && (<>
@@ -291,7 +326,7 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
               ✅ Launch call confirmed{fmtCall(callAt) ? ` · ${fmtCall(callAt)}` : ""}
             </p>
           )}
-          <h1 className="text-center text-[19px] font-extrabold leading-[1.2] tracking-[-0.015em] sm:text-[25px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
+          <h1 className="text-center text-[25px] font-extrabold leading-[1.15] tracking-[-0.02em] sm:text-[30px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
           <Sub>Watch both interviews before your launch call.</Sub>
           <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
           <Interview n={2} who="MARTHA" contactId={contactId} video="martha" start={start("martha")} big="$1,000" small="from a $350 client" />

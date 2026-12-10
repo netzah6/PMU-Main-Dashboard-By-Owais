@@ -65,3 +65,47 @@ export async function findLaunchCall(token: string, contactId: string): Promise<
   } catch { return null; }
 }
 
+
+/* Step 3 lock (owner 12/10: "only after they finish to fill the form, they
+   can click on next step"). The GHL survey sits in a frame we can't read and
+   our GHL access can't list survey answers, so the proof is on her contact:
+   the survey writes two REQUIRED answers ("CC - Payment Plans" and "how many
+   followers on Instagram"). Checked live 12/10: clients who sent the form
+   have both, a client who had not has neither. When the form went to another
+   contact (other email/phone), her duplicates found by email/phone count too. */
+const FORM_FIELDS = ["pcj5TeoA2JuyolndIIsM", "z40kB4bjYwrmdKM1qdje"];
+function hasFormAnswers(c: Record<string, unknown>): boolean {
+  const cf = Array.isArray(c.customFields) ? (c.customFields as Array<{ id?: string; value?: unknown }>) : [];
+  return FORM_FIELDS.every((id) => cf.some((x) => x.id === id && String(x.value ?? "").trim() !== ""));
+}
+export async function formDone(token: string, contactId: string): Promise<boolean> {
+  const h = { Authorization: `Bearer ${token}`, Version: "2021-07-28", Accept: "application/json" };
+  try {
+    const r = await fetch(`${GHL}/contacts/${contactId}`, { headers: h, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!r.ok) return false;
+    const c = ((await r.json()) as { contact?: Record<string, unknown> }).contact;
+    if (!c) return false;
+    if (hasFormAnswers(c)) return true;
+    for (const q of [String(c.email ?? ""), String(c.phone ?? "")].filter(Boolean)) {
+      const s = await fetch(`${GHL}/contacts/?locationId=${AGENCY_LOCATION}&query=${encodeURIComponent(q)}&limit=10`, { headers: h, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (!s.ok) continue;
+      const list = ((await s.json()) as { contacts?: Array<Record<string, unknown>> }).contacts ?? [];
+      if (list.some((d) => String(d.id) !== contactId && hasFormAnswers(d))) return true;
+    }
+  } catch { /* not proven → stays locked */ }
+  return false;
+}
+
+/* Mark a step done by the SERVER (steps 3 and 9 are only ever marked here,
+   after the proof is seen in GHL). */
+export async function markDone(svc: SupabaseClient, row: Pick<Row, "contact_id" | "steps">, step: number, extra: Record<string, unknown> = {}) {
+  const now = new Date().toISOString();
+  const steps = { ...(row.steps ?? {}) };
+  const cur = { ...(steps[String(step)] ?? {}) };
+  if (!cur.opened) cur.opened = now;
+  if (!cur.done) cur.done = now;
+  steps[String(step)] = cur;
+  await svc.from("ppa_onboarding").update({ steps, ...extra }).eq("contact_id", row.contact_id);
+  await svc.from("ppa_onboarding_events").insert({ contact_id: row.contact_id, kind: "done", step });
+  return steps;
+}
