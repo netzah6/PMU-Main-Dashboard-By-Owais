@@ -52,31 +52,28 @@ const CB_FRESH_MS = 3 * 86400_000;        // the daily CloseBot check must be th
 export const PICK_SMS_TEXT =
   "Hi {first}! You picked {day} at {time} for your {service}. Finish your booking here to lock it in: {link}";
 
-export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; replyLabelSlugs?: string[] };
+export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; replyLabelSlugs?: string[]; replyLabelSkipSlugs?: string[] };
 const DEFAULTS: PickSmsSettings = { enabled: false, startAt: null };
 
 /* "She answered the pay text" fix (owner, 12/09/2026). Today a lead who answers
    this text keeps getting the survey's "never answered" follow-ups, because the
    studio's survey automation can't tell our text from its own. For the studios
-   named in app_settings "pick_sms".replyLabelSlugs (funnel slugs — empty or
-   missing = off for everyone, the default), the contact gets this label the
+   named in app_settings "pick_sms".replyLabelSlugs (funnel slugs, or "*" for
+   every studio except the ones in replyLabelSkipSlugs — empty or missing =
+   off for everyone, the default), the contact gets this label the
    moment the text goes out. Two small automations in that studio's GHL account
    start on "customer replied + has this label": they stop the survey follow-ups
    and ask for a photo about 3 minutes later (not when a photo already came).
    Text side only; the hold side is never labelled. Undo: empty the list. */
 export const PICK_TEXT_SENT_LABEL = "pick-text-sent";
-export function wantsReplyLabel(settings: Pick<PickSmsSettings, "replyLabelSlugs"> | null | undefined, slug: string | null | undefined): boolean {
-  const list = settings?.replyLabelSlugs;
-  const s = String(slug ?? "").trim().toLowerCase();
-  return !!s && Array.isArray(list) && list.some((x) => String(x ?? "").trim().toLowerCase() === s);
-}
-
-const isMissingTable = (e: { code?: string; message?: string } | null | undefined) =>
-  !!e && (e.code === "PGRST205" || e.code === "42P01" || /could not find the table|does not exist/i.test(String(e.message ?? "")));
-
-export async function getPickSmsSettings(svc: Svc): Promise<PickSmsSettings> {
-  const { data } = await svc.from("app_settings").select("value").eq("key", PICK_SMS_KEY).maybeSingle();
-  return { ...DEFAULTS, ...((data?.value as Partial<PickSmsSettings> | null) ?? {}) };
+type LabelSwitch = Pick<PickSmsSettings, "replyLabelSlugs" | "replyLabelSkipSlugs">;
+export function wantsReplyLabel(settings: LabelSwitch | null | undefined, slug: string | null | undefined): boolean {
+  const norm = (x: unknown) => String(x ?? "").trim().toLowerCase();
+  const list = Array.isArray(settings?.replyLabelSlugs) ? settings!.replyLabelSlugs!.map(norm) : [];
+  const skip = Array.isArray(settings?.replyLabelSkipSlugs) ? settings!.replyLabelSkipSlugs!.map(norm) : [];
+  const s = norm(slug);
+  if (!s || s === "*" || skip.includes(s)) return false;
+  return list.includes("*") || list.includes(s);
 }
 
 /** On → counting starts now (picks before this moment never get the text). Refuses while the table is missing. */
@@ -719,7 +716,7 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
    ?dry=1 a couple of minutes later (no text) reads them again — the
    "does CloseBot switch the AI off after our text?" check before switch-on. */
 const AI_TAGS = ["ai on", "ai off", "(v3)"];
-export async function sendPickSmsTest(svc: Svc, o: { contactId: string; locationId: string; slug?: string | null; area?: string | null; dryRun?: boolean }): Promise<{ ok: boolean; sent: boolean; text?: string; aiTags?: string[]; messageId?: string | null; aiRestore?: AiRestore; error?: string }> {
+export async function sendPickSmsTest(svc: Svc, o: { contactId: string; locationId: string; slug?: string | null; area?: string | null; dryRun?: boolean }): Promise<{ ok: boolean; sent: boolean; text?: string; aiTags?: string[]; messageId?: string | null; aiRestore?: AiRestore; label?: string; error?: string }> {
   if (!/^[A-Za-z0-9]{8,40}$/.test(o.contactId) || !/^[A-Za-z0-9]{8,40}$/.test(o.locationId)) return { ok: false, sent: false, error: "testContact and testLocation must be GHL ids" };
   let q = svc.from("onebox_clients").select("slug, location_id, status").eq("location_id", o.locationId);
   if (o.slug) q = q.eq("slug", o.slug.toLowerCase());
@@ -751,8 +748,11 @@ export async function sendPickSmsTest(svc: Svc, o: { contactId: string; location
   if (!t0.includes("(v3)") || t0.includes("ai off")) return { ok: false, sent: false, text, aiTags, error: "the real run skips this contact: it needs \"(v3)\" and no \"ai off\"" };
   const s = await postSms(tok, o.contactId, text);
   if (!s.ok) return { ok: false, sent: false, text, aiTags, error: s.error ?? `HTTP ${s.status}` };
+  // Same switch as the real run, so the Demo test shows the label arriving by itself.
+  let label: string | undefined;
+  if (wantsReplyLabel(await getPickSmsSettings(svc), f.slug)) label = (await editTags(tok, o.contactId, "POST", [PICK_TEXT_SENT_LABEL])) ?? "added";
   const ai = await keepAiOn(tok, o.locationId, o.contactId, { messageId: s.messageId, text });
-  return { ok: ai.result !== "failed", sent: true, text, aiTags, messageId: s.messageId, aiRestore: ai };
+  return { ok: ai.result !== "failed", sent: true, text, aiTags, messageId: s.messageId, aiRestore: ai, label };
 }
 
 // ─── Readout (Funnels card) ─────────────────────────────────────────────────

@@ -24,6 +24,17 @@ describe("pick-text-sent label switch", () => {
     assert.equal(wantsReplyLabel(s, null), false);
     assert.equal(wantsReplyLabel(s, "studio"), false);
   });
+  it("star = every studio, except the ones on the skip list", () => {
+    const s = { replyLabelSlugs: ["*"], replyLabelSkipSlugs: ["Studio-Skip"] };
+    assert.equal(wantsReplyLabel(s, "studio-a"), true);
+    assert.equal(wantsReplyLabel(s, "anything-else"), true);
+    assert.equal(wantsReplyLabel(s, "studio-skip"), false);
+    assert.equal(wantsReplyLabel(s, "*"), false);
+    assert.equal(wantsReplyLabel(s, ""), false);
+  });
+  it("the skip list also wins over a name on the list", () => {
+    assert.equal(wantsReplyLabel({ replyLabelSlugs: ["studio-a"], replyLabelSkipSlugs: ["studio-a"] }, "studio-a"), false);
+  });
   it("survives a broken setting", () => {
     assert.equal(wantsReplyLabel({ replyLabelSlugs: "studio-a" as unknown as string[] }, "studio-a"), false);
   });
