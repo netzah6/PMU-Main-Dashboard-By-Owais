@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { agencyToken, findLaunchCall, isContactId, VIDEOS, TOTAL_STEPS, type Row, type VideoKey } from "@/lib/ppa-onboarding";
+import { agencyToken, findLaunchCall, formDone, markDone, isContactId, VIDEOS, TOTAL_STEPS, type Row, type VideoKey } from "@/lib/ppa-onboarding";
 
 /* What the personal onboarding pages report (src/app/welcome).
    POST {c, kind:"open"|"done", step} or {c, kind:"video", video, pct}.
    Only for a link that already has a row (made when the page first opened
    for a real agency contact), so a made-up id writes nothing.
-   GET ?c=<id> → { launchCallAt } — step 9 asks this while she books. */
+   GET ?c=<id> → { launchCallAt } — step 9 asks this while she books.
+   GET ?c=<id>&check=form → { formDone } — step 3 asks this until her form
+   answers show on her GHL contact (the Next button stays locked till then).
+   Steps 3 and 9 are marked done ONLY here, from GHL proof — a "done" sent
+   by the page for them is ignored. */
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +25,7 @@ export async function POST(req: NextRequest) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(b.pct) || 0)));
   if (kind !== "video" && !(Number.isInteger(step) && step >= 1 && step <= TOTAL_STEPS)) return NextResponse.json({ ok: false }, { status: 400 });
   if (kind === "video" && !(video in VIDEOS)) return NextResponse.json({ ok: false }, { status: 400 });
+  if (kind === "done" && (step === 3 || step === 9)) return NextResponse.json({ ok: true, ignored: "server-checked step" });
 
   const svc = createServiceClient();
   const { data } = await svc.from("ppa_onboarding").select("contact_id, steps, videos, visits, last_seen_at").eq("contact_id", c).maybeSingle();
@@ -59,19 +64,30 @@ export async function GET(req: NextRequest) {
   const c = req.nextUrl.searchParams.get("c") ?? "";
   if (!isContactId(c)) return NextResponse.json({ launchCallAt: null }, { status: 400 });
   const svc = createServiceClient();
-  const { data } = await svc.from("ppa_onboarding").select("launch_call_at, launch_booked_at, launch_checked_at").eq("contact_id", c).maybeSingle();
+  const { data } = await svc.from("ppa_onboarding").select("contact_id, steps, launch_call_at, launch_booked_at, launch_checked_at").eq("contact_id", c).maybeSingle();
   if (!data) return NextResponse.json({ launchCallAt: null }, { status: 404 });
-  const row = data as Pick<Row, "launch_call_at" | "launch_booked_at" | "launch_checked_at">;
+  const row = data as Pick<Row, "contact_id" | "steps" | "launch_call_at" | "launch_booked_at" | "launch_checked_at">;
+
+  if (req.nextUrl.searchParams.get("check") === "form") {
+    if (row.steps?.["3"]?.done) return NextResponse.json({ formDone: true });
+    const tok = await agencyToken();
+    const done = tok ? await formDone(tok, c) : false;
+    if (done) await markDone(svc, row, 3);
+    return NextResponse.json({ formDone: done });
+  }
+
   // Ask GHL at most every 8 s per client.
   if (row.launch_checked_at && Date.now() - Date.parse(row.launch_checked_at) < 8_000) return NextResponse.json({ launchCallAt: row.launch_call_at });
   const tok = await agencyToken();
   if (!tok) return NextResponse.json({ launchCallAt: row.launch_call_at });
   const call = await findLaunchCall(tok, c);
   const now = new Date().toISOString();
-  await svc.from("ppa_onboarding").update({
+  const patch = {
     launch_checked_at: now,
     launch_call_at: call?.at ?? null,
     launch_booked_at: call ? (row.launch_booked_at ?? call.booked ?? now) : row.launch_booked_at,
-  }).eq("contact_id", c);
+  };
+  if (call && !row.steps?.["9"]?.done) await markDone(svc, row, 9, patch);
+  else await svc.from("ppa_onboarding").update(patch).eq("contact_id", c);
   return NextResponse.json({ launchCallAt: call?.at ?? null });
 }

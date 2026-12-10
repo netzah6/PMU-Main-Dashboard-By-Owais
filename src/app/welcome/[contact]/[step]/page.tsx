@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/server";
-import { isContactId, loadOrCreate, TOTAL_STEPS } from "@/lib/ppa-onboarding";
+import { agencyToken, fetchContact, findLaunchCall, formDone, isContactId, loadOrCreate, markDone, TOTAL_STEPS } from "@/lib/ppa-onboarding";
 import { WelcomeStep } from "./WelcomeStep";
 
 /* Pay-per-appointment onboarding, step <n> of 10, by her personal link
@@ -18,20 +18,46 @@ export default async function WelcomeStepPage({ params }: { params: { contact: s
      saved — for the team and the owner to look at it. */
   if (params.contact === "preview") {
     if (!Number.isInteger(n) || n < 1 || n > TOTAL_STEPS) redirect("/welcome/preview/1");
-    return <WelcomeStep contactId="preview" step={n} name="" email="" phone="" launchCallAt={null} watched={{}} />;
+    return <WelcomeStep contactId="preview" step={n} name="" email="" phone="" launchCallAt={null} watched={{}} formDone={false} />;
   }
   if (!isContactId(params.contact)) notFound();
   if (!Number.isInteger(n) || n < 1 || n > TOTAL_STEPS) redirect(`/welcome/${params.contact}/1`);
-  const got = await loadOrCreate(createServiceClient(), params.contact).catch(() => null);
+  const svc = createServiceClient();
+  const got = await loadOrCreate(svc, params.contact).catch(() => null);
   if (!got) notFound();
   const r = got.row;
+  const id = r.contact_id;
+
+  /* Locks (owner 12/10): no step after 3 before the onboarding form is really
+     sent, and no step 10 before a real launch call is booked — both proven
+     on her GHL contact, so a typed-in link can't skip them. */
+  let contact = got.contact;
+  const needForm = n >= 4 && !r.steps?.["3"]?.done;
+  const needCall = n === 10 && !r.launch_call_at;
+  if (needForm || needCall || ((n === 3 || n === 9) && !contact)) {
+    const tok = await agencyToken();
+    if (tok && !contact && (n === 3 || n === 9)) contact = await fetchContact(tok, id); // fresh name/email/phone to fill in
+    if (needForm) {
+      if (tok && await formDone(tok, id)) r.steps = await markDone(svc, r, 3);
+      else redirect(`/welcome/${id}/3`);
+    }
+    if (needCall) {
+      const call = tok ? await findLaunchCall(tok, id) : null;
+      if (!call) redirect(`/welcome/${id}/9`);
+      const now = new Date().toISOString();
+      const patch = { launch_call_at: call.at, launch_checked_at: now, launch_booked_at: r.launch_booked_at ?? call.booked ?? now };
+      r.steps = await markDone(svc, r, 9, patch);
+      r.launch_call_at = call.at;
+    }
+  }
   return (
     <WelcomeStep
       contactId={r.contact_id}
       step={n}
-      name={got.contact?.name ?? r.name ?? ""}
-      email={got.contact?.email ?? r.email ?? ""}
-      phone={got.contact?.phone ?? r.phone ?? ""}
+      name={(contact?.name || r.name || "").replace(/\s+/g, " ").trim()}
+      email={contact?.email || r.email || ""}
+      phone={contact?.phone || r.phone || ""}
+      formDone={Boolean(r.steps?.["3"]?.done)}
       launchCallAt={r.launch_call_at}
       watched={Object.fromEntries(Object.entries(r.videos ?? {}).map(([k, v]) => [k, Math.round(v?.pct ?? 0)]))}
     />
