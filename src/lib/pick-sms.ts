@@ -76,6 +76,14 @@ export function wantsReplyLabel(settings: LabelSwitch | null | undefined, slug: 
   return list.includes("*") || list.includes(s);
 }
 
+const isMissingTable = (e: { code?: string; message?: string } | null | undefined) =>
+  !!e && (e.code === "PGRST205" || e.code === "42P01" || /could not find the table|does not exist/i.test(String(e.message ?? "")));
+
+export async function getPickSmsSettings(svc: Svc): Promise<PickSmsSettings> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", PICK_SMS_KEY).maybeSingle();
+  return { ...DEFAULTS, ...((data?.value as Partial<PickSmsSettings> | null) ?? {}) };
+}
+
 /** On → counting starts now (picks before this moment never get the text). Refuses while the table is missing. */
 export async function setPickSmsEnabled(svc: Svc, enabled: boolean, by: string): Promise<PickSmsSettings> {
   const prev = await getPickSmsSettings(svc);
