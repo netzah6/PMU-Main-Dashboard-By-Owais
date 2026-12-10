@@ -374,7 +374,7 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
         {step === 10 && (<>
           <Booked call={call} fallbackAt={callAt} />
           <p className="mt-4 text-center text-[12px] font-bold uppercase tracking-[0.12em]" style={{ color: TEAL_DARK }}>👇 Next step: watch before your call</p>
-          <h1 className="mt-1 text-center text-[25px] font-extrabold leading-[1.15] tracking-[-0.02em] sm:text-[30px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
+          <h1 className="mt-1 whitespace-nowrap text-center text-[clamp(16px,4.8vw,30px)] font-extrabold leading-[1.15] tracking-[-0.02em]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
                     <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
           <Interview n={2} who="MARTHA" contactId={contactId} video="martha" start={start("martha")} big="$1,000" small="from a $350 client" />
           <Script src="https://fast.wistia.com/assets/external/E-v1.js" strategy="afterInteractive" />
