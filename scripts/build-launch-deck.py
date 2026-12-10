@@ -72,6 +72,10 @@ ORDER = [n for n in range(1, 71) if n not in (9, 11, 66)]
 R3 = (4, 16, 19, 22, 23, 24, 25, 26, 29, 39, 46, 48, 54, 68, 69)
 STEP = {12:1, 13:2, 14:3, 15:4, 18:5, 19:5, 20:6, 21:6, 22:7, 23:7}       # which of the 7 steps a slide is
 CALLING = (12, 13, 14, 18, 19, 20, 21, 55, 62, 65)                           # the "calling part"
+# Owner 12/09/2026, pay per appointment launch call: remove these (his numbers on the live deck were
+# 10-13, 16-24, 37-42, 54, 59-61 and 63-68; here as original slide numbers). Keep 15 + 16 (the dashboard).
+PPA_DROP = (99, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 38, 39, 40, 41, 42, 43, 55, 60, 61, 62,
+            64, 65, 67, 68, 69, 70)
 CHIP_POS = {21: "left:auto;right:150px;bottom:auto;top:34px", 55: "bottom:44px", 62: "bottom:44px", 65: "bottom:44px"}
 
 # ------------------------------------------------------------------ text boxes -> html
@@ -175,7 +179,7 @@ def find_block(data, n, starts):
 
 def chips(n, ppa):
     out = ""
-    if n in STEP:
+    if n in STEP and not ppa:
         k = STEP[n]
         dots = "".join('<i class="%s"></i>' % ("cur" if i == k else ("on" if i < k else "")) for i in range(1, 8))
         out += '<div class="stepchip">Step %d <em>of 7</em><span class="dots">%s</span></div>' % (k, dots)
@@ -560,8 +564,13 @@ def build(variant):
     ppa = variant == "ppa"
     data = copy.deepcopy(RAW)
     if ppa:
-        b = find_block(data, 6, "The 7-Step Success Formula")
-        b["runs"].append(dict(b["runs"][-1], t=" (optional)", c="rgb(1, 201, 191)", w=600))
+        # owner 12/09/2026: no 7 steps and no Facebook group / referral program on this call
+        for h in data[6]["shapes"]:
+            h["blocks"] = [b for b in h["blocks"] if not plain(b).startswith(("The 7-Step Success Formula", "The Facebook Group"))]
+        TITLES[15] = "Your dashboard"                     # build("std") already ran
+        for starts, new in (("Our Simple 7 Steps", "Your "), ("Success Formula", "Dashboard")):
+            bl = find_block(data, 15, starts)
+            bl["runs"] = [dict(bl["runs"][0], t=new)]
         b = find_block(data, 24, "You will FAIL")
         b["runs"] = [dict(b["runs"][0], t="Optional — but artists who follow these 7 steps book more.", c="rgb(106, 168, 79)")]
         b = find_block(data, 25, "Can we get 100%")
@@ -577,6 +586,7 @@ def build(variant):
     js = [HELPERS]
     def th(n):
         changed = ppa and (n in CALLING or n in (6, 24, 25, 99))
+        if ppa and n in (6, 15, 16): return "t-lcp-%02de" % n   # 12/09/2026: no 7 steps / FB group lines
         if n in (2, 30): return "t-lc-%02db" % n          # redone 11/26: no coach photo / team email
         if n in (7, 8, 10): return "t-lc-%02dc" % n       # redone 11/26: the 3-step journey
         if n == 99: return "t-lcp-99c"                    # redone 11/26: the two buttons
@@ -591,6 +601,8 @@ def build(variant):
         js.append("live(%d,%s,%s);" % (100 + n, J(H.escape(TITLES[n], quote=False)), expr))
         js.append('SLIDES[SLIDES.length-1].th=%s;' % J(th(n)))
     for n in ORDER:
+        if ppa and n in PPA_DROP:
+            continue
         if n == 7:
             a = sub(ADS, "'<h1 class=\"title\">Premium Facebook &amp;<br>Instagram Ad System</h1>'+", "'<h1 class=\"title\">The Client Journey</h1>'+")
             a = sub(a, "'<p class=\"lede\">The <b>proven method</b> we use to deliver <b>high-quality bookings</b> every month:</p>'+",
@@ -608,7 +620,7 @@ def build(variant):
             a = sub(a, "how serious they are</b>.</p>'+", "how serious they are</b>.</p>'+journey(3)+")
             js.append(a + meta(n, 10))
         elif n == 16:
-            a = sub(CRM, ">Introducing the CRM</h1>'+", "><span class=\"eyebrow\">Our Simple 7 Steps Success Formula &middot; Step 4</span>Update The Dashboard Daily</h1>'+")
+            a = sub(CRM, ">Introducing the CRM</h1>'+", ("><span class=\"eyebrow\">Your dashboard</span>" if ppa else "><span class=\"eyebrow\">Our Simple 7 Steps Success Formula &middot; Step 4</span>") + "Update The Dashboard Daily</h1>'+")
             a = sub(a, '<span style="margin-left:auto">Booking pipeline</span>', "")          # owner 11/26/2026: remove those two words
             a = sub(a, "1,260 opportunities", "{:,} opportunities".format(sum(c for _, c, _ in STAGES)))
             js.append(a + meta(n, 11))
@@ -619,9 +631,6 @@ def build(variant):
         elif n == 58:
             live(n, slide_pause())
         else:
-            if ppa and n == 12:
-                TITLES[99] = "Calling is optional"
-                live(99, slide_optional())
             art(n)
     s = PRE + "\n".join(js) + "\n\n" + POST
     s = sub(s, "<title>Quick Start Call — PMU Bookings On Demand</title>",
