@@ -127,4 +127,33 @@ describe("card form → Square", () => {
     const got = pickInput({ name: " A B ", email: "a@b.co", phone: "1", company: "C", card_number: "4111111111111111", cvv: "123", zip: "90210", expiry: "01/30" });
     assert.deepEqual(got, { name: "A B", email: "a@b.co", phone: "1", company: "C" });
   });
+
+  const refused = () => { throw new Error('Square customer search 400: {"errors": [{"code": "INVALID_VALUE","detail": "The provided email address is invalid.","field":"email_address"}]}'); };
+  const typo = { name: "Val Vidal", email: "val@gmail.clm", phone: "(484) 555-0199", company: "" };
+
+  it("mistyped email that Square refuses → still found by phone", async () => {
+    const w = world([cust("V", "Val Vidal", "val@gmail.com", "+14845550199")], { V: [card("4444", 5, 2027)] });
+    w.deps.searchByEmail = async () => refused();
+    const r = await checkCardFormClient(typo, w.deps);
+    assert.equal(r.status, "found");
+    assert.equal(r.profiles[0].matchedBy, "phone");
+    assert.equal(w.created.length, 0);
+    assert.match(slackText(typo, r), /FOUND Val Vidal by phone[\s\S]*email looks mistyped \(val@gmail\.clm\)/);
+  });
+
+  it("mistyped email and no match by phone or name → creates nothing", async () => {
+    const w = world([]);
+    w.deps.searchByEmail = async () => refused();
+    const r = await checkCardFormClient(typo, w.deps);
+    assert.equal(r.status, "nothing_to_match");
+    assert.equal(w.created.length, 0);
+    assert.match(slackText(typo, r), /No profile was created/);
+  });
+
+  it("any other failed email search still stops everything", async () => {
+    const w = world([cust("V", "Val Vidal", null, "+14845550199")]);
+    w.deps.searchByEmail = async () => { throw new Error("Square customer search 500: boom"); };
+    await assert.rejects(() => checkCardFormClient(typo, w.deps), /500/);
+    assert.equal(w.created.length, 0);
+  });
 });
