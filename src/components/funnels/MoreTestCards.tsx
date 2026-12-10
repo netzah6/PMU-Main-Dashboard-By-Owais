@@ -67,7 +67,7 @@ export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split
     {pick && ("error" in pick ? failed("Finish-your-booking text test", pick) : (
       <SplitCard x={pick}
         title="Finish-your-booking text — 1 hour after a time pick, 50/50 by phone"
-        what="A lead picks a time, does not pay and stays quiet. Half get one text with her time and pay link about 1 hour later. Studios with the AI only."
+        what="A lead picks a time, does not pay and stays quiet. Half get one text with her time and pay link about 1 hour later. Studios with the AI only. Changed 12/10/2026: when she answers this text, the “never answered” follow-ups stop and one photo question goes out about 3 minutes later (not in Alluring and Yeni). Compare before and after 12/10 separately."
         judge="Judge on Paid: more on the text side means the text works."
         peopleHead="Quiet leads" peopleTip="Picked a time, did not pay, did not text back, and reached the moment the text goes out"
         aName="A — gets the text" aNote="“You picked {day} at {time}. Finish your booking here” + her pay link"
