@@ -1174,6 +1174,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
           <thead><tr className="text-left text-[#697a91]">
             <th className="py-1 font-medium">Side</th>
             <th className="py-1 font-medium" title={`New slay leads with this tag since the start${w.noPhone ? ` (${w.noPhone} with no phone left out)` : ""}`}>Leads</th>
+            <th className="py-1 font-medium" title="Every lead on this side who has paid a deposit up to now, also leads younger than 8 days. This is an early count, not the fair percent: young leads still have time to pay.">Paid so far</th>
             <th className="py-1 font-medium" title="Leads who joined 8+ days ago and were checked after their 8 days ended (or already paid). Only these count in the next columns, so every lead had her full 8 days to pay.">8+ days old</th>
             <th className="py-1 font-medium" title="Of the 8+ day leads: booked or confirmed within 8 days (a booking the artist confirmed by hand counts here)">Booked (8+ days)</th>
             <th className="py-1 font-medium" title="Of the 8+ day leads: a real payment within 8 days — the appointment was confirmed after she joined and she has the &quot;fanbasis buyer&quot; tag">Paid (8+ days)</th>
@@ -1184,9 +1185,10 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
               <tr key={name} className="border-t border-[#f0f4f8]">
                 <td className="py-1.5 pr-2"><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
                 <td className="py-1.5">{s.leads}</td>
+                <td className="py-1.5 font-semibold text-[#1c2b3a]">{s.paidSoFar}</td>
                 <td className="py-1.5">{s.mature}</td>
                 <td className="py-1.5">{s.booked}</td>
-                <td className="py-1.5" title={`Paid so far, all leads: ${s.paidSoFar}`}>{s.paid}</td>
+                <td className="py-1.5">{s.paid}</td>
                 <td className="py-1.5 font-semibold" title={s.mature && s.mature < 30 ? `${wRaw(s)} so far — fewer than 30 leads 8+ days old, too early to read` : undefined}>{wPct(s)}</td>
               </tr>
             ))}
@@ -1196,8 +1198,8 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
           {w.gap
             ? <>B vs A: <b className="text-[#475569]">{wSigned(w.gap.diff)} points</b> (95% range {wSigned(w.gap.lo)} to {wSigned(w.gap.hi)}) — {wPaidAll >= 10 && w.gap.lo > 0 ? "B clearly ahead" : wPaidAll >= 10 && w.gap.hi < 0 ? "B clearly behind" : "no clear difference yet"}</>
             : w.a.mature + w.b.mature === 0
-            ? <>Deposit % starts once leads are 8 days old ({usDate(new Date(Date.parse(w.since) + 8 * 86400_000).toISOString())}). Paid so far: A {w.a.paidSoFar} · B {w.b.paidSoFar}</>
-            : <>Too few 8-day-old leads to compare yet (30 a side needed). Paid so far, all leads: A {w.a.paidSoFar} · B {w.b.paidSoFar}</>}
+            ? <>&ldquo;Paid so far&rdquo; counts every lead from day one. The fair Deposit % starts once leads are 8 days old ({usDate(new Date(Date.parse(w.since) + 8 * 86400_000).toISOString())}), so each lead had her full 8 days to pay.</>
+            : <>Too few 8-day-old leads to compare yet (30 a side needed). &ldquo;Paid so far&rdquo; counts every lead from day one.</>}
         </div>
       </div>;
   /* Owner 12/03/2026: ended tests belong in the Ended list, not under Active.
