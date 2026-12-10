@@ -52,8 +52,24 @@ const CB_FRESH_MS = 3 * 86400_000;        // the daily CloseBot check must be th
 export const PICK_SMS_TEXT =
   "Hi {first}! You picked {day} at {time} for your {service}. Finish your booking here to lock it in: {link}";
 
-export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null };
+export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; replyLabelSlugs?: string[] };
 const DEFAULTS: PickSmsSettings = { enabled: false, startAt: null };
+
+/* "She answered the pay text" fix (owner, 12/09/2026). Today a lead who answers
+   this text keeps getting the survey's "never answered" follow-ups, because the
+   studio's survey automation can't tell our text from its own. For the studios
+   named in app_settings "pick_sms".replyLabelSlugs (funnel slugs — empty or
+   missing = off for everyone, the default), the contact gets this label the
+   moment the text goes out. Two small automations in that studio's GHL account
+   start on "customer replied + has this label": they stop the survey follow-ups
+   and ask for a photo about 3 minutes later (not when a photo already came).
+   Text side only; the hold side is never labelled. Undo: empty the list. */
+export const PICK_TEXT_SENT_LABEL = "pick-text-sent";
+export function wantsReplyLabel(settings: Pick<PickSmsSettings, "replyLabelSlugs"> | null | undefined, slug: string | null | undefined): boolean {
+  const list = settings?.replyLabelSlugs;
+  const s = String(slug ?? "").trim().toLowerCase();
+  return !!s && Array.isArray(list) && list.some((x) => String(x ?? "").trim().toLowerCase() === s);
+}
 
 const isMissingTable = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === "PGRST205" || e.code === "42P01" || /could not find the table|does not exist/i.test(String(e.message ?? "")));
@@ -660,6 +676,11 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       if (sent.ok) {
         res.sent++;
         await svc.from(TABLE).update({ message_id: sent.messageId, attempts: 0, error: null, updated_at: stamp() }).eq("contact_id", p.contact_id);
+        // Pilot studios only: the label the studio's "pay text answered" automations start on (never blocks the run).
+        if (wantsReplyLabel(live, p.slug)) {
+          const le = await editTags(tok, p.contact_id, "POST", [PICK_TEXT_SENT_LABEL]);
+          if (le) res.errors.push(`${p.slug}: ${PICK_TEXT_SENT_LABEL} label not added (${le})`);
+        }
         // AI back on before she can reply (runs alongside the next decisions; awaited before the run ends).
         restores.push(restoreAi(p, tok, sent.messageId, text));
         continue;
