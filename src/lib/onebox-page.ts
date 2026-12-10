@@ -41,6 +41,9 @@ export type OneboxRow = {
     /* Leave this funnel out of the "Next available times" 50/50 (engine SOON_V). */
     noSoon?: boolean;
     bigOffer?: boolean;
+    /* Stars only at the top: hide the "Trusted by 5,600+ Happy Clients" line
+       (owner 12/10/2026, House Of Elegance Salon). */
+    noTrustCount?: boolean;
     /* Client video testimonials for the thank-you step: v = mp4, p = poster. */
     tyVideos?: { v: string; p?: string }[];
     /* The team's own thank-you touch (note, website button, picture, video): lib/ty-extra.ts. */
@@ -212,6 +215,7 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
     freeBooking: row.extras.freeBooking ? "1" : "",
     noSoon: row.extras.noSoon || row.extras.formOnly ? "1" : "",
     bigOffer: row.extras.bigOffer ? "1" : "",
+    noTrustCount: row.extras.noTrustCount ? "1" : "",
     tyVideos: row.extras.tyVideos?.length ? JSON.stringify(row.extras.tyVideos.map((t) => ({ v: t.v, p: t.p || "" }))) : "",
     tyExtra: tyExtraForPage(row.extras.tyExtra),
     tyArtist: row.extras.tyArtist ? JSON.stringify({
