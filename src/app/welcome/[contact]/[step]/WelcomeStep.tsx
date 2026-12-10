@@ -180,10 +180,11 @@ function Interview({ n, who, contactId, video, start, big, small }: { n: number;
 
 export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched, formDone }: Props) {
   const [callAt, setCallAt] = useState<string | null>(launchCallAt);
-  const [formSent, setFormSent] = useState(formDone);
+  const formSent = formDone; // came back after sending → normal Next button
 
-  /* Step 3: the Next button stays locked until her form answers show on her
-     GHL contact (checked by our server every 5 s). */
+  /* Step 3: no button. When her form answers show on her GHL contact
+     (our server checks), she moves to step 4 by itself. We check every 5 s,
+     and right away when the form frame sends any signal (e.g. on submit). */
   useEffect(() => {
     if (step !== 3 || formSent || contactId === "preview") return;
     let stop = false;
@@ -191,12 +192,17 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
       try {
         const r = await fetch(`/api/welcome?c=${contactId}&check=form`, { cache: "no-store" });
         const j = (await r.json()) as { formDone?: boolean };
-        if (!stop && j.formDone) setFormSent(true);
+        if (!stop && j.formDone) { stop = true; window.location.href = `/welcome/${contactId}/4`; }
       } catch { /* try again */ }
     };
+    const onMsg = (e: MessageEvent) => {
+      if (!/leadconnectorhq\.com|msgsndr\.com/.test(e.origin)) return;
+      [1_500, 4_000, 8_000].forEach((ms) => setTimeout(() => { if (!stop) void check(); }, ms));
+    };
+    window.addEventListener("message", onMsg);
     void check();
     const t = setInterval(check, 5_000);
-    return () => { stop = true; clearInterval(t); };
+    return () => { stop = true; clearInterval(t); window.removeEventListener("message", onMsg); };
   }, [step, contactId, formSent]);
   useEffect(() => { post({ c: contactId, kind: "open", step }); }, [contactId, step]);
 
@@ -253,12 +259,12 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
           <iframe
             src={`https://api.leadconnectorhq.com/widget/survey/${ONBOARDING_SURVEY_ID}?${pre}`}
             id={ONBOARDING_SURVEY_ID} title="Onboarding form" scrolling="no"
-            className="mt-2 block w-full border-0" style={{ minHeight: 560 }}
+            className="mt-2 block w-full border-0" style={{ minHeight: 400 }}
           />
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
           {formSent
             ? <NextButton contactId={contactId} step={3} />
-            : <NextButton contactId={contactId} step={3} locked={`Send the form to continue (3/${TOTAL_STEPS})`} />}
+            : <p className="mt-3 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>After you send the form, the next step opens by itself.</p>}
         </>)}
 
         {step === 4 && (<>
