@@ -2,16 +2,20 @@
 import Script from "next/script";
 import { Montserrat } from "next/font/google";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, ExternalLink } from "lucide-react";
 import { LAUNCH_CALENDAR_ID, ONBOARDING_SURVEY_ID, TOTAL_STEPS, VIDEOS, type VideoKey } from "@/lib/ppa-onboarding-config";
 
-/* Same look and words as the GHL onboarding funnel (checked 12/10/2026):
-   white page, Montserrat, logo on top, black headings, teal (#28c4bc) button
-   "Take Me To The Next Step (n/10)". Every video reports how much of it she
-   really played (see useWatch) to /api/welcome. */
+/* Same words and videos as the GHL onboarding funnel (checked 12/10/2026),
+   tightened at the owner's ask (12/10: "less scrolling space… one line
+   instead of two… make the button look more professional"): small logo bar
+   with "Step n of 10" + a thin progress line, one-line titles, calm teal
+   button with an arrow. Every video reports how much of it she really
+   played (see useWatch) to /api/welcome. */
 
-const font = Montserrat({ subsets: ["latin"], weight: ["400", "500", "700", "800"] });
-const LOGO = "https://images.leadconnectorhq.com/image/f_webp/q_80/r_320/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/628ebfd86cb30c71b1859964.png";
+const font = Montserrat({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
+const LOGO = "https://images.leadconnectorhq.com/image/f_webp/q_80/r_120/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/628ebfd86cb30c71b1859964.png";
 const TEAL = "#28c4bc";
+const TEAL_DARK = "#0e8f88";
 
 type Props = { contactId: string; step: number; name: string; email: string; phone: string; launchCallAt: string | null; watched: Record<string, number> };
 
@@ -69,7 +73,7 @@ function Mp4({ contactId, video, start }: { contactId: string; video: VideoKey; 
   const v = VIDEOS[video];
   const w = useWatch(contactId, video, start);
   return (
-    <div className="w-full overflow-hidden bg-black shadow-[0_2px_8px_rgba(0,0,0,0.25)]">
+    <div className="w-full overflow-hidden rounded-xl bg-black shadow-[0_4px_16px_rgba(15,23,42,0.14)]">
       <video
         src={v.poster ? v.src : `${v.src}#t=0.1`}
         poster={v.poster}
@@ -103,7 +107,7 @@ function Wistia({ contactId, video, start }: { contactId: string; video: VideoKe
     });
   }, [v.wistia]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="w-full overflow-hidden rounded-xl bg-black shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+    <div className="w-full overflow-hidden rounded-xl bg-black shadow-[0_4px_16px_rgba(15,23,42,0.14)]">
       <div className="relative w-full" style={{ paddingTop: "56.25%" }}>
         <div className={`wistia_embed wistia_async_${v.wistia} videoFoam=true playsinline=true`} style={{ position: "absolute", inset: 0, backgroundImage: `url(${v.poster})`, backgroundSize: "cover", backgroundPosition: "center" }} />
       </div>
@@ -118,26 +122,55 @@ function NextButton({ contactId, step, label }: { contactId: string; step: numbe
       type="button"
       disabled={busy}
       onClick={() => { setBusy(true); post({ c: contactId, kind: "done", step }, true); window.location.href = `/welcome/${contactId}/${step + 1}`; }}
-      className="mx-auto mt-6 block w-full max-w-[420px] rounded-[10px] px-5 pb-[11px] pt-[15px] text-base font-bold text-white shadow-[inset_0_0_0_2px_rgba(255,255,255,0.2)] disabled:opacity-70"
-      style={{ background: TEAL }}
+      className="mx-auto mt-5 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-[16px] font-semibold tracking-[0.01em] text-white shadow-[0_6px_18px_rgba(14,143,136,0.28)] transition active:scale-[0.99] disabled:opacity-70"
+      style={{ background: `linear-gradient(180deg, ${TEAL} 0%, #1fb3ab 100%)` }}
     >
-      {label ?? `Take Me To The Next Step (${step}/${TOTAL_STEPS})`}
+      {label ?? "Next step"} <ArrowRight size={18} strokeWidth={2.4} />
     </button>
   );
 }
 
 const LinkButton = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} target="_blank" rel="noopener noreferrer"
-    className="mx-auto mt-4 block w-full max-w-[420px] rounded-[10px] border-2 px-5 py-3 text-center text-base font-bold"
-    style={{ borderColor: TEAL, color: "#0e8f88" }}>{children}</a>
+    className="mx-auto mt-3 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl border-[1.5px] bg-white px-5 py-3 text-[15px] font-semibold"
+    style={{ borderColor: TEAL, color: TEAL_DARK }}>{children} <ExternalLink size={15} /></a>
 );
 
-const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-center text-[21px] font-bold leading-[1.3] text-black">{children}</h1>;
-const Sub = ({ children }: { children: React.ReactNode }) => <p className="text-center text-[21px] leading-[1.3] text-black">{children}</p>;
+const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-center text-[19px] font-bold leading-[1.25] tracking-[-0.01em] text-[#111827] sm:text-[23px]">{children}</h1>;
+const Sub = ({ children }: { children: React.ReactNode }) => <p className="mt-1 text-center text-[15px] leading-snug text-[#4b5563]">{children}</p>;
+const Body = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <p className={`text-center text-[15px] leading-[1.45] text-[#1f2937] ${className}`}>{children}</p>;
 
 function fmtCall(iso: string | null) {
   if (!iso) return null;
   try { return new Date(iso).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return null; }
+}
+
+/* Small logo bar on top: "Step n of 10" + a thin progress line. */
+function TopBar({ step }: { step: number }) {
+  return (
+    <header className="sticky top-0 z-10 border-b border-[#eef2f6] bg-white/95 backdrop-blur">
+      <div className="mx-auto flex h-12 w-full max-w-[720px] items-center justify-between px-4">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={LOGO} alt="PMU Bookings On Demand" width={34} height={34} className="h-[34px] w-[34px] object-contain" />
+        <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#6b7280]">Step {step} of {TOTAL_STEPS}</span>
+      </div>
+      <div className="h-[3px] w-full bg-[#eef2f6]">
+        <div className="h-full rounded-r-full transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%`, background: TEAL }} />
+      </div>
+    </header>
+  );
+}
+
+function Interview({ n, who, contactId, video, start, big, small }: { n: number; who: string; contactId: string; video: VideoKey; start: number; big: string; small: string }) {
+  return (
+    <section className="mt-5">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-[13px] font-bold tracking-[0.06em]" style={{ color: TEAL_DARK }}>{n} · {who}</p>
+        <p className="text-[13px] text-[#4b5563]"><b className="text-[15px]" style={{ color: TEAL_DARK }}>{big}</b> {small}</p>
+      </div>
+      <Wistia contactId={contactId} video={video} start={start} />
+    </section>
+  );
 }
 
 export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched }: Props) {
@@ -166,113 +199,106 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
 
   const pre = new URLSearchParams({ full_name: name, name, email, phone }).toString();
   const start = (k: VideoKey) => watched[k] ?? 0;
+  const video = (k: VideoKey) => <div className="mt-3"><Mp4 contactId={contactId} video={k} start={start(k)} /></div>;
 
   return (
-    <main className={`${font.className} min-h-screen bg-white text-black`}>
-      <div className="mx-auto w-full max-w-[720px] px-4 pb-10 pt-5">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO} alt="PMU Bookings On Demand" width={90} className="mx-auto mb-4 block w-[90px]" />
+    <main className={`${font.className} min-h-screen bg-white text-[#111827]`}>
+      <TopBar step={step} />
+      <div className="mx-auto w-full max-w-[720px] px-4 pb-6 pt-4">
 
         {step === 1 && (<>
-          <H1>🎉 New Client Onboarding 🎉</H1>
-          <Sub>Step 1: what to expect from this onboarding</Sub>
-          <div className="mt-4"><Mp4 contactId={contactId} video="expect" start={start("expect")} /></div>
-          <p className="mt-6 text-center text-[17px] leading-[1.35]"><b className="text-[19px] text-[#e93d3d]">Please note:</b> The onboarding process takes approximately 60–90 minutes, so please allocate adequate time for it. This is the most efficient marketing onboarding process you’ll ever experience.</p>
-          <p className="mt-4 text-center text-[17px] leading-[1.35]">Once it’s done, it’s done—no back-and-forth emails or searching for information later on.</p>
+          <H1>New Client Onboarding 🎉</H1>
+          <Sub>What to expect from this onboarding</Sub>
+          {video("expect")}
+          <Body className="mt-4"><b className="text-[#e93d3d]">Please note:</b> The onboarding takes about 60–90 minutes, so please set aside enough time. This is the most efficient marketing onboarding you’ll ever experience.</Body>
+          <Body className="mt-2">Once it’s done, it’s done — no back-and-forth emails or searching for information later on.</Body>
           <NextButton contactId={contactId} step={1} />
         </>)}
 
         {step === 2 && (<>
-          <H1>Step 2: Sign The Scope Of Service</H1>
-          <div className="mt-4"><Mp4 contactId={contactId} video="scope" start={start("scope")} /></div>
-          <h2 className="mt-6 text-center text-[19px] font-medium leading-[1.35]">Please take 5–10 minutes to read the scope of services and ensure everything is clear.</h2>
-          <LinkButton href={`/sign/start/ppa?${new URLSearchParams({ email, name }).toString()}`}>Sign The Scope Of Service Here</LinkButton>
+          <H1>Sign the Scope of Service</H1>
+          <Sub>Take 5–10 minutes to read it carefully.</Sub>
+          {video("scope")}
+          <LinkButton href={`/sign/start/ppa?${new URLSearchParams({ email, name }).toString()}`}>Sign the Scope of Service</LinkButton>
           <NextButton contactId={contactId} step={2} />
         </>)}
 
         {step === 3 && (<>
-          <H1>Step 3: Let’s get you all set up!</H1>
-          <h2 className="mt-2 text-center text-[19px] font-medium">Fill out the onboarding form below 👇</h2>
-          <p className="mt-3 text-center text-[16px] leading-[1.35]">Once completed, we’ll create a personalized account for your company based on the information you provide.</p>
-          <p className="mt-2 text-center text-[16px] leading-[1.35]">Login details will be sent to your email.</p>
+          <H1>Let’s get you all set up!</H1>
+          <Sub>Fill out the onboarding form below 👇</Sub>
+          <Body className="mt-2 text-[14px] text-[#4b5563]">We’ll build your account from your answers. Login details will be sent to your email.</Body>
           <iframe
             src={`https://api.leadconnectorhq.com/widget/survey/${ONBOARDING_SURVEY_ID}?${pre}`}
             id={ONBOARDING_SURVEY_ID} title="Onboarding form" scrolling="no"
-            className="mt-4 block w-full border-0" style={{ minHeight: 760 }}
+            className="mt-2 block w-full border-0" style={{ minHeight: 560 }}
           />
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
-          <p className="mt-4 text-center text-sm text-[#52627a]">Please send the form first, then go on.</p>
+          <p className="mt-2 text-center text-[13px] text-[#6b7280]">Please send the form first, then go on.</p>
           <NextButton contactId={contactId} step={3} />
         </>)}
 
         {step === 4 && (<>
-          <H1>Step 4: WARNING Watch That Video ASAP🛑🖐️</H1>
-          <div className="mt-4"><Mp4 contactId={contactId} video="asap" start={start("asap")} /></div>
+          <H1>⚠️ Watch This Video ASAP</H1>
+          {video("asap")}
           <NextButton contactId={contactId} step={4} />
         </>)}
 
         {step === 5 && (<>
-          <H1>Step 5: What Are You Getting?</H1>
-          <div className="mt-4"><Mp4 contactId={contactId} video="getting" start={start("getting")} /></div>
-          <LinkButton href="https://www.facebook.com/groups/210036038753730">Join Our Private Facebook Group</LinkButton>
+          <H1>What Are You Getting?</H1>
+          {video("getting")}
+          <LinkButton href="https://www.facebook.com/groups/210036038753730">Join our private Facebook group</LinkButton>
           <NextButton contactId={contactId} step={5} />
         </>)}
 
         {step === 6 && (<>
-          <H1>Step 6: Setting The Right Expectations</H1>
-          <div className="mt-4"><Mp4 contactId={contactId} video="expectations" start={start("expectations")} /></div>
+          <H1>Setting the Right Expectations</H1>
+          {video("expectations")}
           <NextButton contactId={contactId} step={6} />
         </>)}
 
         {step === 7 && (<>
-          <H1>Step 7: Overcome The Excuses And Get To Work!</H1>
-          <div className="mt-4"><Mp4 contactId={contactId} video="excuses" start={start("excuses")} /></div>
+          <H1>Overcome the Excuses</H1>
+          <Sub>…and get to work!</Sub>
+          {video("excuses")}
           <NextButton contactId={contactId} step={7} />
         </>)}
 
         {step === 8 && (<>
-          <H1>Step 8: How Pricing Multiplies Your Profits 💰</H1>
+          <H1>How Pricing Multiplies Profits 💰</H1>
           <Sub>Watch this before you book your launch call.</Sub>
-          <div className="mt-4"><Mp4 contactId={contactId} video="price" start={start("price")} /></div>
+          {video("price")}
           <NextButton contactId={contactId} step={8} />
         </>)}
 
         {step === 9 && (<>
-          <p className="text-center text-[19px] font-bold">🎉 The Launch Call 🎉</p>
-          <H1>👇 Book Your Launch Call Below 👇</H1>
-          <p className="mt-3 text-center text-[17px] font-bold leading-[1.35] text-[#e93d3d]">Important Note: Please make sure to be in front of a Desktop / IPad and have access to your Facebook and Instagram accounts during the launch call.</p>
+          <H1>Book Your Launch Call 🚀</H1>
+          <p className="mx-auto mt-2 max-w-[520px] rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-center text-[13.5px] font-semibold leading-snug text-[#dc2626]">
+            Important: join from a desktop or iPad, logged in to your Facebook and Instagram.
+          </p>
           <iframe
             src={`https://api.leadconnectorhq.com/widget/booking/${LAUNCH_CALENDAR_ID}?${pre}`}
             id={`${LAUNCH_CALENDAR_ID}_welcome`} title="Book your launch call" scrolling="no"
-            className="mt-4 block w-full border-0" style={{ minHeight: 900 }}
+            className="mt-2 block w-full border-0" style={{ minHeight: 760 }}
           />
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
-          <p className="mt-4 text-center text-[17px] font-medium leading-[1.35]">If no suitable times are available soon, please text us, and we&apos;ll arrange a time for the launch call as soon as possible.</p>
-          <NextButton contactId={contactId} step={9} label={`I Booked My Call — Next Step (9/${TOTAL_STEPS})`} />
+          <p className="mt-2 text-center text-[13px] leading-snug text-[#6b7280]">No good time soon? Text us and we’ll set up your launch call as soon as possible.</p>
+          <NextButton contactId={contactId} step={9} label="I booked my call" />
         </>)}
 
         {step === 10 && (<>
           {callAt && (
-            <p className="mx-auto mb-4 w-fit rounded-full bg-[#e6f8f6] px-4 py-1.5 text-center text-sm font-bold text-[#0e8f88]">✅ Your launch call is confirmed 🎉{fmtCall(callAt) ? <><br />{fmtCall(callAt)}</> : null}</p>
+            <p className="mx-auto mb-3 w-fit rounded-full bg-[#e6f8f6] px-3 py-1 text-center text-[13px] font-semibold" style={{ color: TEAL_DARK }}>
+              ✅ Launch call confirmed{fmtCall(callAt) ? ` · ${fmtCall(callAt)}` : ""}
+            </p>
           )}
-          <h1 className="text-center text-[24px] font-extrabold leading-[1.25]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
-          <p className="mt-1 text-center text-[17px]">Watch these two interviews before your launch call.</p>
-          <p className="mt-6 text-sm font-bold tracking-wide" style={{ color: "#0e8f88" }}>1 · TRACEY</p>
-          <div className="mt-2"><Wistia contactId={contactId} video="tracey" start={start("tracey")} /></div>
-          <div className="mt-3 flex items-center gap-3 rounded-xl border border-[#bfe9e5] bg-[#f4fcfb] px-4 py-3">
-            <span className="text-[28px] font-extrabold" style={{ color: "#0e8f88" }}>$1,475</span>
-            <span className="text-[15px] leading-tight">from one brows client. Tracey shows you how.</span>
-          </div>
-          <p className="mt-8 text-sm font-bold tracking-wide" style={{ color: "#0e8f88" }}>2 · MARTHA</p>
-          <div className="mt-2"><Wistia contactId={contactId} video="martha" start={start("martha")} /></div>
-          <div className="mt-3 flex items-center gap-3 rounded-xl border border-[#bfe9e5] bg-[#f4fcfb] px-4 py-3">
-            <span className="text-[28px] font-extrabold" style={{ color: "#0e8f88" }}>$1,000</span>
-            <span className="text-[15px] leading-tight">from a $350 client. Martha shows you how.</span>
-          </div>
+          <h1 className="text-center text-[19px] font-extrabold leading-[1.2] tracking-[-0.015em] sm:text-[25px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
+          <Sub>Watch both interviews before your launch call.</Sub>
+          <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
+          <Interview n={2} who="MARTHA" contactId={contactId} video="martha" start={start("martha")} big="$1,000" small="from a $350 client" />
           <Script src="https://fast.wistia.com/assets/external/E-v1.js" strategy="afterInteractive" />
         </>)}
 
-        <p className="mt-10 text-center text-xs text-[#6b7280]">© 2026 PMU Bookings On Demand. All Rights Reserved.</p>
+        <p className="mt-8 text-center text-[11px] text-[#9ca3af]">© 2026 PMU Bookings On Demand</p>
       </div>
     </main>
   );
