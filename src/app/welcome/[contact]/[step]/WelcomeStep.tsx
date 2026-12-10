@@ -385,3 +385,25 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
     </main>
   );
 }
+
+/* Stand-alone share page (owner 12/10/2026): just the price video + Tracey and
+   Martha as 2 upsell examples. book.pmu-care.com/welcome/profits — no
+   personal link, nothing tracked (contactId "preview"). */
+export function ProfitsPage() {
+  return (
+    <main className={`${font.className} min-h-screen bg-white text-[#111827]`}>
+      <TopBar />
+      <div className="mx-auto w-full max-w-[720px] px-4 pb-6 pt-4">
+        <H1>How Pricing Multiplies Profits 💰</H1>
+        <Sub>Watch this first. Then see 2 artists who did it.</Sub>
+        <Mp4 contactId="preview" video="price" start={0} />
+        <p className="mt-6 text-center text-[12px] font-bold uppercase tracking-[0.12em]" style={{ color: TEAL_DARK }}>👇 2 real examples</p>
+        <h2 className="mt-1 whitespace-nowrap text-center text-[clamp(16px,4.8vw,30px)] font-extrabold leading-[1.15] tracking-[-0.02em]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h2>
+        <Interview n={1} who="TRACEY" contactId="preview" video="tracey" start={0} big="$1,475" small="from one brows client" />
+        <Interview n={2} who="MARTHA" contactId="preview" video="martha" start={0} big="$1,000" small="from a $350 client" />
+        <Script src="https://fast.wistia.com/assets/external/E-v1.js" strategy="afterInteractive" />
+        <p className="mt-8 text-center text-[11px] text-[#9ca3af]">© 2026 PMU Bookings On Demand</p>
+      </div>
+    </main>
+  );
+}
