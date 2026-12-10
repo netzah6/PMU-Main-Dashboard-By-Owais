@@ -465,6 +465,10 @@ export default function OnboardingPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <a href="/onboarding/ppa-videos"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#f1f5f9] hover:bg-[#e6f7f5] text-[#34568a] border border-[#e4ebf2]">
+              🎬 PPA videos
+            </a>
             <a href="/onboarding/make-routes"
               className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#f1f5f9] hover:bg-[#e6f7f5] text-[#34568a] border border-[#e4ebf2]">
               🔀 Make routes

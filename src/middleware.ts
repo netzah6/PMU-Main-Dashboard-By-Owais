@@ -11,7 +11,7 @@ const FUNNEL_HOST = "book.pmu-care.com";
    "pps"); /<slug> under it works like book.pmu-care.com. */
 const AGENCY_HOST = "book.pmubookingsondemand.com";
 const AGENCY_ROOT_SLUG = "pps";
-const RESERVED = new Set(["intake", "my-billing", "m", "api", "f", "s", "login", "auth", "deck", "roi-calculator", "sign", "manifest.webmanifest"]);
+const RESERVED = new Set(["intake", "my-billing", "m", "api", "f", "s", "login", "auth", "deck", "roi-calculator", "sign", "welcome", "manifest.webmanifest"]);
 
 /* This repo is deployed by TWO Vercel projects (pmu-main-dashboard-by-owais
    and …-owais1). Production — tokens, custom domains — is the "1" one; the
@@ -168,8 +168,10 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const isPublicCal = p.startsWith("/cal/");
   // "Directions to the studio" page: opened from the 2-hour reminder text, no login (11/28/2026).
   const isPublicGo = p.startsWith("/go/");
+  // Pay-per-appointment onboarding by her personal link (12/10/2026).
+  const isPublicWelcome = p.startsWith("/welcome/");
 
-  if (!user && !isAuthRoute && !isApiRoute && !isAuthCallback && !isPublicMeta && !isPublicFunnel && !isPublicDeck && !isPublicIntake && !isPublicBilling && !isPublicSign && !isPublicCal && !isPublicGo) {
+  if (!user && !isAuthRoute && !isApiRoute && !isAuthCallback && !isPublicMeta && !isPublicFunnel && !isPublicDeck && !isPublicIntake && !isPublicBilling && !isPublicSign && !isPublicCal && !isPublicGo && !isPublicWelcome) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
