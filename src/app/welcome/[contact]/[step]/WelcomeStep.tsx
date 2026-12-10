@@ -300,11 +300,15 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
             <span className="mb-0.5 flex items-center justify-center gap-1.5 text-[14px] font-bold text-[#111827]"><Clock size={14} /> Launch call · 45 min</span>
             Important: join from a desktop or iPad, logged in to your Facebook and Instagram.
           </div>
-          <iframe
-            src={`https://api.leadconnectorhq.com/widget/booking/${LAUNCH_CALENDAR_ID}?${pre}`}
-            id={`${LAUNCH_CALENDAR_ID}_welcome`} title="Book your launch call" scrolling="no"
-            className="mt-2 block w-full border-0" style={{ minHeight: 760 }}
-          />
+          {/* The red box already says "Launch call · 45 min", so the calendar's own
+              title + "45 min" box (top ~150px, same at phone and desktop widths) is cut off. */}
+          <div className="mt-2 overflow-hidden border-t border-[#e5e7eb]">
+            <iframe
+              src={`https://api.leadconnectorhq.com/widget/booking/${LAUNCH_CALENDAR_ID}?${pre}`}
+              id={`${LAUNCH_CALENDAR_ID}_welcome`} title="Book your launch call" scrolling="no"
+              className="block w-full border-0" style={{ minHeight: 640, marginTop: -150 }}
+            />
+          </div>
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
           <p className="mt-2 text-center text-[13px] leading-snug text-[#6b7280]">No good time soon? Text us and we’ll set up your launch call as soon as possible.</p>
           <p className="mt-1 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>Once your call is booked, the last step (10/{TOTAL_STEPS}) opens by itself.</p>
