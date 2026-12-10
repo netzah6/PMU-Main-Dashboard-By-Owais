@@ -6,6 +6,11 @@ import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, 
 import { wordsAbSummary, type WordsSummary } from "@/lib/words-ab";
 import { stillSmsSummary, type StillSide } from "@/lib/still-sms";
 import { timeReplySummary, type TimeReplySide } from "@/lib/time-reply";
+import { pickSmsSummary } from "@/lib/pick-sms";
+import { pickEmailSummary } from "@/lib/pick-email";
+import { rebookSmsSummary } from "@/lib/rebook-sms";
+import { getLfuSettings } from "@/lib/lfu-backfill";
+import { SOON_TEST_ENDED } from "@/lib/onebox-engine";
 
 export const fetchCache = "force-no-store";
 
@@ -124,7 +129,7 @@ export async function GET() {
        a failed read shows "not available" on its card, never breaks the
        other tests. */
     type SoonSide = { leads: number; picked: number; paid: number };
-    let soon: { a: SoonSide; b: SoonSide; since: string } | { error: string } | undefined;
+    let soon: { a: SoonSide; b: SoonSide; since: string; endedAt: string } | { error: string } | undefined;
     try {
       const { data: firstSoon, error: soonErr } = await sb
         .from("onebox_leads")
@@ -136,8 +141,11 @@ export async function GET() {
       if (soonErr) throw new Error(soonErr.message);
       const soonSince = (firstSoon?.created_at as string | undefined) ?? null;
       if (soonSince) {
-        const [sa, sc] = await Promise.all([side("soon", "a", soonSince), side("soon", "c", soonSince)]);
-        soon = { a: sa, b: sc, since: soonSince };
+        /* Ended 12/07/2026 (the page went back to the calendar, PR #1561;
+           the owner dropped the test 12/08): leads are counted up to the
+           end only, so the two sides stop growing. */
+        const [sa, sc] = await Promise.all([side("soon", "a", soonSince, SOON_TEST_ENDED), side("soon", "c", soonSince, SOON_TEST_ENDED)]);
+        soon = { a: sa, b: sc, since: soonSince, endedAt: SOON_TEST_ENDED };
       }
     } catch (e) {
       soon = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
@@ -236,6 +244,61 @@ export async function GET() {
     } catch (e) {
       reply = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
     }
+    /* Every other 50/50 that runs (owner, 12/09/2026: "every A/B test that we
+       are running right now, I want to see it on the funnels tab"): the three
+       older text / email tests had no card on this tab, and the longer
+       follow-up runs as a pilot in a few studios. Shown only while the
+       switch is on; each read stands alone like the ones above. */
+    type TwoSide = { people: number; paid: number; opened: number | null };
+    type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null };
+    const errText = (e: unknown) => ({ error: String(e instanceof Error ? e.message : e).slice(0, 160) });
+    let pick: Split | { error: string } | undefined;
+    try {
+      const s = await pickSmsSummary(sb);
+      if (s.settings.enabled && !s.tableMissing) pick = {
+        since: s.settings.startAt, sent: s.sides.sms.sent, needPerSide: s.gate.minPerSide,
+        a: { people: s.sides.sms.open, paid: s.sides.sms.paid, opened: s.sides.sms.clicked },
+        b: { people: s.sides.hold.open, paid: s.sides.hold.paid, opened: null },
+      };
+    } catch (e) { pick = errText(e); }
+    let email: Split | { error: string } | undefined;
+    try {
+      const s = await pickEmailSummary(sb);
+      if (s.settings.enabled) email = {
+        since: s.settings.startAt, sent: s.sent.first + s.sent.second, needPerSide: null,
+        a: { people: s.sides.email.open, paid: s.sides.email.paid, opened: s.sides.email.clicked },
+        b: { people: s.sides.hold.open, paid: s.sides.hold.paid, opened: null },
+      };
+    } catch (e) { email = errText(e); }
+    let rebook: Split | { error: string } | undefined;
+    try {
+      const s = await rebookSmsSummary(sb);
+      if (s.settings.enabled && !s.tableMissing) rebook = {
+        since: s.settings.startAt, sent: s.sides.sms.sent, needPerSide: s.gate.minPerSide,
+        a: { people: s.sides.sms.decided, paid: s.sides.sms.paid, opened: s.sides.sms.clicked },
+        b: { people: s.sides.hold.decided, paid: s.sides.hold.paid, opened: null },
+      };
+    } catch (e) { rebook = errText(e); }
+    let lfu: { since: string | null; studios: number; texted: number; answered: number; waiting: number } | { error: string } | undefined;
+    try {
+      const s = await getLfuSettings(sb);
+      if (s.enabled && s.studios.length) {
+        const lfuRows = () => sb.from("lfu_backfill_rows").select("id", { count: "exact", head: true }).in("loc", s.studios);
+        const n = async (f: (q: ReturnType<typeof lfuRows>) => ReturnType<typeof lfuRows>) => {
+          const { count: c, error } = await f(lfuRows());
+          if (error) throw new Error(error.message);
+          return c ?? 0;
+        };
+        const [texted, answered, waiting, first] = await Promise.all([
+          n((q) => q.not("tagged_at", "is", null)),
+          n((q) => q.not("replied_at", "is", null)),
+          n((q) => q.eq("status", "planned").in("track", s.groups)),
+          sb.from("lfu_backfill_rows").select("tagged_at").not("tagged_at", "is", null).order("tagged_at", { ascending: true }).limit(1).maybeSingle(),
+        ]);
+        if (first.error) throw new Error(first.error.message);
+        lfu = { since: (first.data?.tagged_at as string | undefined) ?? null, studios: s.studios.length, texted, answered, waiting };
+      }
+    } catch (e) { lfu = errText(e); }
     return NextResponse.json({
       since: TEST_START,
       started: true,
@@ -251,6 +314,10 @@ export async function GET() {
       soon,
       still,
       reply,
+      pick,
+      email,
+      rebook,
+      lfu,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });

@@ -1,0 +1,139 @@
+import type { ReactNode } from "react";
+
+/* Funnels tab, "B2C A/B tests" list: the tests that ran with no card on this
+   tab (owner, 12/09/2026: "every A/B test that we are running right now, I
+   want to see it on the funnels tab … I must be on the loop"), plus the
+   ended "Next available times" row. Read-only: no switch here, so opening
+   the list can never start or stop a test. Numbers: /api/onebox/abtests2. */
+
+export type TwoSide = { people: number; paid: number; opened: number | null };
+export type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null };
+export type Pilot = { since: string | null; studios: number; texted: number; answered: number; waiting: number };
+export type SoonSide = { leads: number; picked: number; paid: number };
+export type SoonEnded = { a: SoonSide; b: SoonSide; since: string; endedAt?: string };
+type Failed = { error: string };
+
+const usDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" });
+const n = (x: number) => x.toLocaleString("en-US");
+const pctOf = (paid: number, of: number) => (of > 0 ? `${Math.round((paid / of) * 1000) / 10}%` : "—");
+const CARD = "mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5";
+const TH = "py-1 font-medium", TD = "py-1.5";
+
+function failed(name: string, x: Failed) {
+  return <div className="mb-4 border border-dashed border-[#f5c2c7] rounded-xl bg-white px-4 py-2.5 text-xs text-[#b42318]" title={x.error}>🧪 <b>{name}</b>: numbers not available right now, will retry.</div>;
+}
+
+/* One 50/50 "gets it / gets nothing" test: both sides counted the same way
+   (people who reached the moment the text or email goes out, not paid before). */
+function SplitCard({ title, what, judge, aName, aNote, bName, bNote, peopleHead, peopleTip, x }: {
+  title: string; what: string; judge: string; aName: string; aNote: string; bName: string; bNote: string; peopleHead: string; peopleTip: string; x: Split;
+}) {
+  const rows: [string, string, TwoSide][] = [[aName, aNote, x.a], [bName, bNote, x.b]];
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 {title}</span>
+        {x.since && <span className="text-xs text-[#697a91]">since {usDate(x.since)}</span>}
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">{what}</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th>
+          <th className={TH} title={peopleTip}>{peopleHead}</th>
+          <th className={TH} title="Opened the link we sent">Opened the link</th>
+          <th className={TH} title="Paid a deposit within 7 days">Paid</th>
+          <th className={TH} title="Paid ÷ leads, so far. Recent leads still have days left to pay (the same on both sides).">Paid % so far</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, note, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+              <td className={TD}>{n(s.people)}</td>
+              <td className={TD}>{s.opened == null ? "—" : n(s.opened)}</td>
+              <td className={TD}>{n(s.paid)}</td>
+              <td className={`${TD} font-semibold`}>{pctOf(s.paid, s.people)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">{judge}{x.needPerSide ? ` A fair answer needs about ${n(x.needPerSide)} leads a side.` : ""}</div>
+    </div>
+  );
+}
+
+/** The running tests that had no card: pick text, deposit email, re-book text, and the longer follow-up pilot. */
+export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split | Failed; email?: Split | Failed; rebook?: Split | Failed; lfu?: Pilot | Failed }): ReactNode {
+  return (<>
+    {pick && ("error" in pick ? failed("Finish-your-booking text test", pick) : (
+      <SplitCard x={pick}
+        title="Finish-your-booking text — 1 hour after a time pick, 50/50 by phone"
+        what="A lead picks a time, does not pay and stays quiet. Half get one text with her time and pay link about 1 hour later. Studios with the AI only."
+        judge="Judge on Paid: more on the text side means the text works."
+        peopleHead="Quiet leads" peopleTip="Picked a time, did not pay, did not text back, and reached the moment the text goes out"
+        aName="A — gets the text" aNote="“You picked {day} at {time}. Finish your booking here” + her pay link"
+        bName="B — no text" bNote="Nothing extra is sent" />
+    ))}
+    {email && ("error" in email ? failed("Deposit reminder email test", email) : (
+      <SplitCard x={email}
+        title="Deposit reminder email — 50/50 by phone"
+        what="A lead picks a time and does not pay. Half get two emails from her artist (1 hour later and the next day) with her pay link."
+        judge="Judge on Paid: more on the email side means the emails work."
+        peopleHead="Leads" peopleTip="Picked a time and had not paid in the first hour"
+        aName="A — gets the emails" aNote="“Finish your deposit” email, twice at most"
+        bName="B — no email" bNote="Nothing extra is sent" />
+    ))}
+    {rebook && ("error" in rebook ? failed("Your-time-has-passed text test", rebook) : (
+      <SplitCard x={rebook}
+        title="Your-time-has-passed text — 50/50 by phone"
+        what="A lead picked a time, did not pay, and the time went by. Half get one text the next day offering a new time."
+        judge="Judge on Paid: more on the text side means the text works."
+        peopleHead="Leads" peopleTip="Her picked time passed, still not paid, and she reached the moment the text goes out"
+        aName="A — gets the text" aNote="One text with a link back to the calendar"
+        bName="B — no text" bNote="Nothing extra is sent" />
+    ))}
+    {lfu && ("error" in lfu ? failed("Longer follow-up pilot", lfu) : (
+      <div className={CARD}>
+        <div className="flex items-center gap-2 mb-1 flex-wrap">
+          <span className="text-sm font-medium text-[#1c2b3a]">🧪 Longer follow-up for older leads — pilot in {lfu.studios} studios</span>
+          {lfu.since && <span className="text-xs text-[#697a91]">since {usDate(lfu.since)}</span>}
+          <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">Pilot — not a 50/50</span>
+        </div>
+        <div className="mb-1 text-xs text-[#4a5a6e]">Older leads who never answered get a few more texts, up to day 100. No second side: we watch answers and complaints.</div>
+        <div className="text-xs text-[#1c2b3a]"><b>{n(lfu.texted)}</b> leads texted · <b>{n(lfu.answered)}</b> answered · {n(lfu.waiting)} still waiting for their day</div>
+        <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on answers that turn into bookings, with no complaints.</div>
+      </div>
+    ))}
+  </>);
+}
+
+/** "Next available times": ended 12/07/2026, dropped by the owner 12/08. One row in the Ended box with its final numbers. */
+export function SoonEndedRow({ soon }: { soon: SoonEnded }): ReactNode {
+  const per100 = (s: SoonSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
+  const rows: [string, string, SoonSide][] = [
+    ["A — today’s calendar", "Month calendar + the chosen day’s times (kept)", soon.a],
+    ["C — next 3 times first", "The next 3 open times first; full calendar behind one tap (dropped)", soon.b],
+  ];
+  return (
+    <div className="border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5">
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Next available times — booking page, 50/50</span>
+        <span className="text-xs text-[#697a91]">ENDED · {usDate(soon.since)} – {soon.endedAt ? usDate(soon.endedAt) : ""}</span>
+        <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">A kept — the calendar for everyone; dropped by the owner 12/08/2026</span>
+      </div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH}>Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, note, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.picked)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Stopped after one day: deposits on the page fell while it ran. Nobody is sent to side C any more, so the lead counts no longer grow.</div>
+    </div>
+  );
+}
