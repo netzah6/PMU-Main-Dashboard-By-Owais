@@ -89,10 +89,31 @@ async function events(tok: string, calendarIds: string[], from: number, to: numb
 
 // Is a newer booking there? (any sales / launch appointment made after this
 // one started, or starting later than it — not counting junk "invalid" ones)
-async function hasNewerBooking(tok: string, contactId: string, afterMs: number, exceptId: string): Promise<boolean> {
+const isNewer = (e: CalEvent, afterMs: number, exceptId: string) =>
+  e.id !== exceptId && NEXT_CALENDARS.has(e.calendarId) && statusOf(e) !== "invalid" && statusOf(e) !== "cancelled"
+  && (Date.parse(e.startTime) > afterMs || Date.parse(e.dateAdded ?? "") > afterMs);
+
+// Every sales / launch booking per lead, read from the calendars themselves.
+// 12/10/2026: Lesley M Stokes got a false alert — her demo was booked and
+// confirmed on the Demo calendar, but GHL's per-lead appointment list came
+// back empty (her contact page showed no appointments either). The calendar
+// is the real source, so it is checked first; the per-lead list stays as a
+// second chance.
+type CalIndex = Map<string, CalEvent[]>;
+async function calendarIndex(tok: string, from: number, to: number): Promise<CalIndex> {
+  const idx: CalIndex = new Map();
+  for (const e of await events(tok, [...NEXT_CALENDARS], from, to)) {
+    const list = idx.get(e.contactId!) ?? [];
+    list.push(e);
+    idx.set(e.contactId!, list);
+  }
+  return idx;
+}
+
+async function hasNewerBooking(tok: string, idx: CalIndex, contactId: string, afterMs: number, exceptId: string): Promise<boolean> {
+  if ((idx.get(contactId) ?? []).some((e) => isNewer(e, afterMs, exceptId))) return true;
   const r = await ghl<{ events?: CalEvent[] }>(tok, `/contacts/${contactId}/appointments`);
-  return (r.events ?? []).some((e) => e.id !== exceptId && NEXT_CALENDARS.has(e.calendarId) && statusOf(e) !== "invalid" && statusOf(e) !== "cancelled"
-    && (Date.parse(e.startTime) > afterMs || Date.parse(e.dateAdded ?? "") > afterMs));
+  return (r.events ?? []).some((e) => isNewer(e, afterMs, exceptId));
 }
 
 // A closed client (Client Journey deal) is the coaches' job, not a missed sale.
@@ -208,12 +229,18 @@ export async function runMissedBookingCheck(svc: Svc, opts: { now?: number; dry?
   const pipes = await ghl<{ pipelines?: { id: string; name: string }[] }>(tok, `/opportunities/pipelines?locationId=${LOC}`);
   const journey = new Set((pipes.pipelines ?? []).filter((p) => /client journey/i.test(p.name)).map((p) => p.id));
 
+  // Every booking from the look-back start to 90 days ahead, by lead.
+  const lookBack = (opts.lookBackDays ? opts.lookBackDays * 86400_000 : LOOK_BACK_MS);
+  let idx: CalIndex;
+  try { idx = await calendarIndex(tok, now - lookBack, now + 90 * 86400_000); }
+  catch (e) { res.errors.push(`calendar read failed: ${e instanceof Error ? e.message : "unknown"}`); return res; } // never alert without the calendar
+
   // 1) "Later" promises that are now due.
   if (!opts.dry) {
     const { data: due } = await svc.from("missed_booking_checks").select("*").eq("status", "waiting").lte("due_date", todayIso(now));
     for (const r of (due ?? []) as Array<{ appt_id: string; contact_id: string; contact_name: string; calendar: string; appt_start: string; what: string; quote: string | null }>) {
       try {
-        if (await hasNewerBooking(tok, r.contact_id, Date.parse(r.appt_start), r.appt_id)) {
+        if (await hasNewerBooking(tok, idx, r.contact_id, Date.parse(r.appt_start), r.appt_id)) {
           await svc.from("missed_booking_checks").update({ status: "booked", checked_at: new Date().toISOString() }).eq("appt_id", r.appt_id);
           continue;
         }
@@ -225,7 +252,6 @@ export async function runMissedBookingCheck(svc: Svc, opts: { now?: number; dry?
   }
 
   // 2) Appointments that started 20 h – N days ago, not judged yet.
-  const lookBack = (opts.lookBackDays ? opts.lookBackDays * 86400_000 : LOOK_BACK_MS);
   let evs: CalEvent[] = [];
   try { evs = await events(tok, Object.keys(SALES_CALENDARS), now - lookBack, now - CHECK_AFTER_MS); }
   catch (e) { res.errors.push(e instanceof Error ? e.message : "calendar read failed"); return res; }
@@ -253,7 +279,7 @@ export async function runMissedBookingCheck(svc: Svc, opts: { now?: number; dry?
         const { error: e } = await svc.from("missed_booking_checks").upsert({ ...base, ...row }, { onConflict: "appt_id" });
         if (e) res.errors.push(`save: ${e.message}`);
       };
-      if (await hasNewerBooking(tok, ev.contactId!, startMs, ev.id)) { await save({ status: "booked" }); continue; }
+      if (await hasNewerBooking(tok, idx, ev.contactId!, startMs, ev.id)) { await save({ status: "booked" }); continue; }
       if (await isClient(tok, ev.contactId!, journey)) { await save({ status: "client" }); continue; }
       const story = await leadStory(tok, ev.contactId!, startMs - 12 * 3600_000);
       if (!story.talked) { await save({ contact_name: story.name, status: "no_talk" }); continue; } // the lead never answered — the follow-up texts handle that
