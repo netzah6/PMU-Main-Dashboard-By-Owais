@@ -679,7 +679,8 @@
     (TOPBAR_V === "b" ? "" : '<div class="callbar">Call Us Today:' + (PHONE ? " " + esc(PHONE) : "") + "</div>") +
     '<div class="wrap">' +
     (LOGO ? '<img class="biglogo" src="' + esc(fastImg(LOGO, 320)) + '" fetchpriority="high" alt="' + esc(BIZ) + ' logo">' : "") +
-    '<div class="trust"><p>Trusted by 5,600+ Happy Clients</p><div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div></div>' +
+    /* Per-studio (extras.noTrustCount, owner 12/10/2026: House Of Elegance Salon): stars only, no "Trusted by" line. */
+    '<div class="trust">' + (C.noTrustCount ? "" : "<p>Trusted by 5,600+ Happy Clients</p>") + '<div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div></div>' +
     '<p class="lede">' + (C.congrats ? esc(C.congrats)
       : "Congrats on claiming " + (OFFERR ? '<b class="ledeoffer">' + esc(OFFERR) + "</b>" : "") + "<br>All Permanent Makeup Packages!") + "</p>" +
     '<h1 class="page">' + esc(C.headline || "Fill Out Our Quiz To See If You Qualify") + "</h1>" +
@@ -1697,7 +1698,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "136";
+  var ENGINE_V = "137";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
