@@ -147,11 +147,11 @@ const LinkButton = ({ href, children }: { href: string; children: React.ReactNod
 );
 
 /* Step 2's must-do (owner 12/10: "make it a different color with a finger
-   emoji, so they know that's the next step"): warm orange, white text. */
+   emoji, so they know that's the next step"; 12/10: blue, not orange). */
 const MustButton = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} target="_blank" rel="noopener noreferrer"
-    className="mx-auto mt-4 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-[16px] font-bold text-white shadow-[0_3px_8px_rgba(15,23,42,0.16),0_8px_20px_rgba(234,88,12,0.28)] transition active:scale-[0.99]"
-    style={{ background: "linear-gradient(180deg,#fb923c,#ea580c)" }}>{children}</a>
+    className="mx-auto mt-4 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-[16px] font-bold text-white shadow-[0_3px_8px_rgba(15,23,42,0.16),0_8px_20px_rgba(37,99,235,0.28)] transition active:scale-[0.99]"
+    style={{ background: "linear-gradient(180deg,#3b82f6,#1d4ed8)" }}>{children}</a>
 );
 
 const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-center text-[19px] font-bold leading-[1.25] tracking-[-0.01em] text-[#111827] sm:text-[23px]">{children}</h1>;
@@ -185,19 +185,16 @@ function Booked({ call, fallbackAt }: { call: Call | null; fallbackAt: string | 
   const at = call?.at ?? fallbackAt;
   const when = ready ? fmtCall(at) : null;
   const links = call ? calLinks(call) : null;
-  const btn = "flex items-center justify-center gap-2 rounded-lg border border-[#d1d5db] bg-white px-3 py-2.5 text-[14px] font-semibold text-[#111827]";
+  const btn = "flex items-center justify-center rounded-lg border border-[#d1d5db] bg-white px-2 py-2 text-[13px] font-semibold text-[#111827]";
   return (
-    <section className="mx-auto max-w-[520px] rounded-2xl border border-[#bfece8] bg-[#f0fbfa] px-4 py-4 text-center">
-      <p className="text-[20px] font-extrabold leading-tight text-[#111827]">✅ Your launch call is booked!</p>
-      {when && <p className="mt-1.5 text-[15px] font-semibold" style={{ color: TEAL_DARK }}>{when} · 45 min</p>}
-      {call?.zoom && <p className="mt-1 text-[13px] text-[#4b5563]">Zoom link: <a href={call.zoom} target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{ color: TEAL_DARK }}>open</a> (also in your email)</p>}
-      <p className="mt-1 text-[13px] text-[#6b7280]">Join from a desktop or iPad, logged in to Facebook and Instagram.</p>
+    <section className="mx-auto max-w-[520px] rounded-2xl border border-[#bfece8] bg-[#f0fbfa] px-3 py-3 text-center">
+      <p className="text-[18px] font-extrabold leading-tight text-[#111827]">✅ Your launch call is booked!</p>
+      {when && <p className="mt-1 text-[14px] font-semibold" style={{ color: TEAL_DARK }}>{when}</p>}
       {links && (<>
-        <p className="mt-3 text-[13px] font-semibold text-[#374151]">Add it to your calendar:</p>
-        <div className="mt-1.5 grid grid-cols-3 gap-2">
-          <a className={btn} href={links.google} target="_blank" rel="noopener noreferrer">Google</a>
-          <a className={btn} href={links.ics} download="launch-call.ics">Apple</a>
-          <a className={btn} href={links.outlook} target="_blank" rel="noopener noreferrer">Outlook</a>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <a className={btn} href={links.google} target="_blank" rel="noopener noreferrer">+ Google</a>
+          <a className={btn} href={links.ics} download="launch-call.ics">+ Apple</a>
+          <a className={btn} href={links.outlook} target="_blank" rel="noopener noreferrer">+ Outlook</a>
         </div>
       </>)}
     </section>
@@ -218,7 +215,7 @@ function TopBar() {
 
 function Interview({ n, who, contactId, video, start, big, small }: { n: number; who: string; contactId: string; video: VideoKey; start: number; big: string; small: string }) {
   return (
-    <section className="mt-6">
+    <section className="mt-4">
       <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-[#bfe9e5] bg-[#f2fbfa] px-4 py-2.5">
         <span className="text-[34px] font-extrabold leading-none tracking-[-0.02em]" style={{ color: TEAL_DARK }}>{big}</span>
         <span className="text-[14px] leading-tight text-[#1f2937]"><b className="block text-[12px] tracking-[0.06em]" style={{ color: TEAL_DARK }}>{n} · {who}</b>{small}</span>
@@ -376,10 +373,9 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
 
         {step === 10 && (<>
           <Booked call={call} fallbackAt={callAt} />
-          <p className="mt-5 text-center text-[12px] font-bold uppercase tracking-[0.12em]" style={{ color: TEAL_DARK }}>👇 Your next step</p>
+          <p className="mt-4 text-center text-[12px] font-bold uppercase tracking-[0.12em]" style={{ color: TEAL_DARK }}>👇 Next step: watch before your call</p>
           <h1 className="mt-1 text-center text-[25px] font-extrabold leading-[1.15] tracking-[-0.02em] sm:text-[30px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
-          <Sub>Watch both interviews before your call. See how Tracey and Martha did it, so we can do the same for you.</Sub>
-          <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
+                    <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
           <Interview n={2} who="MARTHA" contactId={contactId} video="martha" start={start("martha")} big="$1,000" small="from a $350 client" />
           <Script src="https://fast.wistia.com/assets/external/E-v1.js" strategy="afterInteractive" />
         </>)}
