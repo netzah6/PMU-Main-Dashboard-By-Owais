@@ -79,7 +79,7 @@ PPA_DROP = (99, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 38, 39, 40, 41, 
 # Owner 12/10/2026: last slide asks for the card on file, for artists who did not fill it in onboarding yet.
 CARD_FORM = "https://api.leadconnectorhq.com/widget/form/Jaa9spmYBo2Sn3e94bdx"
 PPA_EXTRA = {
- 63: '<div class="rv" style="position:absolute;left:846px;top:676px;width:640px;animation-delay:.5s;'
+ 63: '<div class="rv" style="position:absolute;left:846px;top:676px;width:400px;animation-delay:.5s;'
      'background:#fff;border:2px solid #00c9bf;border-radius:18px;padding:22px 26px;box-shadow:0 8px 24px rgba(0,0,0,.08);font-family:Poppins,sans-serif">'
      '<div style="font:700 30px/1.2 Poppins,sans-serif;color:#1c2b3a">&#128179; Your Card on File</div>'
      '<div style="font:400 21px/1.4 Poppins,sans-serif;color:#333;margin:8px 0 16px">Not added yet? Let&rsquo;s do it now.</div>'
@@ -600,7 +600,7 @@ def build(variant):
     js = [HELPERS]
     def th(n):
         changed = ppa and (n in CALLING or n in (6, 24, 25, 99))
-        if ppa and n in (29, 63): return "t-lcp-%02dg" % n   # 12/10/2026: no green line / card on file
+        if ppa and n in (29, 63): return "t-lcp-%02dh" % n   # 12/10/2026: no green line / card on file
         if ppa and n in (6, 15, 16): return "t-lcp-%02de" % n   # 12/09/2026: no 7 steps / FB group lines
         if n in (2, 30): return "t-lc-%02db" % n          # redone 11/26: no coach photo / team email
         if n in (7, 8, 10): return "t-lc-%02dc" % n       # redone 11/26: the 3-step journey
