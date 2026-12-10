@@ -17,7 +17,8 @@ const LOGO = "https://images.leadconnectorhq.com/image/f_webp/q_80/r_120/u_https
 const TEAL = "#28c4bc";
 const TEAL_DARK = "#0e8f88";
 
-type Props = { contactId: string; step: number; name: string; email: string; phone: string; launchCallAt: string | null; watched: Record<string, number>; formDone: boolean };
+type Props = { contactId: string; step: number; name: string; email: string; phone: string; launchCallAt: string | null; watched: Record<string, number>; formDone: boolean; call: Call | null };
+type Call = { at: string; end: string | null; zoom: string | null };
 
 function post(body: Record<string, unknown>, beacon = false) {
   if (body.c === "preview") return; // the look-only page saves nothing
@@ -145,22 +146,71 @@ const LinkButton = ({ href, children }: { href: string; children: React.ReactNod
     style={{ borderColor: TEAL, color: TEAL_DARK }}>{children} <ExternalLink size={15} /></a>
 );
 
+/* Step 2's must-do (owner 12/10: "make it a different color with a finger
+   emoji, so they know that's the next step"): warm orange, white text. */
+const MustButton = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer"
+    className="mx-auto mt-4 flex w-full max-w-[420px] items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-[16px] font-bold text-white shadow-[0_3px_8px_rgba(15,23,42,0.16),0_8px_20px_rgba(234,88,12,0.28)] transition active:scale-[0.99]"
+    style={{ background: "linear-gradient(180deg,#fb923c,#ea580c)" }}>{children}</a>
+);
+
 const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-center text-[19px] font-bold leading-[1.25] tracking-[-0.01em] text-[#111827] sm:text-[23px]">{children}</h1>;
 const Sub = ({ children }: { children: React.ReactNode }) => <p className="mt-1 text-center text-[15px] leading-snug text-[#4b5563]">{children}</p>;
 const Body = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <p className={`text-center text-[15px] leading-[1.45] text-[#1f2937] ${className}`}>{children}</p>;
 
 function fmtCall(iso: string | null) {
   if (!iso) return null;
-  try { return new Date(iso).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return null; }
+  try { return new Date(iso).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }); } catch { return null; }
+}
+
+/* Step 10 opens with her booking (owner 12/10: "say your appointment has
+   been confirmed… a button to add it to their calendar"). Times show in her
+   own time zone, so they render after the page loads in her browser. */
+function calLinks(c: Call) {
+  const end = c.end ?? new Date(Date.parse(c.at) + 45 * 60_000).toISOString();
+  const z = (iso: string) => iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const title = "Launch Call · PMU Bookings On Demand";
+  const details = `Join from a desktop or iPad, logged in to your Facebook and Instagram.${c.zoom ? `\nZoom: ${c.zoom}` : ""}`;
+  const loc = c.zoom ?? "Zoom";
+  return {
+    google: `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: title, dates: `${z(c.at)}/${z(end)}`, details, location: loc })}`,
+    outlook: `https://outlook.live.com/calendar/0/deeplink/compose?${new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: title, startdt: c.at, enddt: end, body: details, location: loc })}`,
+    ics: `data:text/calendar;charset=utf-8,${encodeURIComponent(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PMU Bookings On Demand//EN", "BEGIN:VEVENT", `UID:${z(c.at)}-launch@pmu-care.com`, `DTSTAMP:${z(new Date().toISOString())}`, `DTSTART:${z(c.at)}`, `DTEND:${z(end)}`, `SUMMARY:${title}`, `DESCRIPTION:${details.replace(/\n/g, "\\n")}`, `LOCATION:${loc}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n"))}`,
+  };
+}
+
+function Booked({ call, fallbackAt }: { call: Call | null; fallbackAt: string | null }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const at = call?.at ?? fallbackAt;
+  const when = ready ? fmtCall(at) : null;
+  const links = call ? calLinks(call) : null;
+  const btn = "flex items-center justify-center gap-2 rounded-lg border border-[#d1d5db] bg-white px-3 py-2.5 text-[14px] font-semibold text-[#111827]";
+  return (
+    <section className="mx-auto max-w-[520px] rounded-2xl border border-[#bfece8] bg-[#f0fbfa] px-4 py-4 text-center">
+      <p className="text-[20px] font-extrabold leading-tight text-[#111827]">✅ Your launch call is booked!</p>
+      {when && <p className="mt-1.5 text-[15px] font-semibold" style={{ color: TEAL_DARK }}>{when} · 45 min</p>}
+      {call?.zoom && <p className="mt-1 text-[13px] text-[#4b5563]">Zoom link: <a href={call.zoom} target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{ color: TEAL_DARK }}>open</a> (also in your email)</p>}
+      <p className="mt-1 text-[13px] text-[#6b7280]">Join from a desktop or iPad, logged in to Facebook and Instagram.</p>
+      {links && (<>
+        <p className="mt-3 text-[13px] font-semibold text-[#374151]">Add it to your calendar:</p>
+        <div className="mt-1.5 grid grid-cols-3 gap-2">
+          <a className={btn} href={links.google} target="_blank" rel="noopener noreferrer">Google</a>
+          <a className={btn} href={links.ics} download="launch-call.ics">Apple</a>
+          <a className={btn} href={links.outlook} target="_blank" rel="noopener noreferrer">Outlook</a>
+        </div>
+      </>)}
+    </section>
+  );
 }
 
 /* Just the logo on top (owner 12/10: no step count up here). */
 function TopBar() {
   return (
     <header className="border-b border-[#eef2f6] bg-white">
-      <div className="mx-auto flex h-12 w-full max-w-[720px] items-center justify-center px-4">
+      <div className="mx-auto flex h-16 w-full max-w-[720px] items-center justify-center px-4">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO} alt="PMU Bookings On Demand" width={36} height={36} className="h-9 w-9 object-contain" />
+        <img src={LOGO} alt="PMU Bookings On Demand" width={52} height={52} className="h-[52px] w-[52px] object-contain" />
       </div>
     </header>
   );
@@ -178,7 +228,7 @@ function Interview({ n, who, contactId, video, start, big, small }: { n: number;
   );
 }
 
-export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched, formDone }: Props) {
+export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt, watched, formDone, call }: Props) {
   const [callAt, setCallAt] = useState<string | null>(launchCallAt);
   const formSent = formDone; // came back after sending → normal Next button
 
@@ -221,9 +271,14 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
         }
       } catch { /* try again */ }
     };
+    const onMsg = (e: MessageEvent) => {
+      if (!/leadconnectorhq\.com|msgsndr\.com/.test(e.origin)) return;
+      [2_000, 5_000].forEach((ms) => setTimeout(() => { if (!stop) void check(); }, ms));
+    };
+    window.addEventListener("message", onMsg);
     void check();
     const t = setInterval(check, 8_000);
-    return () => { stop = true; clearInterval(t); };
+    return () => { stop = true; clearInterval(t); window.removeEventListener("message", onMsg); };
   }, [step, contactId]);
 
   const pre = new URLSearchParams({ full_name: name, name, email, phone }).toString();
@@ -248,7 +303,7 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
           <H1>Sign the Scope of Service</H1>
           <Sub>Take 5–10 minutes to read it carefully.</Sub>
           {video("scope")}
-          <LinkButton href={`/sign/start/ppa?${new URLSearchParams({ email, name }).toString()}`}>Sign the Scope of Service</LinkButton>
+          <MustButton href={`/sign/start/ppa?${new URLSearchParams({ email, name }).toString()}`}>👉 Sign the Scope of Service</MustButton>
           <NextButton contactId={contactId} step={2} />
         </>)}
 
@@ -264,7 +319,7 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
           {formSent
             ? <NextButton contactId={contactId} step={3} />
-            : <p className="mt-3 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>After you send the form, the next step opens by itself.</p>}
+            : null}
         </>)}
 
         {step === 4 && (<>
@@ -317,17 +372,13 @@ export function WelcomeStep({ contactId, step, name, email, phone, launchCallAt,
           </div>
           <Script src="https://link.msgsndr.com/js/form_embed.js" strategy="afterInteractive" />
           <p className="mt-2 text-center text-[13px] leading-snug text-[#6b7280]">No good time soon? Text us and we’ll set up your launch call as soon as possible.</p>
-          <p className="mt-1 text-center text-[13px] font-semibold leading-snug" style={{ color: TEAL_DARK }}>Once your call is booked, the last step (10/{TOTAL_STEPS}) opens by itself.</p>
         </>)}
 
         {step === 10 && (<>
-          {callAt && (
-            <p className="mx-auto mb-3 w-fit rounded-full bg-[#e6f8f6] px-3 py-1 text-center text-[13px] font-semibold" style={{ color: TEAL_DARK }}>
-              ✅ Launch call confirmed{fmtCall(callAt) ? ` · ${fmtCall(callAt)}` : ""}
-            </p>
-          )}
-          <h1 className="text-center text-[25px] font-extrabold leading-[1.15] tracking-[-0.02em] sm:text-[30px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
-          <Sub>Watch both interviews before your launch call.</Sub>
+          <Booked call={call} fallbackAt={callAt} />
+          <p className="mt-5 text-center text-[12px] font-bold uppercase tracking-[0.12em]" style={{ color: TEAL_DARK }}>👇 Your next step</p>
+          <h1 className="mt-1 text-center text-[25px] font-extrabold leading-[1.15] tracking-[-0.02em] sm:text-[30px]">How you can <span style={{ color: TEAL }}>3X your PMU profits</span></h1>
+          <Sub>Watch both interviews before your call. See how Tracey and Martha did it, so we can do the same for you.</Sub>
           <Interview n={1} who="TRACEY" contactId={contactId} video="tracey" start={start("tracey")} big="$1,475" small="from one brows client" />
           <Interview n={2} who="MARTHA" contactId={contactId} video="martha" start={start("martha")} big="$1,000" small="from a $350 client" />
           <Script src="https://fast.wistia.com/assets/external/E-v1.js" strategy="afterInteractive" />

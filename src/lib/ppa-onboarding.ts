@@ -50,7 +50,8 @@ export async function loadOrCreate(svc: SupabaseClient, id: string): Promise<{ r
 }
 
 /* Her next launch call on the GHL Launch Call calendar (not cancelled), or null. */
-export async function findLaunchCall(token: string, contactId: string): Promise<{ at: string; booked: string | null } | null> {
+export type LaunchCall = { at: string; end: string | null; zoom: string | null; booked: string | null };
+export async function findLaunchCall(token: string, contactId: string): Promise<LaunchCall | null> {
   try {
     const r = await fetch(`${GHL}/contacts/${contactId}/appointments`, { headers: { Authorization: `Bearer ${token}`, Version: "2021-07-28", Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return null;
@@ -58,7 +59,12 @@ export async function findLaunchCall(token: string, contactId: string): Promise<
     const live = list
       .filter((e) => String(e.calendarId ?? "") === LAUNCH_CALENDAR_ID)
       .filter((e) => !/cancel|invalid|noshow/i.test(String(e.appointmentStatus ?? e.status ?? "")) && !e.deleted)
-      .map((e) => ({ at: new Date(String(e.startTime ?? "")).toISOString(), booked: e.dateAdded ? new Date(String(e.dateAdded)).toISOString() : null }))
+      .map((e) => ({
+        at: new Date(String(e.startTime ?? "")).toISOString(),
+        end: e.endTime ? new Date(String(e.endTime)).toISOString() : null,
+        zoom: /^https:\/\//.test(String(e.address ?? "")) ? String(e.address) : null,
+        booked: e.dateAdded ? new Date(String(e.dateAdded)).toISOString() : null,
+      }))
       .filter((e) => !Number.isNaN(Date.parse(e.at)))
       .sort((a, b) => b.at.localeCompare(a.at));
     return live[0] ?? null;
