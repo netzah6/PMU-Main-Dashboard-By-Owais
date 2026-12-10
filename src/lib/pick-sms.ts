@@ -66,13 +66,16 @@ const DEFAULTS: PickSmsSettings = { enabled: false, startAt: null };
    and ask for a photo about 3 minutes later (not when a photo already came).
    Text side only; the hold side is never labelled. Undo: empty the list. */
 export const PICK_TEXT_SENT_LABEL = "pick-text-sent";
+/* Protected studios (owner): never labelled, whatever the setting says —
+   Alluring and Yeni take no fleet changes. The setting's own skip list adds to this. */
+export const REPLY_LABEL_NEVER = ["alluring-pmu-aesthetics", "permanent-make-up-by-yeni"];
 type LabelSwitch = Pick<PickSmsSettings, "replyLabelSlugs" | "replyLabelSkipSlugs">;
 export function wantsReplyLabel(settings: LabelSwitch | null | undefined, slug: string | null | undefined): boolean {
   const norm = (x: unknown) => String(x ?? "").trim().toLowerCase();
   const list = Array.isArray(settings?.replyLabelSlugs) ? settings!.replyLabelSlugs!.map(norm) : [];
   const skip = Array.isArray(settings?.replyLabelSkipSlugs) ? settings!.replyLabelSkipSlugs!.map(norm) : [];
   const s = norm(slug);
-  if (!s || s === "*" || skip.includes(s)) return false;
+  if (!s || s === "*" || skip.includes(s) || REPLY_LABEL_NEVER.includes(s)) return false;
   return list.includes("*") || list.includes(s);
 }
 

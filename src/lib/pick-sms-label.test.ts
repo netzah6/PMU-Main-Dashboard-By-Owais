@@ -35,6 +35,12 @@ describe("pick-text-sent label switch", () => {
   it("the skip list also wins over a name on the list", () => {
     assert.equal(wantsReplyLabel({ replyLabelSlugs: ["studio-a"], replyLabelSkipSlugs: ["studio-a"] }, "studio-a"), false);
   });
+  it("Alluring and Yeni are never labelled, even with star and an empty skip list", () => {
+    for (const slug of ["alluring-pmu-aesthetics", "permanent-make-up-by-yeni"]) {
+      assert.equal(wantsReplyLabel({ replyLabelSlugs: ["*"] }, slug), false);
+      assert.equal(wantsReplyLabel({ replyLabelSlugs: [slug] }, slug), false);
+    }
+  });
   it("survives a broken setting", () => {
     assert.equal(wantsReplyLabel({ replyLabelSlugs: "studio-a" as unknown as string[] }, "studio-a"), false);
   });
