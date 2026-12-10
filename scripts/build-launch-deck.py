@@ -76,6 +76,16 @@ CALLING = (12, 13, 14, 18, 19, 20, 21, 55, 62, 65)                           # t
 # 10-13, 16-24, 37-42, 54, 59-61 and 63-68; here as original slide numbers). Keep 15 + 16 (the dashboard).
 PPA_DROP = (99, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 38, 39, 40, 41, 42, 43, 55, 60, 61, 62,
             64, 65, 67, 68, 69, 70)
+# Owner 12/10/2026: last slide asks for the card on file, for artists who did not fill it in onboarding yet.
+CARD_FORM = "https://api.leadconnectorhq.com/widget/form/Jaa9spmYBo2Sn3e94bdx"
+PPA_EXTRA = {
+ 63: '<div class="rv" style="position:absolute;left:846px;top:676px;width:640px;animation-delay:.5s;'
+     'background:#fff;border:2px solid #00c9bf;border-radius:18px;padding:22px 26px;box-shadow:0 8px 24px rgba(0,0,0,.08);font-family:Poppins,sans-serif">'
+     '<div style="font:700 30px/1.2 Poppins,sans-serif;color:#1c2b3a">&#128179; Your Card on File</div>'
+     '<div style="font:400 21px/1.4 Poppins,sans-serif;color:#333;margin:8px 0 16px">Not added yet? Let&rsquo;s do it now &mdash; it takes 1 minute.</div>'
+     '<a href="' + CARD_FORM + '" target="_blank" rel="noopener" style="display:inline-block;background:#00c9bf;color:#fff;font:600 21px Poppins,sans-serif;'
+     'padding:11px 24px;border-radius:999px;text-decoration:none">Add my card &rarr;</a></div>',
+}
 CHIP_POS = {21: "left:auto;right:150px;bottom:auto;top:34px", 55: "bottom:44px", 62: "bottom:44px", 65: "bottom:44px"}
 
 # ------------------------------------------------------------------ text boxes -> html
@@ -567,6 +577,10 @@ def build(variant):
         # owner 12/09/2026: no 7 steps and no Facebook group / referral program on this call
         for h in data[6]["shapes"]:
             h["blocks"] = [b for b in h["blocks"] if not plain(b).startswith(("The 7-Step Success Formula", "The Facebook Group"))]
+        # owner 12/10/2026: 90 Days slide without the green "you are in good hands" line; text a bit lower
+        data[29]["shapes"] = [h for h in data[29]["shapes"] if not plain(h["blocks"][0]).startswith("Just remember")]
+        for h in data[29]["shapes"]:
+            if plain(h["blocks"][0]).startswith(("Like anything new", "REMEMBER")): h["y"] += 60
         TITLES[15] = "Your dashboard"                     # build("std") already ran
         for starts, new in (("Our Simple 7 Steps", "Your "), ("Success Formula", "Dashboard")):
             bl = find_block(data, 15, starts)
@@ -586,6 +600,7 @@ def build(variant):
     js = [HELPERS]
     def th(n):
         changed = ppa and (n in CALLING or n in (6, 24, 25, 99))
+        if ppa and n in (29, 63): return "t-lcp-%02df" % n   # 12/10/2026: no green line / card on file
         if ppa and n in (6, 15, 16): return "t-lcp-%02de" % n   # 12/09/2026: no 7 steps / FB group lines
         if n in (2, 30): return "t-lc-%02db" % n          # redone 11/26: no coach photo / team email
         if n in (7, 8, 10): return "t-lc-%02dc" % n       # redone 11/26: the 3-step journey
@@ -595,7 +610,7 @@ def build(variant):
     def meta(n, nn):
         return 'SLIDES[SLIDES.length-1].n=%d;SLIDES[SLIDES.length-1].t=%s;SLIDES[SLIDES.length-1].th=%s;' % (nn, J(H.escape(TITLES[n], quote=False)), J(th(n)))
     def art(n):
-        html = '<img class="art" src="/deck/assets/launch/%s.webp" alt="" decoding="async">' % ART.get(n, "a%02d" % n) + boxes_html(data, n, SKIP.get(n, ())) + EXTRA.get(n, "") + chips(n, ppa)
+        html = '<img class="art" src="/deck/assets/launch/%s.webp" alt="" decoding="async">' % ART.get(n, "a%02d" % n) + boxes_html(data, n, SKIP.get(n, ())) + EXTRA.get(n, "") + (PPA_EXTRA.get(n, "") if ppa else "") + chips(n, ppa)
         js.append("SLIDES.push({n:%d,t:%s,th:%s,html:%s});" % (100 + n, J(H.escape(TITLES[n], quote=False)), J(th(n)), J(html)))
     def live(n, expr):
         js.append("live(%d,%s,%s);" % (100 + n, J(H.escape(TITLES[n], quote=False)), expr))
