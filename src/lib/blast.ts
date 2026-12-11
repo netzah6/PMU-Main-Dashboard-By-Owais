@@ -65,7 +65,7 @@ async function lastEngagement(locationId: string, token: string): Promise<Map<st
  * them. Read from its own table; no table yet / unreadable → nobody excluded
  * (the same as before the job existed). Review 12/05/2026. */
 const LFU_CHAIN_DAYS = 85;
-async function lfuChainContacts(locationId: string): Promise<Set<string>> {
+export async function lfuChainContacts(locationId: string): Promise<Set<string>> {
   try {
     const since = new Date(Date.now() - LFU_CHAIN_DAYS * 86400000).toISOString();
     const { data, error } = await createServiceClient().from("lfu_backfill_rows").select("contact_id")

@@ -1,8 +1,9 @@
 /* "Later" leads check-back: the approved words, the day rules, the split.
    Run: npx tsx --test src/lib/later-leads.test.ts */
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBackDay, elevenAm, firstWorkday, laterArm, laterText, LATER_HINT, tagStop } from "./later-leads";
+import { checkBackDay, elevenAm, firstWorkday, laterArm, laterText, LATER_HINT, tagStop, dndOn } from "./later-leads";
+import { laterBookScript } from "./later-leads-book";
 
 describe("laterText", () => {
   it("fills the approved words exactly", () => {
@@ -64,4 +65,21 @@ describe("who", () => {
   it("first pass catches the real words seen 12/09", () => {
     for (const s of ["I have to wait till January after the holidays.", "I'll wait a little longer I have to save up the money.", "Can I think about it first .", "I'll get back to you"]) assert.ok(LATER_HINT.test(s), s);
   });
+});
+
+test("skips Gina's older-leads list and DND", () => {
+  assert.equal(tagStop(["(v3)", "lfu older 3"]), "older-leads follow-up");
+  assert.equal(tagStop(["(v3)", "lfutest"]), "older-leads follow-up");
+  assert.equal(tagStop(["(v3)", "later-leads hold"]), "later-leads hold");
+  assert.equal(dndOn({ dnd: true }), true);
+  assert.equal(dndOn({ dndSettings: { SMS: { status: "active" } } }), true);
+  assert.equal(dndOn({ dndSettings: { SMS: { status: "inactive" } } }), false);
+  assert.equal(dndOn({}), false);
+});
+
+test("the Mac Mini's function is valid JavaScript", () => {
+  process.env.CRON_SECRET ||= "x";
+  const src = laterBookScript([{ key: "a", contactId: "c", sourceId: "s", arm: "text", stage: "first", sendAt: "2026-12-14T16:00:00.000Z", text: "Hi" }], null, true);
+  assert.doesNotThrow(() => new Function(`return (${src})`));
+  assert.doesNotThrow(() => new Function(`return (${laterBookScript("https://x.test/l", "https://x.test/l")})`));
 });

@@ -64,7 +64,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 //    shutdown, never a kill);
 //  • Chrome-level Google sign-in is switched off in the profile (web Gmail still
 //    works), so Chrome's account reconcilor can never log the mailbox out.
-const WORKER_VERSION = 12; // self-update refuses to downgrade below this
+const WORKER_VERSION = 13; // self-update refuses to downgrade below this
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const LOGIN_LOCK = join(HOME, "login.lock");
 // --profile-directory=Default: without it Chrome may open the "Who's using
@@ -233,6 +233,24 @@ When finished, reply with ONLY this JSON (no other text):
 {"status":"done" | "failed" | "needs_teammate","summary":"<the CLOSEBOT: line the function returned, or why not>","steps":["<short line per thing you did>"],"screenshots":[{"file":"after-1.png","name":"CloseBot Sources"}],"files":[]}`;
 }
 
+// "Later" leads check-back (location "closebot-later", owner yes 12/11/2026):
+// the page itself checks each lead in CloseBot and books the owner-approved
+// text; the agent only runs the function and reports its line.
+function laterPrompt(t) {
+  return `You are the PMU Bookings On Demand agency's back-office assistant. The dashboard sent the nightly "later leads" list below. The owner approved the check-back texts word for word. A fixed function does all the work in CloseBot; your job is only to run it and report.
+
+THE TASK — do these, in order:
+${t.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+
+RULES (never break these):
+- Run the function exactly as given, unchanged. Never click Save, Publish, Connect, Delete or any switch in CloseBot, never type or send any message yourself, never change the function's list or words.
+- SIGN-IN RECOVERY (owner, 11/10/2026): if CloseBot shows its sign-in page, Chrome fills the email and password boxes from its saved password — click the email/password Sign In button. Never use "Sign in with Google" and never type or make up a password. If the boxes are empty or CloseBot asks for a code, status "needs_teammate", summary "Mac Mini is not signed in to CloseBot".
+- If you hit a CAPTCHA: stop, status "needs_teammate", summary "Mac Mini hit a CAPTCHA on CloseBot".
+
+When finished, reply with ONLY this JSON (no other text):
+{"status":"done" | "failed" | "needs_teammate","summary":"<the LATER: line the function returned, or why not>","steps":["<short line per thing you did>"],"screenshots":[],"files":[]}`;
+}
+
 // Daily Instagram engagement (location "instagram", 10/30/2026): the agency's
 // own account visits a few clients like a person would. The dashboard reads
 // the "ig" object of the report.
@@ -268,6 +286,7 @@ When finished, reply with ONLY this JSON (no other text):
 
 function promptFor(t) {
   if (t.location_id === "closebot") return closebotPrompt(t);
+  if (t.location_id === "closebot-later") return laterPrompt(t);
   if (t.location_id === "instagram") return instagramPrompt(t);
   return `You are the PMU Bookings On Demand agency's back-office assistant. A manager APPROVED the task below. Do it in GoHighLevel using the browser tools, exactly like a careful teammate would, then report.
 

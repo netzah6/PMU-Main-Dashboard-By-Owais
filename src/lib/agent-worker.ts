@@ -11,6 +11,7 @@ import { parseCbConnectConvId } from "@/lib/closebot-connect";
 import { parseAccessConvId } from "@/lib/client-access";
 import { onIgPostsClosed, parseIgPostsConvId } from "@/lib/ig-posts-check";
 import { isCloseBotCheck, onCloseBotCheckClosed } from "@/lib/closebot-coverage";
+import { isLaterTask } from "@/lib/later-leads-book";
 import { isIgEngageTask, onIgEngageClosed } from "@/lib/ig-engage";
 
 // ── AI agent, browser worker (owner, 2026-10-10) ─────────────────────────────
@@ -48,7 +49,7 @@ export type WorkerTask = {
    1 = approved client account changes, 2 = background pool / CloseBot checks. */
 function queueLane(conversationId: string | null | undefined): 0 | 1 | 2 {
   if (parseSetupConvId(conversationId) || parseSnapshotConvId(conversationId)) return 0;
-  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId)) return 2;
+  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || isLaterTask(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId)) return 2;
   return 1;
 }
 
@@ -121,7 +122,7 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
   // Setup-run and pool-snapshot cards carry their location; "Clean New
   // Account N" is not a client and has no Clients Master row to resolve.
   const setupRef = parseSetupConvId(p.conversation_id) ?? parseSnapshotConvId(p.conversation_id) ?? parseA2pConvId(p.conversation_id) ?? parseCnamConvId(p.conversation_id) ?? parseCbOffConvId(p.conversation_id) ?? parseCbConnectConvId(p.conversation_id) ?? parseAccessConvId(p.conversation_id);
-  const loc = setupRef || isCloseBotCheck(p.conversation_id) || parseIgPostsConvId(p.conversation_id) || isIgEngageTask(p.conversation_id) ? null : await resolveClientLocation(svc, p.contact_id, p.contact_name).catch(() => null);
+  const loc = setupRef || isCloseBotCheck(p.conversation_id) || isLaterTask(p.conversation_id) || parseIgPostsConvId(p.conversation_id) || isIgEngageTask(p.conversation_id) ? null : await resolveClientLocation(svc, p.contact_id, p.contact_name).catch(() => null);
   if (loc) { locationId = locationId || loc.locationId; business = loc.businessName || null; }
   if (!locationId) {
     await svc.from("agent_proposals").update({
@@ -266,6 +267,10 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
     catch { /* the card keeps the summary; tomorrow's run picks up the rest */ }
     return { ok: true };
   }
+
+  /* Later-leads booking: the log is the report — no owner text. A failed night
+     books nothing; the next night picks the same leads again. */
+  if (isLaterTask(p.conversation_id)) return { ok: true };
 
   /* Daily CloseBot check: the Alerts tab is the report — no owner text. */
   if (isCloseBotCheck(p.conversation_id)) {

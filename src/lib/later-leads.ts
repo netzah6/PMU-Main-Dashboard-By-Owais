@@ -4,10 +4,10 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { locationTimezone } from "@/lib/onebox";
 import { firstName, leadTimezone } from "@/lib/pick-email";
-import { lowerTags } from "@/lib/pick-sms";
 import { areaWords, history, byPerson, type Msg } from "@/lib/ai-back-on";
 import { CLIENTS_KEY, loadDirectory, type CbClients } from "@/lib/closebot-coverage";
 import { byCloseBot, isCall, localParts, addDays, noTextDays } from "@/lib/rebook-sms";
+import { lfuChainContacts } from "@/lib/blast";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -30,11 +30,10 @@ type Svc = ReturnType<typeof createServiceClient>;
    phone hash "later-leads-v1"), so "paid after the text" can be compared
    with "paid anyway".
 
-   THIS FILE ONLY PICKS AND PLANS (dry run). How the text is delivered
-   (CloseBot "scheduled text" through the Mac Mini, or the studio's own
-   number + keepAiOn like the other check-ins) is decided after the Demo
-   tests of 12/10–12/11; that step is not built. Ships OFF
-   (app_settings "later_leads"). Never Alluring or Yeni. */
+   THIS FILE PICKS AND PLANS. Delivery (owner yes 12/11/2026): the Mac Mini
+   books the text as a CloseBot "scheduled text" (cancel on reply), after
+   checking in CloseBot that nothing is planned yet: src/lib/later-leads-book.ts.
+   Ships OFF (app_settings "later_leads" {on}). Never Alluring or Yeni. */
 
 export const LATER_LEADS_KEY = "later_leads";
 const GHL = "https://services.leadconnectorhq.com";
@@ -171,14 +170,26 @@ export const modelJudge: Judge = async (thread, todayYmd) => {
 };
 
 // ─── Who is out before the model reads ──────────────────────────────────────
-const STOP_TAGS = ["fanbasis buyer", "deposit collected", "booked", "onebox-booked", "declining", "stop nurturing", "opted out", "opt out", "dnd", "do not contact", "wrong number", "not interested", "ai handoff", "later-leads"];
+const STOP_TAGS = ["fanbasis buyer", "deposit collected", "booked", "onebox-booked", "declining", "stop nurturing", "opted out", "opt out", "dnd", "do not contact", "wrong number", "not interested", "ai handoff", "later-leads", "later-leads hold"];
 export function tagStop(tags: string[]): string | null {
-  return STOP_TAGS.find((t) => tags.includes(t)) ?? null;
+  const hit = STOP_TAGS.find((t) => tags.includes(t));
+  if (hit) return hit;
+  // Gina's older-leads follow-up (lfu-backfill) already writes to her.
+  const lfu = tags.find((t) => /^lfu/.test(t));
+  return lfu ? "older-leads follow-up" : null;
+}
+
+/** Her texts are switched off (DND on, all or SMS). */
+export function dndOn(c: Record<string, unknown>): boolean {
+  const sms = String(((c.dndSettings as Record<string, { status?: string } | undefined> | undefined)?.SMS?.status) ?? "").toLowerCase();
+  return c.dnd === true || (!!sms && sms !== "inactive");
 }
 
 // ─── The run (dry only) ─────────────────────────────────────────────────────
 export type LaterPlan = {
   locationId: string; studio: string; contactId: string; lead: string; arm: "text" | "hold"; kind: LaterKind;
+  sourceId: string;   // the studio's CloseBot source: the Mac Mini only books on a lead of THIS source
+  fill: { first: string; name: string; area: string }; // what went into the text (the last nudge reuses it)
   herWords: string; why: string; sendAt: string; text: string; lastNudgeAt: string;
 };
 export type LaterRun = { studios: number; candidates: number; read: number; plans: LaterPlan[]; skipped: Record<string, number>; errors: string[] };
@@ -220,9 +231,11 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
   const aiOn = new Map((cb?.clients ?? []).filter((r) => r.loc && r.s === "on").map((r) => [r.loc as string, r] as const));
   const { data: snapRow } = await svc.from("app_settings").select("value").eq("key", "closebot_sources").maybeSingle();
   const aiName = new Map<string, string>(); // location → the name the AI calls itself in that studio
-  for (const s of ((snapRow?.value as { sources?: { k: string; f: { a: string; on: boolean; p?: string }[] }[] } | null)?.sources ?? [])) {
+  const sourceOf = new Map<string, string>(); // location → its CloseBot source id (the one with an agent ON)
+  for (const s of ((snapRow?.value as { sources?: { id: string; k: string; f: { a: string; on: boolean; p?: string }[] }[] } | null)?.sources ?? [])) {
     const p = s.f.find((f) => f.on && f.p)?.p;
     if (p) aiName.set(s.k, p);
+    if (s.f.some((f) => f.on)) sourceOf.set(s.k, s.id);
   }
   const studios = dir.v3.filter((s) => s.locationId && s.status.toLowerCase() === "live" && !LATER_SKIP_LOCATIONS.has(s.locationId) && aiOn.has(s.locationId)
     && (!opts.onlyLocations || opts.onlyLocations.includes(s.locationId)));
@@ -237,8 +250,12 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
     const locTz = await locationTimezone(loc, tok).catch(() => "");
     const list = await search(tok, loc, sinceIso);
     if (!list) { res.errors.push(`${s.business}: search failed`); continue; }
+    const sourceId = sourceOf.get(loc);
+    if (!sourceId) { res.errors.push(`${s.business}: no CloseBot source in the last daily check`); continue; }
+    const inLfu = await lfuChainContacts(loc);
     for (const c of list) {
       res.candidates++;
+      if (inLfu.has(c.id)) { skip("older-leads follow-up"); continue; }
       const stop = tagStop(c.tags);
       if (stop) { skip(`tag ${stop}`); continue; }
       // Demo test 12/11: a CloseBot scheduled text still goes out with "ai off", but then nobody answers her reply. So never.
@@ -264,6 +281,7 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
       const cr = await fetch(`${GHL}/contacts/${c.id}`, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json" } }).catch(() => null);
       const contact = cr?.ok ? (((await cr.json()) as { contact?: Record<string, unknown> }).contact ?? null) : null;
       if (!contact) { skip("contact unreadable"); continue; }
+      if (dndOn(contact)) { skip("texts switched off (DND)"); continue; }
       const tz = leadTimezone(contact, locTz);
       const fieldsR = await fetch(`${GHL}/locations/${loc}/customFields`, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json" } }).catch(() => null);
       const fieldId = fieldsR?.ok ? ((((await fieldsR.json()) as { customFields?: { id: string; fieldKey?: string }[] }).customFields ?? []).find((f) => f.fieldKey === AREA_FIELD_KEY)?.id ?? null) : null;
@@ -272,11 +290,10 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
       const text = laterText(r.kind, { first, name: aiName.get(loc) ?? "", area, when: day.when ?? undefined });
       if (!text) { skip("no AI name for this studio"); continue; }
       res.plans.push({
-        locationId: loc, studio: s.business, contactId: c.id, lead: `${first} ${String(contact.lastName ?? "").slice(0, 1)}`.trim(),
+        locationId: loc, studio: s.business, contactId: c.id, sourceId, fill: { first, name: aiName.get(loc) ?? "", area }, lead: `${first} ${String(contact.lastName ?? "").slice(0, 1)}`.trim(),
         arm: laterArm(String(contact.phone ?? "")), kind: r.kind, herWords: lastIn.body.replace(/\s+/g, " ").slice(0, 160), why: r.why,
         sendAt: elevenAm(day.ymd, tz), text, lastNudgeAt: elevenAm(firstWorkday(addDays(day.ymd, LAST_NUDGE_DAYS)), tz),
       });
-      void lowerTags;
     }
   }
   return res;
