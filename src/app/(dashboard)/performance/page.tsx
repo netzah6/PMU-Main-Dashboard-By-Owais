@@ -136,12 +136,12 @@ function statusTone(s: string | null): string {
 const NOT_CONNECTED_TIP = "No Facebook data: Facebook's nightly read has no ad account with this client's name (our reader has no access to her ad account, or her ads have been off for over 30 days). The cell is left empty on purpose; the old Google Sheet number is not shown.";
 
 /* Hover text on the Status chip: where the status came from and when. */
-function statusTitle(i: ResolvedStatus | undefined): string {
+function statusTitle(i: ResolvedStatus | undefined, noSheet = false): string {
   if (!i) return "From the Google Sheet (7-day Facebook export). Facebook's own reading could not be loaded.";
   if (i.source === "facebook") {
     const when = i.checkedAt ? new Date(i.checkedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" }) : "?";
     const sheet = i.sheet ? shortStatus(i.sheet) : "empty";
-    return `From Facebook (ad account "${i.fbName ?? "?"}"), read ${when}.${sheet !== shortStatus(i.status) ? ` The Google Sheet says: ${sheet}.` : ""}`;
+    return `From Facebook (ad account "${i.fbName ?? "?"}"), read ${when}.${!noSheet && sheet !== shortStatus(i.status) ? ` The Google Sheet says: ${sheet}.` : ""}`;
   }
   if (i.source === "sheet") return "From the Google Sheet (7-day Facebook export). No fresh Facebook reading for this ad account.";
   return "No status: Facebook has no fresh reading for this ad account, and the Google Sheet has no line for it (no spend in the last 7 days).";
@@ -161,7 +161,7 @@ function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
   const c: CplCell | null | undefined = r.fb_cpl?.[`w${w}`];
   if (fromFb(r, w, kind) && c) {
     const sheet = kind === "cpl" ? r.sheet_nums?.[`cpl${w}`] : w === 30 ? null : r.sheet_nums?.[`spent${w}`];
-    return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}`;
+    return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null && !r.no_sheet ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}`;
   }
   const why = r.fb_cpl?.why[`w${w}`] ?? "Facebook's numbers could not be loaded";
   if (r.no_sheet) return `No Facebook number for the last ${w} days: ${why}. ${NO_SHEET_TIP}`;
@@ -204,9 +204,9 @@ function campTitle(r: PerfRow, kind: "budget" | "paused" | "list") {
   if (r.not_connected) return NOT_CONNECTED_TIP;
   if (r.fb_cpl?.camp) {
     const acct = `From Facebook (ad account "${r.fb_cpl.account ?? "?"}"), last nightly read`;
-    if (kind === "budget") return `${acct}: daily budgets of our campaigns that are Active now or spent in the last 7 days.${s?.budget != null && Math.abs(s.budget - r.fb_cpl.camp.budget) >= 0.01 ? ` The Google Sheet says: ${money0(s.budget)}.` : ""}`;
+    if (kind === "budget") return `${acct}: daily budgets of our campaigns that are Active now or spent in the last 7 days.${!r.no_sheet && s?.budget != null && Math.abs(s.budget - r.fb_cpl.camp.budget) >= 0.01 ? ` The Google Sheet says: ${money0(s.budget)}.` : ""}`;
     if (kind === "paused") return `${acct}: this client has our campaigns and none of them is Active.`;
-    return `${acct}: our campaigns that are Active now, spent in the last 7 days, or were ticked on by the team.${s && s.campaigns !== r.fb_cpl.camp.campaigns.length ? ` The Google Sheet lists ${s.campaigns}.` : ""}`;
+    return `${acct}: our campaigns that are Active now, spent in the last 7 days, or were ticked on by the team.${!r.no_sheet && s && s.campaigns !== r.fb_cpl.camp.campaigns.length ? ` The Google Sheet lists ${s.campaigns}.` : ""}`;
   }
   if (r.no_sheet) return `No Facebook budget or campaigns: ${r.fb_cpl?.why.camp ?? "Facebook's numbers could not be loaded"}. ${NO_SHEET_TIP}`;
   return `From the Google Sheet (7-day Facebook export). Not from Facebook because: ${r.fb_cpl?.why.camp ?? "Facebook's numbers could not be loaded"}.`;
@@ -890,7 +890,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
-                      <span title={r.not_connected ? NOT_CONNECTED_TIP : r.no_sheet && r.status_info?.source !== "facebook" ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : statusTitle(r.status_info)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
+                      <span title={r.not_connected ? NOT_CONNECTED_TIP : r.no_sheet && r.status_info?.source !== "facebook" ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : statusTitle(r.status_info, r.no_sheet)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
                         {r.not_connected || (r.no_sheet && r.status_info?.source !== "facebook") ? "No FB data" : shortStatus(r.campaign_status)}
                       </span>
                       {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
@@ -909,9 +909,9 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className="px-2 sm:px-3 py-1 text-center font-bold" title={leadTitle(r, 14)} style={{ background: leadCellTone(r.l14, 43, 33, paused).bg, color: leadCellTone(r.l14, 43, 33, paused).fg }}>{r.l14}{leadsLow(r, 14) != null && <sup className={SMALL_MARK}>FB</sup>}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-bold" title={leadTitle(r, 7)} style={{ background: leadCellTone(r.l7, 22, 17, paused).bg, color: leadCellTone(r.l7, 22, 17, paused).fg }}>{r.l7}{leadsLow(r, 7) != null && <sup className={SMALL_MARK}>FB</sup>}</td>
                     <td className="px-2 sm:px-3 py-1 text-center font-bold border-r-2 border-[#cbd5e1]" title={leadTitle(r, 3)} style={{ background: leadCellTone(r.l3, 11, 8, paused).bg, color: leadCellTone(r.l3, 11, 8, paused).fg }}>{r.l3}</td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 30, "cpl")} style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl30)}<SheetMark r={r} w={30} kind="cpl" /></td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 14, "cpl")} style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl14)}<SheetMark r={r} w={14} kind="cpl" /></td>
-                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" title={numTitle(r, 7, "cpl")} style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl7)}<SheetMark r={r} w={7} kind="cpl" /></td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 30, "cpl")} style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? (r.not_connected || (r.no_sheet && !r.fb_cpl?.w30) ? "—" : "$0.00") : formatCurrency(cpl30)}<SheetMark r={r} w={30} kind="cpl" /></td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 14, "cpl")} style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? (r.not_connected || (r.no_sheet && !r.fb_cpl?.w14) ? "—" : "$0.00") : formatCurrency(cpl14)}<SheetMark r={r} w={14} kind="cpl" /></td>
+                    <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" title={numTitle(r, 7, "cpl")} style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? (r.not_connected || (r.no_sheet && !r.fb_cpl?.w7) ? "—" : "$0.00") : formatCurrency(cpl7)}<SheetMark r={r} w={7} kind="cpl" /></td>
                     {cpdShow.has("deposits") && <CpdCells group="deposits" d={cpd} spend={depSpend(r)} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap"
                       style={sp14 ? { background: sp14.bg, color: sp14.fg } : undefined}
