@@ -1,6 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
 import { usernameFromLink } from "@/lib/ig-fetch";
+import { loadNormalRules } from "@/lib/alert-rules";
 
 /* Funnel widget health (owner, 10/28/2026: "I'm afraid the change we did with
    the Instagram widget and Google reviews won't work properly").
@@ -379,11 +380,19 @@ async function syncPixelAlerts(
     const live = new Set(liveSlugs.map((s) => `pixel:${s}`));
     for (const [key, id] of openByKey) if (!live.has(key)) await close(id, "funnel no longer live");
   }
+  /* What makes this normal (lib/alert-rules): a client still Onboarding (not
+     Live on Clients Master) has no ads running yet — the pixel is a later
+     setup step (owner 12/11/2026: Julia Aesthetics + Forever Beautiful were
+     flagged during setup). Clients Master unreadable → file nothing. */
+  let rules: Awaited<ReturnType<typeof loadNormalRules>> | null = null;
+  try { rules = await loadNormalRules(svc); } catch { /* rules stays null: no new alerts this run */ }
   for (const r of checked) {
     if (r.noPixel === undefined) continue; // page didn't load — can't tell
     const key = `pixel:${r.slug}`;
     const id = openByKey.get(key);
     if (!r.noPixel) { if (id) await close(id, "tracking code is on the page now"); continue; }
+    if (!rules) continue;
+    if (rules.isLive(r.name) === false) { if (id) await close(id, "client not Live yet — ads not running"); continue; }
     if (id) continue;
     const { data: twin } = await svc.from("alerts").select("muted").eq("type", "funnel_pixel").eq("source_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (twin?.muted) continue;

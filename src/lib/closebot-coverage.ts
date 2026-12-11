@@ -3,6 +3,8 @@ import { queueCloseBotOff } from "@/lib/pool-closebot";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dashboardUrl } from "@/lib/agent-notify";
 import { fileAlert } from "@/lib/alerts";
+import { getAppLocationToken } from "@/lib/ghl-app";
+import { POOL_NAME_RE } from "@/lib/ghl-claim";
 import { CLOSEBOT_SIGN_IN } from "@/lib/closebot-signin";
 
 /* ── CloseBot ↔ V3 daily check (owner, 10/24/2026; daily since 11/11/2026) ──
@@ -436,7 +438,23 @@ export function compareCoverage(snap: CbSnapshot, dir: Awaited<ReturnType<typeof
 export async function scanCloseBotCoverage(svc: Svc, snap: CbSnapshot): Promise<{ filed: number; updated: number; resolved: number; findings: number }> {
   if (!snap.total || snap.sources.length !== snap.total) throw new Error(`incomplete CloseBot list (${snap.sources.length}/${snap.total})`);
   const dir = await loadDirectory(svc);
-  const findings = compareCoverage(snap, dir);
+  const raw = compareCoverage(snap, dir);
+  /* What makes this normal (lib/alert-rules): the pool table only learns a
+     pool account was handed out when the pool list is synced, so a brand-new
+     client on a recycled account still looks like "a wiped pool account"
+     (12/11/2026: Julia Aesthetics on Clean New Account 161 — false HIGH
+     alert, and a CloseBot-off task for her new AI; the Mac Mini stopped it).
+     Read the account name live in GHL first: renamed = in use → no alert,
+     no task. Not readable → file nothing new, keep an open box as it is. */
+  const keepAsIs = new Set<string>();
+  const findings: typeof raw = [];
+  for (const f of raw) {
+    const m = f.meta as { pool?: string | null; location_id?: string };
+    if (f.type !== "closebot_not_v3" || !m.pool || !m.location_id) { findings.push(f); continue; }
+    const stillPool = await poolNameLive(m.location_id);
+    if (stillPool === true) findings.push(f);
+    else if (stillPool === null) keepAsIs.add(`${f.type}|${f.key}`);
+  }
   const box: CbClients = { at: snap.at, clients: clientStates(snap, dir) };
   await svc.from("app_settings").upsert({ key: CLIENTS_KEY, value: box, updated_by: "closebot check", updated_at: snap.at });
   let filed = 0, updated = 0, resolved = 0;
@@ -457,7 +475,7 @@ export async function scanCloseBotCoverage(svc: Svc, snap: CbSnapshot): Promise<
     try { await queueCloseBotOff(svc, { locationId: m.location_id, poolName: m.pool, oldNames: m.source_names ?? [], by: "CloseBot daily check", minDaysSinceLast: 3 }); }
     catch { /* the alert stays open; tomorrow's check tries again */ }
   }
-  const keep = new Set(findings.map((f) => `${f.type}|${f.key}`));
+  const keep = new Set([...findings.map((f) => `${f.type}|${f.key}`), ...keepAsIs]);
   const { data: openAll } = await svc.from("alerts").select("id, type, source_key").in("type", ["closebot_missing", "closebot_not_v3", "closebot_ai_name"]).eq("status", "open");
   const close = ((openAll ?? []) as Array<{ id: string; type: string; source_key: string }>).filter((a) => !keep.has(`${a.type}|${a.source_key}`)).map((a) => a.id);
   if (close.length) {
@@ -465,6 +483,21 @@ export async function scanCloseBotCoverage(svc: Svc, snap: CbSnapshot): Promise<
     resolved = close.length;
   }
   return { filed, updated, resolved, findings: findings.length };
+}
+
+/** Is this account still named "Clean New Account N" in GHL right now?
+ *  null = could not read it. */
+export async function poolNameLive(locationId: string): Promise<boolean | null> {
+  try {
+    const tok = await getAppLocationToken(locationId);
+    if (!tok.token) return null;
+    const r = await fetch(`https://services.leadconnectorhq.com/locations/${locationId}`, {
+      headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", Accept: "application/json" }, cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const name = String(((await r.json()) as { location?: { name?: string } }).location?.name ?? "").trim();
+    return name ? POOL_NAME_RE.test(name) : null;
+  } catch { return null; }
 }
 
 /* The page POSTed the list. Validate, keep it, compare. A teammate may run

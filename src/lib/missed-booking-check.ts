@@ -235,6 +235,26 @@ export async function runMissedBookingCheck(svc: Svc, opts: { now?: number; dry?
   try { idx = await calendarIndex(tok, now - lookBack, now + 90 * 86400_000); }
   catch (e) { res.errors.push(`calendar read failed: ${e instanceof Error ? e.message : "unknown"}`); return res; } // never alert without the calendar
 
+  /* 0) What makes an open alert normal again (lib/alert-rules): a newer
+     call is on the calendar now. Before 12/11/2026 an alert never closed by
+     itself (Lesley M Stokes: her demo WAS booked, the alert stayed on the
+     board). The calendar is the proof; a failed read keeps the alert. */
+  if (!opts.dry) {
+    const { data: openRows } = await svc.from("alerts").select("id, meta").eq("type", ALERT_TYPE).eq("status", "open");
+    for (const a of (openRows ?? []) as Array<{ id: string; meta: { appt?: string; contactId?: string } | null }>) {
+      const appt = a.meta?.appt, contactId = a.meta?.contactId;
+      if (!appt || !contactId) continue;
+      try {
+        const { data: chk } = await svc.from("missed_booking_checks").select("appt_start").eq("appt_id", appt).maybeSingle();
+        const startMs = Date.parse(String((chk as { appt_start?: string } | null)?.appt_start ?? ""));
+        if (!Number.isFinite(startMs)) continue;
+        if (await hasNewerBooking(tok, idx, contactId, startMs, appt)) {
+          await svc.from("alerts").update({ status: "resolved", resolved_by: "system (a newer call is booked on the calendar)", resolved_at: new Date().toISOString() }).eq("id", a.id);
+        }
+      } catch (e) { res.errors.push(`self-close: ${e instanceof Error ? e.message : "failed"}`); }
+    }
+  }
+
   // 1) "Later" promises that are now due.
   if (!opts.dry) {
     const { data: due } = await svc.from("missed_booking_checks").select("*").eq("status", "waiting").lte("due_date", todayIso(now));

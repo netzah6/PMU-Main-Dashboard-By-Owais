@@ -37,7 +37,17 @@ export async function scanFbNoAccess(svc: SupabaseClient): Promise<{ noAccess: n
       }
       continue;
     }
-    if (state !== "no_access") continue; // unchecked = no answer from Facebook yet: say nothing
+    /* unchecked = no answer from Facebook in the last 21 days (no sends):
+       say nothing, and close an old box — it is no longer proven
+       (12/11/2026: Revive MED INK, last answer 11/19). "no_pixel" is its own
+       alert (funnel_pixel). See lib/alert-rules. */
+    if (state !== "no_access") {
+      if (id) {
+        const { error: e } = await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${state === "no_pixel" ? "no pixel — see the pixel alert" : "no answer from Facebook in 21 days"})`, resolved_at: new Date().toISOString() }).eq("id", id);
+        if (!e) resolved++;
+      }
+      continue;
+    }
     noAccess++;
     if (id) continue;
     const { data: twin } = await svc.from("alerts").select("muted").eq("type", TYPE).eq("source_key", key).order("created_at", { ascending: false }).limit(1).maybeSingle();
