@@ -106,6 +106,8 @@ describe("CPL from Facebook", () => {
     const less = { ...i, rows: [{ ...i.rows[0], spent_all: 5000 }] };
     assert.equal(one(less).all, null);
     assert.match(one(less).why.all!, /less history/);
+    // "no sheet" switch (Task 40): the sheet number is not given, so Facebook's own number shows
+    assert.deepEqual(one({ ...i, rows: [{ ...i.rows[0], spent_all: null }] }).all, { spend: 1027, to: "2026-12-11" });
   });
 
   it("reads Facebook's website lead count", () => {

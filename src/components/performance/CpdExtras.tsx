@@ -259,8 +259,10 @@ export function CpdNameMarks({ d, sheetRow, ownerName, slug, flags, healthDot }:
 }
 
 /* ── Cells for one group ───────────────────────────────────────────────── */
-export function CpdCells({ group, d, sheetRow, ownerName, version, paused, onTextKill }: {
-  group: CpdGroup; d: CpdData | null; sheetRow: number; ownerName: string | null; version: string | null | undefined; paused: boolean;
+export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused, onTextKill }: {
+  group: CpdGroup; d: CpdData | null; sheetRow: number;
+  /** Facebook's spend per window (Task 40, 12/10/2026): a number wins over the sheet's, null = empty, undefined = the sheet's. */
+  spend?: { s30?: number | null; s14?: number | null; s7?: number | null }; ownerName: string | null; version: string | null | undefined; paused: boolean;
   onTextKill: (name: string, k: TextKill) => void;
 }) {
   const g = CPD_GROUPS.find((x) => x.key === group)!;
@@ -348,7 +350,12 @@ export function CpdCells({ group, d, sheetRow, ownerName, version, paused, onTex
 
   if (group === "deposits") {
     if (!r) return <>{g.headers.map((h) => <td key={h} className={cn("px-2 sm:px-3 py-1 text-center", cpdDivider(h) && "border-r-2 border-[#cbd5e1]")} title="No deposit numbers for this client">{dash}</td>)}</>;
-    const cpd30 = num(r.cpd30), cpd14 = num(r.cpd14), cpd7 = num(r.cpd7);
+    /* Spent from Facebook when the page passes it; cost per deposit = spent / deposits, as in deposit_overview. */
+    const sp = (fb: number | null | undefined, sheet: unknown) => (fb === undefined ? num(sheet) : fb);
+    const s30 = sp(spend?.s30, r.spent30), s14 = sp(spend?.s14, r.spent14), s7 = sp(spend?.s7, r.spent7);
+    const per = (fb: number | null | undefined, s: number | null, dd: number, sheet: unknown) =>
+      fb === undefined ? num(sheet) : s == null || !(dd > 0) ? null : Math.round((s / dd) * 100) / 100;
+    const cpd30 = per(spend?.s30, s30, r.d30, r.cpd30), cpd14 = per(spend?.s14, s14, r.d14, r.cpd14), cpd7 = per(spend?.s7, s7, r.d7, r.cpd7);
     const conv30 = r.l30 && r.l30 > 0 ? (r.d30 / r.l30) * 100 : null;
     const conv14 = r.l14 && r.l14 > 0 ? (r.d14 / r.l14) * 100 : null;
     const dep = (v: number, gd: number, a: number, last?: boolean) => {
@@ -365,7 +372,7 @@ export function CpdCells({ group, d, sheetRow, ownerName, version, paused, onTex
         <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: convTone(conv30).bg, color: convTone(conv30).fg }} title={conv30 == null ? "No leads in 30d" : `${r.d30} deposits / ${r.l30} leads (30d)`}>{conv30 == null ? "—" : conv30.toFixed(1) + "%"}</td>
         <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" style={{ background: convTone(conv14).bg, color: convTone(conv14).fg }} title={conv14 == null ? "No leads in 14d" : `${r.d14} deposits / ${r.l14} leads (14d)`}>{conv14 == null ? "—" : conv14.toFixed(1) + "%"}</td>
         {cpd(cpd30)}{cpd(cpd14)}{cpd(cpd7, true)}
-        <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap border-r-2 border-[#cbd5e1]">{num(r.spent30) != null ? formatCurrency(num(r.spent30)) : "—"}</td>
+        <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap border-r-2 border-[#cbd5e1]">{s30 != null ? formatCurrency(s30) : "—"}</td>
       </>
     );
   }

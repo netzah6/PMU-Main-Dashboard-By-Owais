@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { cplByRow, fbReadSummary } from "@/lib/ad-cpl";
+import { cplByRow, fbReadSummary, noSheetOn } from "@/lib/ad-cpl";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 30;
@@ -15,7 +15,8 @@ export async function GET() {
   try {
     const svc = createServiceClient();
     const [byRow, read] = await Promise.all([cplByRow(svc), fbReadSummary(svc)]);
-    return NextResponse.json({ byRow: Object.fromEntries(byRow), read });
+    /* noSheet: the Performance tab shows no Google Sheet number at all (src/lib/ad-cpl.ts NO_SHEET_KEY). */
+    return NextResponse.json({ byRow: Object.fromEntries(byRow), read, noSheet: noSheetOn() });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }

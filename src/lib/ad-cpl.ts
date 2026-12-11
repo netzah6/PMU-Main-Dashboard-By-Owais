@@ -41,6 +41,15 @@ import { FB_ACCOUNT_STATUS, FB_FRESH_MS, acctFamily } from "@/lib/ad-account-sta
    below the sheet's (an old closed ad account that Facebook no longer gives
    us, or campaigns older than Facebook's 37 months, are only in the sheet). */
 export const SPENT_ALL_ON_KEY = "fb_spent_all_on";
+/* "No sheet" switch for the Performance tab (owner 12/10/2026, Task 40:
+   "Yes, you can remove it, but first make sure that you have all the data
+   coming from Facebook first"). When app_settings "perf_no_sheet" is true
+   the tab never shows a Google Sheet number: a cell Facebook cannot fill
+   stays empty, and Spent (All) is Facebook + the saved old history only
+   (no "keep the sheet when Facebook is lower" rule). Off = the sheet is the
+   back-up again, at once. The sheet sync itself keeps running for the other
+   screens. */
+export const NO_SHEET_KEY = "perf_no_sheet";
 
 /* Daily Budget, the Campaigns column and the "Paused" chip (owner 12/09/2026:
    "we will only take the data from Facebook … rather than … the Google
@@ -380,19 +389,25 @@ async function loadSaved(svc: SupabaseClient): Promise<FbSaved> {
   return data;
 }
 
+/** The "no sheet" switch as the last cplByRow call read it. */
+let lastNoSheet = false;
+export const noSheetOn = () => lastNoSheet;
+
 export async function cplByRow(svc: SupabaseClient): Promise<Map<number, RowCpl>> {
   const [fb, rows, pats, ovr, on] = await Promise.all([
     loadSaved(svc),
     svc.from("performance_overview").select("sheet_row, acct_key, ad_account_name, spent_all"),
     svc.from("tracked_campaigns").select("pattern"),
     svc.from("campaign_overrides").select("account_key, campaign_norm, include"),
-    svc.from("app_settings").select("key, value").in("key", [LEADS_ON_KEY, SPENT_ALL_ON_KEY]),
+    svc.from("app_settings").select("key, value").in("key", [LEADS_ON_KEY, SPENT_ALL_ON_KEY, NO_SHEET_KEY]),
   ]);
   const isOn = (k: string) => ((on.data ?? []) as { key: string; value: unknown }[]).some((s) => s.key === k && s.value === true);
   const err = rows.error ?? pats.error ?? ovr.error;
   if (err) throw new Error(err.message);
+  const noSheet = isOn(NO_SHEET_KEY);
+  lastNoSheet = noSheet;
   return computeCpl({
-    ...fb, rows: (rows.data ?? []) as CplRow[],
+    ...fb, rows: ((rows.data ?? []) as CplRow[]).map((r) => (noSheet ? { ...r, spent_all: null } : r)),
     patterns: ((pats.data ?? []) as { pattern: string | null }[]).map((p) => String(p.pattern ?? "")),
     overrides: (ovr.data ?? []) as CplOverride[],
     leadsOn: isOn(LEADS_ON_KEY),
