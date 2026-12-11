@@ -1,0 +1,257 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { findClientProgram, type ProgramRow } from "@/lib/client-program";
+import type { NewAlert } from "@/lib/alerts";
+
+/* ── "What makes this normal?" — one list per alert type ─────────────────────
+   Owner, 12/11/2026 (task 46): "Please don't give me false alerts in my main
+   menu tab … I want to see only accurate data." Two HIGH "No booking texts"
+   alerts (Maoli, Daisi) were false: both are V1 studios whose page has no
+   booking step, so there was nothing to notify about.
+
+   RULE FOR EVERY ALERT TYPE (old and new):
+   Before an alert type goes live, write down here the INTENTIONAL business
+   rules that produce the same pattern without anything being wrong, and say
+   how the scan handles each one (skipped, checked live, or why it can't
+   apply). Typical ones:
+     - V1 studio: no booking step, no deposit step, no AI booking
+     - Paused client (the board already holds these off — coach-alerts)
+     - Onboarding / not Live yet: ads not running, setup still in progress
+     - Grace status, Offboarded / churned
+     - disqualified leads carry no tags on purpose
+     - test / Demo accounts
+     - protected studios (Alluring, Yeni): we never change them
+     - recycled pool account just handed to a new client (pool table lags)
+     - our synced copies lag the real system (GHL / CloseBot / Facebook)
+   Then confirm the problem LIVE in the source system before a HIGH alert
+   is shown where that is possible (GHL, CloseBot, Facebook's own answer).
+
+   src/lib/alert-rules.test.ts fails when a type in NewAlert["type"] (or an
+   alert type written to the table anywhere in src/) has no entry here, or an
+   entry with an empty list. The `satisfies` below makes TypeScript fail too. */
+
+export type NormalCheck = {
+  /** Intentional rules that would make this alert normal, and how each is handled. */
+  normal: string[];
+  /** What is read live in the source system before the alert shows. */
+  live: string;
+};
+
+export const ALERT_NORMAL_CHECKS = {
+  onebox_notify: {
+    normal: [
+      "V1 studio: page has no booking step → skipped (12/11, Maoli + Daisi were false)",
+      "B2B funnel lives on the agency account → skipped",
+      "not live one-box page → not checked; open alert closes",
+      "form-only page (Alluring) still books by AI pay link → still checked",
+    ],
+    live: "GHL workflow list of the account, read every 3 hours",
+  },
+  funnel_pixel: {
+    normal: [
+      "client still Onboarding / not Live on Clients Master: ads not running, pixel is a later setup step → skipped (12/11, Julia Aesthetics + Forever Beautiful)",
+      "paused client → board holds it off",
+      "page did not load → can't tell, nothing filed",
+    ],
+    live: "the live booking page is loaded and read",
+  },
+  fb_no_access: {
+    normal: [
+      "no send to her dataset in 21 days = no answer from Facebook → open box closes (12/11, Revive MED INK)",
+      "refusal logged while fewer tokens existed → ignored",
+      "client not live → box closes",
+      "paused client → board holds it off",
+    ],
+    live: "Facebook's own answer to our real sends (newest answer wins)",
+  },
+  closebot_not_v3: {
+    normal: [
+      "pool account just handed to a new client: pool table still says 'available' → live GHL name read first; renamed = in use, nothing filed, no CloseBot-off task (12/11, Julia Aesthetics on Clean New Account 161)",
+      "V3 on a box handed out for setup (sheet may still say Offboarded) → skipped",
+      "Demo account → skipped",
+    ],
+    live: "CloseBot sources list (whole list only) + GHL account name for pool accounts",
+  },
+  closebot_missing: {
+    normal: ["client not V3 / not Live / paused → not expected to have the AI", "Demo account → skipped", "CloseBot list not complete → nothing filed"],
+    live: "CloseBot sources list (whole list only)",
+  },
+  closebot_ai_name: {
+    normal: ["owner-chosen AI names (AI_NAME_OK) → allowed", "not Live → skipped", "Demo account → skipped"],
+    live: "CloseBot sources list (whole list only)",
+  },
+  closebot_check: {
+    normal: ["Mac Mini busy / signed out → the check card says so; no client alert"],
+    live: "CloseBot page read by the Mac Mini",
+  },
+  missed_booking: {
+    normal: [
+      "a newer call is booked on any sales / launch calendar → no alert; an open alert closes when one appears (12/11, Lesley M Stokes: demo was booked)",
+      "lead is already a client (Client Journey) → coaches' job, skipped",
+      "lead never answered → follow-up texts handle it",
+      "they agreed a later date → waits until that date",
+    ],
+    live: "agency calendars + the lead's calls and texts in GHL",
+  },
+  silent_leads: {
+    normal: [
+      "disqualified lead (no tags on purpose) → skipped",
+      "opted out (STOP) → not silent",
+      "contact deleted / merged in GHL → not silent",
+      "artist deleted the chat, our copy saw texts → texted",
+      "outside daytime hours / under 2 daytime hours old → too early to judge",
+    ],
+    live: "GHL chat + contact for every lead before it is called silent",
+  },
+  sms_limit: {
+    normal: ["limit ends by itself at the reset time → box closes", "paused client → board holds it off"],
+    live: "GHL's own 'daily limit' failure on a real text",
+  },
+  upset_client: {
+    normal: ["normal questions / one-off complaint that was answered → AI judge says not upset"],
+    live: "the client's real texts in the agency account",
+  },
+  pay_link: {
+    normal: ["paused client → board holds it off", "studio not on the one-box page → no pay link needed"],
+    live: "the account's pay-link value in GHL",
+  },
+  onboarding: {
+    normal: ["deal moved on / login filled → closes", "Grace / paused clients → not counted"],
+    live: "agency pipeline in GHL",
+  },
+  agreement: {
+    normal: ["client signed outside the dashboard (E-Sign) → counts as signed", "not Live yet → no alert"],
+    live: "E-Sign records + Clients Master",
+  },
+  pay_date: {
+    normal: ["no date needed for this program", "not Live → closes"],
+    live: "Clients Master",
+  },
+  status: {
+    normal: ["getting leads while PAUSED is the point of this alert; ads may still be finishing"],
+    live: "lead counts + Clients Master status",
+  },
+  compliance_text: {
+    normal: ["opt-out words written by a person on purpose", "carrier footer on the first text only when the toggle is on by design"],
+    live: "the account's real outgoing texts in GHL",
+  },
+  make_scenario: {
+    normal: ["scenario switched off on purpose (retired)"],
+    live: "Make.com scenario list",
+  },
+  data_quality: {
+    normal: ["synced table still catching up → wait for the next sync"],
+    live: "compare with the source system",
+  },
+  coach_tracker: {
+    normal: ["coach on leave / client paused"],
+    live: "coach report sheet",
+  },
+  paid_not_synced: {
+    normal: ["payment refunded / test payment", "tag added a few minutes later by the normal flow"],
+    live: "payment record + GHL contact tags",
+  },
+  paid_not_booked: {
+    normal: ["lead booked on the artist's own calendar", "payment refunded"],
+    live: "GHL calendar + payment record",
+  },
+  double_booking: {
+    normal: ["two services for the same lead on purpose", "older appointment already cancelled"],
+    live: "GHL calendar",
+  },
+  ig_drop: {
+    normal: ["not shown on the Alerts tab (Freeze screen only)"],
+    live: "deposit rates",
+  },
+  high_declining: {
+    normal: ["not shown on the Alerts tab (owner 12/04: Reports tab only)"],
+    live: "Reports data",
+  },
+  discovery_no_call: {
+    normal: ["not shown on the Alerts tab (owner: phone text only)", "lead cancelled / rebooked"],
+    live: "agency calendar + call log",
+  },
+  ad_problem: {
+    normal: ["not shown on the owner's list (coaches' Performance tab)", "ad paused on purpose"],
+    live: "Facebook ad account status",
+  },
+  agent_logins: {
+    normal: ["login refreshed by the Mac Mini on the next run"],
+    live: "GHL user login check",
+  },
+  funnel_widgets: {
+    normal: ["page did not load → can't tell", "widget switched off on purpose for this studio"],
+    live: "the live booking page",
+  },
+  funnel_words: {
+    normal: ["page shows clean words already; saved text still read by the AI → still a real fix for the team"],
+    live: "the saved page text",
+  },
+  ai_back_on: {
+    normal: ["AI turned off on purpose by the artist (takeover)", "lead opted out"],
+    live: "GHL contact tags + chat",
+  },
+  rebook_sms: {
+    normal: ["lead replied / rebooked before the wait ended"],
+    live: "GHL chat + calendar",
+  },
+  still_sms: {
+    normal: ["lead replied / booked before the wait ended"],
+    live: "GHL chat",
+  },
+  apify_limit: {
+    normal: ["monthly limit resets by itself"],
+    live: "Apify account usage",
+  },
+  service_down: {
+    normal: ["one failed read (retry passes) → not filed"],
+    live: "the outside service itself",
+  },
+  address_fix: {
+    normal: ["address already in the clean form"],
+    live: "GHL account address",
+  },
+  client_change: {
+    normal: ["artist cancels appointments, never us (owner rule) → alert only, no action"],
+    live: "the lead's text in GHL",
+  },
+  knowledge_box: {
+    normal: ["studio not on the AI answer box yet → skipped"],
+    live: "GHL custom value",
+  },
+  bad_number: {
+    normal: ["one carrier hiccup → needs repeated failures"],
+    live: "GHL message failures",
+  },
+} satisfies Record<NewAlert["type"], NormalCheck>;
+
+/* ── Helpers the scans share ──────────────────────────────────────────────── */
+
+export type NormalRules = {
+  /** Clients Master row for a business name (exact, else ONE prefix match). */
+  program: (name: string | null | undefined) => { version: string; status: string } | null;
+  /** V1 studio: survey → thank-you only, no booking step. */
+  isV1: (name: string | null | undefined) => boolean;
+  /** Clients Master says Live (or not found → null = unknown). */
+  isLive: (name: string | null | undefined) => boolean | null;
+};
+
+export function normalRulesFrom(rows: ProgramRow[]): NormalRules {
+  const program = (name: string | null | undefined) => {
+    const hit = name ? findClientProgram(rows, name) : null;
+    return hit ? { version: hit.version, status: hit.status ?? "" } : null;
+  };
+  return {
+    program,
+    isV1: (name) => /\bv1\b/i.test(program(name)?.version ?? ""),
+    isLive: (name) => {
+      const p = program(name);
+      return p ? /^live$/i.test(p.status.trim()) : null;
+    },
+  };
+}
+
+export async function loadNormalRules(svc: SupabaseClient): Promise<NormalRules> {
+  const { data, error } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
+  if (error) throw new Error(`Clients Master copy not readable: ${error.message}`);
+  return normalRulesFrom((data ?? []) as ProgramRow[]);
+}

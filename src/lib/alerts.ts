@@ -7,6 +7,7 @@ import { normalizeOwnerKey } from "@/lib/normalizers";
 import { makeFinancingMatcher } from "@/lib/financing-match";
 import { mentionsBrowStyle } from "@/lib/treated-area";
 import { offerHasNote, offerOnly } from "@/lib/offer-text";
+import { loadNormalRules } from "@/lib/alert-rules";
 
 // ── Alerts center ────────────────────────────────────────────────────────────
 // High-signal problems the CEO wants pushed at him instead of hunted for:
@@ -881,9 +882,16 @@ export async function scanOneboxNotifyMissing(svc: Svc): Promise<{ checked: numb
   if (now.getUTCHours() % 3 !== 0 || now.getUTCMinutes() >= 30) return { checked: 0, filed: 0, resolved: 0, skipped: true };
   const { data: rows, error } = await svc.from("onebox_clients").select("slug, location_id, client_name, extras").eq("status", "live");
   if (error) return { checked: 0, filed: 0, resolved: 0, error: error.message };
+  /* What makes this normal (lib/alert-rules): a V1 studio's page is survey →
+     thank-you only, so it never makes a booking and needs no notify workflow
+     (owner 12/11/2026: Maoli + Daisi were false alerts). Without the Clients
+     Master copy we can't tell V1 from V3 → file nothing this run. */
+  let rules: Awaited<ReturnType<typeof loadNormalRules>>;
+  try { rules = await loadNormalRules(svc); } catch (e) { return { checked: 0, filed: 0, resolved: 0, error: e instanceof Error ? e.message : "rules" }; }
   const accounts = new Map<string, { slug: string; name: string }>();
   for (const r of (rows ?? []) as Array<{ slug: string; location_id: string | null; client_name: string | null; extras: Record<string, unknown> | null }>) {
     if (!r.location_id || r.extras?.b2b || accounts.has(r.location_id)) continue; // B2B funnels live on the agency account
+    if (rules.isV1(r.client_name || r.slug)) continue; // no booking step → nothing to notify about
     accounts.set(r.location_id, { slug: r.slug, name: r.client_name || r.slug });
   }
 
@@ -927,11 +935,11 @@ export async function scanOneboxNotifyMissing(svc: Svc): Promise<{ checked: numb
   const toClose = (open ?? [])
     .filter((o) => {
       const loc = o.source_key.replace(/^onebox-notify:/, "");
-      return !flagged.has(o.source_key) && (checked.has(loc) || !accounts.has(loc)); // fixed, or no longer live
+      return !flagged.has(o.source_key) && (checked.has(loc) || !accounts.has(loc)); // fixed, V1, or no longer live
     })
     .map((o) => o.id);
   if (toClose.length) {
-    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (notify workflow published)", resolved_at: new Date().toISOString() }).in("id", toClose);
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (notify workflow published / V1 page has no booking step / not live)", resolved_at: new Date().toISOString() }).in("id", toClose);
   }
   return { checked: checked.size, filed, resolved: toClose.length };
 }
