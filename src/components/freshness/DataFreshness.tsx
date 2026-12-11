@@ -40,7 +40,9 @@ type FbRead = { lastAt: string | null; total: number; recent: number };
 const ROUND_MS = 26 * 3_600_000; // one daily round plus a little room
 type Sources = Record<string, { fb: number; sheet: string[] }>;
 
-export function DataFreshness({ onRefreshed, fbRead, sources }: { onRefreshed?: () => void; fbRead?: FbRead | null; sources?: Sources } = {}) {
+/* noSheet (Task 40, 12/10/2026): the Performance tab's "no sheet" switch is
+   on, so every box is Facebook only and the sheet button is hidden. */
+export function DataFreshness({ onRefreshed, fbRead, sources, noSheet }: { onRefreshed?: () => void; fbRead?: FbRead | null; sources?: Sources; noSheet?: boolean } = {}) {
   const { role } = useUser();
   type Row = { synced_at: string | null; source_status: string | null; source_note: string | null; data_changed_at: string | null };
   const [rows, setRows] = useState<Record<string, Row>>({});
@@ -93,13 +95,13 @@ export function DataFreshness({ onRefreshed, fbRead, sources }: { onRefreshed?: 
       : frozen ? `numbers unchanged since ${dateOf(changed!)} — check the Google Sheet report`
       : !pulledToday ? "sheet not pulled in the last day" : "";
     const src = sources?.[t.key];
-    const onFb = !!src && src.fb > 0 && src.fb >= src.sheet.length;
+    const onFb = noSheet || (!!src && src.fb > 0 && src.fb >= src.sheet.length);
     const when = onFb ? fbAt : at;
     const why = onFb ? fbWhy : sheetWhy;
     const fresh = onFb ? fbOk : pulledToday && !paused && !frozen;
-    const names = src?.sheet ?? [];
+    const names = noSheet ? [] : src?.sheet ?? [];
     const hover = onFb
-      ? `${t.label} — from Facebook for ${src!.fb} active client${src!.fb === 1 ? "" : "s"}${when ? `, read ${dateOf(when)} at ${timeOf(when)} Pacific` : ""}${fbRead ? ` (${fbRead.recent} of ${fbRead.total} ad accounts read in the last day)` : ""}.${why ? ` Problem: ${why}.` : ""}${names.length ? ` Still on the Google Sheet number (${names.length}): ${names.slice(0, 25).join(", ")}${names.length > 25 ? "…" : ""}.` : ""}`
+      ? `${t.label} — from Facebook for ${src?.fb ?? 0} active client${src?.fb === 1 ? "" : "s"}${noSheet ? " (Google Sheet switched off for this tab)" : ""}${when ? `, read ${dateOf(when)} at ${timeOf(when)} Pacific` : ""}${fbRead ? ` (${fbRead.recent} of ${fbRead.total} ad accounts read in the last day)` : ""}.${why ? ` Problem: ${why}.` : ""}${names.length ? ` Still on the Google Sheet number (${names.length}): ${names.slice(0, 25).join(", ")}${names.length > 25 ? "…" : ""}.` : ""}`
       : `${t.label} — from the Google Sheet${src && src.fb ? ` (Facebook gives it for ${src.fb} client${src.fb === 1 ? "" : "s"} only so far)` : ""}${when ? `, pulled ${dateOf(when)} at ${timeOf(when)} Pacific` : ", never pulled"}.${why ? ` Problem: ${why}.` : ""}`;
     return { ...t, at: when, fresh, why, onFb, sheetN: onFb ? names.length : 0, hover };
   });
@@ -126,7 +128,7 @@ export function DataFreshness({ onRefreshed, fbRead, sources }: { onRefreshed?: 
           </span>
         ))}
         {/* Admins and media buyers — the buyers are the ones waiting on fresh CPL numbers (user, 2026-09-15). */}
-        {(role === "admin" || role === "media_buyer") && (
+        {!noSheet && (role === "admin" || role === "media_buyer") && (
           <button onClick={refresh} disabled={busy} title="Pull the Google Sheet backup right now (about 10 seconds). The Facebook numbers refresh by themselves every night."
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border border-[#d7e0ea] bg-white text-[#34568a] hover:bg-[#f6f9fc] disabled:opacity-60">
             {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {busy ? "Pulling…" : "Refresh sheet"}

@@ -55,6 +55,9 @@ interface PerfRow {
      not have shows EMPTY Facebook cells, not the old Google Sheet numbers.
      (Spent (All) stays until the old history is saved in our own data.) */
   not_connected?: boolean;
+  /* Owner 12/10/2026 (Task 40): the "no sheet" switch is on, so a cell
+     Facebook cannot fill is empty, never the Google Sheet's number. */
+  no_sheet?: boolean;
   sheet_nums?: { cpl30: number | null; cpl14: number | null; cpl7: number | null; spent14: number | null; spent7: number | null; spent_all: number | null; l30: number; l14: number; l7: number; budget: number | null; paused: boolean; campaigns: number };
   spent_all: number | string | null;
   // acct: set only when the campaign belongs to a second account of the same
@@ -145,6 +148,14 @@ function statusTitle(i: ResolvedStatus | undefined): string {
 }
 
 /* Hover text on a CPL / Spent cell: the source and the dates. */
+/* Deposit columns (Spent 30, cost per deposit 30/14/7): Facebook's spend
+   when it has it (owner 12/10/2026, Task 40); undefined = the sheet's
+   number, null = empty (the "no sheet" switch is on). */
+function depSpend(r: PerfRow): { s30?: number | null; s14?: number | null; s7?: number | null } {
+  const pick = (c: { spend: number } | null | undefined) => (c ? c.spend : r.no_sheet || r.not_connected ? null : undefined);
+  return { s30: pick(r.fb_cpl?.w30), s14: pick(r.fb_cpl?.w14), s7: pick(r.fb_cpl?.w7) };
+}
+const NO_SHEET_TIP = "The Google Sheet is switched off for this tab, so this cell stays empty.";
 function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
   if (r.not_connected) return NOT_CONNECTED_TIP;
   const c: CplCell | null | undefined = r.fb_cpl?.[`w${w}`];
@@ -153,6 +164,7 @@ function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
     return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}`;
   }
   const why = r.fb_cpl?.why[`w${w}`] ?? "Facebook's numbers could not be loaded";
+  if (r.no_sheet) return `No Facebook number for the last ${w} days: ${why}. ${NO_SHEET_TIP}`;
   return `From the Google Sheet (last ${w} days). Not from Facebook because: ${why}.`;
 }
 /* L 30 / 14 / 7 are our own lead records (leads_master: each studio's
@@ -176,6 +188,7 @@ function allTitle(r: PerfRow): string {
   const a = r.fb_cpl?.all;
   if (a && r.not_connected) return `Saved old history: all-time spend of our campaigns up to ${usDate(a.to)}, kept from the Google Sheet. Nothing is added after that day, because Facebook's nightly read has no ad account with this client's name.`;
   if (a) return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"): all-time spend of our campaigns up to ${usDate(a.to)}.${a.old ? ` $${a.old.toFixed(2)} of it is old history that Facebook no longer gives (older than 37 months, or an old closed ad account), saved once from the Google Sheet.` : ""}${r.sheet_nums?.spent_all != null ? ` The Google Sheet says: $${r.sheet_nums.spent_all.toFixed(2)}.` : ""}`;
+  if (r.no_sheet) return `No Facebook all-time number: ${r.fb_cpl?.why.all ?? "Facebook's numbers could not be loaded"}. ${NO_SHEET_TIP}`;
   return `From the Google Sheet (all-time). Not from Facebook because: ${r.fb_cpl?.why.all ?? "Facebook's numbers could not be loaded"}.`;
 }
 const SMALL_MARK = "ml-0.5 text-[8px] font-bold opacity-60";
@@ -195,11 +208,12 @@ function campTitle(r: PerfRow, kind: "budget" | "paused" | "list") {
     if (kind === "paused") return `${acct}: this client has our campaigns and none of them is Active.`;
     return `${acct}: our campaigns that are Active now, spent in the last 7 days, or were ticked on by the team.${s && s.campaigns !== r.fb_cpl.camp.campaigns.length ? ` The Google Sheet lists ${s.campaigns}.` : ""}`;
   }
+  if (r.no_sheet) return `No Facebook budget or campaigns: ${r.fb_cpl?.why.camp ?? "Facebook's numbers could not be loaded"}. ${NO_SHEET_TIP}`;
   return `From the Google Sheet (7-day Facebook export). Not from Facebook because: ${r.fb_cpl?.why.camp ?? "Facebook's numbers could not be loaded"}.`;
 }
 /* Small mark on a number that still comes from the sheet. */
 const SheetMark = ({ r, w, kind }: { r: PerfRow; w: 7 | 14 | 30; kind: "cpl" | "spent" }) =>
-  fromFb(r, w, kind) || r.not_connected ? null : <sup className="ml-0.5 text-[8px] font-bold opacity-60">sheet</sup>;
+  fromFb(r, w, kind) || r.not_connected || r.no_sheet ? null : <sup className="ml-0.5 text-[8px] font-bold opacity-60">sheet</sup>;
 
 function UserCell({ name }: { name: string | null }) {
   if (!name) return <span className="text-[#a6b3c4]">—</span>;
@@ -434,6 +448,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [offerFilter, setOfferFilter] = useState("All");
   const [offers, setOffers] = useState<Map<number, string>>(new Map());
   const [fbRead, setFbRead] = useState<FbRead | null>(null);
+  const [noSheet, setNoSheet] = useState(false);
   const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
   useEffect(() => {
     if (!canWorth) return;
@@ -471,6 +486,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   }, [canNudge]);
   const load = useCallback(async () => {
     const supabase = createClient();
+    let ns = false; // the "no sheet" switch, from the Facebook numbers answer
     const [{ data, error }, obRes, verRes, fbStatus, fbCpl] = await Promise.all([
       supabase.from("performance_overview").select("*"),
       supabase.from("onebox_active_clients").select("owner_name, business_name, onebox_status, slug"),
@@ -478,7 +494,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
       // Facebook's own ad account status per row (if this fails the sheet's status stays).
       fetch("/api/performance/account-status").then((r) => (r.ok ? r.json() : null)).then((j) => (j?.byRow ?? null) as Record<string, ResolvedStatus> | null).catch(() => null),
       // Facebook's own spend and lead count per row (if this fails the sheet's numbers stay, marked).
-      fetch("/api/performance/fb-cpl").then((r) => (r.ok ? r.json() : null)).then((j) => { setFbRead((j?.read ?? null) as FbRead | null); return (j?.byRow ?? null) as Record<string, RowCpl> | null; }).catch(() => null),
+      fetch("/api/performance/fb-cpl").then((r) => (r.ok ? r.json() : null)).then((j) => { setFbRead((j?.read ?? null) as FbRead | null); setNoSheet(j?.noSheet === true); ns = j?.noSheet === true; return (j?.byRow ?? null) as Record<string, RowCpl> | null; }).catch(() => null),
     ]);
     // The offer live in each studio's GHL settings (synced daily) wins over the sheet's.
     const liveOffers = await supabase.from("client_offers").select("owner_key, offer");
@@ -502,6 +518,18 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
           r.cpl30 = r.cpl14 = r.cpl7 = r.spent14 = r.spent7 = r.daily_budget = null;
           r.campaign_status = null; r.campaign_paused = false; r.campaigns = [];
         }
+      }
+      if (ns) {
+        // No Google Sheet number anywhere on this tab: what Facebook cannot give stays empty.
+        r.no_sheet = true;
+        if (!(f?.w30 && f.w30.leads != null)) r.cpl30 = null;
+        if (!(f?.w14 && f.w14.leads != null)) r.cpl14 = null;
+        if (!(f?.w7 && f.w7.leads != null)) r.cpl7 = null;
+        if (!f?.w14) r.spent14 = null;
+        if (!f?.w7) r.spent7 = null;
+        if (!f?.all) r.spent_all = null;
+        if (!f?.camp) { r.daily_budget = null; r.campaign_paused = false; r.campaigns = []; }
+        if (info?.source !== "facebook") r.campaign_status = null;
       }
       return r;
     }));
@@ -668,7 +696,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-semibold text-[#1f3559]">Performance</h1>
-            <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} />
+            <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} noSheet={noSheet} />
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -823,7 +851,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         onToggle={worth ? () => toggleWorthClient(ov?.key ?? c?.nameKeys[0] ?? sortedKey(r.owner_name), !ov?.o.off) : undefined} />;
                     })()}</td>}
                     {cpdShow.has("prices") && <CpdCells group="prices" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
-                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={campTitle(r, "budget")}>{money0(r.daily_budget)}{!r.fb_cpl?.camp && (num(r.daily_budget) ?? 0) > 0 && <sup className={SMALL_MARK}>sheet</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={campTitle(r, "budget")}>{money0(r.daily_budget)}{!r.fb_cpl?.camp && !r.no_sheet && (num(r.daily_budget) ?? 0) > 0 && <sup className={SMALL_MARK}>sheet</sup>}</td>
                     <td className="px-3 py-1"><UserCell name={r.assigned} /></td>
                     <td className="px-3 py-1"><UserCell name={r.media_buyer} /></td>
                     <td className="px-3 py-1 text-center">
@@ -862,8 +890,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
-                      <span title={r.not_connected ? NOT_CONNECTED_TIP : statusTitle(r.status_info)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
-                        {r.not_connected ? "No FB data" : shortStatus(r.campaign_status)}
+                      <span title={r.not_connected ? NOT_CONNECTED_TIP : r.no_sheet && r.status_info?.source !== "facebook" ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : statusTitle(r.status_info)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
+                        {r.not_connected || (r.no_sheet && r.status_info?.source !== "facebook") ? "No FB data" : shortStatus(r.campaign_status)}
                       </span>
                       {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
                         <AdSpendNudge sheetRow={r.sheet_row} lastAskedAt={nudged[(r.owner_name ?? "").trim().toLowerCase()]}
@@ -884,7 +912,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 30, "cpl")} style={{ background: cplVivid(cpl30).bg, color: cplVivid(cpl30).fg }}>{cpl30 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl30)}<SheetMark r={r} w={30} kind="cpl" /></td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" title={numTitle(r, 14, "cpl")} style={{ background: cplVivid(cpl14).bg, color: cplVivid(cpl14).fg }}>{cpl14 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl14)}<SheetMark r={r} w={14} kind="cpl" /></td>
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" title={numTitle(r, 7, "cpl")} style={{ background: cplVivid(cpl7).bg, color: cplVivid(cpl7).fg }}>{cpl7 == null ? (r.not_connected ? "—" : "$0.00") : formatCurrency(cpl7)}<SheetMark r={r} w={7} kind="cpl" /></td>
-                    {cpdShow.has("deposits") && <CpdCells group="deposits" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
+                    {cpdShow.has("deposits") && <CpdCells group="deposits" d={cpd} spend={depSpend(r)} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap"
                       style={sp14 ? { background: sp14.bg, color: sp14.fg } : undefined}
                       title={`${sp14 === SPEND_BLUE ? "Spend too low vs daily budget × 14. " : sp14 === SPEND_PURPLE ? "Spend too high vs daily budget × 14. " : ""}${numTitle(r, 14, "spent")}`}>
@@ -895,8 +923,8 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       title={`${sp7 === SPEND_BLUE ? "Spend too low vs daily budget × 7. " : sp7 === SPEND_PURPLE ? "Spend too high vs daily budget × 7. " : ""}${numTitle(r, 7, "spent")}`}>
                       {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}<SheetMark r={r} w={7} kind="spent" />
                     </td>
-                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={allTitle(r)}>{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}{!r.fb_cpl?.all && <sup className={SMALL_MARK}>sheet</sup>}</td>
-                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} />{!r.fb_cpl?.camp && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={allTitle(r)}>{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}{!r.fb_cpl?.all && !r.no_sheet && <sup className={SMALL_MARK}>sheet</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} />{!r.fb_cpl?.camp && !r.no_sheet && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
                   </tr>
                   {isOpen && (
                     <tr className="bg-[#f3f7fb]">
