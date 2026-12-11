@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { agencyToken, findLaunchCall, formDone, markDone, isContactId, VIDEOS, TOTAL_STEPS, type Row, type VideoKey } from "@/lib/ppa-onboarding";
+import { addWatchedLabel, agencyToken, findLaunchCall, formDone, markDone, isContactId, INTERVIEWS, WATCHED_PCT, VIDEOS, TOTAL_STEPS, type Row, type VideoKey } from "@/lib/ppa-onboarding";
 
 /* What the personal onboarding pages report (src/app/welcome).
    POST {c, kind:"open"|"done", step} or {c, kind:"video", video, pct}.
@@ -54,6 +54,9 @@ export async function POST(req: NextRequest) {
     }
     videos[video] = { pct, at: now };
     patch.videos = videos;
+    // First time an interview passes the "watched" mark → label her GHL contact,
+    // so the after-live email series skips that story (owner 12/10/2026).
+    if (INTERVIEWS.includes(video) && old < WATCHED_PCT && pct >= WATCHED_PCT) await addWatchedLabel(c, video);
   }
   await svc.from("ppa_onboarding").update(patch).eq("contact_id", c);
   await svc.from("ppa_onboarding_events").insert({ contact_id: c, kind, step: kind === "video" ? null : step, video: kind === "video" ? video : null, pct: kind === "video" ? pct : null });
