@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { LATER_LEADS_KEY, ONCE_MAX_DAYS, planLaterLeads } from "@/lib/later-leads";
 
-const LATER_ONCE_KEY = "later_leads_once";
 import { lastNudgePlans, queueLaterBooking } from "@/lib/later-leads-book";
+import type { LaterPlan } from "@/lib/later-leads";
+
+const LATER_ONCE_KEY = "later_leads_once";
+const LATER_ONCE_PLANS = "later_leads_once_plans";
+type Kept = { studios: Record<string, string>; plans: LaterPlan[] };
 
 export const maxDuration = 800;
 
@@ -12,9 +16,10 @@ export const maxDuration = 800;
    ?dry=1 (CRON_SECRET) = pick only and return the list, never queue: the
    owner's example list. ?loc=<id> limits a run to one studio.
    ?once=1&days=N (CRON_SECRET, owner-started): the ONE-TIME catch-up over the
-   last N days of chats (default 60, max 120). It runs even while the nightly
-   switch is off, books through the same Mac Mini step, and refuses a second
-   time (app_settings "later_leads_once") unless &again=1. */
+   last N days of chats (default 60, max 120), one studio per call, then one
+   &queue=1. It runs even while the nightly switch is off, books through the
+   same Mac Mini step, and refuses a second time (app_settings
+   "later_leads_once") unless &again=1. */
 export async function GET(req: NextRequest) {
   if (process.env.CRON_SECRET && req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,14 +30,33 @@ export async function GET(req: NextRequest) {
   const once = req.nextUrl.searchParams.get("once") === "1";
   const days = Math.min(ONCE_MAX_DAYS, Math.max(1, Number(req.nextUrl.searchParams.get("days")) || 60));
   if (once) {
+    /* One studio per call (a whole-fleet read does not fit in one call):
+       ?once=1&loc=<id>        read that studio, keep its picks (no texts yet)
+       ?once=1&loc=<id>&dry=1  read and show only, keep nothing
+       ?once=1&queue=1         hand ALL kept picks to the Mac Mini (books the texts)
+       ?once=1&status=1        what is kept so far */
     const { data: done } = await svc.from("app_settings").select("value").eq("key", LATER_ONCE_KEY).maybeSingle();
-    if (done?.value && !dry && req.nextUrl.searchParams.get("again") !== "1") return NextResponse.json({ error: "the one-time run already ran", ran: done.value }, { status: 409 });
+    const ran = done?.value as { at?: string; task?: string } | null;
+    const again = req.nextUrl.searchParams.get("again") === "1";
+    const { data: keptRow } = await svc.from("app_settings").select("value").eq("key", LATER_ONCE_PLANS).maybeSingle();
+    const kept = (keptRow?.value as Kept | null) ?? { studios: {}, plans: [] };
     try {
-      const run = await planLaterLeads(svc, { onlyLocations: loc ? [loc] : undefined, lookbackDays: days });
+      if (req.nextUrl.searchParams.get("status") === "1") {
+        return NextResponse.json({ once: true, ran, studios: Object.keys(kept.studios).length, picks: kept.plans.length, texts: kept.plans.filter((p) => p.arm === "text").length, comparison: kept.plans.filter((p) => p.arm === "hold").length });
+      }
+      if (ran?.task && !dry && !again) return NextResponse.json({ error: "the one-time run already ran", ran }, { status: 409 });
+      if (req.nextUrl.searchParams.get("queue") === "1") {
+        if (!kept.plans.length) return NextResponse.json({ error: "nothing kept yet" }, { status: 409 });
+        const q = await queueLaterBooking(svc, kept.plans, { by: "one-time later-leads catch-up (owner)" });
+        if (q.tasks.length) await svc.from("app_settings").upsert({ key: LATER_ONCE_KEY, value: { at: new Date().toISOString(), days, picked: kept.plans.length, task: q.taskId, tasks: q.tasks }, updated_by: "later leads once", updated_at: new Date().toISOString() });
+        return NextResponse.json({ once: true, queued: true, ...q });
+      }
+      if (!loc) return NextResponse.json({ error: "give one studio (&loc=), or &queue=1" }, { status: 400 });
+      const run = await planLaterLeads(svc, { onlyLocations: [loc], lookbackDays: days });
       if (dry) return NextResponse.json({ dry: true, once: true, days, ...run });
-      const q = await queueLaterBooking(svc, run.plans, { by: "one-time later-leads catch-up (owner)" });
-      await svc.from("app_settings").upsert({ key: LATER_ONCE_KEY, value: { at: new Date().toISOString(), days, picked: run.plans.length, task: q.taskId }, updated_by: "later leads once", updated_at: new Date().toISOString() });
-      return NextResponse.json({ once: true, days, studios: run.studios, read: run.read, picked: run.plans.length, skipped: run.skipped, errors: run.errors, ...q });
+      const plans = [...kept.plans.filter((p) => p.locationId !== loc), ...run.plans];
+      await svc.from("app_settings").upsert({ key: LATER_ONCE_PLANS, value: { studios: { ...kept.studios, [loc]: new Date().toISOString() }, plans }, updated_by: "later leads once", updated_at: new Date().toISOString() });
+      return NextResponse.json({ once: true, kept: run.plans.length, keptTotal: plans.length, read: run.read, skipped: run.skipped, errors: run.errors });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
     }
