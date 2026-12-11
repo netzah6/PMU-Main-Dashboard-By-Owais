@@ -10,7 +10,7 @@ import { toast } from "sonner";
    from CloseBot" (asks first). Both send the Mac Mini a task. */
 type State = "on" | "off" | "no_flow" | "disconnected" | "no_source" | "no_account";
 type Task = { id: string; status: string; result: string | null; at: string; kind?: "connect" | "disconnect" };
-type Info = { at: string | null; client: { state: State; source: string | null; agents: string[]; tags: string[]; located?: boolean } | null; task?: Task | null };
+type Info = { at: string | null; client: { state: State; source: string | null; agents: string[]; tags: string[]; located?: boolean } | null; task?: Task | null; checking?: boolean };
 
 const WHY: Record<State, string> = {
   on: "Connected to an agent",
@@ -92,11 +92,14 @@ export function CloseBotBadge({ owner, business, version, status }: { owner: str
   const doneNow = fresh && task?.status === "done" ? kind : null;   // finished, not yet seen by the daily check
   const on = doneNow ? doneNow === "connect" : c?.state === "on";
   const unknown = c?.state === "no_account";
-  const label = !c ? "Not checked" : on ? "Connected" : unknown ? "Unknown" : "Not connected";
+  // A clean account was handed to them after the last check (new client
+  // setup): the check re-runs by itself, so not "Unknown" (owner 12/11/2026).
+  const checking = !!info?.checking && (!c || unknown) && !doneNow;
+  const label = checking ? "Checking..." : !c ? "Not checked" : on ? "Connected" : unknown ? "Unknown" : "Not connected";
   // Red only where it matters: a Live V3 client with no bot. On for a non-V3 client = yellow.
-  const tone = !c ? "gray" : on ? (v3 ? "green" : "yellow") : v3 && live ? (unknown ? "yellow" : "red") : "gray";
+  const tone = checking || !c ? "gray" : on ? (v3 ? "green" : "yellow") : v3 && live ? (unknown ? "yellow" : "red") : "gray";
   const old = info?.at ? Date.now() - Date.parse(info.at) > 2 * 86_400_000 : false;
-  const canConnect = v3 && !!c && !on && !unknown && c.located !== false;
+  const canConnect = v3 && !!c && !checking && !on && !unknown && c.located !== false;
   const canDisconnect = !!c && on && c.located !== false;
   const stuck = task?.result?.match(/CLOSEBOT: STUCK — ([^\n]*)/)?.[1];
   const verb = kind === "disconnect" ? "disconnecting" : "connecting";
@@ -117,7 +120,9 @@ export function CloseBotBadge({ owner, business, version, status }: { owner: str
       {open && (
         <div className="absolute left-0 top-full mt-2 z-30 w-72 max-w-[calc(100vw-32px)] bg-white border border-[#e4ebf2] rounded-xl p-3 text-left text-xs text-[#34568a] space-y-1.5"
           style={{ boxShadow: "var(--shadow-md)" }}>
-          {!c ? (
+          {checking ? (
+            <p>New account just set up. The CloseBot check runs again by itself and updates this soon.</p>
+          ) : !c ? (
             <p>{info?.at ? "This client was not in the last CloseBot check." : "The CloseBot check has not run yet."}</p>
           ) : on ? (
             <>

@@ -250,6 +250,8 @@ export type SetupState = {
   preapproved?: string[];    // "ask" steps approved up front — they run like AI Agent steps
   busy_at?: string | null;   // the dashboard is running API steps (lock)
   busy_token?: string | null;
+  cb_check_at?: string;      // CloseBot check queued after "Connect to CloseBot" (owner 12/11/2026)
+  cb_check_task?: string;
   // Facts the later steps need, gathered as the run goes.
   slug?: string;
   funnel_url?: string;

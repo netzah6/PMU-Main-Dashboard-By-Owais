@@ -22,6 +22,7 @@ import {
   RUNBOOK, MINI_STEP_NEEDS, runSteps, stepByKey, stepState, isSettled, miniPlan, miniContext, batchPlan, missingFields, NO_PIXEL_RE,
   type RunbookStep, type SetupState, type StepState, type SetupFacts,
 } from "@/lib/setup-runbook";
+import { queueCloseBotCheck } from "@/lib/closebot-coverage";
 
 /* ── New Client Setup run ───────────────────────────────────────────────────
    Owner-approved 10/15/2026. The Onboarding card holds the whole run in
@@ -233,10 +234,26 @@ export async function advanceSetup(svc: Svc, onboardingId: string): Promise<Setu
     }
     await ensureMiniCard(svc, onboardingId);
     await settle(svc, onboardingId);
+    await closeBotCheckAfterConnect(svc, onboardingId);
   } finally {
     await patch(svc, onboardingId, (ob) => (ob.setup && ob.setup.busy_token === token ? { setup: { ...ob.setup, busy_at: null, busy_token: null } } : undefined));
   }
   return (await loadOb(svc, onboardingId)).setup!;
+}
+
+/* Owner 12/11/2026: the CloseBot check ran once a day, so a client set up
+   later that day showed "CloseBot: Unknown" until the next morning. Once the
+   "Connect to CloseBot" step is settled, queue the same read-only check once
+   (an open check card is reused). Only for a step settled in the last 2 days,
+   so old finished setups never queue one. */
+async function closeBotCheckAfterConnect(svc: Svc, onboardingId: string): Promise<void> {
+  const ob = await loadOb(svc, onboardingId);
+  const st = stepState(ob.setup, "closebot_connect");
+  if (!ob.setup || ob.setup.cb_check_at || !["done", "warn"].includes(st.status) || !st.at || Date.now() - Date.parse(st.at) > 2 * 86_400_000) return;
+  try {
+    const q = await queueCloseBotCheck(svc, `new client setup (${String(ob.form.business_name ?? "").trim() || "client"})`);
+    await patch(svc, onboardingId, (o) => (o.setup ? { setup: { ...o.setup, cb_check_at: now(), cb_check_task: q.taskId } } : undefined));
+  } catch { /* the daily checks still run */ }
 }
 
 const done = (ob: Ob, key: string) => isSettled(stepState(ob.setup, key));
@@ -494,6 +511,12 @@ const API_STEPS: Record<string, StepFn> = {
     const setup = ob.setup!;
     const result = await claimPoolAccount(setup.location_id, ob.form, { skipUser: true, skipValues: true });
     const claim = { ...result, claimed_at: now(), claimed_by: `${setup.approved_by} (setup run)` };
+    // Mark the clean account handed out NOW (owner 12/11/2026). Until this,
+    // only the pool sync noticed the rename — sometimes the next day (Julia
+    // Aesthetics: taken 12/10 22:39 UTC, marked 12/11 19:17) — and the
+    // CloseBot check could not tell the account was hers.
+    await svc.from("pool_accounts").update({ status: "used", used_as: result.business_name, used_at: claim.claimed_at, last_checked_at: claim.claimed_at })
+      .eq("location_id", setup.location_id).neq("status", "used");
     await patch(svc, ob.id, (o) => {
       if (!o.setup) return;
       const prof = result.actions.find((a) => a.action.startsWith("Business profile"));
