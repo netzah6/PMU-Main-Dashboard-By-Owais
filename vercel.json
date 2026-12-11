@@ -17,6 +17,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/later-leads",
+      "schedule": "0 7 * * *"
+    },
+    {
       "path": "/api/cron/geocode",
       "schedule": "30 6 * * *"
     },
