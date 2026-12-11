@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
    the list can never start or stop a test. Numbers: /api/onebox/abtests2. */
 
 export type TwoSide = { people: number; paid: number; opened: number | null };
-export type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null };
+export type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null; endedAt?: string; after?: { enrolled: number; sent: number } };
 export type Pilot = { since: string | null; studios: number; texted: number; answered: number; waiting: number };
 export type SoonSide = { leads: number; picked: number; paid: number };
 export type SoonEnded = { a: SoonSide; b: SoonSide; since: string; endedAt?: string };
@@ -64,7 +64,7 @@ function SplitCard({ title, what, judge, aName, aNote, bName, bNote, peopleHead,
 /** The running tests that had no card: pick text, deposit email, re-book text, and the longer follow-up pilot. */
 export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split | Failed; email?: Split | Failed; rebook?: Split | Failed; lfu?: Pilot | Failed }): ReactNode {
   return (<>
-    {pick && ("error" in pick ? failed("Finish-your-booking text test", pick) : (
+    {pick && ("error" in pick ? failed("Finish-your-booking text test", pick) : pick.endedAt ? null : (
       <SplitCard x={pick}
         title="Finish-your-booking text — 1 hour after a time pick, 50/50 by phone"
         what="A lead picks a time, does not pay and stays quiet. Half get one text with her time and pay link about 1 hour later. Studios with the AI only. Changed 12/10/2026: when she answers this text, the “never answered” follow-ups stop and one photo question goes out about 3 minutes later (not in Alluring and Yeni). Compare before and after 12/10 separately."
@@ -104,6 +104,40 @@ export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split
       </div>
     ))}
   </>);
+}
+
+/** "Finish your booking" text: ended 12/11/2026, text won → every quiet picker in AI studios gets it (not Alluring / Yeni). Row in the Ended box. */
+export function PickEndedRow({ pick }: { pick: Split }): ReactNode {
+  const rows: [string, string, TwoSide][] = [
+    ["A — gets the text", "“You picked {day} at {time}. Finish your booking here” + her pay link (kept)", pick.a],
+    ["B — no text", "Nothing extra was sent", pick.b],
+  ];
+  return (
+    <div className="border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5">
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Finish-your-booking text — 1 hour after a time pick, 50/50</span>
+        <span className="text-xs text-[#697a91]">ENDED · {pick.since ? usDate(pick.since) : ""} – {pick.endedAt ? usDate(pick.endedAt) : ""}</span>
+        <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">A won — the text now goes to everyone (owner, 12/11/2026)</span>
+      </div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Quiet leads</th><th className={TH}>Opened the link</th><th className={TH}>Paid</th><th className={TH}>Paid %</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, note, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+              <td className={TD}>{n(s.people)}</td><td className={TD}>{s.opened == null ? "—" : n(s.opened)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{pctOf(s.paid, s.people)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">
+        Since {pick.endedAt ? usDate(pick.endedAt) : ""} every quiet picker in studios with the AI gets the text (Alluring and Yeni stay as before).
+        {pick.after ? ` Since then: ${n(pick.after.sent)} texts sent.` : ""} Numbers above stop on the end day.
+      </div>
+    </div>
+  );
 }
 
 /** "Next available times": ended 12/07/2026, dropped by the owner 12/08. One row in the Ended box with its final numbers. */
