@@ -250,7 +250,7 @@ export async function GET() {
        follow-up runs as a pilot in a few studios. Shown only while the
        switch is on; each read stands alone like the ones above. */
     type TwoSide = { people: number; paid: number; opened: number | null };
-    type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null };
+    type Split = { since: string | null; a: TwoSide; b: TwoSide; sent: number; needPerSide: number | null; endedAt?: string; after?: { enrolled: number; sent: number } };
     const errText = (e: unknown) => ({ error: String(e instanceof Error ? e.message : e).slice(0, 160) });
     let pick: Split | { error: string } | undefined;
     try {
@@ -259,6 +259,8 @@ export async function GET() {
         since: s.settings.startAt, sent: s.sides.sms.sent, needPerSide: s.gate.minPerSide,
         a: { people: s.sides.sms.open, paid: s.sides.sms.paid, opened: s.sides.sms.clicked },
         b: { people: s.sides.hold.open, paid: s.sides.hold.paid, opened: null },
+        // Ended 12/11/2026, text won → every new picker gets it (allAt). The numbers above stop at allAt.
+        ...(s.sinceAll ? { endedAt: s.sinceAll.at, after: { enrolled: s.sinceAll.enrolled, sent: s.sinceAll.sent } } : {}),
       };
     } catch (e) { pick = errText(e); }
     let email: Split | { error: string } | undefined;
