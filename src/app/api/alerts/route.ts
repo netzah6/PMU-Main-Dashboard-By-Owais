@@ -43,9 +43,11 @@ async function requireAdmin() {
 //   only as the text to his phone, not on the Alerts tab.
 //   high_declining — owner (12/04/2026): not an alert for anyone; the
 //   Declining % stays on the Reports tab.
+//   demo_not_started — like discovery_no_call: the owner gets it as a
+//   push + text (12/10/2026); rows kept for dedupe and self-closing.
 //   ad_problem — owner (12/08/2026): not on the Alerts tab for anyone, not
 //   under Coaches either; coaches read ad problems on the Performance tab.
-const HIDDEN_TYPES = "(ig_drop,discovery_no_call,high_declining,ad_problem)";
+const HIDDEN_TYPES = "(ig_drop,discovery_no_call,demo_not_started,high_declining,ad_problem)";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -69,7 +71,7 @@ export async function GET(req: NextRequest) {
   const onHold = ((openAll ?? []) as AlertRow[]).filter(isPaused);
   const { mine: open, coach } = await splitAlerts(svc, ((openAll ?? []) as AlertRow[]).filter((a) => !isPaused(a)));
   const { data: resolved } = await svc
-    .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining,ad_problem)")
+    .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,demo_not_started,high_declining,ad_problem)")
     .order("resolved_at", { ascending: false }).limit(50);
   return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[], onHold: onHold.length });
 }
