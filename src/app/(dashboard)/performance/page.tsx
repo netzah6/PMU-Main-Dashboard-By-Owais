@@ -187,7 +187,7 @@ function leadTitle(r: PerfRow, w: 3 | 7 | 14 | 30): string {
 function allTitle(r: PerfRow): string {
   const a = r.fb_cpl?.all;
   if (a && r.not_connected) return `Saved old history: all-time spend of our campaigns up to ${usDate(a.to)}, kept from the Google Sheet. Nothing is added after that day, because Facebook's nightly read has no ad account with this client's name.`;
-  if (a) return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"): all-time spend of our campaigns up to ${usDate(a.to)}.${a.old ? ` $${a.old.toFixed(2)} of it is old history that Facebook no longer gives (older than 37 months, or an old closed ad account), saved once from the Google Sheet.` : ""}${r.sheet_nums?.spent_all != null ? ` The Google Sheet says: $${r.sheet_nums.spent_all.toFixed(2)}.` : ""}`;
+  if (a) return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"): all-time spend of our campaigns up to ${usDate(a.to)}.${a.old ? ` $${a.old.toFixed(2)} of it is old history that Facebook no longer gives (older than 37 months, or an old closed ad account), saved once from the Google Sheet.` : ""}${r.sheet_nums?.spent_all != null && !r.no_sheet ? ` The Google Sheet says: $${r.sheet_nums.spent_all.toFixed(2)}.` : ""}`;
   if (r.no_sheet) return `No Facebook all-time number: ${r.fb_cpl?.why.all ?? "Facebook's numbers could not be loaded"}. ${NO_SHEET_TIP}`;
   return `From the Google Sheet (all-time). Not from Facebook because: ${r.fb_cpl?.why.all ?? "Facebook's numbers could not be loaded"}.`;
 }
