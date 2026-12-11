@@ -12,6 +12,29 @@ export async function agencyToken(): Promise<string | null> {
   return t.token ?? null;
 }
 
+/* "Watched" labels for the pay-per-appointment after-live emails (owner
+   12/10/2026: an artist who already watched Tracey or Martha must not get
+   that story email). When an interview first reaches WATCHED_PCT we add
+   "watched tracey" / "watched martha" to her agency contact; the GHL series
+   "Started stage->PPA Value Welcome Flow" checks the label before sending.
+   Adding these labels starts no automation. Never throws. */
+export async function addWatchedLabel(contactId: string, video: string): Promise<boolean> {
+  try {
+    const token = await agencyToken();
+    if (!token) return false;
+    const r = await fetch(`${GHL}/contacts/${contactId}/tags`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ tags: [`watched ${video}`] }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 export type Contact = { id: string; name: string; firstName: string; email: string; phone: string; tags: string[]; assignedTo: string | null };
 export async function fetchContact(token: string, id: string): Promise<Contact | null> {
   try {
