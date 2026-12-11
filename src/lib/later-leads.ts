@@ -196,9 +196,9 @@ export type LaterRun = { studios: number; candidates: number; read: number; plan
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function search(tok: string, locationId: string, sinceIso: string): Promise<{ id: string; tags: string[] }[] | null> {
+async function search(tok: string, locationId: string, sinceIso: string, maxPages = 5): Promise<{ id: string; tags: string[] }[] | null> {
   const out: { id: string; tags: string[] }[] = [];
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     let r: Response | null = null;
     for (let i = 0; i < 4; i++) {
       r = await fetch(`${GHL}/contacts/search`, {
@@ -218,8 +218,18 @@ async function search(tok: string, locationId: string, sinceIso: string): Promis
   return out;
 }
 
-export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge; onlyLocations?: string[]; maxReads?: number } = {}): Promise<LaterRun> {
+/* ONE-TIME catch-up (owner 12/11/2026: "just one time, scan all the chats and
+   put the next check-in"): the same picker over a longer window
+   (opts.lookbackDays, max ONCE_MAX_DAYS). A "time" lead whose named day has
+   already passed is not picked (her words no longer fit); "think"/"money"
+   leads get their check-in counted from today. Started by the owner only:
+   /api/cron/later-leads?once=1 (dry=1 first). */
+export const ONCE_MAX_DAYS = 120;
+
+export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge; onlyLocations?: string[]; maxReads?: number; lookbackDays?: number } = {}): Promise<LaterRun> {
   const now = (opts.now ?? new Date()).getTime();
+  const LOOKBACK = opts.lookbackDays ? Math.min(ONCE_MAX_DAYS, Math.max(1, opts.lookbackDays)) * 86400_000 : LOOKBACK_MS;
+  const maxPages = opts.lookbackDays ? 40 : 5;
   const judge = opts.judge ?? modelJudge;
   const res: LaterRun = { studios: 0, candidates: 0, read: 0, plans: [], skipped: {}, errors: [] };
   const skip = (why: string) => { res.skipped[why] = (res.skipped[why] ?? 0) + 1; };
@@ -240,7 +250,7 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
   const studios = dir.v3.filter((s) => s.locationId && s.status.toLowerCase() === "live" && !LATER_SKIP_LOCATIONS.has(s.locationId) && aiOn.has(s.locationId)
     && (!opts.onlyLocations || opts.onlyLocations.includes(s.locationId)));
   res.studios = studios.length;
-  const sinceIso = new Date(now - LOOKBACK_MS).toISOString();
+  const sinceIso = new Date(now - LOOKBACK).toISOString();
   let reads = 0;
 
   for (const s of studios) {
@@ -248,7 +258,7 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
     const tok = (await getAppLocationToken(loc)).token;
     if (!tok) { res.errors.push(`${s.business}: no token`); continue; }
     const locTz = await locationTimezone(loc, tok).catch(() => "");
-    const list = await search(tok, loc, sinceIso);
+    const list = await search(tok, loc, sinceIso, maxPages);
     if (!list) { res.errors.push(`${s.business}: search failed`); continue; }
     const sourceId = sourceOf.get(loc);
     if (!sourceId) { res.errors.push(`${s.business}: no CloseBot source in the last daily check`); continue; }
@@ -264,8 +274,8 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
       if (!h) { skip("thread unreadable"); continue; }
       const msgs = h.msgs;
       const lastIn = msgs.filter((m) => m.dir === "inbound" && !isCall(m)).sort((a, b) => b.at - a.at)[0];
-      if (!lastIn || now - lastIn.at > LOOKBACK_MS) { skip("she did not write lately"); continue; }
-      const herRecent = msgs.filter((m) => m.dir === "inbound" && now - m.at < LOOKBACK_MS).map((m) => m.body).join(" ");
+      if (!lastIn || now - lastIn.at > LOOKBACK) { skip("she did not write lately"); continue; }
+      const herRecent = msgs.filter((m) => m.dir === "inbound" && now - m.at < LOOKBACK).map((m) => m.body).join(" ");
       if (!LATER_HINT.test(herRecent)) { skip("no later words"); continue; }
       const lastPerson = msgs.filter((m) => byPerson(m)).sort((a, b) => b.at - a.at)[0];
       if (lastPerson && now - lastPerson.at < 7 * 86400_000) { skip("artist texted or called by hand this week"); continue; }
