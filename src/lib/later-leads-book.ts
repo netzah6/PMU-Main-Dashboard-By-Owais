@@ -76,7 +76,7 @@ export function verifyLater(taskId: string, sig: string): boolean {
 export function laterBookScript(src: string | LaterPick[], post: string | null, dry = false): string {
   return `async () => {
   const SRC = ${JSON.stringify(src)}, POST = ${JSON.stringify(post)}, DRY = ${dry ? "true" : "false"};
-  const started = Date.now(), DEADLINE = 25 * 60_000;
+  const started = Date.now(), DEADLINE = 12 * 60_000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (!window.Clerk || !window.Clerk.session) return "LATER: ERROR — not signed in to CloseBot";
   const api = async (path, opt = {}) => {
@@ -141,54 +141,65 @@ function bookPlan(listUrl: string, postUrl: string, count: number): string[] {
 }
 
 /* ── Queue a night's list for the Mac Mini ─────────────────────────────────── */
-export async function queueLaterBooking(svc: Svc, plans: (LaterPlan & { stage?: "first" | "last" })[], opts: { by: string; dry?: boolean }): Promise<{ taskId: string | null; picks: number; reason?: string }> {
+/* A long list goes to the Mac Mini in parts of CHUNK leads (one task each,
+   a few minutes each): one very long in-page run could outlive the browser
+   tool's time limit (one-time catch-up 12/11/2026: ~450 leads). */
+const CHUNK = 60;
+const batchKey = (taskId: string) => `${LATER_BATCH_KEY}:${taskId}`;
+
+export async function queueLaterBooking(svc: Svc, plans: (LaterPlan & { stage?: "first" | "last" })[], opts: { by: string; dry?: boolean }): Promise<{ taskId: string | null; tasks: string[]; picks: number; reason?: string }> {
   const { data: open } = await svc.from("agent_proposals").select("id, created_at").eq("conversation_id", LATER_CONV_ID).in("status", ["queued_browser", "running"]);
   for (const o of (open ?? []) as Array<{ id: string; created_at: string }>) {
-    if (Date.now() - Date.parse(o.created_at) < LINK_DAYS * 86_400_000) return { taskId: o.id, picks: 0, reason: "last night's list is still waiting for the Mac Mini" };
+    if (Date.now() - Date.parse(o.created_at) < LINK_DAYS * 86_400_000) return { taskId: o.id, tasks: [], picks: 0, reason: "an earlier list is still waiting for the Mac Mini" };
     await svc.from("agent_proposals").update({ status: "failed", result: "✗ Expired before the AI Agent got to it — the leads are picked again" })
       .eq("id", o.id).in("status", ["queued_browser", "running"]);
   }
   const safe = plans.filter((p) => !LATER_SKIP_LOCATIONS.has(p.locationId));
-  if (!safe.length) return { taskId: null, picks: 0, reason: "nobody to book" };
-  const id = randomUUID();
-  const batch: Batch = { task: id, at: new Date().toISOString(), dry: !!opts.dry, picks: [], meta: {} };
-  for (const p of safe) {
-    const stage = p.stage ?? "first";
-    const key = `${p.locationId}:${p.contactId}:${stage}`;
-    batch.picks.push({ key, contactId: p.contactId, sourceId: p.sourceId, arm: p.arm, stage, sendAt: p.sendAt, text: p.text });
-    batch.meta[key] = { key, loc: p.locationId, studio: p.studio, contactId: p.contactId, lead: p.lead, arm: p.arm, kind: p.kind, stage, sendAt: p.sendAt, lastNudgeAt: stage === "first" ? p.lastNudgeAt : null, text: p.text, sourceId: p.sourceId, fill: p.fill };
+  if (!safe.length) return { taskId: null, tasks: [], picks: 0, reason: "nobody to book" };
+  const tasks: string[] = [];
+  const parts = Math.ceil(safe.length / CHUNK);
+  for (let n = 0; n < parts; n++) {
+    const part = safe.slice(n * CHUNK, (n + 1) * CHUNK);
+    const id = randomUUID();
+    const batch: Batch = { task: id, at: new Date().toISOString(), dry: !!opts.dry, picks: [], meta: {} };
+    for (const p of part) {
+      const stage = p.stage ?? "first";
+      const key = `${p.locationId}:${p.contactId}:${stage}`;
+      batch.picks.push({ key, contactId: p.contactId, sourceId: p.sourceId, arm: p.arm, stage, sendAt: p.sendAt, text: p.text });
+      batch.meta[key] = { key, loc: p.locationId, studio: p.studio, contactId: p.contactId, lead: p.lead, arm: p.arm, kind: p.kind, stage, sendAt: p.sendAt, lastNudgeAt: stage === "first" ? p.lastNudgeAt : null, text: p.text, sourceId: p.sourceId, fill: p.fill };
+    }
+    await svc.from("app_settings").upsert({ key: batchKey(id), value: batch, updated_by: opts.by, updated_at: batch.at });
+    const listUrl = `${dashboardUrl()}/api/later-leads/batch?task=${id}&sig=${signLater(id)}`;
+    const texts = batch.picks.filter((p) => p.arm === "text").length;
+    const { error } = await svc.from("agent_proposals").insert({
+      id,
+      conversation_id: LATER_CONV_ID,
+      message_id: `later#${id.slice(0, 8)}`,
+      contact_id: null,
+      contact_name: "Later leads check-back",
+      channel: null,
+      client_message: `"Later" leads list${parts > 1 ? ` (part ${n + 1} of ${parts})` : ""} (owner yes 12/11/2026): ${batch.picks.length} leads, ${texts} get the approved check-back text if nothing is planned in CloseBot yet. Queued by ${opts.by} on ${usDate(batch.at)}.`,
+      summary: `CloseBot: book ${texts} check-back texts (later leads${parts > 1 ? ` ${n + 1}/${parts}` : ""})`,
+      action_type: "account_change",
+      proposed_reply: null,
+      action_detail: "Run the given function in CloseBot. It checks each lead and books the owner-approved text itself. Click nothing, type no message.",
+      action_plan: bookPlan(listUrl, listUrl, batch.picks.length).map((what) => ({ type: "manual", what })),
+      location_id: LATER_LOCATION,
+      status: "queued_browser",
+      decided_by: `${opts.by} (later leads)`,
+      decided_at: batch.at,
+      executed_at: batch.at,
+      result: "⏳ Waiting for the AI Agent (later leads)",
+    });
+    if (error) throw new Error(`could not queue the later-leads list: ${error.message}`);
+    tasks.push(id);
   }
-  await svc.from("app_settings").upsert({ key: LATER_BATCH_KEY, value: batch, updated_by: opts.by, updated_at: batch.at });
-  const sig = signLater(id);
-  const listUrl = `${dashboardUrl()}/api/later-leads/batch?task=${id}&sig=${sig}`;
-  const texts = batch.picks.filter((p) => p.arm === "text").length;
-  const { error } = await svc.from("agent_proposals").insert({
-    id,
-    conversation_id: LATER_CONV_ID,
-    message_id: `later#${id.slice(0, 8)}`,
-    contact_id: null,
-    contact_name: "Later leads check-back",
-    channel: null,
-    client_message: `Nightly "later" leads list (owner yes 12/11/2026): ${batch.picks.length} leads, ${texts} get the approved check-back text if nothing is planned in CloseBot yet. Queued by ${opts.by} on ${usDate(batch.at)}.`,
-    summary: `CloseBot: book ${texts} check-back texts (later leads)`,
-    action_type: "account_change",
-    proposed_reply: null,
-    action_detail: "Run the given function in CloseBot. It checks each lead and books the owner-approved text itself. Click nothing, type no message.",
-    action_plan: bookPlan(listUrl, listUrl, batch.picks.length).map((what) => ({ type: "manual", what })),
-    location_id: LATER_LOCATION,
-    status: "queued_browser",
-    decided_by: `${opts.by} (later leads)`,
-    decided_at: batch.at,
-    executed_at: batch.at,
-    result: "⏳ Waiting for the AI Agent (later leads)",
-  });
-  if (error) throw new Error(`could not queue the later-leads list: ${error.message}`);
-  return { taskId: id, picks: batch.picks.length };
+  return { taskId: tasks[0] ?? null, tasks, picks: safe.length };
 }
 
 /** The list for the Mac Mini's function (signed link, one open task only). */
 export async function laterBatchFor(svc: Svc, taskId: string): Promise<LaterPick[] | null> {
-  const { data } = await svc.from("app_settings").select("value").eq("key", LATER_BATCH_KEY).maybeSingle();
+  const { data } = await svc.from("app_settings").select("value").eq("key", batchKey(taskId)).maybeSingle();
   const b = (data?.value ?? null) as Batch | null;
   if (!b || b.task !== taskId || Date.now() - Date.parse(b.at) > LINK_DAYS * 86_400_000) return null;
   return b.picks;
@@ -206,7 +217,7 @@ async function addTag(loc: string, contactId: string, tag: string): Promise<bool
 }
 
 export async function ingestLaterResults(svc: Svc, taskId: string, raw: unknown): Promise<{ ok: boolean; error?: string; saved?: number; tagged?: number }> {
-  const { data: bRow } = await svc.from("app_settings").select("value").eq("key", LATER_BATCH_KEY).maybeSingle();
+  const { data: bRow } = await svc.from("app_settings").select("value").eq("key", batchKey(taskId)).maybeSingle();
   const b = (bRow?.value ?? null) as Batch | null;
   if (!b || b.task !== taskId) return { ok: false, error: "unknown list" };
   const list = Array.isArray((raw as { results?: unknown } | null)?.results) ? ((raw as { results: unknown[] }).results) : null;
