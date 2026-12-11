@@ -25,5 +25,16 @@ export async function GET(req: NextRequest) {
     || null;
   // The last "Connect to CloseBot" task the profile button sent, if any.
   const task = hit?.loc ? await latestCbConnect(svc, hit.loc).catch(() => null) : null;
-  return NextResponse.json({ at: box.at, client: hit ? { state: hit.s, source: hit.src, agents: hit.a, tags: hit.t, located: !!hit.loc } : null, task });
+  // A clean account handed to this client after the last check: the check
+  // has not seen it yet, so "Checking..." instead of "Unknown" (owner 12/11/2026).
+  const checking = !hit?.loc && !!business && await handedAfter(svc, business, box.at).catch(() => false);
+  return NextResponse.json({ at: box.at, client: hit ? { state: hit.s, source: hit.src, agents: hit.a, tags: hit.t, located: !!hit.loc } : null, task, checking });
+}
+
+async function handedAfter(svc: ReturnType<typeof createServiceClient>, business: string, at: string): Promise<boolean> {
+  const { data } = await svc.from("pool_accounts").select("used_as, used_at").eq("status", "used").gt("used_at", at);
+  return ((data ?? []) as Array<{ used_as: string | null }>).some((p) => {
+    const k = normBiz(p.used_as ?? "");
+    return k.length >= 3 && (k === business || (k.length >= 8 && business.length >= 8 && (k.startsWith(business) || business.startsWith(k))));
+  });
 }
