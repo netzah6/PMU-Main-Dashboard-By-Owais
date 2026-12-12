@@ -42,7 +42,7 @@ export type AlertRow = {
 type Svc = ReturnType<typeof createServiceClient>;
 
 export type NewAlert = {
-  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_ai_name" | "high_declining" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "still_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number" | "funnel_words" | "missed_booking" | "funnel_pixel" | "fb_no_access" | "ad_problem" | "pay_link";
+  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_ai_name" | "high_declining" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "still_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number" | "funnel_words" | "missed_booking" | "demo_not_started" | "funnel_pixel" | "fb_no_access" | "ad_problem" | "pay_link";
   severity?: "high" | "medium";
   title: string;
   detail?: string;
