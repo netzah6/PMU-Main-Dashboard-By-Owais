@@ -118,6 +118,13 @@ export async function GET(req: NextRequest) {
      counted under (never this browser's own coin). "" = today's page. */
   const soonArm = String((lead?.answers as { soon?: string } | null)?.soon ?? "");
   const soon = soonArm === "a" || soonArm === "c" ? soonArm : "";
+  /* "Price on the booking page" test (lib/price-head): same rule — the side
+     saved on her lead, plus her survey area and "had PMU" so side p shows
+     the price for the area she asked about. */
+  const ans = (lead?.answers ?? {}) as { price?: string; area?: string; had_pmu?: string };
+  const price = ans.price === "a" || ans.price === "p" ? ans.price : "";
+  const area = price ? String(ans.area ?? "") : "";
+  const hadPmu = price ? String(ans.had_pmu ?? "") : "";
   /* The ad click kept with her survey (owner 11/10/2026): the pay page
      opens in a browser with no Facebook cookie, so it gets her original
      click id and the same hashed external_id the server events send —
@@ -140,7 +147,7 @@ export async function GET(req: NextRequest) {
     xid = externalIdHash((fbcRow ?? rows.find((r) => r.visitor_id))?.visitor_id);
   } catch { /* the page works without them */ }
   return NextResponse.json(
-    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon },
+    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon, price, area, hadPmu },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

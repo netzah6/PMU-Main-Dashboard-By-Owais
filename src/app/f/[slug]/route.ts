@@ -5,6 +5,7 @@ import { refreshOneboxConfig, SYNC_TTL_MS } from "@/lib/onebox";
 import { fetchProgramRows, findClientProgram } from "@/lib/client-program";
 import { buildFunnelPage, lockFunnelPage, type FrozenPage, type OneboxRow as Row } from "@/lib/onebox-page";
 import { frozenEngineSrc, liveEngineSrc } from "@/lib/onebox-engine";
+import { getPriceHead, priceGroup } from "@/lib/price-head";
 import { signLogoUrl } from "@/lib/logo-sign";
 
 // Public one-box funnel page: /f/<slug>, served as raw HTML (no React —
@@ -213,6 +214,14 @@ export async function GET(
      books and asks for the deposit in chat. The AI's pay link (isPay) keeps
      the full time + deposit page, so paying still works. */
   if (row.extras?.formOnly && !isPay) cfg.flow = "v1";
+  /* "Price on the booking page" test (lib/price-head): the studio's group
+     always rides along (team ?preview=booking&price=p shows side p even
+     while the test is off); real visitors flip the coin only while the
+     switch is on. A frozen page keeps the page it was frozen on. */
+  cfg.priceGrp = priceGroup(cfg.discountedPrice);
+  if (!row.frozen_engine && cfg.priceGrp && !/demo/i.test(row.slug)) {
+    try { if ((await getPriceHead(svc)).on) cfg.priceTest = "1"; } catch { /* page renders without the test */ }
+  }
   const boot = (
     `window.OB_CONFIG=${JSON.stringify(cfg)};` +
     `window.OB_FAQS=${JSON.stringify(faqs)};`

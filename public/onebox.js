@@ -216,6 +216,30 @@
      real visitors never see it until the owner approves the 50/50. */
   var WHN_V = PREVIEW_MODE && /[?&]whn=b/.test(location.search) ? "b" : "";
 
+  /* A/B #6 — "Price on the booking page" (owner, 12/12/2026; see
+     src/lib/price-head.ts). Three groups by the studio's brows discounted
+     rate (C.priceGrp, set by the server: A under $300, B $300–349,
+     C $350–399), each its own 50/50:
+       a = today's booking heading,
+       p = one short header: "Book now, save $X · Your price for eyebrows"
+           with the old price struck and her price large.
+     Sticky per visitor (localStorage ob_price), recorded on every lead as
+     answers.price + answers.priceGrp. Runs only while the server says so
+     (C.priceTest, app_settings price_head_test). Out: FLOW_V1, free
+     booking, the keep-out list (C.noSoon). A pay link shows the side saved
+     on her lead (paylead returns it). Team ?preview= links never flip the
+     coin: &price=p shows side p, anything else today's page. */
+  var PRICE_GRP = /^[ABC]$/.test(String(C.priceGrp || "")) ? String(C.priceGrp) : "";
+  var PRICE_ON = String(C.priceTest || "") === "1" && !!PRICE_GRP && !FLOW_V1 && !FREE && !C.noSoon;
+  var PRICE_V = PREVIEW_MODE ? (PRICE_GRP && /[?&]price=p/.test(location.search) ? "p" : "")
+    : !PRICE_ON ? "" : (function () {
+      try {
+        var v = localStorage.getItem("ob_price");
+        if (v !== "a" && v !== "p") { v = Math.random() < 0.5 ? "a" : "p"; localStorage.setItem("ob_price", v); }
+        return v;
+      } catch (e) { return ""; }
+    })();
+
   /* Fonts: real Google Fonts on GHL (no CSP here). */
   var fl = document.createElement("link");
   fl.rel = "stylesheet";
@@ -318,6 +342,18 @@
     "#onebox-root .bar button[hidden]{visibility:hidden;display:block}" +
     "#onebox-root .phead{font-family:var(--headline);font-weight:700;font-size:17px;line-height:1.3;text-align:center;text-wrap:balance;margin:0 0 4px;color:#000}" +
     "#onebox-root .pheadoffer{display:block;margin-top:2px;color:#12b9b9;font-size:19px}" +
+    "#onebox-root .obprice{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 14px;padding:10px 14px;border:1.5px solid #bfe7e7;border-radius:14px;background:#f2fbfb;text-align:left}" +
+    "#onebox-root .obprice p{margin:0}" +
+    "#onebox-root .obprice-t{font-family:var(--form);font-weight:800;font-size:clamp(15px,4.6vw,18px);line-height:1.15;color:#000}" +
+    "#onebox-root .obprice:not(.obprice-m) .obprice-t{white-space:nowrap}" +
+    "#onebox-root .obprice-s{margin-top:2px!important;font-size:14px;color:#55606a}" +
+    "#onebox-root .obprice-n{text-align:right;white-space:nowrap}" +
+    "#onebox-root .obprice-n s{display:block;font-size:14px;color:#8a9399}" +
+    "#onebox-root .obprice-n b{display:block;font-size:28px;font-weight:800;line-height:1;color:var(--teal-deep,#0e9c9c)}" +
+    "#onebox-root .obprice-m{display:block}" +
+    "#onebox-root .obprice-r{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:6px;font-size:15px;color:#1c2b3a}" +
+    "#onebox-root .obprice-r s{color:#8a9399;font-size:13px;margin-right:6px}" +
+    "#onebox-root .obprice-r b{font-size:19px;font-weight:800;color:var(--teal-deep,#0e9c9c)}" +
     "#onebox-root .psub{text-align:center;font-family:var(--content);font-size:13px;color:var(--muted);margin:0 0 14px}" +
     "#onebox-root .cal-nav{display:flex;align-items:center;justify-content:center;gap:16px;margin:2px 0 10px}" +
     "#onebox-root .cal-nav button{width:29px;height:29px;border-radius:50%;border:0;background:#eef7f7;color:var(--teal-deep);font-size:16px;line-height:1;cursor:pointer}" +
@@ -634,6 +670,8 @@
       shortq2: AB2_ON ? SHORTQ_V : "",
       offer3: OFFER_V,
       igw: IGW_V,
+      price: PRICE_V === "a" || PRICE_V === "p" ? PRICE_V : "",
+      priceGrp: PRICE_V === "a" || PRICE_V === "p" ? PRICE_GRP : "",
       source: "onebox"
     };
     /* Genuinely new custom-survey questions ride along too — anything in
@@ -910,16 +948,54 @@
     return out;
   }
 
+  /* Side p of the price test: the prices for the area(s) she picked, from
+     the same studio settings the AI quotes. Brows of a returning client use
+     the "had PMU" price when the studio set one. Empty = no known price,
+     so the page keeps today's heading. */
+  function priceMoney(v) { var n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return n > 0 ? n : 0; }
+  function priceFmt(n) { return "$" + (n % 1 ? n.toFixed(2) : String(n)); }
+  function priceRows() {
+    var area = String(state.answers.area || "") || (PREVIEW_MODE ? "Eyebrows" : "");
+    var had = /^yes/i.test(String(state.answers.had_pmu || ""));
+    var out = [];
+    var add = function (label, o, d) { var dn = priceMoney(d), on = priceMoney(o); if (dn) out.push({ l: label, o: on > dn ? on : 0, d: dn }); };
+    if (/brow/i.test(area)) {
+      if (had && priceMoney(C.discountedPriceBrowsHadPmu)) add("eyebrows", C.originalPriceBrowsHadPmu, C.discountedPriceBrowsHadPmu);
+      else add("eyebrows", C.originalPrice, C.discountedPrice);
+    }
+    if (/lip/i.test(area)) add("lips", C.originalPriceLips, C.discountedPriceLips);
+    if (/liner/i.test(area)) add("eyeliner", C.originalPriceEyeliner, C.discountedPriceEyeliner);
+    return out;
+  }
+  function priceHeadHTML(bookNoun) {
+    if (PRICE_V !== "p") return "";
+    var rows = priceRows();
+    if (!rows.length) return "";
+    if (rows.length === 1) {
+      var r = rows[0];
+      return '<div class="obprice"><div><p class="obprice-t">' +
+        (r.o ? "Book now, save " + priceFmt(r.o - r.d) : "Book Your " + bookNoun + " NOW") + "</p>" +
+        '<p class="obprice-s">Your price for ' + r.l + "</p></div>" +
+        '<div class="obprice-n">' + (r.o ? "<s>" + priceFmt(r.o) + "</s>" : "") + "<b>" + priceFmt(r.d) + "</b></div></div>";
+    }
+    return '<div class="obprice obprice-m"><p class="obprice-t">Book now &amp; claim your prices</p>' +
+      rows.map(function (r) {
+        return '<div class="obprice-r"><span>' + r.l.charAt(0).toUpperCase() + r.l.slice(1) + "</span><span>" +
+          (r.o ? "<s>" + priceFmt(r.o) + "</s>" : "") + "<b>" + priceFmt(r.d) + "</b></span></div>";
+      }).join("") + "</div>";
+  }
+
   function slideBooking() {
     if (!calState.y) {
       var n = new Date();
       calState.y = n.getFullYear(); calState.m = n.getMonth();
     }
     var bookNoun = VIDEO ? "Video Consultation" : "Appointment";
+    var priceHead = priceHeadHTML(bookNoun);
     return (state.bookErr ? '<p class="bookerr">' + state.bookErr + "</p>" : "") +
-      '<h2 class="phead">' + (C.bookingHead ? esc(C.bookingHead) : OFFERR
+      (priceHead || '<h2 class="phead">' + (C.bookingHead ? esc(C.bookingHead) : OFFERR
       ? "Book Your " + bookNoun + ' NOW<br><span class="pheadoffer">to Claim ' + esc(OFFERR) + "</span>"
-      : "Book Your " + bookNoun + " NOW!") + "</h2>" +
+      : "Book Your " + bookNoun + " NOW!") + "</h2>") +
       '<div id="ob-calbox">' + calHTML() + "</div>" +
       '<button type="button" class="backlink" id="ob-prev">&larr; Back</button>';
   }
@@ -1698,7 +1774,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "137";
+  var ENGINE_V = "138";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
@@ -2145,6 +2221,12 @@
           try { document.cookie = "_fbc=" + j.fbc + "; path=/; max-age=7776000; SameSite=Lax"; } catch (e) {}
         }
         pixelStart(pud);
+        /* Price test: the side her lead is counted under ("" = today's page). */
+        if (!PREVIEW_MODE) {
+          PRICE_V = PRICE_ON && (j.price === "a" || j.price === "p") ? j.price : "";
+          if (j.area && !state.answers.area) state.answers.area = j.area;
+          if (j.hadPmu && !state.answers.had_pmu) state.answers.had_pmu = j.hadPmu;
+        }
         if (j.slotIso) {
           /* book() re-syncs the slot to the server (idempotent) and
              opens the deposit step with the hold + checkout. */

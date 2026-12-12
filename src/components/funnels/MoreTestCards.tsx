@@ -137,3 +137,38 @@ export function SoonEndedRow({ soon }: { soon: SoonEnded }): ReactNode {
     </div>
   );
 }
+
+/** "Price on the booking page" (lib/price-head): three groups by the studio's discounted rate, each its own 50/50. */
+export type PriceSide = { leads: number; picked: number; paid: number };
+export type PriceTest = { on: boolean; since: string | null; endedAt: string | null; groups: { g: string; label: string; a: PriceSide; p: PriceSide }[] };
+export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNode {
+  if ("error" in price) return failed("Price on the booking page", price);
+  const per100 = (s: PriceSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
+  const status = price.on
+    ? <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">Running</span>
+    : <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">{price.since ? "Stopped" : "Ready, switched off — waits for the owner’s yes"}</span>;
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Price on the booking page — 3 groups, each 50/50</span>
+        {price.since && <span className="text-xs text-[#697a91]">since {usDate(price.since)}{price.endedAt ? ` – ${usDate(price.endedAt)}` : ""}</span>}
+        {status}
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Half of each studio’s visitors see one short header with her price (“Book now, save $150 · $449 struck, $299”) instead of today’s title. Groups by the studio’s discounted rate. Studios at $400+ or with no discounted rate, (V1), form-only, Alluring and Yeni are not in it.</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Group · side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads × 100, so far">Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {price.groups.flatMap((gr) => ([["A — today’s title", gr.a], ["P — price shown", gr.p]] as [string, PriceSide][]).map(([side, s], i) => (
+            <tr key={gr.g + side} className={i === 0 ? "border-t-2 border-[#e4ebf2]" : "border-t border-[#f0f4f8]"}>
+              <td className={`${TD} pr-2`}>{i === 0 && <div className="font-semibold text-[#1c2b3a]">Group {gr.g} · {gr.label}</div>}<span className="text-[#4a5a6e]">{side}</span></td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.picked)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s)}</td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge each group on paid per 100 leads. A fair answer needs about 2,000 leads a side per group (about 2–3 months; group A is the slowest).</div>
+    </div>
+  );
+}

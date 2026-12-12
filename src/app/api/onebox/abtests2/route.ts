@@ -11,6 +11,7 @@ import { pickEmailSummary } from "@/lib/pick-email";
 import { rebookSmsSummary } from "@/lib/rebook-sms";
 import { getLfuSettings } from "@/lib/lfu-backfill";
 import { SOON_TEST_ENDED } from "@/lib/onebox-engine";
+import { priceHeadSummary, type PriceSummary } from "@/lib/price-head";
 
 export const fetchCache = "force-no-store";
 
@@ -299,6 +300,10 @@ export async function GET() {
         lfu = { since: (first.data?.tagged_at as string | undefined) ?? null, studios: s.studios.length, texted, answered, waiting };
       }
     } catch (e) { lfu = errText(e); }
+    /* "Price on the booking page" (lib/price-head): shown while switched
+       off too, so the owner sees it is ready and waiting for his yes. */
+    let price: PriceSummary | { error: string };
+    try { price = await priceHeadSummary(sb); } catch (e) { price = errText(e); }
     return NextResponse.json({
       since: TEST_START,
       started: true,
@@ -318,6 +323,7 @@ export async function GET() {
       email,
       rebook,
       lfu,
+      price,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });
