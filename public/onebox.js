@@ -230,7 +230,8 @@
      on her lead (paylead returns it). Team ?preview= links never flip the
      coin: &price=p shows side p, anything else today's page. */
   var PRICE_GRP = /^[ABC]$/.test(String(C.priceGrp || "")) ? String(C.priceGrp) : "";
-  var PRICE_ON = String(C.priceTest || "") === "1" && !!PRICE_GRP && !FLOW_V1 && !FREE && !C.noSoon;
+  /* C.priceIn: a keep-out studio the owner put back into this test only (Yeni, 12/12/2026). */
+  var PRICE_ON = String(C.priceTest || "") === "1" && !!PRICE_GRP && !FLOW_V1 && !FREE && (!C.noSoon || String(C.priceIn || "") === "1");
   var PRICE_V = PREVIEW_MODE ? (PRICE_GRP && /[?&]price=p/.test(location.search) ? "p" : "")
     : !PRICE_ON ? "" : (function () {
       try {
@@ -1774,7 +1775,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "138";
+  var ENGINE_V = "139";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
