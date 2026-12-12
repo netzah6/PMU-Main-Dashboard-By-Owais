@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MoreActiveTestCards, SoonEndedRow, type Pilot, type Split } from "@/components/funnels/MoreTestCards";
+import { MoreActiveTestCards, PriceTestCard, SoonEndedRow, type Pilot, type PriceTest, type Split } from "@/components/funnels/MoreTestCards";
 import { useUser } from "@/lib/hooks/useUser";
 import { Loader2, RefreshCw, Plus, ExternalLink, Stethoscope, Check, X, Search, Trash2, Info } from "lucide-react";
 import { SERVICE_OPTIONS } from "@/lib/onboarding-steps";
@@ -801,7 +801,7 @@ function IntakeReviewCards() {
    effects run first), so both get the same answer. Kept 30 s only, and a
    failed read is dropped at once, so the next open asks again. */
 let abtests2Req: { at: number; p: Promise<Abtests2 | null> } | null = null;
-type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown; soon?: { endedAt?: string } | { error: string }; still?: unknown; reply?: unknown; pick?: unknown; email?: unknown; rebook?: unknown; lfu?: unknown } & Record<string, unknown>;
+type Abtests2 = { dep?: { since?: string; endedAt?: string | null }; comp?: { ended?: string; a: { sent: number }; b: { sent: number } }; words?: unknown; soon?: { endedAt?: string } | { error: string }; still?: unknown; reply?: unknown; pick?: unknown; email?: unknown; rebook?: unknown; lfu?: unknown; price?: unknown } & Record<string, unknown>;
 function loadAbtests2(): Promise<Abtests2 | null> {
   if (abtests2Req && Date.now() - abtests2Req.at < 30_000) return abtests2Req.p;
   const p = fetch("/api/onebox/abtests2")
@@ -814,7 +814,7 @@ function loadAbtests2(): Promise<Abtests2 | null> {
 /* One rule for "ended" / "running", used by the header and both lists, so
    the count always matches what the lists show (owner 12/03/2026: "why does
    it show 2 tests active if we ended them?"). */
-function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" | "reply" | "pick" | "email" | "rebook" | "lfu">) {
+function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" | "reply" | "pick" | "email" | "rebook" | "lfu" | "price">) {
   const depEnded = !!(x.dep?.since && x.dep.endedAt);
   const compEnded = !!(x.comp?.ended && x.comp.a.sent + x.comp.b.sent > 0);
   /* "Next available times" ended 12/07/2026: its row sits in the Ended box.
@@ -824,7 +824,7 @@ function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" |
     depEnded,
     compEnded,
     soonEnded,
-    running: (x.words ? 1 : 0) + (x.soon && !soonEnded ? 1 : 0) + (x.still ? 1 : 0) + (x.reply ? 1 : 0) + (x.pick ? 1 : 0) + (x.email ? 1 : 0) + (x.rebook ? 1 : 0) + (x.lfu ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
+    running: (x.words ? 1 : 0) + (x.soon && !soonEnded ? 1 : 0) + (x.still ? 1 : 0) + (x.reply ? 1 : 0) + (x.pick ? 1 : 0) + (x.email ? 1 : 0) + (x.rebook ? 1 : 0) + (x.lfu ? 1 : 0) + ((x.price as { on?: boolean } | undefined)?.on ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
     ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0) + (soonEnded ? 1 : 0),
   };
 }
@@ -1012,7 +1012,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
   type CompSide = { sent: number; replied: number; happy: number; putdown: number; booked: number; paid: number };
   type WordsSide = { leads: number; mature: number; booked: number; paid: number; paidSoFar: number };
   type Words = { since: string; a: WordsSide; b: WordsSide; studios: number; checked: number; wrong: number; noPhone: number; lopsided: { side: "A" | "B"; n: number; of: number } | null; gap: { diff: number; lo: number; hi: number } | null };
-  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string }; soon?: (Pair & { since: string; endedAt?: string }) | { error: string }; pick?: Split | { error: string }; email?: Split | { error: string }; rebook?: Split | { error: string }; lfu?: Pilot | { error: string }; still?: { since: string | null; sms: StillBox; hold: StillBox; ready: boolean } | { error: string }; reply?: { since: string | null; studios: number; new: ReplyBox; same: ReplyBox } | { error: string } } | null>(null);
+  const [d, setD] = useState<{ since: string; started: boolean; visitorsPerArm?: number; scar?: Pair; shortq?: Pair & { until?: string }; offer?: Pair & { c?: Side; funnels?: number; until?: string }; igw?: Pair & { funnels?: number; until?: string }; dep?: { a: DepSide; b: DepSide; since: string; funnels?: number; endedAt?: string | null }; comp?: { a: CompSide; b: CompSide; since: string; fifty?: string; seventy?: string; fiftyAgain?: string; ended?: string; accounts?: number; checked: number; wrong: number; round1?: { a: CompSide; b: CompSide; since: string; until: string } }; words?: Words | { error: string }; soon?: (Pair & { since: string; endedAt?: string }) | { error: string }; pick?: Split | { error: string }; email?: Split | { error: string }; rebook?: Split | { error: string }; lfu?: Pilot | { error: string }; price?: PriceTest | { error: string }; still?: { since: string | null; sms: StillBox; hold: StillBox; ready: boolean } | { error: string }; reply?: { since: string | null; studios: number; new: ReplyBox; same: ReplyBox } | { error: string } } | null>(null);
   useEffect(() => {
     void loadAbtests2().then((j) => { if (j) setD(j as unknown as NonNullable<typeof d>); });
   }, []);
@@ -1405,6 +1405,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
     {stillCard}
     {replyCard}
     {wordsCard}
+    {d.price && <PriceTestCard price={d.price} />}
     <MoreActiveTestCards pick={d.pick} email={d.email} rebook={d.rebook} lfu={d.lfu} />
     {!depEnded && depCard}
     {!compEnded && compCard}
