@@ -19,6 +19,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
    "price_head_test".on is true. Team preview: ?preview=booking&price=p. */
 
 export const PRICE_HEAD_KEY = "price_head_test";
+/* Keep-out studios (extras.noSoon) the owner put back into THIS test only
+   (12/12/2026: "Actually include Yeni as well"). They stay protected for
+   every other test and change. */
+export const PRICE_TEST_INCLUDE = ["permanent-make-up-by-yeni"];
 export type PriceHeadSetting = { on: boolean; since?: string | null; endedAt?: string | null };
 export type PriceGroup = "A" | "B" | "C";
 export const PRICE_GROUPS: { g: PriceGroup; label: string }[] = [

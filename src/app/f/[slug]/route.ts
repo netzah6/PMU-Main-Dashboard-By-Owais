@@ -5,7 +5,7 @@ import { refreshOneboxConfig, SYNC_TTL_MS } from "@/lib/onebox";
 import { fetchProgramRows, findClientProgram } from "@/lib/client-program";
 import { buildFunnelPage, lockFunnelPage, type FrozenPage, type OneboxRow as Row } from "@/lib/onebox-page";
 import { frozenEngineSrc, liveEngineSrc } from "@/lib/onebox-engine";
-import { getPriceHead, priceGroup } from "@/lib/price-head";
+import { getPriceHead, priceGroup, PRICE_TEST_INCLUDE } from "@/lib/price-head";
 import { signLogoUrl } from "@/lib/logo-sign";
 
 // Public one-box funnel page: /f/<slug>, served as raw HTML (no React —
@@ -222,6 +222,7 @@ export async function GET(
   if (!row.frozen_engine && cfg.priceGrp && !/demo/i.test(row.slug)) {
     try { if ((await getPriceHead(svc)).on) cfg.priceTest = "1"; } catch { /* page renders without the test */ }
   }
+  if (PRICE_TEST_INCLUDE.includes(row.slug)) cfg.priceIn = "1";
   const boot = (
     `window.OB_CONFIG=${JSON.stringify(cfg)};` +
     `window.OB_FAQS=${JSON.stringify(faqs)};`

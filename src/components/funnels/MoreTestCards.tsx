@@ -154,7 +154,7 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
         {price.since && <span className="text-xs text-[#697a91]">since {usDate(price.since)}{price.endedAt ? ` – ${usDate(price.endedAt)}` : ""}</span>}
         {status}
       </div>
-      <div className="mb-1 text-xs text-[#4a5a6e]">Half of each studio’s visitors see one short header with her price (“Book now, save $150 · $449 struck, $299”) instead of today’s title. Groups by the studio’s discounted rate. Studios at $400+ or with no discounted rate, (V1), form-only, Alluring and Yeni are not in it.</div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Half of each studio’s visitors see one short header with her price (“Book now, save $150 · $449 struck, $299”) instead of today’s title. Groups by the studio’s discounted rate. Studios at $400+ or with no discounted rate, (V1), form-only and Alluring are not in it. Yeni joined on 12/12/2026 (group C).</div>
       <table className="w-full text-xs">
         <thead><tr className="text-left text-[#697a91]">
           <th className={TH}>Group · side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads × 100, so far">Paid per 100 leads</th>
