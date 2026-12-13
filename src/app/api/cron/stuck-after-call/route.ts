@@ -5,8 +5,8 @@ import { runStuckAfterCall } from "@/lib/stuck-after-call";
 export const maxDuration = 300;
 
 // Every 30 min: discovery / demo deals whose call is over (2+ h) but the stage
-// never moved → Sales tab list + one owner phone push per NEW stuck deal.
-// ?dry=1 reads GHL and reports, saves nothing, pushes nothing.
+// never moved → Sales tab list (sends nothing; the owner's Sunday recap is
+// /api/cron/stuck-recap). ?dry=1 reads GHL and reports, saves nothing.
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get("authorization");
   if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
