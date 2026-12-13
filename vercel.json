@@ -249,6 +249,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/demo-start-check",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/missed-booking-check",
       "schedule": "0 16 * * *"
     },
