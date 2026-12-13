@@ -1,13 +1,16 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Check, Copy, Loader2, RefreshCw } from "lucide-react";
 import { TeamChip } from "@/components/ui/TeamChip";
 import type { StuckItem } from "@/lib/stuck-after-call";
+import { copyMessage, groupByMember } from "@/lib/stuck-copy";
 
 /* Owner 12/13/2026: discovery / demo calls that are over (2+ h) while the
    deal still sits at "Discovery Call REQUESTED / CONFIRMED" or "Demo - Booked".
    One short line; the list opens on click. Clears itself when the stage moves
-   (checked live in GHL every 30 min, or now with ↻). */
+   (checked live in GHL every 30 min, or now with ↻).
+   Grouped by team member; "Copy message" copies a reminder for that person
+   (owner 12/13/2026). Copy only, nothing is sent. */
 
 const CONTACT = (id: string) => `https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/${id}`;
 
@@ -23,6 +26,13 @@ export default function StuckAfterCall() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (member: string, xs: StuckItem[]) => {
+    navigator.clipboard.writeText(copyMessage(member, xs)).then(() => {
+      setCopied(member);
+      setTimeout(() => setCopied((c) => (c === member ? null : c)), 2500);
+    });
+  };
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
@@ -63,20 +73,31 @@ export default function StuckAfterCall() {
         </button>
       </div>
       {err && <p className="px-3 pb-2 text-xs text-rose-700">{err}</p>}
-      {open && list.length > 0 && (
-        <ul className="border-t border-amber-200 divide-y divide-amber-100 text-xs">
-          {[...list].sort((a, b) => new Date(b.callEndedAt).getTime() - new Date(a.callEndedAt).getTime()).map((i) => (
-            <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-              <a href={CONTACT(i.contactId)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] hover:underline min-w-[9rem]">{i.name}</a>
-              <span className={`rounded px-1.5 py-px font-semibold ${i.kind === "demo" ? "bg-violet-100 text-violet-700" : "bg-sky-100 text-sky-700"}`}>{i.kind === "demo" ? "Demo" : "Discovery"}</span>
-              <span className="text-[#697a91]">call {pt(i.callAt)} PT{i.apptStatus === "cancelled" ? " (cancelled on calendar)" : ""}</span>
-              <span className="font-semibold text-amber-800">stuck {since(i.callEndedAt, now)}</span>
-              <span className="text-[#697a91]">at &ldquo;{i.stage}&rdquo;</span>
-              <span className="ml-auto"><TeamChip name={i.assigned} size="xs" /></span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && list.length > 0 && groupByMember(list).map((g) => (
+        <div key={g.member ?? "none"} className="border-t border-amber-200">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-100/60 text-xs">
+            {g.member ? <TeamChip name={g.member} size="xs" /> : <span className="font-semibold text-[#697a91]">Not assigned</span>}
+            <span className="text-[#697a91]">{g.items.length} stuck</span>
+            {g.member && (
+              <button onClick={() => copy(g.member!, g.items)} data-member={g.member}
+                className="ml-auto inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-0.5 font-semibold text-[#1f3559] hover:bg-amber-50">
+                {copied === g.member ? <><Check className="w-3.5 h-3.5 text-emerald-600" /> Copied ✓</> : <><Copy className="w-3.5 h-3.5" /> Copy message</>}
+              </button>
+            )}
+          </div>
+          <ul className="divide-y divide-amber-100 text-xs">
+            {g.items.map((i) => (
+              <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+                <a href={CONTACT(i.contactId)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] hover:underline min-w-[9rem]">{i.name}</a>
+                <span className={`rounded px-1.5 py-px font-semibold ${i.kind === "demo" ? "bg-violet-100 text-violet-700" : "bg-sky-100 text-sky-700"}`}>{i.kind === "demo" ? "Demo" : "Discovery"}</span>
+                <span className="text-[#697a91]">call {pt(i.callAt)} PT{i.apptStatus === "cancelled" ? " (cancelled on calendar)" : ""}</span>
+                <span className="font-semibold text-amber-800">stuck {since(i.callEndedAt, now)}</span>
+                <span className="text-[#697a91]">at &ldquo;{i.stage}&rdquo;</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
