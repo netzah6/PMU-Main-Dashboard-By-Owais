@@ -279,6 +279,10 @@
     {
       "path": "/api/cron/ppa-interview-followup",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/stuck-after-call",
+      "schedule": "10,40 * * * *"
     }
   ],
   "headers": [

@@ -96,6 +96,9 @@ function classify(stageName: string, stage: Stage | undefined, demoIdx: number):
   if (isDemoStage && /no show/.test(n)) return { status: "no_show" };
   if (isDemoStage && /cancel/.test(n)) return { status: "cancelled" };
   if (isDemoStage && /booked/.test(n)) return { status: "not_yet" };
+  // "🔁 Demo - Reschedule" (owner wants this stage, 12/13/2026) sits after
+  // Demo - Booked on the board, so position alone would call it "showed".
+  if (isDemoStage && /resched/.test(n)) return { status: "not_yet", note: "Demo is being rescheduled" };
   // "☹️ Didn't Convert" = the lead never booked a demo. Owner (11/27/2026)
   // wants these in their own group, not mixed into "Not happened yet".
   if (/didn ?t convert/.test(n)) return { status: "didnt_convert" };
