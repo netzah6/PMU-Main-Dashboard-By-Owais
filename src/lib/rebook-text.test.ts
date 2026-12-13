@@ -32,9 +32,9 @@ test("clock + day words", () => {
   assert.equal(dayWord("2026-12-17", MON_8AM, TZ), "Thursday");
 });
 
-test("today when 3 times fit, 2.5 h apart, 2 h notice", () => {
+test("today when 3 times fit, 2.5 h apart, 3 h notice", () => {
   const p = pickThree(day("2026-12-14", "07:00", "18:00"), { now: MON_8AM, tz: TZ, kind: "discovery" });
-  assert.deepEqual(p && [p.day, ...p.times], ["today", "10:00 AM", "12:30 PM", "3:00 PM"]);
+  assert.deepEqual(p && [p.day, ...p.times], ["today", "11:00 AM", "1:30 PM", "4:00 PM"]);
 });
 
 test("today too full → tomorrow", () => {
@@ -63,6 +63,12 @@ test("demo: Mon–Fri only, needs Diego, skips his meetings", () => {
   assert.equal(slotAllowed("2026-12-14T11:00:00-06:00", r), true);
   // outside Diego's hours (before 6 AM Mexico City = 6 AM Central) but inside 8–8 for her? Pacific lead at 5 AM is out anyway
   assert.equal(slotAllowed("2026-12-14T05:30:00-08:00", { ...r, tz: "America/Los_Angeles" }), false);
+});
+
+test("never earlier than 3 h after the text", () => {
+  const r = { now: MON_8AM, tz: TZ, kind: "discovery" as const };
+  assert.equal(slotAllowed("2026-12-14T10:30:00-06:00", r), false);
+  assert.equal(slotAllowed("2026-12-14T11:00:00-06:00", r), true);
 });
 
 test("8 AM–8 PM her clock", () => {

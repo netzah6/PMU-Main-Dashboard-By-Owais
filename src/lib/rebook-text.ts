@@ -20,7 +20,7 @@ import { recentThread } from "@/lib/pick-sms";
 //      calendar itself has no Sunday); never a Sunday.
 //      Demo = "🖥️ Demo Call", Monday–Friday only, inside Diego's own work
 //      hours and never over one of Diego's appointments.
-//    8 AM–8 PM her clock, at least 2 h from now.
+//    8 AM–8 PM her clock, at least 3 h after the text (owner 12/13).
 //  • Never: DND, label "ppa ai on", disqualified / closed / csm, no time zone,
 //    no first name, a future sales call booked, a "test" name (except the
 //    test path). Never two texts from here to one person on one day; the
@@ -57,7 +57,8 @@ const SALES_CALENDARS = new Set([
 
 const H = 3600_000;
 const GAP_MIN = 150;
-const MIN_LEAD_MS = 2 * H;
+const SEND_SLACK_MS = 5 * 60_000; // the text leaves a few seconds–minutes after the check
+const MIN_LEAD_MS = 3 * H; // owner 12/13: earliest time ≥3 h after the text, both kinds (GHL calendar settings are NOT changed)
 const DAY_FROM = 8 * 60, DAY_TO = 20 * 60; // her clock, slot start
 const SEND_FROM = 9, SEND_TO = 19; // her clock, Mon–Sat
 const CHECKIN_AFTER_MS = 24 * H;
@@ -371,7 +372,8 @@ export async function runRebookText(svc: Svc, opts: { now?: number; dry?: boolea
       if (thread === null) { skip("wait", "could not read her messages"); continue; }
       if (p.first && thread.some((m) => m.direction === "inbound" && m.at > Date.parse(p!.first!.at))) { skip("done", "she replied", true); continue; }
 
-      const d = await decide(token, cal, { contactId, kind: o.kind, step, now, exclude: [...(p.first?.slots ?? [])] });
+      // Fresh clock per person + a few minutes: a long run must never cut the 3 h notice short.
+      const d = await decide(token, cal, { contactId, kind: o.kind, step, now: (opts.now ?? Date.now()) + SEND_SLACK_MS, exclude: [...(p.first?.slots ?? [])] });
       if (!d.send) {
         const final = /DND|ppa ai on|disqualified|client|already has a call/.test(d.reason ?? "");
         skip(final ? "skip" : "wait", d.reason ?? "?", final);
@@ -423,7 +425,7 @@ export async function sendTest(svc: Svc, contactId: string, kind: Kind, step: St
   if (!settings.testContacts?.includes(contactId)) throw new Error("not an allowed test contact (app_settings rebook_text_sender.testContacts)");
   const { token, error } = await getAppLocationToken(LOC);
   if (!token) throw new Error(error || "no GHL token");
-  const d = await decide(token, { freeCache: new Map() }, { contactId, kind, step, now, allowTest: true });
+  const d = await decide(token, { freeCache: new Map() }, { contactId, kind, step, now: now + SEND_SLACK_MS, allowTest: true });
   if (!d.send) return { ...d, sent: false };
   const messageId = await sendSms(token, contactId, d.text!);
   const labelError = step === "first" ? await addLabel(token, contactId, LABEL[kind]) : null;
