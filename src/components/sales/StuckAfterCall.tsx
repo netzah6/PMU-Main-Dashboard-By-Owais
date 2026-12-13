@@ -48,14 +48,14 @@ export default function StuckAfterCall() {
   const demo = list.length - disc;
 
   return (
-    <div className={`mt-3 rounded-lg border ${list.length ? "border-amber-300 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
+    <div className={`mt-3 rounded-lg border ${list.length ? "border-amber-300 bg-amber-50" : checkedAt ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-slate-50"}`}>
       <div className="flex items-center gap-2 px-3 py-2 text-sm">
         <button onClick={() => list.length && setOpen(!open)} className="flex items-center gap-2 font-semibold text-[#1f3559] text-left">
           {list.length ? (
             <>⏰ Stuck after call: {list.length}
               <span className="font-normal text-[#697a91]">({disc} discovery · {demo} demo) — call is over, stage not updated</span>
               <span className="text-[#0b7f7f] font-normal">{open ? "hide" : "show"}</span></>
-          ) : <>✅ Nobody stuck after a call</>}
+          ) : checkedAt ? <>✅ Nobody stuck after a call</> : <span className="font-normal text-[#697a91]">⏰ Stuck after call: not checked yet</span>}
         </button>
         <button onClick={() => load(true)} disabled={busy} title={checkedAt ? `Checked ${pt(checkedAt)} PT — check again now` : "Check now"}
           className="ml-auto text-[#697a91] hover:text-[#0b7f7f] disabled:opacity-50">

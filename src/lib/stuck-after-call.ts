@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
-import { getCheckSettings, pushTheOwner } from "@/lib/discovery-call-check";
+import { getCheckSettings, textTheOwner } from "@/lib/discovery-call-check";
 
 // ── "The call happened but nobody moved the stage" ─────────────────────────
 // Owner, 12/13/2026: after a discovery call the stage must become no-show /
@@ -10,9 +10,10 @@ import { getCheckSettings, pushTheOwner } from "@/lib/discovery-call-check";
 // Every 30 min we read GHL live (agency account): open deals still at
 // "Discovery Call REQUESTED / CONFIRMED" or "Demo - Booked" whose last call of
 // that kind ENDED 2+ hours ago (and at most 30 days ago). The list lives on
-// the Sales tab and clears itself when the stage moves. When a deal first
-// becomes stuck, the owner gets ONE phone push (same owner-only push as the
-// discovery no-call alert). Nothing goes to leads or the team.
+// the Sales tab and clears itself when the stage moves. Every Sunday morning
+// (PT) the owner gets ONE short text with the week's recap (owner 12/13: no
+// push per deal — "very bother me"). Same owner-only text path as the
+// discovery no-call alert. Nothing goes to leads or the team.
 //
 // What makes a deal NOT stuck (checked on each run, live):
 //   • a sales call (discovery, demo, strategy, quick start, launch) is booked
@@ -22,11 +23,13 @@ import { getCheckSettings, pushTheOwner } from "@/lib/discovery-call-check";
 //     a sales lead any more;
 //   • name contains "test";
 //   • no call of that kind on the calendar at all → nothing happened yet.
-// Before each push the deal is read again; if its stage moved, no push.
+// The recap runs a fresh live check first, so it never names a moved deal.
+// New stages "🔁 Discovery - Reschedule" / "🔁 Demo - Reschedule" (added
+// 12/13) are NOT waiting stages → a deal moved there is no longer stuck.
 // Backtest 12/13/2026 (live GHL): 450 open deals in those stages → 18 stuck
 // with a call in the last 30 days (12 discovery, 6 demo); 90 older ones are
 // left out of the list (call > 30 days ago).
-// Switch: app_settings.stuck_after_call_check {enabled, push} (missing = on).
+// Switch: app_settings.stuck_after_call_check {enabled, recap} (missing = on).
 
 const LOC = "SfpNMJ5YU9lBkxss47lK"; // PMU Bookings On Demand (agency account)
 const BASE = "https://services.leadconnectorhq.com";
@@ -34,9 +37,8 @@ const STATE_KEY = "stuck_after_call";
 const SETTINGS_KEY = "stuck_after_call_check";
 export const STUCK_AFTER_MS = 2 * 3600_000;
 const WINDOW_MS = 30 * 86400_000;
-// Only push for calls that ended at most this long ago (the backlog is on the
-// Sales tab; the phone push is for NEW ones).
-const PUSH_MAX_AGE_MS = 48 * 3600_000;
+// Never two recaps within this time (cron retries, manual runs).
+const RECAP_GAP_MS = 6 * 86400_000;
 
 const CALL_CALENDARS: Record<string, "discovery" | "demo"> = {
   sM5ENt37b5MGwKDOSOrl: "discovery", // Nicolas (CEO) | Discovery Call
@@ -65,8 +67,7 @@ export type StuckItem = {
   callEndedAt: string; // ISO
   apptStatus: string;
 };
-export type StuckState = { items: StuckItem[]; checkedAt: string; alerted: Record<string, string>; baselineAt: string | null; error?: string | null };
-export type StuckResult = StuckState & { pushed: string[]; skippedPush: string[] };
+export type StuckState = { items: StuckItem[]; checkedAt: string; lastRecapAt?: string | null; error?: string | null };
 
 type Svc = SupabaseClient;
 type Stage = { id: string; name: string };
@@ -124,19 +125,39 @@ export async function getStuckState(svc: Svc): Promise<StuckState | null> {
   return ((data as { value?: StuckState } | null)?.value ?? null);
 }
 
-async function getSettings(svc: Svc): Promise<{ enabled: boolean; push: boolean }> {
+async function getSettings(svc: Svc): Promise<{ enabled: boolean; recap: boolean }> {
   const { data } = await svc.from("app_settings").select("value").eq("key", SETTINGS_KEY).maybeSingle();
-  const v = ((data as { value?: { enabled?: boolean; push?: boolean } } | null)?.value ?? {});
-  return { enabled: v.enabled !== false, push: v.push !== false };
+  const v = ((data as { value?: { enabled?: boolean; recap?: boolean } } | null)?.value ?? {});
+  return { enabled: v.enabled !== false, recap: v.recap !== false };
 }
 
-const ptTime = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" });
+const firstName = (n: string | null) => (n ?? "").trim().split(/\s+/)[0] || "nobody";
+const nameCase = (n: string) => n.trim().replace(/\s+/g, " ").replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
-export async function runStuckAfterCall(svc: Svc, opts: { now?: number; dry?: boolean } = {}): Promise<StuckResult> {
+/** The Sunday text. Longest-stuck names first, max 3 per kind. */
+export function recapText(items: StuckItem[], now: number): string {
+  const day = new Date(now).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "2-digit", day: "2-digit" });
+  if (!items.length) return `Sales recap ${day}: nobody is stuck after a call. Every stage was updated.`;
+  const part = (kind: "discovery" | "demo", label: string) => {
+    const xs = items.filter((i) => i.kind === kind).sort((a, b) => ms(a.callEndedAt) - ms(b.callEndedAt));
+    if (!xs.length) return `${label}: 0`;
+    const who = [...new Set(xs.map((i) => firstName(i.assigned)))].join(" + ");
+    const names = xs.slice(0, 3).map((i) => nameCase(i.name)).join(", ");
+    return `${label}: ${xs.length} (${who}) - ${names}${xs.length > 3 ? ` +${xs.length - 3} more` : ""}`;
+  };
+  return [
+    `Sales recap ${day}: ${items.length} leads had their call but the stage was not updated.`,
+    part("discovery", "Discovery"),
+    part("demo", "Demo"),
+    "Full list: Sales tab.",
+  ].join("\n");
+}
+
+export async function runStuckAfterCall(svc: Svc, opts: { now?: number; dry?: boolean } = {}): Promise<StuckState> {
   const now = opts.now ?? Date.now();
   const settings = await getSettings(svc);
   const prev = await getStuckState(svc);
-  if (!settings.enabled && !opts.dry) return { ...(prev ?? { items: [], checkedAt: "", alerted: {}, baselineAt: null }), pushed: [], skippedPush: ["switched off"] };
+  if (!settings.enabled && !opts.dry) return prev ?? { items: [], checkedAt: "" };
   const { token, error } = await getAppLocationToken(LOC);
   if (!token) throw new Error(error || "no GHL token");
 
@@ -202,36 +223,26 @@ export async function runStuckAfterCall(svc: Svc, opts: { now?: number; dry?: bo
   }
   items.sort((a, b) => ms(a.callEndedAt) - ms(b.callEndedAt));
 
-  // 4) Owner push for NEW stuck deals. First run = baseline: no pushes.
-  const alerted: Record<string, string> = {};
-  const stillKeys = new Set(items.map((i) => i.key));
-  for (const [k, t] of Object.entries(prev?.alerted ?? {})) if (stillKeys.has(k)) alerted[k] = t; // moved = forgotten
-  const baseline = !prev?.baselineAt;
-  const pushed: string[] = [];
-  const skippedPush: string[] = [];
-  const check = baseline || opts.dry || !settings.enabled || !settings.push ? null : await getCheckSettings(svc);
-  for (const it of items) {
-    if (alerted[it.key]) continue;
-    if (baseline) { alerted[it.key] = `baseline ${new Date(now).toISOString()}`; continue; }
-    if (now - ms(it.callEndedAt) > PUSH_MAX_AGE_MS) { alerted[it.key] = "too old to push"; continue; }
-    if (!check?.pushWebhook) { skippedPush.push(`${it.name} (${opts.dry ? "dry run" : "push off / no webhook"})`); continue; }
-    // Read the deal again right before the push: moved = no push.
-    const fresh = await ghl<{ opportunity?: Opp }>(token, `/opportunities/${it.oppId}`).catch(() => null);
-    const f = fresh?.opportunity;
-    if (!f || f.status !== "open" || stageName.get(f.pipelineStageId) !== it.stage) { skippedPush.push(`${it.name} (stage moved)`); continue; }
-    const err = await pushTheOwner(check.pushWebhook, {
-      contactId: it.contactId,
-      title: `⏰ Stage not updated: ${it.name}`,
-      message: `${it.kind === "demo" ? "Demo" : "Discovery"} call ${ptTime(it.callAt)} PT is over, still at "${it.stage}". Assigned: ${it.assigned ?? "nobody"}.`,
-    });
-    if (err) { skippedPush.push(`${it.name} (${err})`); continue; }
-    alerted[it.key] = new Date(now).toISOString();
-    pushed.push(it.name);
-  }
-
-  const state: StuckState = { items, checkedAt: new Date(now).toISOString(), alerted, baselineAt: prev?.baselineAt ?? new Date(now).toISOString(), error: null };
+  const state: StuckState = { items, checkedAt: new Date(now).toISOString(), lastRecapAt: prev?.lastRecapAt ?? null, error: null };
   if (!opts.dry && settings.enabled) {
     await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
   }
-  return { ...state, pushed, skippedPush };
+  return state;
+}
+
+/** Sunday morning: fresh live check, then ONE text to the owner. dry = show the text, send nothing. */
+export async function runStuckRecap(svc: Svc, opts: { now?: number; dry?: boolean } = {}): Promise<{ text: string; sent: boolean; reason?: string }> {
+  const now = opts.now ?? Date.now();
+  const settings = await getSettings(svc);
+  const prev = await getStuckState(svc);
+  const state = await runStuckAfterCall(svc, { now, dry: opts.dry });
+  const text = recapText(state.items, now);
+  if (opts.dry) return { text, sent: false, reason: "dry run" };
+  if (!settings.enabled || !settings.recap) return { text, sent: false, reason: "switched off" };
+  if (prev?.lastRecapAt && now - ms(prev.lastRecapAt) < RECAP_GAP_MS) return { text, sent: false, reason: `already sent ${prev.lastRecapAt}` };
+  const check = await getCheckSettings(svc);
+  const err = await textTheOwner(check.phone, text);
+  if (err) return { text, sent: false, reason: err };
+  await svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...state, lastRecapAt: new Date(now).toISOString() }, updated_at: new Date().toISOString() });
+  return { text, sent: true };
 }

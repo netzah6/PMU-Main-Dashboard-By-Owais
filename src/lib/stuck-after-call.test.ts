@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/stuck-after-call.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { judgeDeal, waitingKind } from "./stuck-after-call";
+import { judgeDeal, recapText, waitingKind, type StuckItem } from "./stuck-after-call";
 
 const NOW = Date.parse("2026-12-13T20:00:00Z");
 const H = 3600_000;
@@ -59,4 +59,51 @@ test("demo deal judged on the DEMO call, not the old discovery", () => {
 test("deleted / invalid appointments ignored; older than 30 days left out", () => {
   assert.deepEqual(judgeDeal({ ...base, appts: [appt(DISC, 10 * H, "invalid"), appt(DISC, 20 * H, "confirmed", { deleted: true })] }), { skip: "no call on calendar" });
   assert.deepEqual(judgeDeal({ ...base, appts: [appt(DISC, 31 * 24 * H)] }), { skip: "older than 30 days" });
+});
+
+// Live stage names of the 💸 SALES PIPELINE, read from GHL 12/13/2026 after
+// the two reschedule stages were added.
+const LIVE_STAGES = ["🚨 New Leads", "🔥 Hot Leads ", "⏳Short Term Nurture", "👀 Discovery Call REQUESTED", "📞 Discovery Call CONFIRMED",
+  "🔁 Discovery - Reschedule", "❌ Discovery - Cancelled ", "👎 Discovery - No show ", "☹️ Didn't Convert", "✅ Demo - Booked ", "🔁 Demo - Reschedule",
+  "❌ Demo - Cancelled", "👎 Demo - No Show", "😭 Showed - Didn't Close", "🫠 Didn't Close (Follow-Up Messages)", "🔕 Strategy Booked (No Messages) ",
+  "🤷🏻‍♀️ Don't have money ", "⚡ Quick Start Booked", "💰 Paid Deposit", "🎉 Closed Paying Client", "🤝 Closed - Custom Price",
+  "🧾 Pay Per Appointment Closed", "⏰ Long Term Nurture", "🛑 DISQUALIFIED"];
+
+test("only the 3 waiting stages are read; every other stage (reschedule too) = moved", () => {
+  const waiting = LIVE_STAGES.filter((s) => waitingKind(s));
+  assert.deepEqual(waiting.map((s) => s.trim()), ["👀 Discovery Call REQUESTED", "📞 Discovery Call CONFIRMED", "✅ Demo - Booked"]);
+});
+
+test("deal moved to a reschedule stage leaves the list on the next check", () => {
+  // The check only reads deals whose stage is a waiting stage, so the same
+  // stuck deal drops out once its stage is a reschedule stage.
+  const deal = (stage: string) => ({ stage, appts: [appt(DISC, 30 * H)] });
+  const listed = (d: ReturnType<typeof deal>) => {
+    const kind = waitingKind(d.stage);
+    return !!kind && "stuck" in judgeDeal({ ...base, kind, appts: d.appts });
+  };
+  assert.equal(listed(deal("📞 Discovery Call CONFIRMED")), true);
+  assert.equal(listed(deal("🔁 Discovery - Reschedule")), false);
+  assert.equal(listed({ stage: "✅ Demo - Booked ", appts: [appt(DEMO, 30 * H)] }), true);
+  assert.equal(listed({ stage: "🔁 Demo - Reschedule", appts: [appt(DEMO, 30 * H)] }), false);
+});
+
+const item = (kind: "discovery" | "demo", name: string, hoursAgo: number, assigned: string): StuckItem => ({
+  key: name, kind, oppId: name, contactId: name, name, stage: "x", assigned, apptStatus: "confirmed",
+  callAt: new Date(NOW - hoursAgo * H).toISOString(), callEndedAt: new Date(NOW - hoursAgo * H).toISOString(),
+});
+
+test("Sunday text: counts, who, longest-stuck names first, max 3", () => {
+  const t = recapText([
+    item("discovery", "anna lee", 20, "Jennifer Roman"), item("discovery", "Bea Cruz", 40, "Jennifer Roman"),
+    item("discovery", "Cleo Dunn", 140, "Jennifer Roman"), item("discovery", "Dora Eng", 210, "Jennifer Roman"),
+    item("demo", "eva fox", 130, "Diego Ruiz Mendoza"),
+  ], NOW);
+  assert.equal(t, [
+    "Sales recap 12/13: 5 leads had their call but the stage was not updated.",
+    "Discovery: 4 (Jennifer) - Dora Eng, Cleo Dunn, Bea Cruz +1 more",
+    "Demo: 1 (Diego) - Eva Fox",
+    "Full list: Sales tab.",
+  ].join("\n"));
+  assert.match(recapText([], NOW), /nobody is stuck/);
 });
