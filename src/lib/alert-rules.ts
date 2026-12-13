@@ -37,6 +37,17 @@ export type NormalCheck = {
 };
 
 export const ALERT_NORMAL_CHECKS = {
+  ab_zero: {
+    normal: [
+      "test switched off / ended → not checked; open box closes",
+      "started under 6 hours ago → too early",
+      "per-funnel split with no visitors at all (Demo page) → not really running, skipped",
+      "outside-page side (external variant) → its leads are not in our table, not counted",
+      "one-sided pilot (longer follow-up) → needs texts sent, not two sides",
+      "a read that fails → that test's box is left as it is",
+    ],
+    live: "the same lead counts the Funnels tab A/B cards show",
+  },
   onebox_notify: {
     normal: [
       "V1 studio: page has no booking step → skipped (12/11, Maoli + Daisi were false)",

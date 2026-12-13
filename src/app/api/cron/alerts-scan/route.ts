@@ -6,6 +6,7 @@ import { scanFirstCycleLogins } from "@/lib/first-cycle";
 import { scanServiceHealth } from "@/lib/service-health";
 import { scanHighDeclining } from "@/lib/declining-alert";
 import { scanFbNoAccess } from "@/lib/fb-access-alert";
+import { scanAbZero } from "@/lib/ab-zero-alert";
 
 export const maxDuration = 300;
 
@@ -32,6 +33,8 @@ export async function GET(req: NextRequest) {
   const highDeclining = await timed("scanHighDeclining", () => scanHighDeclining(svc));
   // 📡 Owner 12/06: a Live client whose Facebook dataset refuses our tracking copy — DB-only read.
   const fbNoAccess = await timed("scanFbNoAccess", () => scanFbNoAccess(svc));
+  // 🧪 Owner 12/13 (via Max): a running A/B test with 0 leads on a side after 6 h — DB-only read.
+  const abZero = await timed("scanAbZero", () => scanAbZero(svc));
   // Outside services (Apify, Claude, Google, GHL, Square…) — owner 11/27/2026.
   const serviceHealth = await timed("scanServiceHealth", () => scanServiceHealth(svc));
   // Merge exact duplicate Clients Master rows first, so the scans below see one row per client.
@@ -52,5 +55,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, abZero });
 }
