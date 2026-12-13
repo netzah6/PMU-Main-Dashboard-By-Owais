@@ -227,6 +227,10 @@ export async function POST(req: NextRequest) {
       answers[bk] = bv.trim().slice(0, 200);
       extra++;
     }
+    /* Price test group (12/13/2026): the loop above only keeps lowercase
+       keys, so "priceGrp" was dropped and the Funnels readout showed 0. */
+    const pg = String((body as Record<string, unknown>).priceGrp ?? "");
+    if (/^[ABC]$/.test(pg) && (answers.price === "a" || answers.price === "p")) answers.priceGrp = pg;
   }
   const disqualified = !isB2B && (answers.commutable === "No" || answers.seriousness === "0-2");
   const surveyTag = isB2B ? (extras.b2b?.tag || "b2b-onebox-survey") : "onebox-survey";
