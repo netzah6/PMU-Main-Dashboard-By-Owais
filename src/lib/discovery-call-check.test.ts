@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addRun, judgeLead, nextStepBooked, ptLocalMs } from "./discovery-call-check";
+import { addRun, checkKind, judgeLead, nextStepBooked, ptLocalMs } from "./discovery-call-check";
 
 const START = Date.parse("2026-12-14T08:00:00-08:00");
 const NOW = START + 8 * 60_000;
@@ -56,4 +56,14 @@ test("run history keeps only runs that did something, newest first, max 400", ()
   for (let i = 0; i < 450; i++) many = addRun(many, { ...empty, checked: 1, okay: [String(i)] }, START + i);
   assert.equal(many.length, 400);
   assert.equal(many[0].okay[0], "449");
+});
+
+test("which appointments are checked: confirmed, or no-show marked BEFORE the start", () => {
+  const startTime = "2026-12-14T07:30:00-08:00";
+  assert.equal(checkKind({ appointmentStatus: "confirmed", startTime }), "confirmed");
+  assert.equal(checkKind({ appointmentStatus: "noshow", startTime, dateUpdated: "2026-12-14T14:44:56.000Z" }), "early-noshow"); // 6:44 AM PT
+  assert.equal(checkKind({ appointmentStatus: "noshow", startTime, dateUpdated: "2026-12-14T15:35:00.000Z" }), null); // 7:35 AM PT = after start
+  assert.equal(checkKind({ appointmentStatus: "noshow", startTime }), null);
+  assert.equal(checkKind({ appointmentStatus: "cancelled", startTime, dateUpdated: "2026-12-14T14:00:00.000Z" }), null);
+  assert.equal(checkKind({ appointmentStatus: "showed", startTime, dateUpdated: "2026-12-14T14:00:00.000Z" }), null);
 });

@@ -224,7 +224,24 @@ export async function leadCalls(tok: string, contactId: string): Promise<{ name:
   return { name, calls: out };
 }
 
-type CalEvent = { id: string; calendarId: string; contactId: string; startTime: string; appointmentStatus?: string; assignedUserId?: string; title?: string };
+type CalEvent = { id: string; calendarId: string; contactId: string; startTime: string; appointmentStatus?: string; assignedUserId?: string; title?: string; dateUpdated?: string };
+
+// Which appointments the check looks at. "confirmed" as before. Also (owner,
+// 12/14/2026: "Yes on the no-show alert") a call marked NO-SHOW BEFORE its
+// start time: 3 such calls in Nov–Dec were marked no-show 45–55 min early,
+// after early rings nobody answered, and never got a call at the real time.
+// dateUpdated is the LAST change, so dateUpdated < start proves the no-show
+// was set before the start. Same call rules after that (real talk from 2 h
+// before counts; a booked demo / next call = no alert).
+export function checkKind(ev: Pick<CalEvent, "appointmentStatus" | "dateUpdated" | "startTime">): "confirmed" | "early-noshow" | null {
+  const st = (ev.appointmentStatus ?? "").toLowerCase();
+  if (st === "confirmed") return "confirmed";
+  if (st === "noshow") {
+    const upd = Date.parse(ev.dateUpdated ?? "");
+    if (Number.isFinite(upd) && upd < Date.parse(ev.startTime)) return "early-noshow";
+  }
+  return null;
+}
 
 const ptTime = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
 
@@ -259,8 +276,9 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
     for (const ev of events) {
       const start = startMsOf(ev);
       if (!(start >= from && start <= to)) continue;
-      const apptStatus = (ev.appointmentStatus ?? "").toLowerCase();
-      if (apptStatus !== "confirmed") { res.skipped.push(`${calName} ${ptTime(start)} (${ev.id}): status ${apptStatus || "none"}`); continue; } // same rule as the GHL alert
+      const kind = checkKind(ev);
+      if (!kind) { res.skipped.push(`${calName} ${ptTime(start)} (${ev.id}): status ${(ev.appointmentStatus ?? "").toLowerCase() || "none"}`); continue; }
+      const early = kind === "early-noshow" ? ` (marked no-show at ${ptTime(Date.parse(ev.dateUpdated!))}, before the call time)` : "";
       res.checked++;
       const who = users.get(ev.assignedUserId ?? "") ?? "The team";
       let lead: { name: string; calls: CallMsg[] };
@@ -269,7 +287,7 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
       catch (e) { res.errors.push(`${ev.id}: ${e instanceof Error ? e.message : "read failed"}`); continue; } // try again next minute
       const v = judgeLead(lead.calls, start, now);
       const leadName = lead.name;
-      const label = `${leadName} (${calName} ${ptTime(start)})`;
+      const label = `${leadName} (${calName} ${ptTime(start)})${early}`;
       if (v.reached) { res.okay.push(`${label}: ${v.how} at ${ptTime(v.firstAt!)}`); continue; }
       if (nextStepBooked(appts, start)) { res.okay.push(`${label}: next call already booked`); continue; }
       res.alerted.push(label);
@@ -278,7 +296,7 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
         type: ALERT_TYPE,
         severity: "high",
         title: `${who} hasn't called ${leadName} yet — ${calName} call at ${ptTime(start)} PT`,
-        detail: `Checked at ${ptTime(now)} PT: no call to the lead from 30 min before the start until now (normal calls and the warm call both checked), no real talk in the 2 hours before, and no demo or next call booked. Closes by itself when a call shows up. Lead: ${ghlContactUrl(LOC, ev.contactId)}`,
+        detail: `Checked at ${ptTime(now)} PT: no call to the lead from 30 min before the start until now (normal calls and the warm call both checked), no real talk in the 2 hours before, and no demo or next call booked. Closes by itself when a call shows up.${early ? ` Note: the call was${early}.` : ""} Lead: ${ghlContactUrl(LOC, ev.contactId)}`,
         source_key: `${ev.id}@${ev.startTime}`,
         meta: { contactId: ev.contactId, calendarId: calId, eventId: ev.id, start: ev.startTime, assignedUserId: ev.assignedUserId ?? null },
       });
@@ -286,12 +304,12 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
         const err = await pushTheOwner(settings.pushWebhook, {
           contactId: ev.contactId,
           title: `📞 ${who} hasn't called ${leadName} yet`,
-          message: `${calName} call was at ${ptTime(start)} PT (now ${ptTime(now)}). Tap to open the chat.`,
+          message: `${calName} call was at ${ptTime(start)} PT (now ${ptTime(now)})${early ? ". It was marked no-show before the call time" : ""}. Tap to open the chat.`,
         });
         if (err) res.errors.push(`push: ${err}`);
       }
       if (filed && settings.text) {
-        const err = await textTheOwner(settings.phone, `📞 ${who} hasn't called ${leadName} yet. ${calName} call was at ${ptTime(start)} PT (now ${ptTime(now)}). Call ${who}.\n${ghlContactUrl(LOC, ev.contactId)}`);
+        const err = await textTheOwner(settings.phone, `📞 ${who} hasn't called ${leadName} yet. ${calName} call was at ${ptTime(start)} PT (now ${ptTime(now)}).${early ? " It was marked no-show before the call time." : ""} Call ${who}.\n${ghlContactUrl(LOC, ev.contactId)}`);
         if (err) res.errors.push(`text: ${err}`);
       }
     }
