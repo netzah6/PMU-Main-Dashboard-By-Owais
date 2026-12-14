@@ -121,6 +121,16 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["normal questions / one-off complaint that was answered → AI judge says not upset"],
     live: "the client's real texts in the agency account",
   },
+  texting_blocked: {
+    normal: [
+      "one bad lead number (landline / wrong number) → other carrier codes, not counted",
+      "GHL's own \"Unable to send\" hiccups → other words, not counted",
+      "paused or quiet studio sends no texts → nothing to judge, no box",
+      "one or two refused texts → needs 3+, and the newest text still refused",
+      "number fixed today → newest text goes out → box closes itself",
+    ],
+    live: "the account's own outgoing texts in GHL (carrier answer on each text)",
+  },
   pay_link: {
     normal: ["paused client → board holds it off", "studio not on the one-box page → no pay link needed"],
     live: "the account's pay-link value in GHL",

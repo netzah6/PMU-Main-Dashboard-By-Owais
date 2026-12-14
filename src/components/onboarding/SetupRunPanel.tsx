@@ -406,7 +406,8 @@ export function SetupRunPanel({ onboardingId, role, form, onChanged }: {
           const canRetry = isAdmin && (failed || st.status === "warn");
           const byHand = !AGENT.includes(s.who);
           // Team / owner / client steps are "manual" until someone marks them completed.
-          const canSkip = (isAdmin || role === "editor") && (failed || st.status === "warn" || st.status === "todo" || st.status === "queued" || st.status === "waiting_owner" || (byHand && st.status === "manual"));
+          // Owner 12/14/2026: the texting check can be retried, never approved by hand.
+          const canSkip = !s.noSkip && (isAdmin || role === "editor") && (failed || st.status === "warn" || st.status === "todo" || st.status === "queued" || st.status === "waiting_owner" || (byHand && st.status === "manual"));
           const canConfirm = (isAdmin || role === "editor") && !!s.confirm && st.status === "todo" && !st.confirmed_by && ["done", "warn", "skipped"].includes(setup.steps.funnel_test?.status ?? "");
           const canCopy = s.key === "send_client" && !["done", "skipped"].includes(st.status);
           if (!canRetry && !canSkip && !canConfirm && !canCopy && !(st.status === "waiting_owner" && st.proposal_id)) return null;

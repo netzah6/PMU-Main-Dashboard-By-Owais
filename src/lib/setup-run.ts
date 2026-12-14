@@ -6,6 +6,7 @@ import {
   employeePassword, slugify, type ClaimResult, type ClaimAction,
 } from "@/lib/ghl-claim";
 import { deleteAllContacts, inspectLocation, poolBlocker, poolReadiness, refreshPoolCleanliness, type PoolReadiness, type PoolRow } from "@/lib/ghl-cleanup";
+import { textingReady } from "@/lib/pool-readiness";
 import { createDepositProductFromForm } from "@/lib/deposit-product";
 import { addOneboxFunnel, FUNNEL_ORIGIN } from "@/lib/onebox-add";
 import { harvestFirstPixel, refreshOneboxConfig, setDepositFunnelUrl, setOneboxCustomValues } from "@/lib/onebox";
@@ -19,7 +20,7 @@ import { queueSnapshotLoad, snapshotConvId } from "@/lib/pool-snapshot";
 import { writeRowToSheet, getSheetEntryForTable } from "@/lib/sheets";
 import { confirmToOwner, dashboardUrl, proposalLink, textOwner } from "@/lib/agent-notify";
 import {
-  RUNBOOK, MINI_STEP_NEEDS, runSteps, stepByKey, stepState, isSettled, miniPlan, miniContext, batchPlan, missingFields, NO_PIXEL_RE,
+  RUNBOOK, MINI_STEP_NEEDS, runSteps, stepByKey, stepState, isSettled, miniPlan, miniContext, batchPlan, missingFields, NO_PIXEL_RE, textingGateVerdict,
   type RunbookStep, type SetupState, type StepState, type SetupFacts,
 } from "@/lib/setup-runbook";
 import { queueCloseBotCheck } from "@/lib/closebot-coverage";
@@ -108,10 +109,11 @@ export async function poolChoices(svc: Svc): Promise<{ choices: PoolChoice[]; de
   const src = live ?? rows.map((r) => ({ id: r.location_id, name: r.pool_name }));
   // Owner 10/20/2026: only A2P-approved accounts are offered — a setup on an
   // unverified account can't text. The rest stay in the pool list, not here.
+  // Owner 12/14/2026: approved AND a number on the campaign (textingReady).
   let hidden = 0;
   const choices: PoolChoice[] = src
     .filter((l) => POOL_NAME_RE.test(l.name))
-    .filter((l) => { const ok = byId.get(l.id)?.a2p === "approved"; if (!ok) hidden++; return ok; })
+    .filter((l) => { const r = byId.get(l.id); const ok = !!r && textingReady(r); if (!ok) hidden++; return ok; })
     .map((l) => {
       const r = byId.get(l.id);
       const readiness = r ? poolReadiness(r) : "unknown";
@@ -120,7 +122,7 @@ export async function poolChoices(svc: Svc): Promise<{ choices: PoolChoice[]; de
     })
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const ready = choices.filter((c) => c.readiness === "ready");
-  if (hidden) note = [note, `${hidden} more not A2P-approved (hidden)`].filter(Boolean).join(" · ");
+  if (hidden) note = [note, `${hidden} more without approved texting + a number (hidden)`].filter(Boolean).join(" · ");
   return { choices, defaultId: (ready[0] ?? choices[0])?.id ?? null, note };
 }
 
@@ -214,6 +216,12 @@ export async function advanceSetup(svc: Svc, onboardingId: string): Promise<Setu
           setStep(ob.setup, s.key, { status: "skipped", note: "already set to 60 days for every client account on 11/11/2026" }, `${s.n}. skipped`);
           touched = true;
         }
+        // Added 12/14/2026: a setup already past First Cycle is not reopened
+        // for the texting check (the daily texting check watches live studios).
+        if (s.key === "texting_check" && st.status === "todo" && (ob.setup.status === "done" || isSettled(stepState(ob.setup, "first_cycle")))) {
+          setStep(ob.setup, s.key, { status: "skipped", note: "this setup was past First Cycle when the step was added — the daily texting check watches it" }, `${s.n}. skipped`);
+          touched = true;
+        }
         // V3-only step: not for other versions, and never reopened on a setup
         // that had already passed it when the step was added.
         if (s.v3Only && st.status === "todo") {
@@ -275,7 +283,8 @@ function prereqsMet(ob: Ob, s: RunbookStep): boolean {
     case "ai_knowledge": return done(ob, "funnel_live");
     case "last_check": return done(ob, "funnel_live") && done(ob, "last_profile") && done(ob, "user_settings");
     // Runs only after a person clicked Approve on the card (confirm step).
-    case "first_cycle": return done(ob, "funnel_test") && !!stepState(ob.setup, "first_cycle").confirmed_by;
+    // Owner 12/14/2026: never before the texting check PASSED (not skipped — it can't be).
+    case "first_cycle": return done(ob, "funnel_test") && stepState(ob.setup, "texting_check").status === "done" && !!stepState(ob.setup, "first_cycle").confirmed_by;
     case "status_live": return done(ob, "first_cycle") && ["fb_bm", "fb_campaign", "fb_adset", "fb_ad", "fb_publish"].every((k) => done(ob, k));
     default: return false;
   }
@@ -484,6 +493,7 @@ const API_STEPS: Record<string, StepFn> = {
       [row] = await refreshPoolCleanliness([loc]);
     }
     if (row.a2p !== "approved") return { status: "failed", note: [...notes, "A2P not confirmed — press Verify A2P in the clean-account pool, then Retry"].join("\n") };
+    if (!textingReady(row)) return { status: "failed", note: [...notes, "texting approved, but no phone number is confirmed on the campaign — press Verify A2P in the clean-account pool (or pick another account), then Retry"].join("\n") };
     const fresh = await inspectLocation(loc);
     if (fresh.counts.contacts > 0) return { status: "failed", note: [...notes, `${fresh.counts.contacts} contacts could not be deleted — clean them in GHL, then Retry`].join("\n") };
     if ((row.dirty ?? 0) > 0) {
@@ -986,6 +996,14 @@ export async function onSetupProposalClosed(svc: Svc, p: { id: string; conversat
       // Owner 10/22/2026: a CNAM the carrier REJECTS (caller name only — texts
       // and A2P are unaffected) never stops the run: amber note, run goes on.
       const cnamRejected = g.key === "phone_cnam" && !stepOk && /reject/i.test(note || text);
+      // The texting check passes only on its own "TEXTING: OK" line (owner 12/14/2026).
+      if (g.key === "texting_check" && stepOk) {
+        const tv = textingGateVerdict(text);
+        if (!tv.ok) {
+          setStep(o.setup, g.key, { status: "failed", who: "AI Agent", note: `✗ Texting does NOT work: ${tv.detail}\nFix in GHL: the campaign must be approved and the default number on it ("A2P Verified"); add the new number to the campaign before removing the old one. Then Retry.\n\n${text}`.slice(0, 1500), screenshots: shots, error: "texting does not work on this account — fix the number, then Retry" }, `card ${p.id} → TEXTING NOT OK`);
+          continue;
+        }
+      }
       const status: StepState["status"] = cnamRejected ? "warn" : stepOk ? (/\bSUPPORT TICKET\b/i.test(note) ? "warn" : "done") : "failed";
       const shown = cnamRejected ? `⚠ CNAM rejected by the carrier — skipped so the setup goes on (only the caller name on outgoing calls; texts work). Re-submit later or ask GHL support.\n${note}` : note;
       setStep(o.setup, g.key, { status, who: "AI Agent", note: shown.slice(0, 1500), screenshots: g.key === ref.key ? shots : undefined, error: stepOk || cnamRejected ? undefined : (p.status === "needs_teammate" || line ? "the AI Agent needs a teammate — see its note" : "the AI Agent could not finish") }, `card ${p.id} → ${p.status}${line ? ` (step ${g.n}: ${line.ok ? "done" : "failed"})` : ""}`);
@@ -1108,6 +1126,7 @@ export async function retryStep(svc: Svc, onboardingId: string, key: string, by:
 export async function skipStep(svc: Svc, onboardingId: string, key: string, by: string, note?: string): Promise<SetupState> {
   const step = stepByKey(key);
   if (!step) throw new Error("unknown step");
+  if (step.noSkip) throw new Error(`"${step.title ?? step.label}" can not be approved by hand — fix it in GHL, then press Retry`);
   // A card still waiting in the AI tab / the Mini's queue is closed too, so
   // the Mini never does a step a person already finished by hand.
   const cur = (await loadOb(svc, onboardingId)).setup?.steps[key];

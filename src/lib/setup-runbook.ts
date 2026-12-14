@@ -51,6 +51,7 @@ export type RunbookStep = {
   steps?: string[];          // by-hand breakdown for the team (Facebook), shown on the card
   links?: Array<{ label: string; url: string }>;
   batch?: string;            // AI Agent steps on the same screens go out as ONE card (owner 10/21/2026: faster)
+  noSkip?: boolean;          // a person can Retry it but never approve it by hand (owner 12/14/2026: the texting check)
 };
 
 export const RUNBOOK: RunbookStep[] = [
@@ -101,6 +102,12 @@ export const RUNBOOK: RunbookStep[] = [
   // I · Last check — the funnel test is the AI Agent's LAST step (owner
   // 10/20/2026); once it passes the team sends the client the logins.
   { n: 31, key: "last_profile", section: "I · ✅ Last check", who: "mini", label: "Profile image, cover photo and description present; flags what's missing", cardLabel: "Profile image, cover photo and description present; the dashboard re-reads the live account and funnel and lists anything still off; then test the funnel yourself as a lead and mark it completed", checklist: ["last_profile"] },
+  /* Owner 12/14/2026 ("Yes, add that"): Brow Boutique by Quynh went live with
+     her approved number swapped by hand for one outside the texting
+     campaign — every text to her leads was refused for 3 days. Right before
+     First Cycle the AI Agent re-reads the Trust Center and the Phone Numbers
+     list. It can be retried, never approved by hand. */
+  { n: 50, key: "texting_check", noSkip: true, section: "I · ✅ Last check", who: "mini", label: "Texting works: the campaign is approved and the number that sends the texts is on it (\"A2P Verified\")", how: "Read-only, right before First Cycle. If it fails, fix the number in GHL (add the new number to the approved campaign — never remove the approved one first), then Retry. It can not be approved by hand: a client whose texts are refused gets no AI, no reminders." },
   { n: 32, key: "last_check", hidden: true, partOf: "last_profile", section: "I · ✅ Last check", who: "api", label: "Final check: the dashboard re-reads the live account and funnel (custom values, Commas product, calendar, sync) and lists anything still off", how: "The same report as the \"Verify setup\" button, run by itself at the end. Anything still off stops the run here (red) until it is fixed and retried — the funnel test only runs on a clean account." },
   // Owner 10/22/2026: the coach tests the funnel by hand (with our demo number) and marks it completed; First Cycle is the coach's click too.
   { n: 33, key: "funnel_test", hidden: true, partOf: "last_profile", section: "I · ✅ Last check", who: "team", label: "Test the funnel yourself as a lead, then mark it completed", how: "The last check before the client gets the logins.", checklist: ["fin_test"],
@@ -138,6 +145,8 @@ export const MINI_STEP_NEEDS: Record<string, string[]> = {
   webhook_url: ["account_take"], phone_a2p: ["phone_buy"], phone_cnam: ["phone_buy"], phone_optout: ["phone_buy"], phone_limit: ["phone_buy"], phone_recordings: ["phone_buy"], phone_forward: ["phone_buy"],
   user_settings: ["user_create"], user_calendar: ["user_create"], wf_survey: ["user_create"], cal_hours: ["user_create"],
   funnel_ig: ["funnel_create"], funnel_reviews: ["funnel_create"], funnel_redirect: ["funnel_create"], closebot_connect: ["funnel_live", "ai_knowledge"], funnel_test: ["funnel_live", "last_check", "product"], last_profile: ["funnel_live"],
+  // The texting check reads the account as the client will get it: after the phone and login steps and the last profile check.
+  texting_check: ["phone_buy", "phone_a2p", "user_settings", "last_profile"],
 };
 
 /* Short names, shown bold on the setup card; the label stays as the
@@ -152,7 +161,7 @@ const STEP_TITLES: Record<string, string> = {
   cal_hours: "Calendar team, location & hours", cal_active: "Calendar on",
   funnel_create: "Set up the one-box funnel", funnel_pixel: "Meta pixel", funnel_ig: "Instagram grid", funnel_reviews: "Google reviews", funnel_redirect: "Old funnel redirect",
   ai_knowledge: "AI answer box", closebot_connect: "Connect to CloseBot", funnel_test: "Test the funnel", funnel_live: "Check values & go live",
-  last_profile: "Final check, real test", last_check: "Account & funnel re-check", first_cycle: "Move to First Cycle", status_live: "Status → Live", later_hours: "Update hours later",
+  last_profile: "Final check, real test", texting_check: "Texting works (can't be skipped)", last_check: "Account & funnel re-check", first_cycle: "Move to First Cycle", status_live: "Status → Live", later_hours: "Update hours later",
   fb_bm: "Business Manager", cnam_check: "CNAM approved", fb_campaign: "Campaign", fb_adset: "Ad set", fb_ad: "Ad & publish", fb_publish: "Publish the campaign", client_connect: "Help our client to connect their FB & IG",
 };
 for (const s of RUNBOOK) s.title = STEP_TITLES[s.key];
@@ -289,6 +298,14 @@ export type SetupFacts = {
 
 const ghl = (loc: string, path: string) => `https://app.gohighlevel.com/v2/location/${loc}/${path}`;
 
+/* Pure: the texting check's answer. OK only when the LAST "TEXTING:" line says OK. */
+export function textingGateVerdict(text: string): { ok: boolean; detail: string } {
+  const all = [...String(text ?? "").matchAll(/TEXTING:\s*(NOT OK|OK)\b\s*[—\-–:]?\s*([^\n]*)/gi)];
+  const last = all[all.length - 1];
+  if (!last) return { ok: false, detail: "the AI Agent's report has no TEXTING line — Retry" };
+  return { ok: last[1].toUpperCase() === "OK", detail: last[2].trim() };
+}
+
 export function miniPlan(step: RunbookStep, f: SetupFacts): string[] {
   const L = f.locationId;
   const biz = f.form.business_name?.trim() || "the client";
@@ -311,15 +328,23 @@ export function miniPlan(step: RunbookStep, f: SetupFacts): string[] {
       `Open ${ghl(L, "settings/phone_number")} → "Add Number". Search for a LOCAL number in the client's area code (client phone: ${clientPhone}; studio address: ${address}). If none, the nearest area code in the same state.`,
       `Before buying, open https://lookup.robokiller.com/ in a new tab and look the candidate number up. It must show as clean / not reported. If it is flagged, pick another number and check again.`,
       `Buy the clean number. Screenshot the Robokiller result and the Phone Numbers page showing the new number.`,
-      `Set the new number as the DEFAULT (⋮ → Set as default). Then DELETE every other number on this sub-account — they belong to the previous client (the owner's rule: one user, one number). Reload: only the new number is listed, marked Default. Screenshot.`,
+      // Owner 12/14/2026: never remove the approved number before the new one is on the campaign (Quynh lost all texting that way).
+      `BEFORE removing anything: open Trust Center → the APPROVED A2P campaign and add the new number to it (Add / Manage numbers). Reload the Phone Numbers list: the new number must show the "A2P Verified" tag. If you can not add it, or it does not show "A2P Verified", STOP: keep the old approved number as the default, delete nothing, and report status "needs_teammate" with what the screen shows.`,
+      `Only when the new number shows "A2P Verified": set it as the DEFAULT (⋮ → Set as default). Then DELETE every other number on this sub-account — they belong to the previous client (the owner's rule: one user, one number). Reload: only the new number is listed, marked Default, still "A2P Verified", and the campaign is still Approved. Screenshot.`,
       // Call forwarding is part of this step (owner 11/03/2026 — one step, one video).
       `Open the new number → Edit configuration. Set "Forward calls to" = the client's own phone ${clientPhone}. Save, reload and confirm it stuck. Screenshot.`,
       callerId ? `The form says to connect the client's Caller ID: use "Add Number" → "Add Caller ID / Verified number" with ${clientPhone} — GHL calls or texts a code to the client; if the code is needed, stop with "needs_teammate" and say so.` : `Do NOT connect a Caller ID (the form does not ask for it).`,
       `Report the number you bought in your summary (digits only is fine), every number you deleted, and that calls forward to ${clientPhone}.`,
     ];
     case "phone_a2p": return [
-      `Open ${ghl(L, "settings/phone_number")} → Trust Center (A2P / 10DLC). Confirm the brand and campaign are APPROVED (green).`,
+      `Open ${ghl(L, "settings/phone_number")} → Trust Center (A2P / 10DLC). Confirm the brand and campaign are APPROVED (green), and that the default number is on the campaign (the Phone Numbers list tags it "A2P Verified").`,
       `If anything is pending or rejected, change nothing — status "needs_teammate" and say what it shows. Screenshot the Trust Center status.`,
+    ];
+    case "texting_check": return [
+      `READ-ONLY — change nothing. Open ${ghl(L, "settings/phone_number")} for the sub-account "${biz}".`,
+      `Trust Center (A2P / 10DLC): read the Brand status and the Campaign status. Screenshot.`,
+      `Phone Numbers list: write down every number, which one is the Default, and whether each shows the "A2P Verified" tag. Screenshot.`,
+      `The LAST line of your report must be exactly one of: "TEXTING: OK <the default number>" (brand AND campaign Approved, and the DEFAULT number shows "A2P Verified") or "TEXTING: NOT OK — <what is wrong, e.g. no campaign / campaign pending / default number +1… not A2P Verified / no numbers>". Report status "done" either way; the dashboard reads that line.`,
     ];
     case "phone_cnam": return [
       `Open ${ghl(L, "settings/phone_number")} → Trust Center → CNAM (Caller Name) registration. Register the caller name "PermanentMakeup" for the account's new number.`,
