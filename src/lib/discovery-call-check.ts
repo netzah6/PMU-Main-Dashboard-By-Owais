@@ -145,6 +145,62 @@ export function judgeCalls(msgs: CallMsg[], sinceMs: number, untilMs: number, no
   return { reached: firstAt !== null, firstAt, how };
 }
 
+// 12/14/2026 fix (owner): an alert went out for a lead Jennifer had already
+// talked to 43–52 min BEFORE the start, and whose demo was already booked.
+// So two more things now count as "done":
+//   • a real talk (picked up, 60 s or longer) from 2 hours before the start —
+//     an early "no answer" ring does NOT count, she must still call on time;
+//   • a next-step call (demo, quick start, strategy, launch) booked for the
+//     lead since 2 hours before the start (not cancelled).
+export const EARLY_TALK_MIN = 120;
+export const TALK_SECONDS = 60;
+export function judgeLead(msgs: CallMsg[], startMs: number, nowMs: number): CallVerdict {
+  const v = judgeCalls(msgs, startMs - 30 * 60_000, nowMs, nowMs);
+  if (v.reached) return v;
+  let firstAt: number | null = null;
+  for (const m of msgs) {
+    if (m.messageType !== "TYPE_CALL" && m.messageType !== "TYPE_CAMPAIGN_CALL") continue;
+    const t = Date.parse(m.dateAdded);
+    if (!(t >= startMs - EARLY_TALK_MIN * 60_000 && t < startMs - 30 * 60_000)) continue;
+    const st = (m.status ?? m.meta?.call?.status ?? "").toLowerCase();
+    if (st === "completed" && (m.meta?.call?.duration ?? 0) >= TALK_SECONDS && (firstAt === null || t < firstAt)) firstAt = t;
+  }
+  return firstAt === null ? v : { reached: true, firstAt, how: "talk before the start" };
+}
+
+// Demo / quick start / strategy / launch calendars (agency account).
+export const NEXT_STEP_CALENDARS = new Set([
+  "8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F", // Demo, Reschedule - Demo
+  "AMoGjbDqJENonYdUnJuL", // Quick Start
+  "4FG5yV50RFMPGndIsk0w", "9klo32r1Vj08Oq4AtmAV", "KTN7xrdgH7jn6TVA8LJP", "NW3xtMOcKWlsy2w0AFHC", "fuMZ70vIoDxAid9KEGrl", "uUHtU77nekeJKYnAa9dW", // Strategy
+  "cxvzMMBnJvcp0LK6CYsy", // Launch Call
+]);
+export type LeadAppt = { id?: string; calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean };
+// The contact's appointment list gives times as "2026-12-14 07:34:56" in the
+// account's own time zone (America/Los_Angeles), with no offset.
+export function ptLocalMs(v: string | undefined): number {
+  const s = String(v ?? "").trim();
+  if (!s) return NaN;
+  if (/[zZ]$|[+-]\d\d:?\d\d$/.test(s)) return Date.parse(s);
+  const asUtc = Date.parse(s.replace(" ", "T") + "Z");
+  if (!Number.isFinite(asUtc)) return NaN;
+  const pt = new Date(new Date(asUtc).toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
+  const utc = new Date(new Date(asUtc).toLocaleString("en-US", { timeZone: "UTC" }));
+  return asUtc + (utc.getTime() - pt.getTime());
+}
+export function nextStepBooked(appts: LeadAppt[], startMs: number): LeadAppt | null {
+  return appts.find((a) =>
+    NEXT_STEP_CALENDARS.has(a.calendarId ?? "") &&
+    (a.appointmentStatus ?? "").toLowerCase() !== "cancelled" &&
+    !a.deleted &&
+    ptLocalMs(a.dateAdded) >= startMs - EARLY_TALK_MIN * 60_000,
+  ) ?? null;
+}
+async function leadAppointments(tok: string, contactId: string): Promise<LeadAppt[]> {
+  const r = await ghl<{ events?: LeadAppt[] }>(tok, `/contacts/${contactId}/appointments`);
+  return r.events ?? [];
+}
+
 // Every conversation of the lead and of any duplicate contact with the same
 // phone (the agency account has a few twins). Throws on a GHL failure so the
 // caller never mistakes "couldn't read" for "no call".
@@ -207,19 +263,21 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
       res.checked++;
       const who = users.get(ev.assignedUserId ?? "") ?? "The team";
       let lead: { name: string; calls: CallMsg[] };
-      try { lead = await leadCalls(tok, ev.contactId); }
+      let appts: LeadAppt[];
+      try { lead = await leadCalls(tok, ev.contactId); appts = await leadAppointments(tok, ev.contactId); }
       catch (e) { res.errors.push(`${ev.id}: ${e instanceof Error ? e.message : "read failed"}`); continue; } // try again next minute
-      const v = judgeCalls(lead.calls, start - 30 * 60_000, now, now);
+      const v = judgeLead(lead.calls, start, now);
       const leadName = lead.name;
       const label = `${leadName} (${calName} ${ptTime(start)})`;
       if (v.reached) { res.okay.push(`${label}: ${v.how} at ${ptTime(v.firstAt!)}`); continue; }
+      if (nextStepBooked(appts, start)) { res.okay.push(`${label}: next call already booked`); continue; }
       res.alerted.push(label);
       if (opts.dry) continue;
       const filed = await fileAlert(svc, {
         type: ALERT_TYPE,
         severity: "high",
         title: `${who} hasn't called ${leadName} yet — ${calName} call at ${ptTime(start)} PT`,
-        detail: `Checked at ${ptTime(now)} PT: no call to the lead from 30 min before the start until now (normal calls and the warm call both checked). Closes by itself when a call shows up. Lead: ${ghlContactUrl(LOC, ev.contactId)}`,
+        detail: `Checked at ${ptTime(now)} PT: no call to the lead from 30 min before the start until now (normal calls and the warm call both checked), no real talk in the 2 hours before, and no demo or next call booked. Closes by itself when a call shows up. Lead: ${ghlContactUrl(LOC, ev.contactId)}`,
         source_key: `${ev.id}@${ev.startTime}`,
         meta: { contactId: ev.contactId, calendarId: calId, eventId: ev.id, start: ev.startTime, assignedUserId: ev.assignedUserId ?? null },
       });
@@ -246,8 +304,13 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
       if (!a.meta?.contactId || !a.meta.start) continue;
       try {
         const start = Date.parse(a.meta.start);
-        const v = judgeCalls((await leadCalls(tok, a.meta.contactId)).calls, start - 30 * 60_000, now, now);
-        if (!v.reached) continue;
+        const v = judgeLead((await leadCalls(tok, a.meta.contactId)).calls, start, now);
+        if (!v.reached) {
+          if (!nextStepBooked(await leadAppointments(tok, a.meta.contactId), start)) continue;
+          await svc.from("alerts").update({ status: "resolved", resolved_by: "system (next call already booked)", resolved_at: new Date().toISOString() }).eq("id", a.id);
+          res.resolved++;
+          continue;
+        }
         const late = Math.round((v.firstAt! - start) / 60_000);
         await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${v.how} at ${ptTime(v.firstAt!)} PT, ${late} min after start)`, resolved_at: new Date().toISOString() }).eq("id", a.id);
         res.resolved++;
