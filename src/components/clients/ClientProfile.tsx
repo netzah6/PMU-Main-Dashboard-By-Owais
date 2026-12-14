@@ -558,19 +558,19 @@ export function ClientProfile({
               <span className="inline-flex items-center gap-1.5">
                 <span className="text-xs text-[#697a91]">Status:</span>
                 {(() => { const c = statusColors(String(localClient.status ?? "")); return (
-                  <select
+                  <ChipSelect
+                    label={String(localClient.status || "—")}
                     value={STATUS_OPTIONS.includes(String(localClient.status ?? "")) ? String(localClient.status ?? "") : ""}
-                    onChange={(e) => saveStatus(e.target.value)}
+                    onChange={saveStatus}
                     disabled={statusSaving}
                     title="Change status — writes back to the Google Sheet"
-                    className="px-2 py-1 rounded-md text-xs font-bold border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#15B7AE]/30 disabled:opacity-60"
                     style={{ background: c.bg, color: c.color, borderColor: c.border }}
                   >
                     {!STATUS_OPTIONS.includes(String(localClient.status ?? "")) && (
                       <option value="">{localClient.status || "—"}</option>
                     )}
                     {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
+                  </ChipSelect>
                 ); })()}
                 {statusSaving && <Loader2 size={12} className="animate-spin text-[#0e8f88]" />}
               </span>
@@ -618,17 +618,17 @@ export function ClientProfile({
               return (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="text-xs text-[#697a91]">Version:</span>
-                  <select
+                  <ChipSelect
+                    label={isNotInterested(v) ? "V1" : v || "—"}
                     value={VERSION_OPTIONS.includes(v) ? v : ""}
-                    onChange={(e) => saveVersion(e.target.value)}
+                    onChange={saveVersion}
                     disabled={versionSaving}
-                    title="Change version — writes back to the Google Sheet"
+                    title={isNotInterested(v) ? NOT_INTERESTED_TIP : "Change version — writes back to the Google Sheet"}
                     style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}
-                    className="px-2 py-1 rounded-md text-xs font-bold border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#15B7AE]/30 disabled:opacity-60"
                   >
                     {!VERSION_OPTIONS.includes(v) && <option value="" disabled>{v || "—"}</option>}
                     {VERSION_OPTIONS.map((o) => <option key={o} value={o}>{isNotInterested(o) ? "V1 · not interested" : o}</option>)}
-                  </select>
+                  </ChipSelect>
                   {versionSaving && <Loader2 size={12} className="animate-spin text-[#0e8f88]" />}
                 </span>
               );
@@ -748,7 +748,7 @@ export function ClientProfile({
       <div className="px-3 sm:px-6 py-3 sm:py-4 space-y-3 sm:space-y-5">
 
         {/* Activity */}
-        <Section icon={null} title="Activity — Deposits, Bookings, Leads & Calls" actions={<RangePicker range={activityRange} onChange={setActivityRange} />}>
+        <Section icon={null} title="" actions={<RangePicker range={activityRange} onChange={setActivityRange} />}>
           <ActivityTabs
             clientName={String(localClient.business_name ?? "")}
             deposits={deposits}
@@ -817,10 +817,43 @@ export function ClientProfile({
   );
 }
 
+/* Small coloured chip that opens the normal phone/desktop picker. The real
+   <select> sits invisibly on top (its 16px phone font stops iOS zooming in),
+   so the chip only shows the chosen value at a normal size (owner 12/14/2026:
+   the big Status / Version boxes on phones). */
+function ChipSelect({ label, value, onChange, disabled, title, style, children }: {
+  label: string; value: string; onChange: (v: string) => void; disabled?: boolean;
+  title?: string; style?: React.CSSProperties; children: React.ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "relative inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-xs font-bold border whitespace-nowrap",
+        "focus-within:ring-2 focus-within:ring-[#15B7AE]/30",
+        disabled ? "opacity-60" : "cursor-pointer",
+      )}
+      style={style}
+      title={title}
+    >
+      {label}
+      <ChevronDown size={12} className="opacity-70" aria-hidden />
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        aria-label={title}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+      >
+        {children}
+      </select>
+    </span>
+  );
+}
+
 function Section({ icon, title, actions, children }: { icon: React.ReactNode; title: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="border border-[#e4ebf2] rounded-xl p-4 bg-white">
-      {title && (
+      {(title || actions) && (
         <h3 className="text-sm font-semibold text-[#34568a] mb-3 flex items-center gap-2 flex-wrap">
           {icon}
           {title}
