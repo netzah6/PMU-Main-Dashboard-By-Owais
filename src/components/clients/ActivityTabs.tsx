@@ -146,7 +146,7 @@ export function ActivityTabs({ clientName, deposits, bookings, leads, calls, ran
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <Column
-        label="Deposits from auto bookings"
+        label="Deposits"
         color="#0e8f88"
         count={dDeposits.length}
         rows={dDeposits}
@@ -163,7 +163,7 @@ export function ActivityTabs({ clientName, deposits, bookings, leads, calls, ran
         subtitle={
           dDeposits.length ? (
             <>
-              <strong className="text-[#0e8f88]">{formatCurrency(depositTotal)}</strong> total recorded
+              <strong className="text-[#0e8f88]">{formatCurrency(depositTotal)}</strong> total
             </>
           ) : null
         }
