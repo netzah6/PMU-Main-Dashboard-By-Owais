@@ -1,6 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { isChatAwaiting } from "@/lib/ppa-collected";
 import type { V3Client } from "@/lib/ppa";
+import { calendarStartRaw, visitDayOver } from "@/lib/pps-day-over";
 
 // One row per PPS client: fee, deposits, what has been charged, what is ready
 // to charge, and the profitability columns. Extracted from /api/ppa/overview so
@@ -160,8 +161,10 @@ export async function buildPpaClients(roster: V3Client[]) {
     sbReadyBy.set(r.owner_key, (sbReadyBy.get(r.owner_key) ?? 0) + 1);
   }
   const nowMs = Date.now();
+  const calRaw = await calendarStartRaw(svc, ((calRes.data ?? []) as Array<{ appt_id: string }>).map((x) => x.appt_id));
   for (const r of (calRes.data ?? []) as Array<{ appt_id: string; owner_key: string; start_time: string | null }>) {
-    const past = r.start_time != null && new Date(r.start_time).getTime() < nowMs;
+    // Billable from the day after, studio time (owner 12/14/2026).
+    const past = visitDayOver(r.start_time, calRaw.get(r.appt_id) ?? null, nowMs);
     if (!past) { calUpcomingBy.set(r.owner_key, (calUpcomingBy.get(r.owner_key) ?? 0) + 1); continue; }
     sbTotalBy.set(r.owner_key, (sbTotalBy.get(r.owner_key) ?? 0) + 1);
     const ch = chgByApptId.get(r.appt_id);

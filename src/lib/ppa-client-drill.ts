@@ -1,6 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { isCollected } from "@/lib/ppa-collected";
 import type { getV3Roster } from "@/lib/ppa";
+import { calendarStartRaw, visitDayOver } from "@/lib/pps-day-over";
 
 /* The Deposits sheet writes its date as day/month/year text ("05/12/2026" =
    December 5). Screens read dates with new Date(), which takes that text
@@ -203,11 +204,13 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
   // future ones are upcoming info. The view excludes deposit and done-stage
   // leads, so nothing is ever double-billed across paths.
   const nowMs = Date.now();
+  const calRaw = await calendarStartRaw(svc, ((calRes.data ?? []) as Array<{ appt_id: string }>).map((x) => x.appt_id));
   for (const s of (calRes.data ?? []) as Array<{ appt_id: string; contact_name: string | null; email: string | null; status: string | null; title: string | null; start_time: string | null }>) {
     const c = chgBy.get(s.appt_id);
     const charged = c?.charged ?? false;
     const excluded = c?.excluded ?? false;
-    const past = s.start_time != null && new Date(s.start_time).getTime() < nowMs;
+    // Billable from the day after, studio time (owner 12/14/2026).
+    const past = visitDayOver(s.start_time, calRaw.get(s.appt_id) ?? null, nowMs);
     summary.selfBooked++;
     if (!past) summary.upcoming++;
     if (excluded) summary.excluded++;

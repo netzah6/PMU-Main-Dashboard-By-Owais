@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isChatAwaiting } from "@/lib/ppa-collected";
 import { createServiceClient } from "@/lib/supabase/server";
 import { creditBalances, consumeCredit } from "@/lib/credits";
+import { calendarStartRaw, visitDayOver } from "@/lib/pps-day-over";
 import { closeLinksForShows, linksByOwner, type OpenLinkInfo } from "@/lib/ppa-links";
 import { getPpaRoster, notesHaveAmount, type V3Client } from "@/lib/ppa";
 import { failureGeneration, noteFailedAttempt } from "@/lib/ppa-retry";
@@ -322,11 +323,16 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
     showsBy.set(s.owner_key, list);
   }
   // Calendar-booked shows: no-deposit leads on the artist's GHL calendar whose
-  // appointment date has passed — billed as shown by default, same policy as
-  // past-due deposit appointments. Future ones aren't billable yet.
+  // appointment DAY is over in the studio's own time — billed as shown by
+  // default, same policy as past-due deposit appointments. Same-day and future
+  // ones aren't billable yet (owner 12/14/2026: charge the day after, so the
+  // artist had time to mark a no-show). The local day needs the GHL start
+  // time with its offset, read from ghl_appointments.
   const nowMs = Date.now();
-  for (const s of (calRes.data ?? []) as Array<{ appt_id: string; owner_key: string; contact_name: string | null; start_time: string | null }>) {
-    if (!s.start_time || new Date(s.start_time).getTime() >= nowMs) continue;
+  const calRows = (calRes.data ?? []) as Array<{ appt_id: string; owner_key: string; contact_name: string | null; start_time: string | null }>;
+  const rawStartBy = await calendarStartRaw(svc, calRows.filter((s) => s.start_time && Date.parse(s.start_time) < nowMs).map((s) => s.appt_id));
+  for (const s of calRows) {
+    if (!visitDayOver(s.start_time, rawStartBy.get(s.appt_id) ?? null, nowMs)) continue;
     const ch = chgBy.get(s.appt_id);
     if (ch?.charged || ch?.excluded) continue;
     const list = showsBy.get(s.owner_key) ?? [];
