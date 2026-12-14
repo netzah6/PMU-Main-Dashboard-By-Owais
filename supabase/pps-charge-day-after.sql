@@ -20,9 +20,11 @@
 --     is still billable at once, and cancelled / no-show / invalid still never
 --     bill.
 --
--- Views are re-created from their LIVE definitions (12/14/2026); the only
--- additions are the start_raw column at the END of ppa_deposit_appointment
--- and ppa_deposit_facts, and the day-over check in ppa_deposit_billing.
+-- ppa_deposit_billing is re-created from its LIVE definition (12/14/2026);
+-- the only change is the day-over check. ppa_deposit_facts is a materialized
+-- view, so it is left alone: the offset is read straight from
+-- ghl_appointments (same owner, same start minute), and only for visits that
+-- started in the last 24 hours — anything older is surely on an earlier day.
 
 create or replace function pps_visit_day_over(st timestamptz, raw text, at_ts timestamptz default now())
 returns boolean language sql stable as $$
@@ -32,40 +34,6 @@ returns boolean language sql stable as $$
                     then right(raw, 6)::interval else interval '-10:00' end as off) o
 $$;
 
-create or replace view ppa_deposit_appointment as
- SELECT DISTINCT ON (r.appt_id) r.appt_id,
-    cm.owner_key,
-    a.start_time,
-    a.status AS appt_status,
-    a.title,
-    (a.raw ->> 'startTime'::text) AS start_raw
-   FROM (((ppa_deposit_rows r
-     JOIN ( SELECT lower(regexp_replace(COALESCE((clients_master.data ->> 'Business Name'::text), ''::text), '[^a-zA-Z0-9]'::text, ''::text, 'g'::text)) AS biz_norm,
-            lower(TRIM(BOTH FROM (clients_master.data ->> 'Owner Full Name'::text))) AS owner_key
-           FROM clients_master
-          WHERE (COALESCE((clients_master.data ->> 'Business Name'::text), ''::text) <> ''::text)) cm ON ((cm.biz_norm = r.biz_norm)))
-     JOIN ghl_contacts c ON (((c.owner_key = cm.owner_key) AND ppa_dep_contact_match(r.email, r.contact_name, c.email, c.contact_name))))
-     JOIN ghl_appointments a ON ((a.contact_id = c.id)))
-  ORDER BY r.appt_id, a.start_time DESC NULLS LAST;
-
-create or replace view ppa_deposit_facts as
- SELECT DISTINCT ON (r.appt_id) r.appt_id,
-    cm.owner_key,
-    s.stage_name,
-    COALESCE(s.is_session_done, false) AS is_session_done,
-    COALESCE(s.is_five_star, false) AS is_five_star,
-    s."position",
-    ap.start_time,
-    ap.appt_status,
-    ap.start_raw
-   FROM (((ppa_deposit_rows r
-     JOIN ( SELECT lower(regexp_replace(COALESCE((clients_master.data ->> 'Business Name'::text), ''::text), '[^a-zA-Z0-9]'::text, ''::text, 'g'::text)) AS biz_norm,
-            lower(TRIM(BOTH FROM (clients_master.data ->> 'Owner Full Name'::text))) AS owner_key
-           FROM clients_master
-          WHERE (COALESCE((clients_master.data ->> 'Business Name'::text), ''::text) <> ''::text)) cm ON ((cm.biz_norm = r.biz_norm)))
-     LEFT JOIN ppa_deposit_stage s ON ((s.appt_id = r.appt_id)))
-     LEFT JOIN ppa_deposit_appointment ap ON ((ap.appt_id = r.appt_id)))
-  ORDER BY r.appt_id, ap.start_time DESC NULLS LAST;
 
 create or replace view ppa_deposit_billing as
  WITH base AS (
@@ -88,7 +56,13 @@ create or replace view ppa_deposit_billing as
                     WHEN ((f.start_time IS NOT NULL) AND (lower(COALESCE(f.appt_status, ''::text)) ~ 'cancel|noshow|no-show|invalid'::text)) THEN 'noshow'::text
                     WHEN (f.stage_name ~* 'declin'::text) THEN 'declining'::text
                     -- Not billable until the visit's local day is over (12/14/2026).
-                    WHEN ((f.start_time IS NOT NULL) AND NOT pps_visit_day_over(f.start_time, f.start_raw)) THEN 'upcoming'::text
+                    WHEN ((f.start_time IS NOT NULL) AND (CASE WHEN f.start_time > (now() - interval '24 hours')
+                          THEN NOT pps_visit_day_over(f.start_time, ( SELECT (a.raw ->> 'startTime'::text)
+                                 FROM ghl_appointments a
+                                WHERE ((a.owner_key = f.owner_key) AND (a.start_time = f.start_time))
+                                ORDER BY a.synced_at DESC NULLS LAST
+                               LIMIT 1))
+                          ELSE false END)) THEN 'upcoming'::text
                     WHEN (f.start_time IS NOT NULL) THEN 'past_due'::text
                     ELSE 'no_appt'::text
                 END AS status0
