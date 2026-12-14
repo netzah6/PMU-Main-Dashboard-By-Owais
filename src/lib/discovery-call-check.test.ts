@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { judgeLead, nextStepBooked, ptLocalMs } from "./discovery-call-check";
+import { addRun, judgeLead, nextStepBooked, ptLocalMs } from "./discovery-call-check";
 
 const START = Date.parse("2026-12-14T08:00:00-08:00");
 const NOW = START + 8 * 60_000;
@@ -44,4 +44,16 @@ test("old, cancelled or deleted demos do not stop the alert", () => {
   assert.equal(nextStepBooked([{ calendarId: "8N5925C8NxX7E0Cbw1oF", appointmentStatus: "cancelled", dateAdded: "2026-12-14 07:34:56" }], START), null);
   assert.equal(nextStepBooked([{ calendarId: "8N5925C8NxX7E0Cbw1oF", appointmentStatus: "confirmed", dateAdded: "2026-12-14 07:34:56", deleted: true }], START), null);
   assert.equal(nextStepBooked([{ calendarId: "sM5ENt37b5MGwKDOSOrl", appointmentStatus: "confirmed", dateAdded: "2026-12-14 07:34:56" }], START), null);
+});
+
+test("run history keeps only runs that did something, newest first, max 400", () => {
+  const empty = { checked: 0, alerted: [], okay: [], resolved: 0, skipped: [], errors: [] };
+  assert.deepEqual(addRun([], empty, START), []);
+  const one = addRun([], { ...empty, skipped: ["Discovery 7:30 AM (x): status noshow"] }, START);
+  assert.equal(one.length, 1);
+  assert.equal(one[0].skipped[0], "Discovery 7:30 AM (x): status noshow");
+  let many = one;
+  for (let i = 0; i < 450; i++) many = addRun(many, { ...empty, checked: 1, okay: [String(i)] }, START + i);
+  assert.equal(many.length, 400);
+  assert.equal(many[0].okay[0], "449");
 });

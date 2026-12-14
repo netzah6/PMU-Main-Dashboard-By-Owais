@@ -259,7 +259,8 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
     for (const ev of events) {
       const start = startMsOf(ev);
       if (!(start >= from && start <= to)) continue;
-      if ((ev.appointmentStatus ?? "").toLowerCase() !== "confirmed") continue; // same rule as the GHL alert
+      const apptStatus = (ev.appointmentStatus ?? "").toLowerCase();
+      if (apptStatus !== "confirmed") { res.skipped.push(`${calName} ${ptTime(start)} (${ev.id}): status ${apptStatus || "none"}`); continue; } // same rule as the GHL alert
       res.checked++;
       const who = users.get(ev.assignedUserId ?? "") ?? "The team";
       let lead: { name: string; calls: CallMsg[] };
@@ -312,10 +313,35 @@ export async function runDiscoveryCallCheck(svc: Svc, opts: { now?: number; dry?
           continue;
         }
         const late = Math.round((v.firstAt! - start) / 60_000);
-        await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${v.how} at ${ptTime(v.firstAt!)} PT, ${late} min after start)`, resolved_at: new Date().toISOString() }).eq("id", a.id);
+        await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${v.how} at ${ptTime(v.firstAt!)} PT, ${late >= 0 ? `${late} min after` : `${-late} min before`} start)`, resolved_at: new Date().toISOString() }).eq("id", a.id);
         res.resolved++;
       } catch { /* try again next run */ }
     }
   }
+  if (!opts.dry) await saveRun(svc, now, res);
   return res;
 }
+
+// ── Run history (12/14/2026) ────────────────────────────────────────────────
+// 4 past "no alert" cases could not be proven either way because nothing was
+// kept. app_settings.discovery_call_check_runs = { lastRunAt, runs: [...] }:
+// lastRunAt moves every minute (proves the check is running); a run is kept
+// only when it looked at an appointment, closed an alert or hit an error.
+// The newest 400 such runs are kept (~4–6 weeks).
+const RUNS_KEY = "discovery_call_check_runs";
+const KEEP_RUNS = 400;
+export type RunEntry = { at: string; checked: number; alerted: string[]; okay: string[]; skipped: string[]; resolved: number; errors: string[] };
+export function addRun(runs: RunEntry[], r: CheckResult, nowMs: number): RunEntry[] {
+  const worth = r.checked > 0 || r.alerted.length > 0 || r.skipped.length > 0 || r.resolved > 0 || r.errors.length > 0;
+  if (!worth) return runs;
+  const e: RunEntry = { at: new Date(nowMs).toISOString(), checked: r.checked, alerted: r.alerted, okay: r.okay, skipped: r.skipped, resolved: r.resolved, errors: r.errors.map((x) => x.slice(0, 300)) };
+  return [e, ...runs].slice(0, KEEP_RUNS);
+}
+async function saveRun(svc: Svc, nowMs: number, r: CheckResult): Promise<void> {
+  try {
+    const { data } = await svc.from("app_settings").select("value").eq("key", RUNS_KEY).maybeSingle();
+    const prev = ((data?.value ?? {}) as { runs?: RunEntry[] }).runs ?? [];
+    await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { lastRunAt: new Date(nowMs).toISOString(), runs: addRun(prev, r, nowMs) } }, { onConflict: "key" });
+  } catch { /* history is a nice-to-have; never break the alert */ }
+}
+
