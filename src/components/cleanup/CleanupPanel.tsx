@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useUser } from "@/lib/hooks/useUser";
 import { Loader2, Search, Trash2, Sparkles, AlertTriangle, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { poolReadiness, poolBlocker, READINESS_LABEL, type PoolReadiness } from "@/lib/pool-readiness";
+import { poolReadiness, poolBlocker, textingReady, READINESS_LABEL, type PoolReadiness } from "@/lib/pool-readiness";
 
 // Cleanup — wipe an offboarded client's sub-account, rename it into the
 // "Clean New Account N" pool (keeps its A2P approval for reuse), flip the
@@ -157,7 +157,8 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
   const partialCount = pool?.available.filter((p) => readinessOf(p) === "partial").length ?? 0;
   const dirtyCount = pool?.available.filter((p) => readinessOf(p) === "dirty").length ?? 0;
   const uncheckedCount = pool?.available.filter((p) => readinessOf(p) === "unknown").length ?? 0;
-  const a2pYesCount = pool?.available.filter((p) => p.a2p === "approved").length ?? 0;
+  // Owner 12/14/2026: counted only with a number on the approved campaign (was 24, true 19).
+  const a2pYesCount = pool?.available.filter((p) => textingReady(p)).length ?? 0;
   const a2pCheckingCount = pool?.available.filter((p) => !!p.a2p_task_id).length ?? 0;
 
   // Queue the AI Agent's read-only Trust Center check for every pool account.
@@ -486,8 +487,8 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
             {pool && dirtyCount > 0 && <span className="text-[#b91c1c]">{dirtyCount} not clean</span>}
             {pool && uncheckedCount > 0 && <span>{uncheckedCount} not checked</span>}
             <span>{pool?.available.length ?? 0} in pool</span>
-            {pool && <span className="text-[#15803d]">{a2pYesCount} A2P ✓</span>}
-            {pool && (pool.available.length - a2pYesCount) > 0 && <span className="text-[#854d0e]">{pool.available.length - a2pYesCount} A2P not approved</span>}
+            {pool && <span className="text-[#15803d]">{a2pYesCount} A2P + number ✓</span>}
+            {pool && (pool.available.length - a2pYesCount) > 0 && <span className="text-[#854d0e]">{pool.available.length - a2pYesCount} can&apos;t text yet</span>}
             {pool && a2pCheckingCount > 0 && <span className="text-[#1d4ed8]">{a2pCheckingCount} being verified</span>}
             {pool && pool.used.length > 0 && <span>{pool.used.length} used</span>}
             <button

@@ -157,6 +157,10 @@
       "schedule": "0 23 * * *"
     },
     {
+      "path": "/api/cron/texting-check",
+      "schedule": "20 15 * * *"
+    },
+    {
       "path": "/api/cron/pay-link-check",
       "schedule": "40 11 * * *"
     },
