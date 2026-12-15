@@ -22,9 +22,12 @@ export async function GET(req: NextRequest) {
       return { ok: r.ok, data: j.data ?? [], error: j.error?.message ?? null };
     };
     const perms = await get("me/permissions");
+    /* Which Facebook helper user owns this key (name only). */
+    const meRes = await fetch(`${GRAPH}/me?fields=name`, { headers: { Authorization: `Bearer ${manageToken()}` }, cache: "no-store" });
+    const me = (await meRes.json().catch(() => ({}))) as { name?: string };
     const seen: Record<string, unknown>[] = [];
     let accErr: string | null = null;
-    for (let path: string | null = "me/adaccounts?fields=account_id,name&limit=500"; path && seen.length < 5000; ) {
+    for (let path: string | null = "me/adaccounts?fields=account_id,name,user_tasks&limit=500"; path && seen.length < 5000; ) {
       const r = await fetch(path.startsWith("http") ? path : `${GRAPH}/${path}`, { headers: { Authorization: `Bearer ${manageToken()}` }, cache: "no-store" });
       const j = (await r.json().catch(() => ({}))) as { data?: Record<string, unknown>[]; paging?: { next?: string }; error?: { message?: string } };
       if (!r.ok) { accErr = j.error?.message ?? `HTTP ${r.status}`; break; }
@@ -32,15 +35,23 @@ export async function GET(req: NextRequest) {
       path = j.paging?.next ?? null;
     }
     const seenIds = new Set(seen.map((a) => String(a.account_id ?? "")));
+    /* "Manage campaigns" on an ad account = task ADVERTISE (MANAGE = full admin). Read from Facebook, nothing is changed. */
+    const canChange = new Set(seen.filter((a) => Array.isArray(a.user_tasks) && (a.user_tasks as unknown[]).some((t) => t === "ADVERTISE" || t === "MANAGE")).map((a) => String(a.account_id ?? "")));
     const { data: ours } = await svc.from("meta_ad_accounts").select("account_id, name, account_status");
     const missing = (ours ?? []).filter((a) => !seenIds.has(String(a.account_id)));
     return NextResponse.json({
       on: true,
+      keyOwner: me.name ?? null,
       permissions: perms.data.filter((p) => p.status === "granted").map((p) => p.permission),
       permissionsError: perms.error,
       accountsSeen: seen.length, accountsError: accErr,
       ours: ours?.length ?? 0, oursSeen: (ours?.length ?? 0) - missing.length,
       missing: missing.map((a) => ({ name: a.name, status: a.account_status })),
+      /* If Facebook sends no task list for an account we can't tell → counted here, not as "cannot change". */
+      tasksUnknown: seen.filter((a) => !Array.isArray(a.user_tasks)).length,
+      oursCanChange: (ours ?? []).filter((a) => canChange.has(String(a.account_id))).length,
+      cannotChange: (ours ?? []).filter((a) => seenIds.has(String(a.account_id)) && !canChange.has(String(a.account_id)) && Array.isArray(seen.find((x) => String(x.account_id) === String(a.account_id))?.user_tasks))
+        .map((a) => ({ name: a.name, status: a.account_status })).sort((x, y) => String(x.name).localeCompare(String(y.name))),
     });
   }
   const { data } = await svc.from(SWITCH_LOG).select("created_at, kind, who, client, campaign_name, ad_name, from_status, to_status, result, read_back, error").order("created_at", { ascending: false }).limit(30);
