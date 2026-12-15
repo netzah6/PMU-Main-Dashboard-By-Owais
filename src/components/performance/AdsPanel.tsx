@@ -136,10 +136,44 @@ function AdSwitch({ adId, status, sheetRow, client, campaign, ad, onDone }: { ad
   );
 }
 
+/* Owner 12/15/2026: "what if I want to turn off the whole campaign?" — the whole-campaign switch, here in the
+   opened row panel too (same server checks as the Campaigns column: admin only, log first, read back). */
+function CampaignPanelSwitch({ campaignId, accountId, status, sheetRow, client, campaign, onDone }: { campaignId: string; accountId: string; status: string | null; sheetRow: number; client: string; campaign: string; onDone: (s: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (status !== "ACTIVE" && status !== "PAUSED") return null;
+  const to = status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+  async function go() {
+    if (busy) return;
+    const text = status === "ACTIVE"
+      ? `Are you sure?\n\nTURN OFF THE WHOLE CAMPAIGN on Facebook:\n\nClient: ${client}\nCampaign: ${campaign}\n\nALL ads in this campaign stop running. Budget, ads and audiences are not changed.`
+      : `Are you sure?\n\nTURN ON THE WHOLE CAMPAIGN on Facebook:\n\nClient: ${client}\nCampaign: ${campaign}\n\nThe ads in this campaign that are on will start running again (and spending its budget).`;
+    if (!window.confirm(text)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch("/api/performance/campaign-switch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId, accountId, to, client, sheetRow }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) { setMsg({ ok: true, text: `${j.same ? "Already" : "Done. Facebook now says:"} ${onOff(j.now)}.` }); onDone(j.now); }
+      else setMsg({ ok: false, text: `${j.error ?? "Failed."}${j.now ? ` Facebook says now: ${onOff(j.now)}.` : ""}` });
+    } catch { setMsg({ ok: false, text: "Could not reach the dashboard server. Nothing was sent." }); }
+    setBusy(false);
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <button onClick={go} disabled={busy} title={status === "ACTIVE" ? "Turn the WHOLE campaign OFF on Facebook (all its ads stop)" : "Turn the WHOLE campaign ON on Facebook"}
+        className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${status === "ACTIVE" ? "border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]" : "border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5]"} ${busy ? "opacity-60" : ""}`}>
+        {busy ? "Working…" : status === "ACTIVE" ? "Turn off campaign" : "Turn on campaign"}
+      </button>
+      {msg && <span className={`text-[10px] ${msg.ok ? "text-[#0e8f88]" : "text-[#be123c]"}`}>{msg.text}</span>}
+    </span>
+  );
+}
+
 export function AdsPanel({ slug, biz, acct, sheetRow }: { slug?: string; biz?: string | null; acct?: string | null; sheetRow?: number }) {
   const [data, setData] = useState<Ranges | null>(null);
   const [sw, setSw] = useState<{ on: boolean; allowed: boolean } | null>(null);
   const [adStatus, setAdStatus] = useState<Record<string, string>>({});
+  const [campStatus, setCampStatus] = useState<Record<string, string>>({});
   useEffect(() => {
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSw(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
   }, []);
@@ -192,7 +226,12 @@ export function AdsPanel({ slug, biz, acct, sheetRow }: { slug?: string; biz?: s
                     <div className="space-y-0.5">
                       <div className="font-semibold">{c.name ?? `Campaign …${c.campaignId.slice(-6)}`}</div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusChip status={c.status} />
+                        <StatusChip status={campStatus[c.campaignId] ?? c.status} />
+                        {sw?.allowed && sw.on && sheetRow != null && c.accountId && (
+                          <CampaignPanelSwitch campaignId={c.campaignId} accountId={c.accountId} status={campStatus[c.campaignId] ?? c.status} sheetRow={sheetRow}
+                            client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
+                            onDone={(st) => setCampStatus((m) => ({ ...m, [c.campaignId]: st }))} />
+                        )}
                         <span className="text-[10px] text-[#5b6b80]">Budget <b>{c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b></span>
                       </div>
                     </div>

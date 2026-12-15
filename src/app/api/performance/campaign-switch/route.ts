@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
   const res = await switchCampaign(createServiceClient(), {
     campaignId: String(b.campaignId ?? ""), accountId: String(b.accountId ?? ""), to,
     client: String(b.client ?? "").slice(0, 200), who: auth.email ?? auth.userId,
+    ...(b.sheetRow != null ? { sheetRow: Number(b.sheetRow) } : {}),
   });
   return NextResponse.json(res, { status: res.ok ? 200 : 409 });
 }
