@@ -2,6 +2,7 @@
 import { VersionChip } from "@/components/ui/VersionChip";
 import { isNotInterested } from "@/lib/version-style";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { DataFreshness } from "@/components/freshness/DataFreshness";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency, userColor, cn } from "@/lib/utils";
@@ -740,6 +741,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-semibold text-[#1f3559]">Performance</h1>
             <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} noSheet={noSheet} />
+            {canWorth && <Link href="/low-deposits" className="px-2.5 py-1 rounded-lg border border-[#f0c98f] bg-[#fff4e5] text-xs font-semibold text-[#8a4b00] hover:bg-[#ffe9cc]">📉 Low deposits</Link>}
           </div>
         </div>
         <div className="flex items-center gap-2">

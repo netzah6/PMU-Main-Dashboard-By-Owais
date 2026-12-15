@@ -1,0 +1,179 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+/* 📉 Low deposit studios (owner 12/15/2026, task #76). Read-only list: it
+   shows which V3 studios' leads pay much less than the rest, with the cause
+   we found, the fix, who does it and its status. Short rows; the detail opens
+   on a tap. Rules and counting: src/lib/low-deposits.ts. */
+
+type Status = "open" | "waiting" | "done";
+type Note = { short: string; cause: string; fix: string; who: string; status: Status; fixedAt?: string | null; before?: number | null; seeded?: boolean; updated_by?: string; updated_at?: string };
+type Count = { leads: number; paid: number; per100: number | null };
+type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null };
+type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; countedAt: string; window: { from: string; to: string } };
+
+const STATUS: Record<Status, { label: string; cls: string }> = {
+  waiting: { label: "Your yes", cls: "bg-[#fff4e5] text-[#8a4b00]" },
+  open: { label: "We work on it", cls: "bg-[#e8f1fd] text-[#1d4ed8]" },
+  done: { label: "Done", cls: "bg-[#e8f5ee] text-[#1d6b40]" },
+};
+const usDay = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${m}/${d}/${y}`; };
+const num = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(1));
+
+function Editor({ row, onSaved }: { row: Row; onSaved: () => void }) {
+  const n = row.note;
+  const [f, setF] = useState({ short: n?.short ?? "", cause: n?.cause ?? "", fix: n?.fix ?? "", who: n?.who ?? "", status: (n?.status ?? "open") as Status, fixedAt: n?.fixedAt ?? new Date().toISOString().slice(0, 10) });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/low-deposits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: row.slug, ...f }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Couldn't save");
+      toast.success(`${row.name}: saved`);
+      onSaved();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
+  };
+  const box = "w-full border border-[#e4ebf2] rounded-lg px-2 py-1.5 text-sm text-[#1c2b3a] bg-white";
+  return (
+    <div className="space-y-2 pt-1">
+      <label className="block text-[11px] font-semibold text-[#556274]">One line<input className={box} value={f.short} onChange={set("short")} /></label>
+      <label className="block text-[11px] font-semibold text-[#556274]">What we found<textarea rows={3} className={box} value={f.cause} onChange={set("cause")} /></label>
+      <label className="block text-[11px] font-semibold text-[#556274]">The fix<textarea rows={2} className={box} value={f.fix} onChange={set("fix")} /></label>
+      <div className="flex gap-2 flex-wrap">
+        <label className="flex-1 min-w-[140px] text-[11px] font-semibold text-[#556274]">Who<input className={box} value={f.who} onChange={set("who")} /></label>
+        <label className="flex-1 min-w-[140px] text-[11px] font-semibold text-[#556274]">Status
+          <select className={box} value={f.status} onChange={set("status")}>
+            <option value="waiting">Waiting for your yes</option>
+            <option value="open">We work on it</option>
+            <option value="done">Done (fixed)</option>
+          </select>
+        </label>
+        {f.status === "done" && <label className="flex-1 min-w-[140px] text-[11px] font-semibold text-[#556274]">Fixed on<input type="date" className={box} value={f.fixedAt} onChange={set("fixedAt")} /></label>}
+      </div>
+      <button onClick={save} disabled={busy} className="w-full min-h-[44px] rounded-xl bg-[#0b6b66] text-white text-sm font-semibold disabled:opacity-60 inline-flex items-center justify-center gap-2">
+        {busy ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : "Save"}
+      </button>
+    </div>
+  );
+}
+
+function StudioRow({ row, minAfter, onSaved }: { row: Row; minAfter: number; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const n = row.note;
+  const st = n ? STATUS[n.status] : null;
+  const done = n?.status === "done";
+  const afterReady = row.after && row.after.leads >= minAfter;
+  return (
+    <div className="border-t border-[#eef1f5] first:border-t-0">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full min-h-[52px] flex items-center gap-3 px-3 py-2 text-left hover:bg-[#fafcfd]">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-[#1e2a3a] truncate">{row.name}</div>
+          <div className="text-xs text-[#556274] truncate">{n?.short || "Not checked yet"}</div>
+        </div>
+        <div className="text-right shrink-0">
+          {done
+            ? <div className="text-sm font-bold whitespace-nowrap"><span className="text-[#b42318]">{num(n?.before)}</span> → <span className={afterReady ? "text-[#1d6b40]" : "text-[#556274]"}>{afterReady ? num(row.after!.per100) : "…"}</span></div>
+            : <div className="text-[15px] font-bold text-[#b42318]">{num(row.now.per100)}</div>}
+          {st && <div className={cn("inline-block mt-0.5 rounded px-1.5 text-[11px] font-semibold", st.cls)}>{st.label}</div>}
+        </div>
+        <ChevronDown size={14} className={cn("shrink-0 text-[#697a91] transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3 bg-[#fbfcfd] space-y-2">
+          <div className="flex gap-2">
+            <div className="flex-1 rounded-lg bg-[#fdecea] px-2.5 py-1.5">
+              <div className="text-[11px] text-[#7a2a20]">{done ? `Before (${usDay(n!.fixedAt ?? "")})` : "Now"}</div>
+              <div className="text-base font-bold text-[#b42318]">{num(done ? n?.before : row.now.per100)}</div>
+              {!done && <div className="text-[11px] text-[#7a2a20]">{row.now.paid} paid of {row.now.leads} leads</div>}
+            </div>
+            <div className="flex-1 rounded-lg bg-[#eef1f5] px-2.5 py-1.5">
+              <div className="text-[11px] text-[#556274]">After</div>
+              {done && afterReady
+                ? <><div className="text-base font-bold text-[#1d6b40]">{num(row.after!.per100)}</div><div className="text-[11px] text-[#556274]">{row.after!.paid} paid of {row.after!.leads} leads since the fix</div></>
+                : <div className="text-xs font-semibold text-[#3d4a5c] leading-5">{done ? `Too early: ${row.after?.leads ?? 0} leads since the fix (needs ${minAfter})` : "Shows when the fix is done"}</div>}
+            </div>
+          </div>
+          {!edit && (
+            <>
+              <div><div className="text-[11px] font-bold uppercase text-[#556274]">What we found</div><div className="text-sm text-[#1e2a3a]">{n?.cause || "Not checked yet."}</div></div>
+              <div><div className="text-[11px] font-bold uppercase text-[#556274]">The fix</div><div className="text-sm text-[#1e2a3a]">{n?.fix || "—"}</div></div>
+              <div className="text-xs text-[#556274]">Who: <b className="text-[#1e2a3a]">{n?.who || "—"}</b>{n?.seeded ? " · from the 12/15 check, not saved yet" : n?.updated_at ? ` · saved ${usDay(n.updated_at)}` : ""}</div>
+              <button onClick={() => setEdit(true)} className="min-h-[44px] px-4 rounded-xl border border-[#cbd5e1] text-sm font-semibold text-[#1e2a3a] bg-white">Edit</button>
+            </>
+          )}
+          {edit && <Editor row={row} onSaved={() => { setEdit(false); onSaved(); }} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function LowDepositsPage() {
+  const [list, setList] = useState<List | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch("/api/low-deposits", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Couldn't load");
+      setList(j as List); setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : "Couldn't load"); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const waiting = list?.low.filter((r) => r.note?.status === "waiting").length ?? 0;
+  return (
+    <div className="p-3 md:p-4 max-w-[720px] space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <Link href="/performance" className="text-xs text-[#0b6b66]">← Performance</Link>
+          <h1 className="text-lg font-semibold text-[#1f3559]">📉 Low deposit studios</h1>
+          <p className="text-xs text-[#3d4a5c]">Paid deposits per 100 leads. Goal: 10.{list ? ` All V3 studios: ${num(list.fleet.per100)}.` : ""}</p>
+        </div>
+        <button onClick={() => void load()} disabled={loading} aria-label="Count again" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#e4ebf2] bg-white text-[#34568a] disabled:opacity-60">
+          {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+        </button>
+      </div>
+
+      {error && <div className="rounded-xl border border-[#f3c2bd] bg-[#fdecea] px-3 py-2 text-sm text-[#7a2a20]">{error}</div>}
+      {!list && loading && <div className="flex items-center gap-2 text-sm text-[#556274] py-6"><Loader2 size={16} className="animate-spin" /> Counting leads and deposits…</div>}
+
+      {list && (
+        <>
+          <div className="flex gap-2">
+            <div className="flex-1 rounded-xl bg-[#fff4e5] px-3 py-2"><div className="text-xl font-bold text-[#8a4b00]">{list.low.length}</div><div className="text-[11px] text-[#6b4a1f]">on the list</div></div>
+            <div className="flex-1 rounded-xl bg-[#fff4e5] px-3 py-2"><div className="text-xl font-bold text-[#8a4b00]">{waiting}</div><div className="text-[11px] text-[#6b4a1f]">wait for your yes</div></div>
+            <div className="flex-1 rounded-xl bg-[#e8f5ee] px-3 py-2"><div className="text-xl font-bold text-[#1d6b40]">{list.fixed.length}</div><div className="text-[11px] text-[#2f5c44]">fixed</div></div>
+          </div>
+
+          <div className="rounded-xl border border-[#e3e7ee] bg-white overflow-hidden">
+            {list.low.length === 0 && <div className="px-3 py-4 text-sm text-[#556274]">No studio is low right now.</div>}
+            {list.low.map((r) => <StudioRow key={r.slug} row={r} minAfter={list.rule.afterMinLeads} onSaved={() => void load()} />)}
+          </div>
+
+          {list.fixed.length > 0 && (
+            <>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#556274] pt-1">Fixed: before → after</div>
+              <div className="rounded-xl border border-[#e3e7ee] bg-white overflow-hidden">
+                {list.fixed.map((r) => <StudioRow key={r.slug} row={r} minAfter={list.rule.afterMinLeads} onSaved={() => void load()} />)}
+              </div>
+            </>
+          )}
+
+          <p className="text-[11px] leading-4 text-[#556274]">
+            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
