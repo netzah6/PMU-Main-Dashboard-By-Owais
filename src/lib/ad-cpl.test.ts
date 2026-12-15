@@ -132,8 +132,8 @@ describe("Daily Budget, Campaigns column and Paused chip from Facebook", () => {
   it("lists running campaigns and ones that spent in 7 days; budget follows the same list", () => {
     const c = one(camps()).camp!;
     assert.deepEqual(c.campaigns, [
-      { name: "Ad.Shark (FU) - Copy", norm: "adsharkfucopy", budget: 20, spent: 30, active: true, included: true },
-      { name: "Ad.Shark (FU) old", norm: "adsharkfuold", budget: 10, spent: 7, active: false, included: false },
+      { name: "Ad.Shark (FU) - Copy", norm: "adsharkfucopy", budget: 20, spent: 30, active: true, included: true, fb: [{ id: "c1", account_id: "A", active: true }] },
+      { name: "Ad.Shark (FU) old", norm: "adsharkfuold", budget: 10, spent: 7, active: false, included: false, fb: [{ id: "c3", account_id: "A", active: false }] },
     ]);
     assert.equal(c.budget, 30);
     assert.equal(c.paused, false);

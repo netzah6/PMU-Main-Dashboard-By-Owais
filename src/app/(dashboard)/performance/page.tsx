@@ -13,7 +13,7 @@ import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
 import type { ResolvedStatus } from "@/lib/ad-account-status";
-import { usDate, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
+import { usDate, type CampItem, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
 import { overrideFor } from "@/lib/worth-overrides";
@@ -63,7 +63,7 @@ interface PerfRow {
   // acct: set only when the campaign belongs to a second account of the same
   // ad-account family (e.g. "Blossom Beauty" + "Blossom Beauty."), so its
   // toggle saves under that account instead of acct_key.
-  campaigns: { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string }[] | null;
+  campaigns: CampItem[] | null;
   acct_key: string | null;
 }
 
@@ -252,7 +252,39 @@ function PmuServicesCell({ value }: { value: string | null }) {
   );
 }
 
-function CampaignsCell({ campaigns, acctKey, onChanged }: { campaigns: PerfRow["campaigns"]; acctKey: string | null; onChanged: () => void }) {
+/* Owner's on/off switch per Facebook campaign (Task 71, src/lib/fb-campaign-switch.ts). Admins only. */
+type SwitchState = { on: boolean; allowed: boolean };
+const fbStatusWord = (s?: string | null) => (s === "ACTIVE" ? "On" : s === "PAUSED" ? "Off" : s ? s.toLowerCase() : "unknown");
+
+function CampaignSwitch({ fb, campName, client, onChanged }: { fb: NonNullable<CampItem["fb"]>[number]; campName: string; client: string; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const to = fb.active ? "PAUSED" : "ACTIVE";
+  async function go() {
+    if (busy) return;
+    const verb = fb.active ? "TURN OFF" : "TURN ON";
+    if (!window.confirm(`Are you sure?\n\n${verb} this Facebook campaign:\n\nClient: ${client}\nCampaign: ${campName}\n\nOnly the campaign's on/off changes. Nothing else.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch("/api/performance/campaign-switch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId: fb.id, accountId: fb.account_id, to, client }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) { setMsg({ ok: true, text: j.same ? `Already ${fbStatusWord(j.now)} on Facebook.` : `Done. Facebook now says: ${fbStatusWord(j.now)}.` }); onChanged(); }
+      else setMsg({ ok: false, text: `${j.error ?? "Failed."}${j.now ? ` Facebook says now: ${fbStatusWord(j.now)}.` : ""}` });
+    } catch { setMsg({ ok: false, text: "Could not reach the dashboard server. Nothing was sent." }); }
+    setBusy(false);
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button onClick={go} disabled={busy} title={fb.active ? "Turn this campaign OFF on Facebook" : "Turn this campaign ON on Facebook"}
+        className={cn("px-1.5 py-0.5 rounded border text-[10px] font-semibold", fb.active ? "border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]" : "border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5]", busy && "opacity-60")}>
+        {busy ? "Working…" : fb.active ? "Turn off" : "Turn on"}
+      </button>
+      {msg && <span className={cn("text-[10px]", msg.ok ? "text-[#0e8f88]" : "text-[#be123c]")}>{msg.text}</span>}
+    </span>
+  );
+}
+
+function CampaignsCell({ campaigns, acctKey, onChanged, sw, client }: { campaigns: PerfRow["campaigns"]; acctKey: string | null; onChanged: () => void; sw?: SwitchState | null; client?: string }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const list = campaigns ?? [];
@@ -280,8 +312,10 @@ function CampaignsCell({ campaigns, acctKey, onChanged }: { campaigns: PerfRow["
       </button>
       {open && (
         <div className="mt-1 space-y-1">
+          {sw?.allowed && !sw.on && <div className="text-[10px] text-[#94a3b8]">On/off switch: waiting for Facebook's permission.</div>}
           {list.map((c, i) => (
-            <label key={i} className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
+            <div key={i}>
+            <label className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
               <input type="checkbox" checked={c.included} disabled={saving}
                 onChange={(e) => toggle(c.norm, e.target.checked, c.acct)}
                 className="w-3.5 h-3.5 accent-teal-500 flex-shrink-0" />
@@ -291,6 +325,13 @@ function CampaignsCell({ campaigns, acctKey, onChanged }: { campaigns: PerfRow["
               <span className="text-[#1f3559]">{c.name}</span>
               {c.budget != null && <span className="text-[#697a91]">${+Number(c.budget).toFixed(2)}/d</span>}
             </label>
+            {sw?.allowed && sw.on && (c.fb ?? []).map((f) => (
+              <div key={f.id} className="ml-5 mt-0.5 flex items-center gap-1.5 text-[10px] text-[#697a91] whitespace-nowrap">
+                {(c.fb?.length ?? 0) > 1 && <span>…{f.id.slice(-4)} {fbStatusWord(f.active ? "ACTIVE" : "PAUSED")}</span>}
+                <CampaignSwitch fb={f} campName={c.name} client={client ?? ""} onChanged={onChanged} />
+              </div>
+            ))}
+            </div>
           ))}
         </div>
       )}
@@ -415,6 +456,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const showWorth = canWorth && !hideWorth;
   /* Owner 12/07/2026: the Offer column is hidden by default; a button shows it. */
   const [showOfferCol, setShowOfferCol] = useState(false);
+  const [switchState, setSwitchState] = useState<SwitchState | null>(null);
   useEffect(() => { try { setShowOfferCol(localStorage.getItem("perf:showOffer") === "1"); } catch {} }, []);
   const toggleOfferCol = () => setShowOfferCol((v) => { try { localStorage.setItem("perf:showOffer", v ? "0" : "1"); } catch {} return !v; });
   const showOffer = canWorth && showOfferCol;
@@ -452,6 +494,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
   useEffect(() => {
     if (!canWorth) return;
+    fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSwitchState(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     fetch("/api/performance/onebox-offers").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => setBoxOffers(j.bySlug ?? {})).catch(() => {});
   }, [canWorth]);
   const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
@@ -924,7 +967,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}<SheetMark r={r} w={7} kind="spent" />
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={allTitle(r)}>{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}{!r.fb_cpl?.all && !r.no_sheet && <sup className={SMALL_MARK}>sheet</sup>}</td>
-                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} />{!r.fb_cpl?.camp && !r.no_sheet && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} sw={switchState} client={r.business_name || r.owner_name || ""} />{!r.fb_cpl?.camp && !r.no_sheet && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
                   </tr>
                   {isOpen && (
                     <tr className="bg-[#f3f7fb]">
