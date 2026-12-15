@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
       return { ok: r.ok, data: j.data ?? [], error: j.error?.message ?? null };
     };
     const perms = await get("me/permissions");
+    /* Which Facebook helper user owns this key (name only). */
+    const meRes = await fetch(`${GRAPH}/me?fields=name`, { headers: { Authorization: `Bearer ${manageToken()}` }, cache: "no-store" });
+    const me = (await meRes.json().catch(() => ({}))) as { name?: string };
     const seen: Record<string, unknown>[] = [];
     let accErr: string | null = null;
     for (let path: string | null = "me/adaccounts?fields=account_id,name,user_tasks&limit=500"; path && seen.length < 5000; ) {
@@ -38,6 +41,7 @@ export async function GET(req: NextRequest) {
     const missing = (ours ?? []).filter((a) => !seenIds.has(String(a.account_id)));
     return NextResponse.json({
       on: true,
+      keyOwner: me.name ?? null,
       permissions: perms.data.filter((p) => p.status === "granted").map((p) => p.permission),
       permissionsError: perms.error,
       accountsSeen: seen.length, accountsError: accErr,
