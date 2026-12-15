@@ -797,7 +797,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
           )}
           {canWorth && (
             <select value={cpdSort} onChange={(e) => { setCpdSort(e.target.value as CpdSort); setWorthSort("none"); }}
-              title="Funnel Health = combined score of Leads/Dep 30, Leads/Dep 14, Conv% 30, Conv% 14 (same color bands as the cells)"
+              title="Funnel Health = combined score of Leads/Dep 30, Leads/Dep 14, Conv% 30 and deposits per 100 leads over 14 days (same color bands as the cells)"
               className={cn("px-3 py-2 border rounded-lg text-sm focus:outline-none focus:border-[#15B7AE]",
                 cpdSort === "normal" ? "bg-white border-[#e4ebf2] text-[#34568a]" : "bg-[#e6f7f5] border-[#a7e3df] text-[#0e8f88] font-semibold")}>
               {CPD_SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
