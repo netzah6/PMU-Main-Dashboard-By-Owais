@@ -21,6 +21,8 @@ import {
 import { billingFor, billingLine, createLinksForProposal, NothingSentError, type Billing, type LinkStep } from "@/lib/agent-pay-links";
 import { notifyOwner, confirmToOwner, type NotifyItem } from "@/lib/agent-notify";
 import { scheduleAgentBlast, blastWhen } from "@/lib/agent-blast";
+import { EMPTY_FACTS, factsLine, lastStartFacts } from "@/lib/calendar-last-start";
+import { ALLURING_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
 
 // ── CEO Agent (phase 1) ──────────────────────────────────────────────────────
 // Watches client conversations in the main sub-account, detects messages that
@@ -629,13 +631,29 @@ export async function executeProposal(
           blastNote = `\n📣 Text blast ${b.reused ? "already scheduled" : "scheduled"} from the Blast tab: ${b.total} leads, default message, sends ${blastWhen(b.sendAt, b.timezone)}. Results show in the Blast tab.`;
         }
         const others = steps.filter((s) => s.type !== "text_blast");
+        /* "Last start time" (12/15/2026): read the real calendar first, so the
+           card and the Mac Mini work from what is true, with exact numbers. */
+        const lastSteps = steps.filter((s): s is Extract<PlanStep, { type: "calendar_last_start" }> => s.type === "calendar_last_start");
+        let lastNote = "";
+        let lastProtected = false;
+        if (lastSteps.length) {
+          const locationId = p.location_id ?? (await resolveClientLocation(svc, p.contact_id, p.contact_name))?.locationId ?? null;
+          if (locationId && (locationId === YENI_LOCATION || locationId === ALLURING_LOCATION)) lastProtected = true;
+          else for (const ls of lastSteps) {
+            ls.facts = locationId ? await lastStartFacts(locationId, ls) : { ...EMPTY_FACTS, checked_at: new Date().toISOString(), error: "could not find this client's account" };
+            lastNote += `\n${factsLine(ls)}`;
+          }
+        }
         plan = [...(linkStep ? [linkStep] : []), ...steps];
-        if (blastStep && !others.length) {
+        if (lastProtected) {
+          status = "needs_teammate";
+          result = `${linkNote}${blastNote}\n👤 Protected studio (Alluring / Yeni) — the AI Agent never changes this calendar; a teammate decides`;
+        } else if (blastStep && !others.length) {
           status = "done";
           result = `${linkNote}${blastNote}`;
         } else {
           status = "queued_browser";
-          result = `${linkNote}${blastNote}\n⏳ Waiting for the AI Agent to do it in GoHighLevel (screenshots will appear here)`;
+          result = `${linkNote}${blastNote}${lastNote}\n⏳ Waiting for the AI Agent to do it in GoHighLevel (screenshots will appear here)`;
         }
       }
     }
