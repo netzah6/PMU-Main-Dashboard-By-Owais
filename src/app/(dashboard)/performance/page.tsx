@@ -312,7 +312,7 @@ function CampaignsCell({ campaigns, acctKey, onChanged, sw, client }: { campaign
       </button>
       {open && (
         <div className="mt-1 space-y-1">
-          {sw?.allowed && !sw.on && <div className="text-[10px] text-[#94a3b8]">On/off switch: waiting for Facebook's permission.</div>}
+          {sw?.allowed && !sw.on && <div className="text-[10px] text-[#94a3b8]">On/off switch: waiting for Facebook&apos;s permission.</div>}
           {list.map((c, i) => (
             <div key={i}>
             <label className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
