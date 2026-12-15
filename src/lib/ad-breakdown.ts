@@ -57,6 +57,42 @@ function depDay(s: unknown): number | null {
   return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : null;
 }
 
+/* Shared with the 📉 Low deposit studios list (src/lib/low-deposits.ts), so
+   both count a paid lead the same way. */
+export type PaidLead = { id: number; phone: string | null; created_at: string; full_name: string | null; answers: Record<string, unknown> | null; paid_at: string | null };
+export type DepRow = { email: string; name: string; day: number | null };
+export const depRow = (d: Record<string, unknown>): DepRow => ({ email: email(d["Email"]), name: norm(d["Full Name"]), day: depDay(d["Date"]) });
+export const bizKey = norm;
+
+/* One person = one lead (12/01/2026): a woman who fills the form twice
+   has two rows, and the page's paid stamp lands on every row with her
+   phone, so counting rows counted her deposit twice (395 paid rows vs
+   347 people since 11/10). Keep one row per phone: the last form she
+   filled before paying, or her last form if she never paid. */
+export function onePerPerson<T extends PaidLead>(leads: T[]): T[] {
+  const person = new Map<string, T>();
+  for (const l of leads) {
+    const ph = String(l.phone ?? "").replace(/\D/g, "").slice(-10);
+    const k = ph || `id:${l.id}`;
+    const cur = person.get(k);
+    const paidAt = l.paid_at ?? cur?.paid_at ?? null;
+    const before = (x: T) => !paidAt || Date.parse(x.created_at) <= Date.parse(paidAt) + 60_000;
+    if (!cur || (before(l) && (!before(cur) || l.created_at > cur.created_at))) person.set(k, { ...l, paid_at: paidAt });
+    else if (paidAt && !cur.paid_at) cur.paid_at = paidAt;
+  }
+  return [...person.values()];
+}
+
+/* Paid = the one-box stamped paid_at (not on free-booking funnels), or a
+   deposit at the same business carries her email or full name, dated from
+   the day before the lead on. */
+export function leadPaid(l: PaidLead, deps: DepRow[], freeBooking: boolean): boolean {
+  const leadDay = Date.parse(l.created_at.slice(0, 10) + "T00:00:00Z") - 86400_000;
+  const em = email(l.answers?.email);
+  const nm = norm(l.full_name);
+  return (!freeBooking && !!l.paid_at) || deps.some((d) => (d.day == null || d.day >= leadDay) && ((em && d.email === em) || (nm && d.name === nm)));
+}
+
 export async function adBreakdown(svc: SupabaseClient, slug: string, days: number, extraBiz: string[] = []): Promise<AdBreakdown> {
   const since = new Date(Math.max(Date.now() - days * 86400_000, Date.parse(AD_TRACKING_SINCE))).toISOString();
 
@@ -76,24 +112,9 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     .select("data").gte("synced_at", depSince.toISOString()).order("id").range(a, b)))
     .map((r) => r.data ?? {})
     .filter((d) => bizKeys.has(norm(d["Business Name"])))
-    .map((d) => ({ email: email(d["Email"]), name: norm(d["Full Name"]), day: depDay(d["Date"]) }));
+    .map(depRow);
 
-  /* One person = one lead (12/01/2026): a woman who fills the form twice
-     has two rows, and the page's paid stamp lands on every row with her
-     phone, so counting rows counted her deposit twice (395 paid rows vs
-     347 people since 11/10). Keep one row per phone: the last form she
-     filled before paying, or her last form if she never paid. */
-  const person = new Map<string, Lead>();
-  for (const l of leads) {
-    const ph = String(l.phone ?? "").replace(/\D/g, "").slice(-10);
-    const k = ph || `id:${l.id}`;
-    const cur = person.get(k);
-    const paidAt = l.paid_at ?? cur?.paid_at ?? null;
-    const before = (x: Lead) => !paidAt || Date.parse(x.created_at) <= Date.parse(paidAt) + 60_000;
-    if (!cur || (before(l) && (!before(cur) || l.created_at > cur.created_at))) person.set(k, { ...l, paid_at: paidAt });
-    else if (paidAt && !cur.paid_at) cur.paid_at = paidAt;
-  }
-  const people = [...person.values()];
+  const people = onePerPerson(leads);
 
   const byAd = new Map<string, AdLine>();
   let paidTotal = 0;
@@ -111,11 +132,7 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
       byAd.set(key, line);
     }
     line.leads++;
-    const leadDay = Date.parse(l.created_at.slice(0, 10) + "T00:00:00Z") - 86400_000;
-    const em = email(l.answers?.email);
-    const nm = norm(l.full_name);
-    const paid = (!freeBooking && !!l.paid_at) || deps.some((d) => (d.day == null || d.day >= leadDay) && ((em && d.email === em) || (nm && d.name === nm)));
-    if (paid) { line.deposits++; paidTotal++; }
+    if (leadPaid(l, deps, freeBooking)) { line.deposits++; paidTotal++; }
   }
 
   const ads = [...byAd.values()];

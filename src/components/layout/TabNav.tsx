@@ -46,6 +46,8 @@ const TABS: Tab[] = [
   // (page still exists at /notifications) — owner request 2026-10-15.
   // CPD moved inside Performance as an admin-only view (owner, 11/27/2026); the old link redirects there.
   { label: "💰 CPD", href: "/cost-per-deposit", adminOnly: true, hidden: true },
+  // Low deposit studios list, opened from a button on Performance (owner, 12/15/2026, task #76).
+  { label: "📉 Low deposits", href: "/low-deposits", adminOnly: true, hidden: true },
   { label: "💵 Deposits", href: "/deposits" },
   { label: "📅 Bookings", href: "/bookings", collapsed: true },
   { label: "🧲 Leads", href: "/leads", collapsed: true },
