@@ -45,6 +45,8 @@ export type ResolvedStatus = {
   /** Facebook's account name and when it was last read (source = facebook). */
   fbName: string | null;
   checkedAt: string | null;
+  /** Facebook's number for that same account (the one in use now; source = facebook), for the owner's "open on Facebook" link. */
+  accountId?: string | null;
 };
 
 /* Same as public.acct_norm (supabase/acct-norm.sql). */
@@ -83,10 +85,19 @@ export function resolveAccountStatus(row: AdAccountRow, idx: FbIndex): ResolvedS
   const sheet = String(row.campaign_status ?? "").trim() || null;
   const acctKey = exactKey(row.acct_key);
   const list = idx.get(acctFamily(row.acct_key)) ?? idx.get(acctFamily(row.ad_account_name));
-  if (!list?.length) return { status: sheet, source: sheet ? "sheet" : null, sheet, fbName: null, checkedAt: null };
+  if (!list?.length) return { status: sheet, source: sheet ? "sheet" : null, sheet, fbName: null, checkedAt: null, accountId: null };
   const a = pick(list, acctKey);
-  return { status: FB_ACCOUNT_STATUS[Number(a.account_status)], source: "facebook", sheet, fbName: a.name, checkedAt: a.checked_at };
+  return { status: FB_ACCOUNT_STATUS[Number(a.account_status)], source: "facebook", sheet, fbName: a.name, checkedAt: a.checked_at, accountId: String(a.account_id) };
 }
+
+/* Owner 12/15/2026 (Task 71 add-on): one click from the Performance tab to the
+   right Facebook page, to approve a client's payment faster. LINKS ONLY: the
+   owner clicks them in his own browser; the dashboard never opens, pays or
+   changes anything on Facebook. Built from Facebook's public address
+   patterns (billing hub "asset_id", Ads Manager "act"); the opened page was
+   NOT tested by us (owner rule 11/30: we never open the ad account). */
+export const fbBillingUrl = (accountId: string) => `https://business.facebook.com/billing_hub/accounts/details?asset_id=${encodeURIComponent(accountId)}`;
+export const fbAdsManagerUrl = (accountId: string) => `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${encodeURIComponent(accountId)}`;
 
 /* ── server side ── */
 export async function loadFbIndex(svc: SupabaseClient): Promise<FbIndex> {
