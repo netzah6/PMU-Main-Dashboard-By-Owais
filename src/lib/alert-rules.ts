@@ -37,6 +37,19 @@ export type NormalCheck = {
 };
 
 export const ALERT_NORMAL_CHECKS = {
+  low_open_times: {
+    normal: [
+      "Paused / not-Live studio (Clients Master) → skipped",
+      "V1 studio (no booking step) → skipped",
+      "form-only page (Alluring) → skipped; the AI books in chat",
+      "B2B page, Demo / test pages → skipped",
+      "booked up (2+ real appointments in the 4 days) → labeled FULL, amber, no call needed",
+      "artist's own days off / holidays → can't be told apart from closed; the box asks the coach to check before calling",
+      "Yeni (protected) → box says no changes, tell Netzah only",
+      "a read that fails → that studio's box is left as it is",
+    ],
+    live: "GHL free times for the page's own calendar (same source the booking page shows) + the appointments on it",
+  },
   ab_zero: {
     normal: [
       "test switched off / ended → not checked; open box closes",
