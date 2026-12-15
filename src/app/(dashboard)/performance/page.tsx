@@ -12,7 +12,7 @@ import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
-import type { ResolvedStatus } from "@/lib/ad-account-status";
+import { fbAdsManagerUrl, fbBillingUrl, type ResolvedStatus } from "@/lib/ad-account-status";
 import { usDate, type CampItem, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
 import type { RecentFees } from "@/lib/worth-recent";
@@ -940,6 +940,21 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                         <AdSpendNudge sheetRow={r.sheet_row} lastAskedAt={nudged[(r.owner_name ?? "").trim().toLowerCase()]}
                           onSent={(at) => setNudged((m) => ({ ...m, [(r.owner_name ?? "").trim().toLowerCase()]: at }))} />
                       )}
+                      {canWorth && r.status_info?.source === "facebook" && /^\d{5,25}$/.test(r.status_info.accountId ?? "") && (
+                        shortStatus(r.campaign_status) === "UNSETTLED" ? (
+                          <a href={fbBillingUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
+                            title={`Opens the payment page of ad account "${r.status_info.fbName ?? r.status_info.accountId}" on Facebook in a new tab. Only a link: the dashboard pays or changes nothing.`}
+                            className="inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]">
+                            💳 Payment page ↗
+                          </a>
+                        ) : (
+                          <a href={fbAdsManagerUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
+                            title={`Opens ad account "${r.status_info.fbName ?? r.status_info.accountId}" on Facebook in a new tab.`}
+                            className="text-[10px] text-[#0e8f88] hover:underline">
+                            Open ad account ↗
+                          </a>
+                        )
+                      )}
                       {r.campaign_paused && (
                         <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-[#fff7ec] text-[#d97706] border-[#fcd9a8]"
                           title={campTitle(r, "paused")}>
@@ -982,7 +997,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                               </div>
                             )}
                             <div className="lg:col-span-3">
-                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} />
+                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} sheetRow={r.sheet_row} />
                             </div>
                             <div className="lg:col-span-2">
                               <ActivityLog clientKey={(r.owner_name ?? "").toLowerCase().trim()} clientLabel={r.owner_name ?? undefined} />

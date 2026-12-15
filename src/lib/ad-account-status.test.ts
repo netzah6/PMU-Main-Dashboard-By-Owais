@@ -3,7 +3,7 @@
    Run: npx tsx --test src/lib/ad-account-status.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { acctFamily, fbIndex, resolveAccountStatus, type FbAccount } from "@/lib/ad-account-status";
+import { acctFamily, fbAdsManagerUrl, fbBillingUrl, fbIndex, resolveAccountStatus, type FbAccount } from "@/lib/ad-account-status";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const acct = (name: string, st: number | null, hoursAgo = 3, id = name): FbAccount =>
@@ -38,7 +38,7 @@ describe("ad account status", () => {
       assert.equal(r.status, "IN_GRACE_PERIOD");
       assert.equal(r.source, "sheet");
     }
-    assert.deepEqual(resolveAccountStatus({ campaign_status: "", acct_key: "x studio" }, idx()), { status: null, source: null, sheet: null, fbName: null, checkedAt: null });
+    assert.deepEqual(resolveAccountStatus({ campaign_status: "", acct_key: "x studio" }, idx()), { status: null, source: null, sheet: null, fbName: null, checkedAt: null, accountId: null });
   });
 
   it("old account + new one with a dot: the account the view picked wins", () => {
@@ -52,5 +52,20 @@ describe("ad account status", () => {
 
   it("falls back to the ad account name when the view's key has no Facebook account", () => {
     assert.equal(resolveAccountStatus({ campaign_status: null, acct_key: "some business", ad_account_name: "Status Ink" }, idx(acct("Status Ink", 3))).status, "UNSETTLED");
+  });
+});
+
+describe("open-on-Facebook links (link text only; the pages are not opened by us)", () => {
+  it("billing + ads manager addresses", () => {
+    assert.equal(fbBillingUrl("123456789"), "https://business.facebook.com/billing_hub/accounts/details?asset_id=123456789");
+    assert.equal(fbAdsManagerUrl("123456789"), "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=123456789");
+  });
+  it("dot family: the in-use (unsettled exact) account's number is linked", () => {
+    const now = new Date().toISOString();
+    const idx = fbIndex([
+      { account_id: "111", name: "Blossom Beauty", account_status: 2, checked_at: now },
+      { account_id: "222", name: "Blossom Beauty.", account_status: 3, checked_at: now },
+    ]);
+    assert.equal(resolveAccountStatus({ acct_key: "blossom beauty.", ad_account_name: "Blossom Beauty." }, idx).accountId, "222");
   });
 });
