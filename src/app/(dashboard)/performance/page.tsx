@@ -933,27 +933,32 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                     {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     <td className="px-2 py-1 whitespace-nowrap border-r-2 border-[#cbd5e1]">
                       <div className="flex flex-col items-start gap-0.5">
+                      {/* Owner 12/15/2026: the Facebook link sits on the SAME line, right of the status chip, so rows keep their height. */}
+                      <div className="flex items-center gap-1">
                       <span title={r.not_connected ? NOT_CONNECTED_TIP : r.no_sheet && r.status_info?.source !== "facebook" ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : statusTitle(r.status_info, r.no_sheet)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
                         {r.not_connected || (r.no_sheet && r.status_info?.source !== "facebook") ? "No FB data" : shortStatus(r.campaign_status)}
                       </span>
-                      {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
-                        <AdSpendNudge sheetRow={r.sheet_row} lastAskedAt={nudged[(r.owner_name ?? "").trim().toLowerCase()]}
-                          onSent={(at) => setNudged((m) => ({ ...m, [(r.owner_name ?? "").trim().toLowerCase()]: at }))} />
-                      )}
                       {canWorth && r.status_info?.source === "facebook" && /^\d{5,25}$/.test(r.status_info.accountId ?? "") && (
                         shortStatus(r.campaign_status) === "UNSETTLED" ? (
                           <a href={fbBillingUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
                             title={`Opens the payment page of ad account "${r.status_info.fbName ?? r.status_info.accountId}" on Facebook in a new tab. Only a link: the dashboard pays or changes nothing.`}
-                            className="inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]">
-                            💳 Payment page ↗
+                            aria-label="Open Facebook payment page"
+                            className="inline-block px-1 py-0.5 rounded border text-[10px] leading-none font-semibold border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]">
+                            💳↗
                           </a>
                         ) : (
                           <a href={fbAdsManagerUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
                             title={`Opens ad account "${r.status_info.fbName ?? r.status_info.accountId}" on Facebook in a new tab.`}
-                            className="text-[10px] text-[#0e8f88] hover:underline">
-                            Open ad account ↗
+                            aria-label="Open ad account on Facebook"
+                            className="inline-block px-1 py-0.5 rounded border text-[10px] leading-none font-semibold border-[#cbd5e1] text-[#0e8f88] hover:bg-[#e2f6f4] hover:border-[#0e9c9c]">
+                            ↗
                           </a>
                         )
+                      )}
+                      </div>
+                      {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
+                        <AdSpendNudge sheetRow={r.sheet_row} lastAskedAt={nudged[(r.owner_name ?? "").trim().toLowerCase()]}
+                          onSent={(at) => setNudged((m) => ({ ...m, [(r.owner_name ?? "").trim().toLowerCase()]: at }))} />
                       )}
                       {r.campaign_paused && (
                         <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-[#fff7ec] text-[#d97706] border-[#fcd9a8]"
