@@ -10,8 +10,9 @@ import { NAMES_KEY } from "@/lib/ad-breakdown";
    - one ad at a time, 2.5 seconds apart, at most 80 per night;
    - the picture is copied into our own storage, so it never has to be read
      again (Facebook picture links expire);
-   - only the read-only key made for this (META_ADS_TOKEN, _2.._9 for other
-     portfolios); the tracking keys are never used here;
+   - only AdsReader's key (META_ADS_MANAGE_TOKEN since 12/15/2026, else the
+     old META_ADS_TOKEN; _2.._9 for other portfolios); never to change
+     anything here, and the tracking keys are never used here;
    - the run stops at once on any "slow down" or "key not valid" answer, and
      an ad no key can read is tried again at most 3 times, a week apart. */
 
@@ -27,7 +28,11 @@ type Entry = { n?: string; s?: string; c?: string; p?: string; a?: string; at?: 
 export function adsReadTokens(): string[] {
   const out: string[] = [];
   const add = (v: string | undefined) => { const t = (v ?? "").trim(); if (t && !out.includes(t)) out.push(t); };
-  add(process.env.META_ADS_TOKEN);
+  /* 12/15/2026: the owner revoked AdsReader's keys and made ONE new key
+     (read + manage), saved only as META_ADS_MANAGE_TOKEN. Read with it.
+     The old META_ADS_TOKEN is used only when no new key is saved: the
+     revoked one answers "key not valid", which stops the whole run. */
+  add((process.env.META_ADS_MANAGE_TOKEN ?? "").trim() || process.env.META_ADS_TOKEN);
   for (let i = 2; i <= 9; i++) add(process.env[`META_ADS_TOKEN_${i}`]);
   return out;
 }

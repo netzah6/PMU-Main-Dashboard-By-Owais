@@ -28,9 +28,9 @@ export const SWITCH_LOG = "fb_campaign_switch_log";
 export type Target = "ACTIVE" | "PAUSED";
 
 /* The switch key is a server secret only (Vercel → Production). No key = switch off.
-   Keys from the AdsReader helper: META_ADS_TOKEN (nightly read) and
-   META_ADS_MANAGE_TOKEN (this switch). If AdsReader's keys are revoked
-   (12/15/2026), make one new key and save it under BOTH names, then rebuild. */
+   Since 12/15/2026 this one key (AdsReader, read + manage) also does the
+   nightly ad read (adsReadTokens in ad-names.ts); META_ADS_TOKEN is only a
+   fallback when this one is not saved. */
 export const manageToken = (): string => (process.env.META_ADS_MANAGE_TOKEN ?? "").trim();
 export const switchOn = (): boolean => manageToken().length > 0;
 
