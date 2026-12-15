@@ -71,6 +71,7 @@ test("Mac Mini instructions carry the exact numbers and the guard rails", () => 
   assert.match(t, /Sat 12\/19\/2026 12:00 PM \(confirmed\)/);
   assert.match(t, /never move or cancel/);
   assert.match(t, /Do not touch other days/);
+  assert.match(t, /TIME ZONE: every time written here is what leads see on the booking page \(America\/Los_Angeles\)/);
   const noFacts = lastStartInstructions({ days: [6], last_start: "11:00", facts: { ...facts, error: "calendars HTTP 401" } });
   assert.match(noFacts, /could not read the calendar first \(calendars HTTP 401\)/);
 });
