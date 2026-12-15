@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppAgencyToken, getAppLocationToken } from "@/lib/ghl-app";
 import { getReplyAccount } from "@/lib/ghl-conversations";
 import { isProtectedLocation } from "@/lib/ghl-cleanup";
+import { lastStartInstructions, type LastStartFacts } from "@/lib/calendar-last-start";
 
 // ── CEO Agent, phase 2: actually DO the approved account change ─────────────
 // A proposal carries a typed `action_plan` (written by the classifier at scan
@@ -33,6 +34,12 @@ export type PlanStep =
      appointment long, so GHL offers that one slot and nothing in between. */
   | { type: "calendar_slots_set"; calendar?: string; days: number[]; times: string[]; max_per_day?: number }
   | { type: "calendar_max_per_day"; calendar?: string; max: number }
+  /* "Last start" (owner via Max, 12/15/2026 — Joanel: "for a 2 hour
+     appointment my last available booking should be 11 am"). Only those days'
+     closing time moves, so the last OFFERED start is last_start. `facts` is
+     what the dashboard read before the Mac Mini runs (the real offered times,
+     the closing time to set, bookings later than last_start). */
+  | { type: "calendar_last_start"; calendar?: string; days: number[]; last_start: string; facts?: LastStartFacts }
   | { type: "location_address_set"; address1?: string; city?: string; state?: string; postalCode?: string }
   | { type: "manual"; what: string }
   /* Text blast to the client's leads from OUR Blast tab (owner, 12/03/2026:
@@ -57,6 +64,7 @@ export const PLAN_SCHEMA_TEXT = `"action_plan": an array of typed steps that a p
   {"type":"calendar_hours_set","calendar":"<name or omit>","hours":[{"days":[1,2,3],"open":"09:00","close":"17:00"}]}   (days: 0=Sunday … 6=Saturday; list every day that should be OPEN — days left out become closed)
   {"type":"calendar_slots_set","calendar":"<name or omit>","days":[0,6],"times":["10:00","13:30","17:00"],"max_per_day":3}   (use INSTEAD of calendar_hours_set when the client gives exact appointment start times; 24h times; days left out become closed; max_per_day only if they gave a daily limit)
   {"type":"calendar_max_per_day","calendar":"<name or omit>","max":3}   (a daily booking limit on its own, without fixed times)
+  {"type":"calendar_last_start","calendar":"<name or omit>","days":[6],"last_start":"11:00"}   (the LATEST appointment START on those days — use when the client says "last booking should be at X", "no bookings after X", "stop booking X hours before I close", or complains a too-late slot was booked/offered; days 0=Sunday … 6=Saturday, only the days she named (all open days if she said "every day"); 24h time. If she gives her closing time and her service length but no start time, last_start = closing time minus service length. Never use calendar_hours_set or "manual" for this)
   {"type":"location_address_set","address1":"...","city":"...","state":"...","postalCode":"..."}   (only the fields that change)
   {"type":"manual","what":"<exactly what to do by hand in their GoHighLevel account — pipeline stages, workflows, funnel pages, users/passwords, anything not covered above; one clear instruction>"}
   {"type":"text_blast"}   (the client asks the agency to send a mass text / text blast / promo text to their leads or contacts — the dashboard sends it with the agency's default message to up to 250 leads; never describe it as a "manual" step)
@@ -244,6 +252,12 @@ export function sanitizePlan(raw: unknown): PlanStep[] {
       const times = [...new Set((s.times as unknown[]).map(String).filter((x) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(x)))].sort((a, b) => toMin(a) - toMin(b));
       const max = Number(s.max_per_day);
       if (days.length && times.length && times.length <= 12) out.push({ type: t, calendar: s.calendar ? String(s.calendar) : undefined, days, times, ...(Number.isInteger(max) && max >= 1 && max <= 50 ? { max_per_day: max } : {}) });
+    } else if (t === "calendar_last_start" && Array.isArray(s.days) && /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(s.last_start ?? ""))) {
+      const days = [...new Set((s.days as unknown[]).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
+      const [h, m] = String(s.last_start).split(":").map(Number);
+      const last_start = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+      const facts = s.facts && typeof s.facts === "object" ? (s.facts as LastStartFacts) : undefined;
+      if (days.length) out.push({ type: t, calendar: s.calendar ? String(s.calendar) : undefined, days, last_start, ...(facts ? { facts } : {}) });
     } else if (t === "calendar_max_per_day") {
       const max = Number(s.max);
       if (Number.isInteger(max) && max >= 1 && max <= 50) out.push({ type: t, calendar: s.calendar ? String(s.calendar) : undefined, max });
@@ -298,6 +312,7 @@ export function describeStep(s: PlanStep): string {
       return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: open ${s.days.map((d) => D[d]).join("/")} only, appointments at ${s.times.map(to12).join(", ")}${s.max_per_day ? `, max ${s.max_per_day} a day` : ""}`;
     }
     case "calendar_max_per_day": return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: max ${s.max} appointment${s.max === 1 ? "" : "s"} a day`;
+    case "calendar_last_start": return lastStartInstructions(s);
     case "location_address_set": return `Address → ${[s.address1, s.city, s.state, s.postalCode].filter(Boolean).join(", ")}`;
     case "manual": return s.what;
     case "text_blast": return s.job_id

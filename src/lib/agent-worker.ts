@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveClientLocation, describeStep, type PlanStep } from "@/lib/agent-exec";
 import { confirmToOwner, textOwner as textOwnerFn } from "@/lib/agent-notify";
+import { verifyLastStart } from "@/lib/calendar-last-start";
 import { onPoolSnapshotClosedForSetup, onSetupProposalClosed, parseSetupConvId } from "@/lib/setup-run";
 import { onSnapshotProposalClosed, parseSnapshotConvId } from "@/lib/pool-snapshot";
 import { onA2pProposalClosed, parseA2pConvId } from "@/lib/pool-a2p";
@@ -200,9 +201,9 @@ export async function uploadProof(svc: Svc, id: string, name: string, base64: st
 }
 
 export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: boolean; error?: string }> {
-  const { data: row } = await svc.from("agent_proposals").select("id, status, contact_name, summary, conversation_id").eq("id", input.id).maybeSingle();
+  const { data: row } = await svc.from("agent_proposals").select("id, status, contact_name, summary, conversation_id, action_plan, location_id").eq("id", input.id).maybeSingle();
   if (!row) return { ok: false, error: "not found" };
-  const p = row as { id: string; status: string; contact_name: string; summary: string; conversation_id: string };
+  const p = row as { id: string; status: string; contact_name: string; summary: string; conversation_id: string; action_plan: PlanStep[] | null; location_id: string | null };
   if (p.status !== "running") return { ok: false, error: `card is ${p.status}, not running` };
 
   // Only images this card uploaded to our own bucket.
@@ -212,13 +213,26 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
   const files = (input.files ?? []).filter((f) => typeof f?.url === "string" && f.url.startsWith(`${prefix}files/`)).slice(0, 10)
     .map((f) => ({ name: String(f.name ?? "").slice(0, 80), url: f.url, bytes: Number(f.bytes) || undefined }));
 
-  const icon = input.status === "done" ? "✓" : input.status === "needs_teammate" ? "👤" : "✗";
-  const lines = [`${icon} ${input.summary.slice(0, 400)}`, ...(input.steps ?? []).slice(0, 24).map((l) => `• ${String(l).slice(0, 300)}`)];
+  /* "Last start time" cards (12/15/2026): the Mini's "done" is not the proof —
+     the dashboard reads what leads are offered now and checks it itself. */
+  let finalStatus = input.status;
+  const checkLines: string[] = [];
+  const lastSteps = (p.action_plan ?? []).filter((s): s is Extract<PlanStep, { type: "calendar_last_start" }> => s.type === "calendar_last_start");
+  if (input.status === "done" && lastSteps.length && p.location_id) {
+    for (const ls of lastSteps) {
+      const v = await verifyLastStart(p.location_id, ls);
+      checkLines.push(...v.lines);
+      if (!v.ok) finalStatus = "needs_teammate";
+    }
+  }
+
+  const icon = finalStatus === "done" ? "✓" : finalStatus === "needs_teammate" ? "👤" : "✗";
+  const lines = [`${icon} ${input.summary.slice(0, 400)}`, ...(input.steps ?? []).slice(0, 24).map((l) => `• ${String(l).slice(0, 300)}`), ...(checkLines.length ? ["Dashboard check of the times leads see:", ...checkLines] : [])];
   if (!urls.length) lines.push("⚠ no screenshots came back");
   if (files.length) lines.push(`📎 ${files.length === 1 ? "1 file" : `${files.length} files`} attached below — download and send it yourself (the agent never messages clients)`);
   const result = lines.join("\n");
   const { error } = await svc.from("agent_proposals").update({
-    status: input.status, result, screenshots: urls, files, executed_at: new Date().toISOString(),
+    status: finalStatus, result, screenshots: urls, files, executed_at: new Date().toISOString(),
   }).eq("id", p.id).eq("status", "running");
   if (error) return { ok: false, error: error.message };
 
@@ -297,7 +311,7 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
   }
 
   try {
-    await confirmToOwner(svc, { contact_name: p.contact_name, summary: p.summary, status: input.status, result }, urls.slice(-2).map((u) => u.url));
+    await confirmToOwner(svc, { contact_name: p.contact_name, summary: p.summary, status: finalStatus, result }, urls.slice(-2).map((u) => u.url));
   } catch { /* the card has the proof */ }
   return { ok: true };
 }

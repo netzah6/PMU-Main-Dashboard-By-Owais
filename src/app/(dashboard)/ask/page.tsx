@@ -1157,6 +1157,10 @@ function stepText(s: PlanStep): string {
       return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: open ${(s.days as number[]).map((d) => D[d]).join("/")} only, appointments at ${(s.times as string[]).map(t12).join(", ")}${s.max_per_day ? `, max ${s.max_per_day} a day` : ""}`;
     }
     case "calendar_max_per_day": return `Calendar${s.calendar ? ` "${s.calendar}"` : ""}: max ${s.max} appointments a day`;
+    case "calendar_last_start": {
+      const [h, m] = String(s.last_start).split(":").map(Number);
+      return `Last start time on ${(s.days as number[]).map((d) => D[d]).join("/")}: ${h % 12 || 12}:${String(m).padStart(2, "0")}${h < 12 ? "am" : "pm"} (only that day's closing time moves; bookings stay)`;
+    }
     case "location_address_set": return `Address → ${[s.address1, s.city, s.state, s.postalCode].filter(Boolean).join(", ")}`;
     case "manual": return String(s.what);
     case "text_blast": return s.job_id
