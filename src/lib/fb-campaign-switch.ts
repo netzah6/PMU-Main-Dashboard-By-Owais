@@ -27,6 +27,7 @@ export const GRAPH = "https://graph.facebook.com/v25.0";
 export const SWITCH_LOG = "fb_campaign_switch_log";
 export type Target = "ACTIVE" | "PAUSED";
 
+/* The switch key is a server secret only (Vercel → Production). No key = switch off. */
 export const manageToken = (): string => (process.env.META_ADS_MANAGE_TOKEN ?? "").trim();
 export const switchOn = (): boolean => manageToken().length > 0;
 
