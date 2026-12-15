@@ -120,3 +120,76 @@ describe("campaign on/off switch", () => {
     assert.match(plainError({ code: 80004 }), /too many/);
   });
 });
+
+/* ── single ad ── */
+import { switchAd } from "./fb-campaign-switch";
+
+function fakeAdSvc(o: { acctName?: string; known?: boolean; busy?: boolean } = {}) {
+  const log: Record<string, unknown>[] = [];
+  const statusUpdates: Record<string, unknown>[] = [];
+  const answer = (table: string, single: boolean) => {
+    if (table === "performance_overview") return { business_name: "Blossom Beauty", ad_account_name: "Blossom Beauty", acct_key: "blossom beauty" };
+    if (table === "meta_ad_accounts") return { name: o.acctName ?? "Blossom Beauty." };
+    if (table === "meta_ad_status") return o.known === false ? [] : [{ account_id: "999888", ad_name: "Brows video", campaign_id: "555", campaign_name: "Brows FU" }];
+    return o.busy ? [{ id: 1 }] : single ? null : [];
+  };
+  const chain = (table: string) => {
+    let single = false;
+    const self: Record<string, unknown> = new Proxy({}, {
+      get(_t, k: string) {
+        if (k === "then") return (res: (v: unknown) => void) => res({ data: answer(table, single), error: null });
+        if (k === "maybeSingle") return () => { single = true; return self; };
+        if (k === "insert") return (row: Record<string, unknown>) => { log.push({ ...row, id: 1 }); return { select: () => ({ single: async () => ({ data: { id: 1 }, error: null }) }) }; };
+        if (k === "update") return (patch: Record<string, unknown>) => ({ eq: async () => { if (table === "meta_ad_status") statusUpdates.push(patch); else Object.assign(log[0], patch); return { error: null }; } });
+        return () => self;
+      },
+    });
+    return self;
+  };
+  return { svc: { from: chain } as never, log, statusUpdates };
+}
+
+const adInp = { adId: "777666", sheetRow: 12, to: "PAUSED" as const, who: "owner@x" };
+
+describe("single ad on/off switch", () => {
+  it("is OFF with no key", async () => {
+    const { svc } = fakeAdSvc(); const fb = fakeFb();
+    assert.equal((await switchAd(svc, adInp, { token: "", fetcher: fb.fetcher })).ok, false); assert.equal(fb.calls.length, 0);
+  });
+  it("turns one ad off: only status sent, logged first with client + campaign + ad, read back", async () => {
+    const { svc, log, statusUpdates } = fakeAdSvc(); const fb = fakeFb();
+    const r = await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, true);
+    const posts = fb.calls.filter((c) => c.method === "POST");
+    assert.equal(posts.length, 1); assert.match(posts[0].url, /\/777666$/);
+    assert.deepEqual([...new URLSearchParams(posts[0].body).keys()].sort(), ["access_token", "status"]);
+    assert.equal(log[0].kind, "ad"); assert.equal(log[0].client, "Blossom Beauty"); assert.equal(log[0].campaign_name, "Brows FU"); assert.equal(log[0].ad_id, "777666");
+    assert.equal(log[0].result, "done");
+    assert.deepEqual(statusUpdates, [{ status: "PAUSED" }]);
+  });
+  it("same name family counts as the client's account (\"X\" and \"X.\")", async () => {
+    const { svc } = fakeAdSvc({ acctName: "blossom beauty." }); const fb = fakeFb();
+    assert.equal((await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher })).ok, true);
+  });
+  it("refuses an ad from another client's ad account: nothing asked, nothing sent", async () => {
+    const { svc, log } = fakeAdSvc({ acctName: "Other Studio" }); const fb = fakeFb();
+    const r = await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, false); assert.equal(fb.calls.length, 0); assert.equal(log.length, 0);
+  });
+  it("refuses when Facebook says another ad account", async () => {
+    const { svc } = fakeAdSvc(); const fb = fakeFb({ acct: "111" });
+    const r = await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, false); assert.equal(fb.calls.filter((c) => c.method === "POST").length, 0);
+  });
+  it("unknown ad / in-flight → nothing sent", async () => {
+    for (const o of [{ known: false }, { busy: true }]) {
+      const { svc } = fakeAdSvc(o); const fb = fakeFb();
+      assert.equal((await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher })).ok, false); assert.equal(fb.calls.length, 0);
+    }
+  });
+  it("Facebook refuses → clear error, logged refused", async () => {
+    const { svc, log } = fakeAdSvc(); const fb = fakeFb({ postError: { code: 200, message: "Permissions error" } });
+    const r = await switchAd(svc, adInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, false); assert.equal(log[0].result, "refused");
+  });
+});

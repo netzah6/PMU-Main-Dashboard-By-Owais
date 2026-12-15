@@ -982,7 +982,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                               </div>
                             )}
                             <div className="lg:col-span-3">
-                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} />
+                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} sheetRow={r.sheet_row} />
                             </div>
                             <div className="lg:col-span-2">
                               <ActivityLog clientKey={(r.owner_name ?? "").toLowerCase().trim()} clientLabel={r.owner_name ?? undefined} />

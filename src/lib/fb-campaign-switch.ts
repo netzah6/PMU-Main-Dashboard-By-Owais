@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { acctFamily } from "@/lib/ad-account-status";
 
 /* Owner's on/off switch for one Facebook campaign, on the Performance tab
    (owner 12/15/2026, Task 71: "can we do that we can turn on / off
@@ -125,4 +126,80 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
   /* Keep our copy in step until the next nightly read. */
   await svc.from("meta_ad_status").update({ campaign_status: effective || now }).eq("campaign_id", inp.campaignId);
   return { ok: true, from, to: inp.to, now, effective: effective || now, logId };
+}
+
+/* ── Single ad (owner yes 12/15/2026, Task 71 add-on) ─────────────────────
+   Same care as the campaign switch above, plus: the ad must belong to THIS
+   client's ad account. The server looks the client up itself (Performance
+   row → its "Ad account Name", else business name) and checks that the ad's
+   ad account (our nightly read AND Facebook's own answer) is in the same
+   name family (old disabled account "X" + new "X." count as one, see
+   pmu-ad-account-dot-rename). Only the ad's own on/off is sent; its ad set
+   and campaign are never touched. If the ad is on but its campaign or ad set
+   is off, the read-back says so. */
+
+export type AdSwitchInput = { adId: string; sheetRow: number; to: Target; who: string };
+export type AdSwitchResult =
+  | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean; note?: string }
+  | { ok: false; error: string; now?: string; logId?: number | null };
+
+const effectiveNote = (eff: string) =>
+  eff === "CAMPAIGN_PAUSED" ? "The ad is on, but its campaign is off, so it still does not run."
+    : eff === "ADSET_PAUSED" ? "The ad is on, but its ad set is off, so it still does not run."
+    : undefined;
+
+export async function switchAd(svc: SupabaseClient, inp: AdSwitchInput, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<AdSwitchResult> {
+  const token = opts.token ?? manageToken();
+  const fetcher = opts.fetcher ?? defaultFetcher;
+  if (!token) return { ok: false, error: "The switch is off: Facebook has not given us the right to change ads yet." };
+  if (inp.to !== "ACTIVE" && inp.to !== "PAUSED") return { ok: false, error: "Only on or off is allowed." };
+  if (!/^\d{5,25}$/.test(inp.adId) || !Number.isInteger(inp.sheetRow)) return { ok: false, error: "Unknown ad." };
+
+  /* 1. The client, from our own Performance row (not from the browser). */
+  const { data: row } = await svc.from("performance_overview").select("business_name, ad_account_name, acct_key").eq("sheet_row", inp.sheetRow).maybeSingle();
+  if (!row) return { ok: false, error: "Client not found." };
+  const client = String(row.business_name ?? "");
+  const fams = new Set([acctFamily(row.acct_key), acctFamily(row.ad_account_name), acctFamily(row.business_name)].filter(Boolean));
+
+  /* 2. The ad must be in our nightly read, in an ad account of this client's name family. */
+  const { data: known } = await svc.from("meta_ad_status").select("account_id, ad_name, campaign_id, campaign_name").eq("ad_id", inp.adId).limit(1);
+  const k = known?.[0] as { account_id: string; ad_name: string | null; campaign_id: string | null; campaign_name: string | null } | undefined;
+  if (!k) return { ok: false, error: "This ad is not in our nightly Facebook read, so it can't be switched here." };
+  const { data: acct } = await svc.from("meta_ad_accounts").select("name").eq("account_id", k.account_id).maybeSingle();
+  if (!acct || !fams.has(acctFamily(acct.name))) return { ok: false, error: `This ad is in ad account "${acct?.name ?? k.account_id}", which is not this client's ad account. Nothing was changed.` };
+
+  /* 3. One at a time. */
+  const { data: busy } = await svc.from(SWITCH_LOG).select("id").eq("ad_id", inp.adId).eq("result", "sending").gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1);
+  if (busy?.length) return { ok: false, error: "A switch for this ad is already being sent. Wait a minute." };
+
+  /* 4. Ask Facebook first. */
+  const before = await call(fetcher, `${GRAPH}/${inp.adId}?fields=account_id,name,status,effective_status,campaign_id`, token);
+  if (!before.ok) return { ok: false, error: before.error };
+  if (String(before.data.account_id ?? "") !== String(k.account_id)) return { ok: false, error: "Facebook says this ad is in another ad account. Nothing was changed." };
+  const from = String(before.data.status ?? "");
+  if (from === inp.to) { const eff = String(before.data.effective_status ?? from); return { ok: true, from, to: inp.to, now: from, effective: eff, logId: null, same: true, note: effectiveNote(eff) }; }
+  if (from !== "ACTIVE" && from !== "PAUSED") return { ok: false, error: `This ad is "${from.toLowerCase()}" on Facebook, so it can't be switched on or off here.`, now: from };
+
+  /* 5. Log first; no log = no change. */
+  const { data: logRow, error: logErr } = await svc.from(SWITCH_LOG).insert({
+    kind: "ad", who: inp.who, client, account_id: String(k.account_id), campaign_id: String(before.data.campaign_id ?? k.campaign_id ?? ""),
+    campaign_name: k.campaign_name, ad_id: inp.adId, ad_name: String(before.data.name ?? k.ad_name ?? ""), from_status: from, to_status: inp.to, result: "sending",
+  }).select("id").single();
+  if (logErr || !logRow) return { ok: false, error: "Could not write the change log, so nothing was sent to Facebook." };
+  const logId = Number(logRow.id);
+  const finish = (patch: Record<string, unknown>) => svc.from(SWITCH_LOG).update({ ...patch, finished_at: new Date().toISOString() }).eq("id", logId);
+
+  /* 6. The ad's own status only. */
+  const sent = await call(fetcher, `${GRAPH}/${inp.adId}`, token, { status: inp.to });
+
+  /* 7. Read back. */
+  const after = await call(fetcher, `${GRAPH}/${inp.adId}?fields=status,effective_status`, token);
+  const now = after.ok ? String(after.data.status ?? "") : null;
+  const effective = after.ok ? String(after.data.effective_status ?? "") : null;
+  if (!sent.ok) { await finish({ result: "refused", error: sent.error, read_back: now }); return { ok: false, error: sent.error, now: now ?? undefined, logId }; }
+  if (!after.ok) { await finish({ result: "unconfirmed", error: `Sent, but the read-back failed: ${after.error}` }); return { ok: false, error: "Facebook accepted the change, but we could not read it back to confirm. Check again in a minute.", logId }; }
+  if (now !== inp.to) { await finish({ result: "not_applied", read_back: now, error: `Facebook still says ${now}` }); return { ok: false, error: `Facebook answered OK but still shows the ad as ${now === "ACTIVE" ? "on" : now === "PAUSED" ? "off" : now?.toLowerCase()}.`, now: now ?? undefined, logId }; }
+  await finish({ result: "done", read_back: effective || now });
+  await svc.from("meta_ad_status").update({ status: effective || now }).eq("ad_id", inp.adId);
+  return { ok: true, from, to: inp.to, now, effective: effective || now, logId, note: effectiveNote(effective || "") };
 }
