@@ -22,6 +22,8 @@ export interface CpdRow {
   deposit_amount: string | null;
   l14: number | null; l30: number | null; l3: number | null; l7: number | null;
   d3: number; d7: number; d14: number; d30: number;
+  /* 60-day counts (deposit-overview-60d.sql); missing until that SQL runs. */
+  d60?: number | null; l60?: number | null; leads_all?: number | null;
   spent7: number | string | null; spent14: number | string | null; spent30: number | string | null;
   cpd7: number | string | null; cpd14: number | string | null; cpd30: number | string | null;
 }
@@ -29,7 +31,7 @@ export interface CpdRow {
 /* ── Column groups ─────────────────────────────────────────────────────── */
 export type CpdGroup = "sched" | "kill" | "prices" | "deposits" | "flags" | "leads";
 export const CPD_GROUPS: { key: CpdGroup; label: string; tip: string; headers: string[] }[] = [
-  { key: "deposits", label: "💰 Deposits & cost per deposit", tip: "Deposit $, deposits 30/14/7/3 days, paid %, cost per deposit, spent 30 days", headers: ["Deposit $", "D 30", "D 14", "D 7", "D 3", "Conv% 30", "Conv% 14", "CPD 30", "CPD 14", "CPD 7", "Spent 30"] },
+  { key: "deposits", label: "💰 Deposits & cost per deposit", tip: "Deposit $, deposits 30/14/7/3 days, paid %, cost per deposit, spent 30 days", headers: ["Deposit $", "D 30", "D 14", "D 7", "D 3", "Conv% 30", "Conv% 60", "CPD 30", "CPD 14", "CPD 7", "Spent 30"] },
   { key: "kill", label: "☎️ AI stopped (Kill Call / Kill Text)", tip: "How many qualified leads lost the AI after the artist called or texted them (V3, 14 days)", headers: ["Kill Call", "Kill Text"] },
   { key: "prices", label: "🏷️ Prices", tip: "Original and discounted price", headers: ["Original $", "Discounted $"] },
   { key: "sched", label: "📅 Schedule event", tip: "Facebook Schedule event installed on the deposit page", headers: ["Sched"] },
@@ -37,7 +39,7 @@ export const CPD_GROUPS: { key: CpdGroup; label: string; tip: string; headers: s
   { key: "leads", label: "📋 Leads & conversations (in the drop-down)", tip: "When you open a client: her V3 leads and conversations", headers: [] },
 ];
 export const CPD_ALL: CpdGroup[] = CPD_GROUPS.map((g) => g.key);
-const LAST_IN_GROUP = new Set(["Spent 30", "Kill Text", "Discounted $", "Sched", "D 3", "Conv% 14", "CPD 7"]);
+const LAST_IN_GROUP = new Set(["Spent 30", "Kill Text", "Discounted $", "Sched", "D 3", "Conv% 60", "CPD 7"]);
 export const cpdDivider = (h: string) => LAST_IN_GROUP.has(h);
 
 export type CpdSort = "normal" | "deposits" | "fh-best" | "fh-worst" | "kill-worst" | "killtext-worst" | "brief-worst";
@@ -357,7 +359,13 @@ export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused
       fb === undefined ? num(sheet) : s == null || !(dd > 0) ? null : Math.round((s / dd) * 100) / 100;
     const cpd30 = per(spend?.s30, s30, r.d30, r.cpd30), cpd14 = per(spend?.s14, s14, r.d14, r.cpd14), cpd7 = per(spend?.s7, s7, r.d7, r.cpd7);
     const conv30 = r.l30 && r.l30 > 0 ? (r.d30 / r.l30) * 100 : null;
-    const conv14 = r.l14 && r.l14 > 0 ? (r.d14 / r.l14) * 100 : null;
+    /* Conv% 60: same count as Conv% 30, over 60 days (owner 12/15/2026). */
+    const has60 = r.d60 != null && r.l60 != null;
+    const l60 = Number(r.l60 ?? 0), d60 = Number(r.d60 ?? 0);
+    const conv60 = has60 && l60 > 0 ? (d60 / l60) * 100 : null;
+    const young = has60 && l60 > 0 && Number(r.leads_all ?? 0) === l60;
+    const conv60Title = !has60 ? "60-day numbers not ready yet" : conv60 == null ? "No leads in 60d"
+      : `${d60} deposits / ${l60} leads (60d)${young ? " — all her leads so far (under 60 days with us)" : ""}`;
     const dep = (v: number, gd: number, a: number, last?: boolean) => {
       const t = depCellTone(v, gd, a, paused);
       return <td className={cn("px-2 sm:px-3 py-1 text-center font-bold", last && "border-r-2 border-[#cbd5e1]")} style={{ background: t.bg, color: t.fg }}>{v}</td>;
@@ -370,7 +378,7 @@ export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused
         <td className="px-2 sm:px-3 py-1 whitespace-nowrap font-semibold text-[#1e2a3a]">{r.deposit_amount || dash}</td>
         {dep(r.d30, 8, 3)}{dep(r.d14, 5, 2)}{dep(r.d7, 3, 1)}{dep(r.d3, 2, 1, true)}
         <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap" style={{ background: convTone(conv30).bg, color: convTone(conv30).fg }} title={conv30 == null ? "No leads in 30d" : `${r.d30} deposits / ${r.l30} leads (30d)`}>{conv30 == null ? "—" : conv30.toFixed(1) + "%"}</td>
-        <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" style={{ background: convTone(conv14).bg, color: convTone(conv14).fg }} title={conv14 == null ? "No leads in 14d" : `${r.d14} deposits / ${r.l14} leads (14d)`}>{conv14 == null ? "—" : conv14.toFixed(1) + "%"}</td>
+        <td className="px-2 sm:px-3 py-1 text-center font-semibold whitespace-nowrap border-r-2 border-[#cbd5e1]" style={{ background: convTone(conv60).bg, color: convTone(conv60).fg }} title={conv60Title}>{conv60 == null ? "—" : conv60.toFixed(1) + "%"}</td>
         {cpd(cpd30)}{cpd(cpd14)}{cpd(cpd7, true)}
         <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap border-r-2 border-[#cbd5e1]">{s30 != null ? formatCurrency(s30) : "—"}</td>
       </>
