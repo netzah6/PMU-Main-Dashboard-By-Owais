@@ -61,7 +61,7 @@ async function call(fetcher: Fetcher, url: string, token: string, body?: Record<
   }
 }
 
-export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string };
+export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string; sheetRow?: number };
 export type SwitchResult =
   | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean }
   | { ok: false; error: string; now?: string; logId?: number | null };
@@ -80,6 +80,17 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
   const { data: known } = await svc.from("meta_ad_status").select("campaign_name").eq("campaign_id", inp.campaignId).eq("account_id", inp.accountId).limit(1);
   const name = (known?.[0]?.campaign_name as string | null | undefined) ?? null;
   if (!known?.length) return { ok: false, error: "This campaign is not in our nightly Facebook read for this ad account, so it can't be switched here." };
+
+  /* 1b. From the opened row panel: the client comes from our own Performance row, and the ad account must be in its name family. */
+  if (inp.sheetRow != null) {
+    if (!Number.isInteger(inp.sheetRow)) return { ok: false, error: "Client not found." };
+    const { data: row } = await svc.from("performance_overview").select("business_name, ad_account_name, acct_key").eq("sheet_row", inp.sheetRow).maybeSingle();
+    if (!row) return { ok: false, error: "Client not found." };
+    const fams = new Set([acctFamily(row.acct_key), acctFamily(row.ad_account_name), acctFamily(row.business_name)].filter(Boolean));
+    const { data: acct } = await svc.from("meta_ad_accounts").select("name").eq("account_id", inp.accountId).maybeSingle();
+    if (!acct || !fams.has(acctFamily(acct.name))) return { ok: false, error: `This campaign is in ad account "${acct?.name ?? inp.accountId}", which is not this client's ad account. Nothing was changed.` };
+    inp = { ...inp, client: String(row.business_name ?? inp.client) };
+  }
 
   /* 2. No second switch while one is still being sent. */
   const { data: busy } = await svc.from(SWITCH_LOG).select("id").eq("campaign_id", inp.campaignId).eq("result", "sending").gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1);

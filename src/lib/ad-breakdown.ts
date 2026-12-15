@@ -29,7 +29,7 @@ export type AdLine = {
   spend?: number | null; status?: string | null; issues?: string | null;
 };
 export type CampaignLine = {
-  campaignId: string; name: string | null; status: string | null;
+  campaignId: string; accountId?: string | null; name: string | null; status: string | null;
   dailyBudget: number | null; lifetimeBudget: number | null; spend: number; leads: number; deposits: number;
 };
 export type AdBreakdown = {
@@ -146,7 +146,7 @@ async function fillAdNames(svc: SupabaseClient, ads: AdLine[]): Promise<boolean>
    money but brought no funnel lead are added as 0-lead lines: they cost
    money too. */
 type StatusRow = {
-  ad_id: string; ad_name: string | null; status: string | null; issues: string | null; adset_id: string | null; adset_name: string | null;
+  ad_id: string; account_id?: string | number | null; ad_name: string | null; status: string | null; issues: string | null; adset_id: string | null; adset_name: string | null;
   adset_status: string | null; adset_daily_budget: number | null; adset_lifetime_budget: number | null; campaign_id: string | null;
   campaign_name: string | null; campaign_status: string | null; campaign_daily_budget: number | null; campaign_lifetime_budget: number | null; updated_at: string;
 };
@@ -193,7 +193,7 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
     const sum = (f: (r: StatusRow) => number | null) => { const v = [...adsets.values()].map(f).filter((x): x is number => x != null); return v.length ? v.reduce((p, x) => p + Number(x), 0) : null; };
     const mine = ads.filter((a) => a.campaignId === cid);
     return {
-      campaignId: cid, name: r0?.campaign_name ?? mine.find((a) => a.campaignName)?.campaignName ?? null, status: r0?.campaign_status ?? null,
+      campaignId: cid, accountId: r0?.account_id != null ? String(r0.account_id) : null, name: r0?.campaign_name ?? mine.find((a) => a.campaignName)?.campaignName ?? null, status: r0?.campaign_status ?? null,
       dailyBudget: r0?.campaign_daily_budget != null ? Number(r0.campaign_daily_budget) : sum((r) => r.adset_daily_budget),
       lifetimeBudget: r0?.campaign_lifetime_budget != null ? Number(r0.campaign_lifetime_budget) : sum((r) => r.adset_lifetime_budget),
       spend: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.spend ?? 0), 0),

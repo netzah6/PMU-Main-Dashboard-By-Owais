@@ -193,3 +193,18 @@ describe("single ad on/off switch", () => {
     assert.equal(r.ok, false); assert.equal(log[0].result, "refused");
   });
 });
+
+describe("whole campaign from the opened row panel (sheetRow given)", () => {
+  const panelInp = { campaignId: "123456", accountId: "999888", to: "PAUSED" as const, client: "from browser", who: "owner@x", sheetRow: 12 };
+  it("refuses a campaign in another client's ad account before any Facebook call", async () => {
+    const { svc, log } = fakeAdSvc({ acctName: "Some Other Studio" }); const fb = fakeFb();
+    const r = await switchCampaign(svc, panelInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, false); assert.equal(fb.calls.length, 0); assert.equal(log.length, 0);
+  });
+  it("this client's account (dot family) → switches; client name comes from our row, not the browser", async () => {
+    const { svc, log } = fakeAdSvc({ acctName: "Blossom Beauty." }); const fb = fakeFb();
+    const r = await switchCampaign(svc, panelInp, { token: "T", fetcher: fb.fetcher });
+    assert.equal(r.ok, true); assert.equal(log[0].client, "Blossom Beauty");
+    assert.equal(fb.calls.filter((c) => c.method === "POST").length, 1);
+  });
+});
