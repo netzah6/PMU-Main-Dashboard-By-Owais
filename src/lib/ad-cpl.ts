@@ -73,7 +73,8 @@ export const NO_SHEET_KEY = "perf_no_sheet";
    - "Paused" = the client has tracked campaigns and none is Active.
    Given whenever Facebook was read for the family in the last 36 hours;
    otherwise the screen keeps the sheet's values, marked. */
-export type CampItem = { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string };
+/** fb: the Facebook campaigns behind this line (same name in one ad account), for the owner's on/off switch (src/lib/fb-campaign-switch.ts). */
+export type CampItem = { name: string; norm: string; budget: number | null; spent: number | null; active: boolean; included: boolean; acct?: string; fb?: { id: string; account_id: string; active: boolean }[] };
 export type CampCell = { budget: number; paused: boolean; campaigns: CampItem[] };
 export type CplLifetime = { campaign_id: string; account_id: string; campaign_name: string | null; spend: number };
 /** old = the part that comes from the saved old history (0 or absent: all of it is Facebook's). */
@@ -211,11 +212,12 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
         if (active) anyActive = true;
         if (active || spent > 0) budget += b ?? 0;
         if (!active && !(spent > 0) && ovr !== true) continue;
-        items.push({ name: g.name, norm, budget: b == null ? null : round2(b), spent, active, included: ovr ?? active, ...(key !== mainKey ? { acct: key } : {}), rn });
+        const fb = [...g.camps.entries()].map(([id, c]) => ({ id, account_id: a.account_id, active: c.active }));
+        items.push({ name: g.name, norm, budget: b == null ? null : round2(b), spent, active, included: ovr ?? active, ...(key !== mainKey ? { acct: key } : {}), fb, rn });
       }
     });
     items.sort((x, y) => Number(y.included) - Number(x.included) || x.name.localeCompare(y.name) || x.rn - y.rn);
-    return { budget: round2(budget), paused: nTracked > 0 && !anyActive, campaigns: items.map((c) => ({ name: c.name, norm: c.norm, budget: c.budget, spent: c.spent, active: c.active, included: c.included, ...(c.acct ? { acct: c.acct } : {}) })) };
+    return { budget: round2(budget), paused: nTracked > 0 && !anyActive, campaigns: items.map((c) => ({ name: c.name, norm: c.norm, budget: c.budget, spent: c.spent, active: c.active, included: c.included, ...(c.acct ? { acct: c.acct } : {}), ...(c.fb?.length ? { fb: c.fb } : {}) })) };
   }
 
   const hist = new Map((input.history ?? []).map((h) => [h.fam, h]));

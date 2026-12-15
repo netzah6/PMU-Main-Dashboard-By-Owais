@@ -1,0 +1,128 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/* Owner's on/off switch for one Facebook campaign, on the Performance tab
+   (owner 12/15/2026, Task 71: "can we do that we can turn on / off
+   campaigns from there as well?").
+
+   Owner said "be very careful" with Facebook (12/06/2026), so:
+   - ONLY the campaign's own on/off (status ACTIVE / PAUSED) is ever sent.
+     Never budget, ad sets, ads, audiences or anything else: the POST body
+     is built here from a fixed list, nothing from the browser is passed on.
+   - A SEPARATE key, META_ADS_MANAGE_TOKEN (server secret only). The nightly
+     read key (META_ADS_TOKEN, ads_read) is never used to change anything.
+     No key set = the switch is OFF and the screen says so.
+   - Only campaigns our nightly read already knows (meta_ad_status), in the
+     ad account that read saw them in. Before switching, Facebook is asked
+     for the campaign's account and status; if the account differs, nothing
+     is sent.
+   - Every try is written to fb_campaign_switch_log BEFORE Facebook is
+     called (who, when, client, campaign, from → to); if that write fails,
+     nothing is sent. The row is then finished with the real status read
+     back from Facebook, or Facebook's error.
+   - One switch at a time per campaign (a row still "sending" from the last
+     2 minutes blocks a second one). */
+
+export const GRAPH = "https://graph.facebook.com/v25.0";
+export const SWITCH_LOG = "fb_campaign_switch_log";
+export type Target = "ACTIVE" | "PAUSED";
+
+export const manageToken = (): string => (process.env.META_ADS_MANAGE_TOKEN ?? "").trim();
+export const switchOn = (): boolean => manageToken().length > 0;
+
+type FbError = { code?: number; error_subcode?: number; message?: string; error_user_msg?: string };
+type FbAnswer = Record<string, unknown> & { error?: FbError };
+export type Fetcher = (url: string, init?: { method?: string; body?: URLSearchParams }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+/* Facebook's error → one plain line for the screen. */
+export function plainError(e: FbError | undefined, httpStatus?: number): string {
+  const code = Number(e?.code ?? 0);
+  if (code === 200 || code === 10 || code === 3 || (code >= 200 && code < 300))
+    return "Facebook refused: our switch key does not have the right to change this ad account's campaigns. Give the switch helper \"Manage campaigns\" on this ad account.";
+  if (code === 190 || code === 102) return "Facebook refused: the switch key is not valid any more (expired or removed). A new key is needed.";
+  if (code === 4 || code === 17 || code === 32 || code === 613 || (code >= 80000 && code <= 80014))
+    return "Facebook said: too many changes right now. Wait a few minutes and try again.";
+  if (code === 100) return `Facebook refused this change: ${e?.error_user_msg || e?.message || "bad request"}.`;
+  const msg = e?.error_user_msg || e?.message;
+  return msg ? `Facebook refused: ${msg}` : `Facebook did not answer properly${httpStatus ? ` (HTTP ${httpStatus})` : ""}.`;
+}
+
+async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string }> {
+  try {
+    const r = body
+      ? await fetcher(url, { method: "POST", body: new URLSearchParams({ ...body, access_token: token }) })
+      : await fetcher(`${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`);
+    const j = ((await r.json().catch(() => ({}))) ?? {}) as FbAnswer;
+    if (!r.ok || j.error) return { ok: false, error: plainError(j.error, r.status) };
+    return { ok: true, data: j };
+  } catch {
+    return { ok: false, error: "Could not reach Facebook (no answer in 20 seconds). Nothing is known to have changed; the status below is what we last read." };
+  }
+}
+
+export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string };
+export type SwitchResult =
+  | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean }
+  | { ok: false; error: string; now?: string; logId?: number | null };
+
+const defaultFetcher: Fetcher = (url, init) =>
+  fetch(url, { method: init?.method ?? "GET", body: init?.body, cache: "no-store", signal: AbortSignal.timeout(20000) });
+
+export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<SwitchResult> {
+  const token = opts.token ?? manageToken();
+  const fetcher = opts.fetcher ?? defaultFetcher;
+  if (!token) return { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
+  if (inp.to !== "ACTIVE" && inp.to !== "PAUSED") return { ok: false, error: "Only on or off is allowed." };
+  if (!/^\d{5,25}$/.test(inp.campaignId) || !/^\d{5,25}$/.test(inp.accountId)) return { ok: false, error: "Unknown campaign." };
+
+  /* 1. Must be a campaign our nightly read saw, in this ad account. */
+  const { data: known } = await svc.from("meta_ad_status").select("campaign_name").eq("campaign_id", inp.campaignId).eq("account_id", inp.accountId).limit(1);
+  const name = (known?.[0]?.campaign_name as string | null | undefined) ?? null;
+  if (!known?.length) return { ok: false, error: "This campaign is not in our nightly Facebook read for this ad account, so it can't be switched here." };
+
+  /* 2. No second switch while one is still being sent. */
+  const { data: busy } = await svc.from(SWITCH_LOG).select("id").eq("campaign_id", inp.campaignId).eq("result", "sending").gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1);
+  if (busy?.length) return { ok: false, error: "A switch for this campaign is already being sent. Wait a minute." };
+
+  /* 3. Ask Facebook what it is now, and that it really is in this ad account. */
+  const before = await call(fetcher, `${GRAPH}/${inp.campaignId}?fields=account_id,name,status,effective_status`, token);
+  if (!before.ok) return { ok: false, error: before.error };
+  const acct = String(before.data.account_id ?? "");
+  if (acct !== inp.accountId) return { ok: false, error: "Facebook says this campaign is in another ad account. Nothing was changed." };
+  const from = String(before.data.status ?? "");
+  if (from === inp.to) return { ok: true, from, to: inp.to, now: from, effective: String(before.data.effective_status ?? from), logId: null, same: true };
+  if (from !== "ACTIVE" && from !== "PAUSED") return { ok: false, error: `This campaign is "${from.toLowerCase()}" on Facebook, so it can't be switched on or off here.`, now: from };
+
+  /* 4. Log first; no log = no change. */
+  const { data: logRow, error: logErr } = await svc.from(SWITCH_LOG).insert({
+    who: inp.who, client: inp.client, account_id: inp.accountId, campaign_id: inp.campaignId,
+    campaign_name: String(before.data.name ?? name ?? ""), from_status: from, to_status: inp.to, result: "sending",
+  }).select("id").single();
+  if (logErr || !logRow) return { ok: false, error: "Could not write the change log, so nothing was sent to Facebook." };
+  const logId = Number(logRow.id);
+  const finish = (patch: Record<string, unknown>) => svc.from(SWITCH_LOG).update({ ...patch, finished_at: new Date().toISOString() }).eq("id", logId);
+
+  /* 5. The change itself: the status field only. */
+  const sent = await call(fetcher, `${GRAPH}/${inp.campaignId}`, token, { status: inp.to });
+
+  /* 6. Read the REAL status back, whatever the answer was. */
+  const after = await call(fetcher, `${GRAPH}/${inp.campaignId}?fields=status,effective_status`, token);
+  const now = after.ok ? String(after.data.status ?? "") : null;
+  const effective = after.ok ? String(after.data.effective_status ?? "") : null;
+
+  if (!sent.ok) {
+    await finish({ result: "refused", error: sent.error, read_back: now });
+    return { ok: false, error: sent.error, now: now ?? undefined, logId };
+  }
+  if (!after.ok) {
+    await finish({ result: "unconfirmed", error: `Sent, but the read-back failed: ${after.error}` });
+    return { ok: false, error: "Facebook accepted the change, but we could not read it back to confirm. Check again in a minute.", logId };
+  }
+  if (now !== inp.to) {
+    await finish({ result: "not_applied", read_back: now, error: `Facebook still says ${now}` });
+    return { ok: false, error: `Facebook answered OK but still shows the campaign as ${now === "ACTIVE" ? "on" : now === "PAUSED" ? "off" : now?.toLowerCase()}.`, now: now ?? undefined, logId };
+  }
+  await finish({ result: "done", read_back: now });
+  /* Keep our copy in step until the next nightly read. */
+  await svc.from("meta_ad_status").update({ campaign_status: effective || now }).eq("campaign_id", inp.campaignId);
+  return { ok: true, from, to: inp.to, now, effective: effective || now, logId };
+}
