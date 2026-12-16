@@ -445,13 +445,14 @@ export default function ReportsPage() {
 
   const listed = useMemo(() => {
     let list = clients;
-    if (search) { const q = search.toLowerCase(); list = list.filter((c) => c.name.toLowerCase().includes(q)); }
+    // Search finds a client by her name or her studio's business name (owner 12/16/2026).
+    if (search) { const q = search.toLowerCase(); list = list.filter((c) => c.name.toLowerCase().includes(q) || bizResolve(c.name).toLowerCase().includes(q)); }
     const sorted = [...list];
     if (sort === "az") sorted.sort((a, b) => a.name.localeCompare(b.name));
     else if (sort === "leads") sorted.sort((a, b) => b.leadsTotal - a.leadsTotal);
     else sorted.sort((a, b) => b.growth - a.growth);
     return sorted;
-  }, [clients, search, sort]);
+  }, [clients, search, sort, bizResolve]);
 
   const current = useMemo(() => clients.find((c) => c.name === selected) ?? listed[0], [clients, listed, selected]);
   // Clients on the Clients sheet with no report yet (for ＋ New client).
@@ -741,7 +742,10 @@ export default function ReportsPage() {
                 className={cn("w-full text-left px-3 py-2 border-b border-[#eef3f8] flex items-center justify-between gap-2 hover:bg-[#f1f5f9] transition-colors",
                   active && "bg-[#e6f7f5] border-l-[3px] border-l-[#15B7AE]")}>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-[#1f3559] truncate">{c.name}</p>
+                  <p className="text-sm font-medium text-[#1f3559] truncate">
+                    {c.name}
+                    {bizResolve(c.name) && <span className="font-normal text-[#697a91]"> · {bizResolve(c.name)}</span>}
+                  </p>
                   <p className="text-xs text-[#8595a8] truncate">{c.count} reports · {c.leadsTotal.toLocaleString()} leads · {c.sessionsTotal} sessions</p>
                 </div>
                 <span className="text-xs font-semibold whitespace-nowrap text-[#0e8f88]" title="Avg booking rate">
