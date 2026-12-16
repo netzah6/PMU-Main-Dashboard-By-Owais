@@ -32,9 +32,10 @@ type Svc = ReturnType<typeof createServiceClient>;
    deposit, declining or other stop stage; never paid on the funnel with her
    phone; a real first name. Newest-old leads first.
 
-   AI: our text makes CloseBot switch itself off. After each text the label
-   (app_settings, default "win back" = the old-lead wake check Chloe set up
-   on 11/24) is added and keepAiOn puts the AI back on — also for a lead whose
+   AI: our text makes CloseBot switch itself off. After each text TWO labels
+   are added (12/16 Chloe): "win back offer" (app_settings label = turns on
+   the AI's offer rules) and "win back" (app_settings wakeLabel = the old-lead
+   wake check Chloe set up on 11/24, wakes leads the AI stopped answering) and keepAiOn puts the AI back on — also for a lead whose
    "ai off" is 30+ days old (proved on Demo before any real send).
 
    LIMITS: per studio per day ≤ dayCap text 1s (50 first, then 75); text 2s
@@ -80,11 +81,13 @@ const CANDIDATE_PAGE = 150;
    12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
    text (safe default); the "declining" LABEL always blocks. */
 export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string };
-export type Settings = { studios: Record<string, StudioSetting>; label: string; testContacts: string[] };
+export type Settings = { studios: Record<string, StudioSetting>; label: string; wakeLabel: string; testContacts: string[] };
+/** Both labels we add after each text (offer rules + wake check). */
+export const ourLabels = (s: Pick<Settings, "label" | "wakeLabel">): string[] => [...new Set([s.label, s.wakeLabel].filter(Boolean))];
 export async function getSettings(svc: Svc): Promise<Settings> {
   const { data } = await svc.from("app_settings").select("value").eq("key", SETTINGS_KEY).maybeSingle();
   const v = ((data as { value?: Partial<Settings> } | null)?.value ?? {}) as Partial<Settings>;
-  return { studios: v.studios ?? {}, label: (v.label ?? "win back offer").trim() || "win back offer", testContacts: v.testContacts ?? [] };
+  return { studios: v.studios ?? {}, label: (v.label ?? "win back offer").trim() || "win back offer", wakeLabel: (v.wakeLabel ?? "win back").trim() || "win back", testContacts: v.testContacts ?? [] };
 }
 
 // ─── Words (pure) ────────────────────────────────────────────────────────────
@@ -193,10 +196,10 @@ async function liveOffer(tok: string, loc: string): Promise<string | null> {
   return String(cv.find((x) => String(x.name ?? "").trim().toLowerCase() === "cc - offer")?.value ?? "").trim() || null;
 }
 
-async function addTag(tok: string, contactId: string, tag: string): Promise<string | null> {
+async function addTags(tok: string, contactId: string, tags: string[]): Promise<string | null> {
   const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tags`, {
     method: "POST", headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ tags: [tag] }),
+    body: JSON.stringify({ tags }),
   }).catch(() => null);
   return r && r.ok ? null : `label HTTP ${r?.status ?? 0}`;
 }
@@ -233,7 +236,7 @@ export type Check = { ok: true; first: string; area: string; phone10: string } |
 
 /** Every live check for text 1 (step 1) or text 2 (step 2). Never throws. */
 export async function checkLead(svc: Svc, tok: string, loc: string, contactId: string, o: {
-  step: 1 | 2; now: number; tz: string; label: string; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean;
+  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean;
 }): Promise<Check> {
   const no = (why: string, final = true): Check => ({ ok: false, why, final });
   try {
@@ -248,8 +251,9 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     const dnd = (c.dndSettings ?? {}) as Record<string, { status?: string } | undefined>;
     if (c.dnd === true || String(dnd.SMS?.status ?? "").toLowerCase() === "active") return no("do not disturb");
     if (hasPaidTag(c)) return no("paid");
-    // Text 1: any of these labels (our own AI label too = she was in a win-back before). Text 2: our own label is expected.
-    const stop = [...NO_TAGS, ...STOP_TAGS, o.label.toLowerCase()].find((t) => tags.includes(t) && !(o.step === 2 && t === o.label.toLowerCase()));
+    // Text 1: any of these labels (our own labels too = she was in a win-back before). Text 2: our own labels are expected.
+    const own = o.labels.map((l) => l.toLowerCase());
+    const stop = [...NO_TAGS, ...STOP_TAGS, ...own].find((t) => tags.includes(t) && !(o.step === 2 && own.includes(t)));
     if (stop) return no(`label "${stop}"`);
     if (o.step === 1 && !o.test) {
       const added = Date.parse(String(c.dateAdded ?? ""));
@@ -286,11 +290,11 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
   }
 }
 
-/** Send one text, add the AI label, put the AI back on. */
-async function sendOne(tok: string, loc: string, contactId: string, text: string, label: string): Promise<{ ok: boolean; messageId: string | null; error: string | null; limitHit: boolean; ai: AiRestore | null }> {
+/** Send one text, add both AI labels, put the AI back on. */
+async function sendOne(tok: string, loc: string, contactId: string, text: string, labels: string[]): Promise<{ ok: boolean; messageId: string | null; error: string | null; limitHit: boolean; ai: AiRestore | null }> {
   const s = await sendSms(tok, contactId, text);
   if (!s.ok && !s.unknown) return { ok: false, messageId: null, error: s.error, limitHit: /limit/i.test(s.error ?? ""), ai: null };
-  const tagErr = await addTag(tok, contactId, label);
+  const tagErr = await addTags(tok, contactId, labels);
   const ai = await keepAiOn(tok, loc, contactId, { messageId: s.messageId, text });
   return { ok: true, messageId: s.messageId, error: [s.unknown ? s.error : null, tagErr].filter(Boolean).join("; ") || null, limitHit: false, ai };
 }
@@ -372,13 +376,13 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         if (due === "wait") return;
         if (due === "missed") { skip("text 2: next day passed"); await write(r.contact_id, { status: "done", reason: "no text 2 (next day passed or Sunday/holiday)" }); return; }
         if (!take(P2)) return;
-        const ck = await checkLead(svc, tok, loc, r.contact_id, { step: 2, now, tz, label: settings.label, pipes, text1At: t1, allowDeclining: !!set.allowDecliningStage });
+        const ck = await checkLead(svc, tok, loc, r.contact_id, { step: 2, now, tz, labels: ourLabels(settings), pipes, text1At: t1, allowDeclining: !!set.allowDecliningStage });
         if (!ck.ok) { giveBack(P2); skip(`text 2: ${ck.why}`); if (ck.final) await write(r.contact_id, { status: "done", reason: ck.why }); return; }
         const body = text2({ first: ck.first, offer: cfg.offer });
         if (dry) { rep.sent2++; if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body }); return; }
         room -= smsSegments(body).segments - P2; // 0 unless a name made it longer
         await write(r.contact_id, { status: "done", reason: "text 2 sent", text2_at: new Date().toISOString(), text2_body: body });
-        const s = await sendOne(tok, loc, r.contact_id, body, settings.label);
+        const s = await sendOne(tok, loc, r.contact_id, body, ourLabels(settings));
         if (!s.ok) { giveBack(smsSegments(body).segments); if (s.limitHit) limitHit = true; await write(r.contact_id, { status: "done", reason: "text 2 failed", error: s.error, text2_at: null }); return; }
         rep.sent2++;
         await write(r.contact_id, { text2_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
@@ -399,7 +403,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         const jobs1 = fresh.map((c) => async () => {
           if (want <= 0 || limitHit || outOfTime()) return;
           if (!take(P1)) return;
-          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, label: settings.label, pipes, allowDeclining: !!set.allowDecliningStage });
+          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage });
           if (!ck.ok) { giveBack(P1); skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
           if (want <= 0) { giveBack(P1); return; }
           want--;
@@ -409,7 +413,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
           room -= smsSegments(body).segments - P1; // a long name can make it 3 parts
           // Row first: a crash after the send must never text her twice.
           await write(c.id, { status: "text1", text1_at: new Date().toISOString(), text1_body: body });
-          const s = await sendOne(tok, loc, c.id, body, settings.label);
+          const s = await sendOne(tok, loc, c.id, body, ourLabels(settings));
           if (!s.ok) { giveBack(smsSegments(body).segments); if (s.limitHit) limitHit = true; await write(c.id, { status: "send_failed", error: s.error }); return; }
           rep.sent1++;
           await write(c.id, { text1_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
@@ -443,10 +447,10 @@ export async function sendTest(svc: Svc, loc: string, contactId: string, step: 1
   const tz = await locationTimezone(loc, tok);
   const now = Date.now();
   const offer = (await liveOffer(tok, loc)) ?? "$200 OFF";
-  const ck = await checkLead(svc, tok, loc, contactId, { step, now, tz, label: settings.label, pipes: new Map(), text1At: now - DAY, test: !!opts.force });
+  const ck = await checkLead(svc, tok, loc, contactId, { step, now, tz, labels: ourLabels(settings), pipes: new Map(), text1At: now - DAY, test: !!opts.force });
   if (!ck.ok) return { sent: false, why: ck.why };
   const body = step === 1 ? text1({ first: ck.first, sender: "Nicolas", studio: "Demo Studio", offer, area: ck.area }) : text2({ first: ck.first, offer });
   if (opts.dry) return { sent: false, why: "dry", text: body };
-  const s = await sendOne(tok, loc, contactId, body, settings.label);
+  const s = await sendOne(tok, loc, contactId, body, ourLabels(settings));
   return { sent: s.ok, text: body, messageId: s.messageId, error: s.error, ai: s.ai };
 }
