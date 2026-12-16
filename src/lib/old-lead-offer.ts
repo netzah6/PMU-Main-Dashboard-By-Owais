@@ -80,7 +80,7 @@ const CANDIDATE_PAGE = 150;
    the "Declining" stage although they never said no (Permanent Perfection,
    12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
    text (safe default); the "declining" LABEL always blocks. */
-export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string };
+export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string; /** default true: skip leads the studio texted by hand or called 1+ min */ skipHandledByHand?: boolean };
 export type Settings = { studios: Record<string, StudioSetting>; label: string; wakeLabel: string; testContacts: string[] };
 /** Both labels we add after each text (offer rules + wake check). */
 export const ourLabels = (s: Pick<Settings, "label" | "wakeLabel">): string[] => [...new Set([s.label, s.wakeLabel].filter(Boolean))];
@@ -129,7 +129,7 @@ export function text2Due(text1At: number, now: number, tz: string): "wait" | "no
 }
 
 // ─── GHL readers ─────────────────────────────────────────────────────────────
-export type Msg = { at: number; dir: string; type: string; body?: string };
+export type Msg = { at: number; dir: string; type: string; body?: string; source?: string; app?: string; callSec?: number | null };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** GET with retries on 429 / 5xx / network errors. */
 async function ghlGet(url: string, tok: string, version: string): Promise<Response | null> {
@@ -155,7 +155,9 @@ async function messagesOf(tok: string, loc: string, contactId: string): Promise<
     const ms = j.messages ?? [];
     for (const m of ms) {
       if (/ACTIVITY/i.test(String(m.messageType ?? ""))) continue;
-      out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? ""), body: String(m.body ?? "") });
+      const meta = (m.meta ?? {}) as { marketplace?: { appName?: string }; call?: { duration?: number | null } };
+      out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? ""), body: String(m.body ?? ""),
+        source: String(m.source ?? ""), app: String(meta.marketplace?.appName ?? ""), callSec: meta.call ? Number(meta.call.duration ?? 0) : null });
     }
     if (!j.nextCursor || !ms.length) return out;
     cursor = j.nextCursor;
@@ -198,6 +200,9 @@ export function optOutReason(raw: string): string | null {
   const later = /\b(next|later|until|month|week|weekend|yet|soon|after|holidays?|tomorrow|today|tonight|this (time|day)|that (time|day)|january|february|march|april|may|june|july|august|september|october|november|december)\b/.test(t);
   if (/\bno longer (in|live|living|need|want|interested|looking|around|here)\b/.test(t)) return "not interested";
   if (!later && /\b(will not|won'?t|wont|not) be able\b|\b(can'?t|cannot|can not) do (it|this|that)\b/.test(t)) return "not interested";
+  // 12/16 Bella round 2: Millybell (spine treatment) "I'll be in touch when I'm able". "Can't afford" is NOT a skip (Max 12/16: the $ off offer is made for it).
+  if (/\b(be|get) in touch\b|\bi'?ll (let you know|reach out|contact you|call you|text you) when\b|\bwhen i'?m (ready|able)\b/.test(t)) return "she will reach out";
+  if (/\bsurgery\b|\bmedical (procedure|treatment|issue|condition)\b|\b(spine|back) (procedure|surgery|treatment)s?\b|\bchemo|\bcancer\b|\bhospital/.test(t)) return "health";
   if (/\bnot (in|near|around) (the|this|your) area\b|\b(out of|outside) (the|your) area\b|\b(moved|moving|relocated) (away|out|to|back)\b|\b(i|we|i'?ve|i have|we have|just) (moved|relocated)\b(?! (here|from|to (the|this|your) area))|\b(live|lives|living) (too )?far\b|\btoo far\b|\bout of state\b/.test(t)) return "moved / not in the area";
   if (/^(no|nope|nah|no sorry|sorry no|no sorry\.?)$/.test(bare)) return "just no (unsure)";
   return null;
@@ -218,11 +223,33 @@ export function junkName(first: string): string | null {
    was later DELETED in GHL (12/16 Madeline: booked 07/26, studio cancelled,
    GHL shows no appointment at all, but her chat has "reminder of your
    appointment"). Any direction. */
-const BOOKED_TRACE = /\b(remind(er)? (of|for|about) your (appointment|appt|session)|(confirm|reschedule) your (appointment|appt|session)|your (appointment|appt|session) (is|was|on|for|at|tomorrow|today|has been)|you'?re (all )?(set|booked|scheduled) for|(appointment|appt|session) (is |has been )?(confirmed|booked|scheduled|cancel+ed)|see you (on|tomorrow|at|this|next) |(have|need|had|going) to cancel|cancel+ (my|your|the) (appointment|appt|session)|reschedule (my|your|the) (appointment|appt|session))/i;
+const BOOKED_TRACE = /\b(remind(er)? (of|for|about) your (\w+ )?(appointment|appt|session)|(confirm|reschedule) your (\w+ )?(appointment|appt|session)|your (\w+ )?(appointment|appt|session) (is|was|on|for|at|tomorrow|today|has been)|are you here for your|you'?re (all )?(set|booked|scheduled) for|(appointment|appt|session) (is |has been )?(confirmed|booked|scheduled|cancel+ed)|see you (on|tomorrow|at|this|next) |(have|need|had|going) to cancel|cancel+ (my|your|the) (appointment|appt|session)|reschedule (my|your|the) (appointment|appt|session))/i;
+/* 12/16 Bella round 2: some artists book OUTSIDE GHL (Connie: a Squarespace
+   pay link + "12 pm on Wednesday 23rd the address is …"), and Jewell came in
+   ("heading your way", "At door"). Our own deposit / booking-page links are
+   NOT here: the AI sends them to leads who never paid. */
+const OUTSIDE_BOOKING = /squarespacescheduling|acuityscheduling|as\.me\/|square\.site|squareup\.com|checkout\.square|vagaro|glossgenius|booksy|styleseat|fresha|setmore|calendly|schedulicity|\/invoice\/|\bthe address is\b.*\b\d{1,2}(:\d\d)? ?(am|pm)\b|\b\d{1,2}(:\d\d)? ?(am|pm)\b.*\bthe address is\b/i;
+const CAME_IN = /\b(heading (your|over|that) way|heading over|on my way)\b|\bat (the|your) door\b|^at door\b|\bi'?m here\b|\bhere parking\b|\bi'?m (outside|parked|in the parking)\b|\brunning (a few minutes |\d+ min\w* )?late\b/i;
 export function bookedTrace(msgs: Msg[]): string | null {
-  const m = msgs.find((x) => BOOKED_TRACE.test(x.body ?? ""));
+  const m = msgs.find((x) => BOOKED_TRACE.test(x.body ?? "") || (x.dir === "outbound" && OUTSIDE_BOOKING.test(x.body ?? "")) || (x.dir === "inbound" && CAME_IN.test((x.body ?? "").trim())));
   return m ? (m.body ?? "").replace(/\s+/g, " ").slice(0, 80) : null;
 }
+/* Pure: did the ARTIST handle her by hand? (Max 12/16 after Bella's round 2:
+   Jewell came in, Connie was booked outside GHL; word lists can't close that.)
+   Checked live on Sabby / Belisima / Permanent Perfection chats: GHL marks
+   each outbound message with a source — "workflow" (automations),
+   "app"/"mobile" typed by a person in GHL, "api" (our dashboard) — and
+   CloseBot / our dashboard texts carry meta.marketplace.appName. So: a
+   text from "app" or "mobile" with NO marketplace app = a person typed it.
+   Plus any call of 60+ seconds, either way. */
+export function handledByHand(msgs: Msg[]): string | null {
+  for (const m of msgs) {
+    if (m.callSec != null || /CALL/i.test(m.type)) { if ((m.callSec ?? 0) >= 60) return "a call of 1+ minute"; continue; }
+    if (m.dir === "outbound" && /^(app|mobile)$/i.test(m.source ?? "") && !m.app) return "the studio texted her by hand";
+  }
+  return null;
+}
+
 /** Pure: came from our survey funnel or our booking page (not added by hand). */
 export function fromOurFunnel(source: string): boolean {
   return /pmu survey|one-?box/i.test(source);
@@ -303,7 +330,7 @@ export type Check = { ok: true; first: string; area: string; phone10: string } |
 
 /** Every live check for text 1 (step 1) or text 2 (step 2). Never throws. */
 export async function checkLead(svc: Svc, tok: string, loc: string, contactId: string, o: {
-  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean;
+  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean; skipHandled?: boolean;
 }): Promise<Check> {
   const no = (why: string, final = true): Check => ({ ok: false, why, final });
   try {
@@ -338,6 +365,7 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     if (oo) return no(`she wrote: ${oo.reason}`);
     if (!msgs.length) return no("no message at all in her chat");
     if (bookedTrace(msgs)) return no("booked before (seen in her chat)");
+    if (!o.test && o.skipHandled !== false && o.step === 1) { const h = handledByHand(msgs); if (h) return no(`handled by hand: ${h}`); }
     if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
     if (o.step === 2 && repliedSince(msgs, o.text1At ?? 0)) return no("she replied");
 
@@ -500,7 +528,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         const jobs1 = fresh.map((c) => async () => {
           if (want <= 0 || limitHit || outOfTime()) return;
           if (!take(P1)) return;
-          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage });
+          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage, skipHandled: set.skipHandledByHand !== false });
           if (!ck.ok) { giveBack(P1); skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
           if (want <= 0) { giveBack(P1); return; }
           want--;

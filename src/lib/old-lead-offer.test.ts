@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, bookedTrace, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -132,4 +132,32 @@ test("booked before, seen in her chat even if GHL deleted it (Madeline)", () => 
 test("lead source: only our survey funnel or booking page", () => {
   for (const s of ["CC - PMU Survey", "cc - pmu survey", "CC - PMU Survey (V3)", "One-Box Funnel"]) assert.ok(fromOurFunnel(s), s);
   for (const s of ["", "manual", "Import", "Instagram"]) assert.equal(fromOurFunnel(s), false, s);
+});
+
+// 12/16 Bella round 2: 3 of 30 should not get it, 1 borderline.
+test("booked outside GHL or came in (Jewell, Connie)", () => {
+  const m = (body: string, dir = "outbound") => ({ at: 1, dir, type: "TYPE_SMS", body });
+  assert.ok(bookedTrace([m("Hi Jewell are you here for your brow appointment?")]));
+  assert.ok(bookedTrace([m("At door", "inbound")]));
+  assert.ok(bookedTrace([m("Hello, I'm heading your way. May be about 10 mins behind.", "inbound")]));
+  assert.ok(bookedTrace([m("https://app.squarespacescheduling.com/abc/invoice/xyz/pay?source=link")]));
+  assert.ok(bookedTrace([m("12 pm on Wednesday 23rd the address is 1 Main st")]));
+  assert.equal(bookedTrace([m("Finish your booking here: https://book.pmu-care.com/studio/abc/confirm?via=sms"), m("Here's the $50 reservation link https://pay.fanbasis.com/x")]), null);
+  assert.equal(bookedTrace([m("I'm here if you have questions about the price?", "outbound")]), null);
+});
+
+test("she will reach out, health (Millybell); can't afford stays IN (Max 12/16)", () => {
+  for (const t of ["At a moment that I be able i be in touch with you.", "I'm in medical procedure for my spine.", "I'll let you know when I'm ready"]) assert.ok(optOutReason(t), `skip: ${t}`);
+  for (const t of ["I just said I can't afford it.", "I can't afford it until February", "that's a little out of my budget right now but thank you"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});
+
+test("handled by hand: a person typed a text, or a 1+ minute call (Max 12/16)", () => {
+  const out = (source: string, app = "", body = "hi") => ({ at: 1, dir: "outbound", type: "TYPE_SMS", body, source, app });
+  const call = (sec: number | null, dir = "outbound") => ({ at: 1, dir, type: "TYPE_CALL", body: "", source: "app", app: "", callSec: sec });
+  assert.ok(handledByHand([out("app", "", "12 pm on Wednesday 23rd")]));
+  assert.ok(handledByHand([out("mobile", "", "Thanks for your interest")]));
+  assert.ok(handledByHand([call(75, "inbound")]));
+  assert.equal(handledByHand([out("workflow"), out("app", "CloseBot"), out("api", "New PMU Dashboard Connector"), out("app", "New PMU Dashboard Connector")]), null);
+  assert.equal(handledByHand([call(5), call(null), call(59, "inbound")]), null);
+  assert.equal(handledByHand([{ at: 1, dir: "inbound", type: "TYPE_SMS", body: "hi", source: "app", app: "" }]), null);
 });
