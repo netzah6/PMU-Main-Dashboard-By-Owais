@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, wrongService, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -173,4 +173,13 @@ test("Max 12/16: more English + Spanish no words (every studio)", () => {
     "Número equivocado", "numero equivocado", "Deja de escribirme por favor", "No me escriban más", "Está muy lejos", "Me mudé a Tampa", "No puedo, lo siento",
     "far from me", "It's far away"]) assert.ok(optOutReason(t), `skip: ${t}`);
   for (const t of ["Hola, cuánto cuesta?", "Sí, me interesa", "No puedo mañana, el viernes sí", "Gracias!", "Is it far from downtown?"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});
+
+test("wrong service for the offer: removal, touch-up only (Bella 12/16, Gildete)", () => {
+  assert.equal(wrongService("Tattoo Removal"), "removal");
+  assert.equal(wrongService("Eyebrows, Tattoo Removal"), "removal");
+  assert.equal(wrongService("Saline removal"), "removal");
+  assert.equal(wrongService("Touch Up"), "touch-up / correction only");
+  assert.equal(wrongService("Correction of old work"), "touch-up / correction only");
+  for (const a of ["Eyebrows", "Microblading", "Lips", "Eyeliner", "Brow touch up", "", "Other"]) assert.equal(wrongService(a), null, a);
 });

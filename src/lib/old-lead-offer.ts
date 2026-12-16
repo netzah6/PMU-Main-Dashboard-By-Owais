@@ -92,6 +92,16 @@ export async function getSettings(svc: Svc): Promise<Settings> {
 
 // ─── Words (pure) ────────────────────────────────────────────────────────────
 /** "Eyebrows, Lips" → "eyebrows and lips"; nothing known → "permanent makeup". */
+/* Pure: her survey area is a service the offer is not for (12/16 Bella:
+   Gildete's area = "Tattoo Removal"; the text would offer "$200 off on your
+   permanent makeup"). Removal anywhere = skip. Touch-up / correction ONLY
+   (no brows / lips / liner named) = skip too (unsure = skip). */
+export function wrongService(area: string | null | undefined): string | null {
+  const a = String(area ?? "").toLowerCase();
+  if (/remov/.test(a)) return "removal";
+  if (/touch.?up|correct|cover.?up|fix/.test(a) && areaWords(a) === "permanent makeup") return "touch-up / correction only";
+  return null;
+}
 export function areaWords(area: string | null | undefined): string {
   const a = String(area ?? "").toLowerCase();
   const parts: string[] = [];
@@ -399,6 +409,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     let area = "";
     const fm = await getSurveyFieldMap(loc, tok);
     if (fm.area) area = String(((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fm.area)?.value ?? "");
+    const ws = wrongService(area);
+    if (ws) return no(`area is ${ws} (wrong service for this offer)`);
     return { ok: true, first, area: areaWords(area), phone10 };
   } catch (e) {
     return no(e instanceof Error ? e.message : String(e), false);
