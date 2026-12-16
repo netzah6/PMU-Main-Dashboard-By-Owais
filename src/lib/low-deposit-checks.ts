@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { listStudios, readStudio, verdict, type StudioRead } from "@/lib/open-times-alert";
 import { PAY_LINK_STATUS_KEY } from "@/lib/pay-link-alert";
 import { TEXTING_STATUS_KEY } from "@/lib/texting-check";
+import { lowDepositPageChecks } from "@/lib/low-deposit-page-checks";
 
 /* 📉 Low deposits → "why is she low?" checks (owner yes 12/15/2026, task
    #87). Per studio on the list, the reasons the dashboard can already COUNT
@@ -197,6 +198,8 @@ export async function lowDepositChecks(
     readAll<{ slug: string; ghl_contact_id: string | null; answers: Record<string, unknown> | null; full_name: string | null }>((a, b) => svc.from("onebox_leads").select("slug, ghl_contact_id, answers, full_name").in("slug", slugs).gte("created_at", since14).order("id").range(a, b)),
     readAll<{ slug: string; client_name: string | null; location_id: string | null }>((a, b) => svc.from("onebox_clients").select("slug, client_name, location_id").order("slug").range(a, b)),
   ]);
+  /* Her booking page row (#91) — read in the background while the calendars are read. */
+  const pagePromise = lowDepositPageChecks(svc, slugs, now).catch(() => null);
   /* Saved slug / name → GHL account, for twin pages on one account. */
   const locBySlug = new Map(allR.data.map((c) => [c.slug, c.location_id ?? ""]));
   const locByName = new Map(allR.data.filter((c) => c.client_name).map((c) => [acctNorm(c.client_name), c.location_id ?? ""]));
@@ -247,6 +250,7 @@ export async function lowDepositChecks(
   const sweep = status.get("silent_leads_unchecked");
   const unchecked = Object.values((sweep?.value ?? {}) as Record<string, { slug?: string }>);
   const alerts = alertsR.data;
+  const page = await pagePromise;
 
   return studios.map((st) => {
     const c = clients.get(st.slug);
@@ -263,6 +267,8 @@ export async function lowDepositChecks(
       adsCheck(mine, alerts, acctR.ok && alertsR.ok && cmR.ok && clientsR.ok, now),
     ];
     for (const ch of checks) ch.group = "lead";
+    /* Page checks: if they could not be read, one grey line says so (never a guess). */
+    checks.push(...(page?.get(st.slug) ?? [{ key: "page", label: "Booking page", color: "grey" as const, value: "Not checked", how: "The booking page numbers could not be read just now.", group: "page" as const }]));
     return { slug: st.slug, checks };
   });
 }
