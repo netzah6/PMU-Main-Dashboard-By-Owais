@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   const who = auth.email ?? auth.userId;
   const svc = createServiceClient();
   if (b.action === "cancel") {
-    const r = await cancelPause(svc, String(b.campaignId ?? ""), who);
+    const r = await cancelPause(svc, String(b.campaignId ?? ""), who, { turnOn: b.turnOn === true });
     return NextResponse.json(r, { status: r.ok ? 200 : 409 });
   }
   if (b.action === "set") {

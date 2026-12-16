@@ -22,15 +22,14 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged }:
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  async function cancel() {
+  /* During the pause he picks: turn it on now, or leave it off. Before the off day nothing changes on Facebook. */
+  const [choosing, setChoosing] = useState(false);
+  async function cancel(turnOn: boolean) {
     if (!pause || busy) return;
-    const q = pause.status === "paused"
-      ? `Cancel the pause and turn this campaign back ON now?\n\nClient: ${client}\nCampaign: ${campName}`
-      : `Cancel the pause planned for ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}?\n\nClient: ${client}\nCampaign: ${campName}\n\nNothing changes on Facebook.`;
-    if (!window.confirm(q)) return;
-    setBusy(true); setMsg(null);
+    if (pause.status !== "paused" && !window.confirm(`Cancel the pause planned for ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}?\n\nClient: ${client}\nCampaign: ${campName}\n\nNothing changes on Facebook.`)) return;
+    setBusy(true); setMsg(null); setChoosing(false);
     try {
-      const r = await fetch("/api/performance/campaign-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel", campaignId: fb.id }) });
+      const r = await fetch("/api/performance/campaign-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel", campaignId: fb.id, turnOn }) });
       const j = await r.json().catch(() => ({}));
       setMsg(j.ok ? { ok: true, text: j.turnedOn ? "Pause cancelled. It is back on." : j.note ? `Pause cancelled. ${j.note}` : "Pause cancelled." } : { ok: false, text: j.error ?? "Failed." });
       if (j.ok) onChanged();
@@ -47,7 +46,14 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged }:
             ⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}
           </span>
           <button onClick={() => setOpen(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5] text-[10px] font-semibold">Change</button>
-          <button onClick={cancel} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : "Cancel pause"}</button>
+          {!choosing && <button onClick={() => (pause.status === "paused" ? setChoosing(true) : cancel(false))} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : "Cancel pause"}</button>}
+          {choosing && (
+            <>
+              <button onClick={() => cancel(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white text-[10px] font-semibold">Cancel and turn on now</button>
+              <button onClick={() => cancel(false)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#cfd7e2] text-[#5b6b80] text-[10px] font-semibold">Cancel and leave it off</button>
+              <button onClick={() => setChoosing(false)} disabled={busy} className="px-1 text-[10px] text-[#94a3b8]">✕</button>
+            </>
+          )}
         </>
       ) : (
         <button onClick={() => setOpen(true)} title="Turn this campaign off on one day and back on by itself on another day"
@@ -84,6 +90,8 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   }, [sheetRow, pause]);
 
   const n = offOn && backOn ? days(offOn, backOn) : 0;
+  /* Off day = today and it is past 8 AM her time → the timer turns it off at its next run. */
+  const soon = !offDone && !!tz && offOn === dayIn(tz) && Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date())) >= 8;
   const label = zones.find((z) => z.tz === tz)?.label ?? tz;
 
   async function save() {
@@ -131,6 +139,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
         <div className="text-xs text-[#5b6b80] mt-3 leading-relaxed">
           {offOn && backOn && n > 0 && <><b>Off {usDay(offOn)} → back on {usDay(backOn)}</b> ({n} day{n === 1 ? "" : "s"}).<br /></>}
           Both happen at <b>8:00 AM her time</b>{tz ? ` (${label})` : ""}.<br />
+          {soon && <><b>It is already past 8:00 AM there today, so it turns off within 30 minutes of saving.</b><br /></>}
           You get a text when it turns off, when it comes back on, and a red alert if Facebook says no.
           If someone turns it back on during the pause, we leave it on and tell you.
         </div>

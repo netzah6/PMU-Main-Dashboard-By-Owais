@@ -1,45 +1,54 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { at8, cancelPause, checkDates, dayIn, runPauses, setPause, type Deps, type PauseRow } from "./campaign-pause";
+import { at8, cancelPause, checkDates, dayIn, MAX_TRIES, runPauses, setPause, type Deps, type PauseRow } from "./campaign-pause";
 import type { SwitchInput, SwitchResult } from "./fb-campaign-switch";
 
-/* Tiny in-memory Supabase: select / eq / in / order / limit / single / maybeSingle / insert / update. */
+/* Tiny in-memory Supabase: select / eq / in / order / limit / single / maybeSingle / insert / update.
+   Hooks: afterList (runs right after the timer lists open pauses), failUpdate / failInsert (DB write errors). */
 type Row = Record<string, unknown>;
-function fakeDb(seed: Record<string, Row[]> = {}) {
-  const tables: Record<string, Row[]> = { campaign_pauses: [], alerts: [], ...structuredClone(seed) };
+type Hooks = { afterList?: () => void; failUpdate?: (table: string, patch: Row) => boolean; failInsert?: (table: string) => boolean };
+function fakeDb(seed: Record<string, Row[]> = {}, hooks: Hooks = {}) {
+  const tables: Record<string, Row[]> = { campaign_pauses: [], alerts: [], fb_campaign_switch_log: [], ...structuredClone(seed) };
   let nextId = 1;
   const from = (t: string) => {
     tables[t] ??= [];
     const filters: ((r: Row) => boolean)[] = [];
     let mode: "select" | "update" | "insert" = "select";
+    let cols = "*";
     let patch: Row = {};
     let inserted: Row | null = null;
+    let fail = false;
     let lim = Infinity;
     const rows = () => tables[t].filter((r) => filters.every((f) => f(r))).slice(0, lim);
     const run = () => {
-      if (mode === "update") { const hit = rows(); hit.forEach((r) => Object.assign(r, patch)); return hit; }
-      if (mode === "insert") return [inserted!];
-      return rows();
+      if (fail) return null;
+      if (mode === "update") { const hit = rows(); hit.forEach((r) => Object.assign(r, structuredClone(patch))); return hit.map((r) => structuredClone(r)); }
+      if (mode === "insert") return [structuredClone(inserted!)];
+      const out = rows().map((r) => structuredClone(r));
+      if (t === "campaign_pauses" && cols === "id") hooks.afterList?.();
+      return out;
     };
+    const answer = () => { const d = run(); return d === null ? { data: null, error: { message: "db write failed (test)" } } : { data: d, error: null }; };
     const q: Record<string, unknown> = {
-      select: () => q,
+      select: (c?: string) => { if (mode === "select") cols = c ?? "*"; return q; },
       eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
       in: (k: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[k])); return q; },
       order: () => q,
       limit: (n: number) => { lim = n; return q; },
-      update: (p: Row) => { mode = "update"; patch = p; return q; },
+      update: (p: Row) => { mode = "update"; patch = p; fail = !!hooks.failUpdate?.(t, p); return q; },
       insert: (r: Row) => {
         mode = "insert";
+        if (hooks.failInsert?.(t)) { fail = true; return q; }
         const defaults = t === "campaign_pauses"
-          ? { status: "scheduled", was_off_already: false, tries: 0, last_error: null, off_at: null, on_at: null, history: [] }
+          ? { status: "scheduled", was_off_already: false, tries: 0, last_error: null, off_at: null, on_at: null, history: [], lock_until: null, pending_step: null, alerted: null, headsup_sent: false }
           : t === "alerts" ? { status: "open" } : {};
         inserted = { id: nextId++, ...defaults, ...structuredClone(r) };
         tables[t].push(inserted);
         return q;
       },
-      single: async () => { const r = run(); return r[0] ? { data: r[0], error: null } : { data: null, error: { message: "none" } }; },
-      maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-      then: (res: (v: unknown) => void) => res({ data: run(), error: null }),
+      single: async () => { const a = answer(); return a.data?.[0] ? { data: a.data[0], error: null } : { data: null, error: a.error ?? { message: "none" } }; },
+      maybeSingle: async () => { const a = answer(); return { data: a.data?.[0] ?? null, error: a.error }; },
+      then: (res: (v: unknown) => void) => res(answer()),
     };
     return q;
   };
@@ -48,17 +57,18 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
 
 const SEED = {
   meta_ad_status: [{ campaign_id: "12345678", account_id: "99999", campaign_name: "Brows – Leads – Dec" }],
-  performance_overview: [{ sheet_row: 7, business_name: "Archery Brow Bar", ad_account_name: "Archery Brow Bar", acct_key: "archery brow bar" }],
+  performance_overview: [{ sheet_row: 7, business_name: "Archery Brow Bar", ad_account_name: "Archery Brow Bar", acct_key: "archery brow bar", client_status: "Live" }],
   meta_ad_accounts: [{ account_id: "99999", name: "Archery Brow Bar" }],
 };
 const TZ = "America/Chicago";
 
 /* Fake Facebook: one campaign whose on/off we control; every change recorded. */
-function fakeFb(start: "ACTIVE" | "PAUSED" = "ACTIVE", o: { refuse?: "ACTIVE" | "PAUSED" | "both" } = {}) {
-  const state = { status: start as string, sends: [] as SwitchInput[] };
+function fakeFb(start: "ACTIVE" | "PAUSED" = "ACTIVE", o: { refuse?: "ACTIVE" | "PAUSED" | "both"; slow?: number } = {}) {
+  const state = { status: start as string, sends: [] as SwitchInput[], refuse: o.refuse };
   const switcher = async (_svc: unknown, inp: SwitchInput): Promise<SwitchResult> => {
     state.sends.push(inp);
-    if (o.refuse === "both" || o.refuse === inp.to) return { ok: false, error: "Facebook refused: test." };
+    if (o.slow) await new Promise((r) => setTimeout(r, o.slow));
+    if (state.refuse === "both" || state.refuse === inp.to) return { ok: false, error: "Facebook refused: test." };
     if (state.status === inp.to) return { ok: true, from: state.status, to: inp.to, now: state.status, effective: state.status, logId: null, same: true };
     const from = state.status; state.status = inp.to;
     return { ok: true, from, to: inp.to, now: inp.to, effective: inp.to, logId: 1 };
@@ -71,8 +81,12 @@ function deps(fb: ReturnType<typeof fakeFb>, now: number, texts: string[]): Deps
 }
 
 const NOW = Date.parse("2026-12-16T15:00:00Z"); // 9 AM Chicago, 12/16
+const OFF = at8("2026-12-18", TZ);
+const ON = at8("2026-12-28", TZ);
+const MIN = 60_000;
 const set = (svc: never, d: Deps, offOn = "2026-12-18", backOn = "2026-12-28") =>
   setPause(svc, { campaignId: "12345678", accountId: "99999", sheetRow: 7, offOn, backOn, tz: TZ, who: "owner" }, d);
+const pause = (tables: Record<string, Row[]>) => tables.campaign_pauses[0] as unknown as PauseRow;
 
 describe("pause dates — time math", () => {
   it("8 AM Chicago in December is 14:00 UTC", () => {
@@ -80,6 +94,12 @@ describe("pause dates — time math", () => {
   });
   it("8 AM Pacific in July is 15:00 UTC (summer time)", () => {
     assert.equal(new Date(at8("2026-07-01", "America/Los_Angeles")).toISOString(), "2026-07-01T15:00:00.000Z");
+  });
+  it("clock-change days are right (spring forward 03/08, fall back 11/01)", () => {
+    assert.equal(new Date(at8("2026-03-08", "America/Los_Angeles")).toISOString(), "2026-03-08T15:00:00.000Z");
+    assert.equal(new Date(at8("2026-11-01", "America/Los_Angeles")).toISOString(), "2026-11-01T16:00:00.000Z");
+    assert.equal(new Date(at8("2026-03-08", "America/New_York")).toISOString(), "2026-03-08T12:00:00.000Z");
+    assert.equal(new Date(at8("2026-03-08", "America/Phoenix")).toISOString(), "2026-03-08T15:00:00.000Z");
   });
   it("today is read in her zone", () => {
     assert.equal(dayIn("Pacific/Honolulu", Date.parse("2026-12-17T05:00:00Z")), "2026-12-16");
@@ -93,148 +113,308 @@ describe("pause dates — time math", () => {
   });
 });
 
-describe("pause dates — set, change, cancel", () => {
-  it("saves one pause, and a second save changes the same one", async () => {
+describe("pause dates — set, change", () => {
+  it("saves one pause, and a second save changes the same one; nothing sent to Facebook", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb(); const texts: string[] = [];
-    const a = await set(svc, deps(fb, NOW, texts));
-    assert.ok(a.ok);
-    const b = await set(svc, deps(fb, NOW, texts), "2026-12-19", "2026-12-30");
+    assert.ok((await set(svc, deps(fb, NOW, texts))).ok);
+    const b = await set(svc, deps(fb, NOW + MIN, texts), "2026-12-19", "2026-12-30");
     assert.ok(b.ok && b.changed);
     assert.equal(tables.campaign_pauses.length, 1);
-    const p = tables.campaign_pauses[0] as unknown as PauseRow;
-    assert.equal(p.off_on, "2026-12-19");
-    assert.equal(p.history.length, 2);
-    assert.equal(fb.state.sends.length, 0, "setting a pause changes nothing on Facebook");
+    assert.equal(pause(tables).off_on, "2026-12-19");
+    assert.equal(pause(tables).history.length, 2);
+    assert.equal(fb.state.sends.length, 0);
   });
   it("refuses a campaign from another client's ad account", async () => {
     const { svc } = fakeDb({ ...SEED, meta_ad_accounts: [{ account_id: "99999", name: "Someone Else Studio" }] });
     const r = await set(svc, deps(fakeFb(), NOW, []));
     assert.ok(!r.ok && /not this client's ad account/.test(r.error));
   });
-  it("cancel before the off day: nothing sent to Facebook", async () => {
-    const { svc, tables } = fakeDb(SEED);
-    const fb = fakeFb();
-    await set(svc, deps(fb, NOW, []));
-    const r = await cancelPause(svc, "12345678", "owner", deps(fb, NOW, []));
-    assert.ok(r.ok && !r.turnedOn);
-    assert.equal(tables.campaign_pauses[0].status, "cancelled");
-    assert.equal(fb.state.sends.length, 0);
-  });
-  it("cancel during the pause turns it back on now", async () => {
-    const { svc, tables } = fakeDb(SEED);
-    const fb = fakeFb(); const texts: string[] = [];
-    await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ) + 60_000, texts));
-    assert.equal(fb.state.status, "PAUSED");
-    const r = await cancelPause(svc, "12345678", "owner", deps(fb, at8("2026-12-20", TZ), texts));
-    assert.ok(r.ok && r.turnedOn);
-    assert.equal(fb.state.status, "ACTIVE");
-    assert.equal(tables.campaign_pauses[0].status, "cancelled");
-  });
   it("during the pause only the back-on day can change", async () => {
     const { svc } = fakeDb(SEED);
     const fb = fakeFb();
     await set(svc, deps(fb, NOW, []));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), []));
-    const bad = await set(svc, deps(fb, at8("2026-12-19", TZ), []), "2026-12-20", "2026-12-30");
-    assert.ok(!bad.ok);
-    const ok = await set(svc, deps(fb, at8("2026-12-19", TZ), []), "2026-12-18", "2026-12-30");
-    assert.ok(ok.ok);
+    await runPauses(svc, deps(fb, OFF, []));
+    assert.ok(!(await set(svc, deps(fb, OFF + 10 * MIN, []), "2026-12-20", "2026-12-30")).ok);
+    assert.ok((await set(svc, deps(fb, OFF + 10 * MIN, []), "2026-12-18", "2026-12-30")).ok);
+  });
+  it("remembers the campaign was already off when the pause was set", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    await set(svc, deps(fakeFb("PAUSED"), NOW, []));
+    assert.equal(pause(tables).off_at_set, true);
+  });
+});
+
+describe("pause dates — cancel (MUST 1)", () => {
+  it("before the off day: nothing sent to Facebook", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb();
+    await set(svc, deps(fb, NOW, []));
+    const r = await cancelPause(svc, "12345678", "owner", { turnOn: false }, deps(fb, NOW + MIN, []));
+    assert.ok(r.ok && !r.turnedOn);
+    assert.equal(pause(tables).status, "cancelled");
+    assert.equal(fb.state.sends.length, 0);
+  });
+  it("during the pause: 'Cancel and turn on now' turns it on", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb();
+    await set(svc, deps(fb, NOW, []));
+    await runPauses(svc, deps(fb, OFF, []));
+    const r = await cancelPause(svc, "12345678", "owner", { turnOn: true }, deps(fb, OFF + 60 * MIN, []));
+    assert.ok(r.ok && r.turnedOn);
+    assert.equal(fb.state.status, "ACTIVE");
+    assert.equal(pause(tables).status, "cancelled");
+  });
+  it("during the pause: 'Cancel and leave it off' leaves it off", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb();
+    await set(svc, deps(fb, NOW, []));
+    await runPauses(svc, deps(fb, OFF, []));
+    const sends = fb.state.sends.length;
+    const r = await cancelPause(svc, "12345678", "owner", { turnOn: false }, deps(fb, OFF + 60 * MIN, []));
+    assert.ok(r.ok && !r.turnedOn);
+    assert.equal(fb.state.status, "PAUSED");
+    assert.equal(fb.state.sends.length, sends, "nothing sent to Facebook");
+    assert.equal(pause(tables).status, "cancelled");
+    await runPauses(svc, deps(fb, ON, []));
+    assert.equal(fb.state.status, "PAUSED", "the timer does not turn it on later");
+  });
+  it("Facebook refuses the turn-on (archived campaign): the pause can still be closed", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb();
+    await set(svc, deps(fb, NOW, []));
+    await runPauses(svc, deps(fb, OFF, []));
+    fb.state.refuse = "ACTIVE";
+    const r = await cancelPause(svc, "12345678", "owner", { turnOn: true }, deps(fb, OFF + 60 * MIN, []));
+    assert.ok(!r.ok && r.canLeaveOff);
+    assert.equal(pause(tables).status, "paused");
+    const r2 = await cancelPause(svc, "12345678", "owner", { turnOn: false }, deps(fb, OFF + 61 * MIN, []));
+    assert.ok(r2.ok);
+    assert.equal(pause(tables).status, "cancelled");
   });
 });
 
 describe("pause dates — the 30-minute timer", () => {
-  it("full happy path: nothing before 8 AM, off at 8 AM, on at 8 AM on the back-on day, 2 texts", async () => {
+  it("happy path: nothing before 8 AM, off at 8 AM, heads-up the day before, on at the back-on day", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb(); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ) - 60_000, texts));
+    await runPauses(svc, deps(fb, OFF - MIN, texts));
     assert.equal(fb.state.status, "ACTIVE", "7:59 AM: not yet");
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
+    await runPauses(svc, deps(fb, OFF, texts));
     assert.equal(fb.state.status, "PAUSED");
-    assert.equal(tables.campaign_pauses[0].status, "paused");
     await runPauses(svc, deps(fb, at8("2026-12-22", TZ), texts));
     assert.equal(fb.state.status, "PAUSED", "middle of the pause: stays off");
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ) + 30 * 60_000, texts));
+    await runPauses(svc, deps(fb, at8("2026-12-27", TZ), texts));
+    await runPauses(svc, deps(fb, at8("2026-12-27", TZ) + 30 * MIN, texts));
+    await runPauses(svc, deps(fb, ON + 30 * MIN, texts));
     assert.equal(fb.state.status, "ACTIVE");
-    assert.equal(tables.campaign_pauses[0].status, "done");
-    assert.equal(texts.length, 2);
+    assert.equal(pause(tables).status, "done");
+    assert.equal(texts.length, 3, texts.join("\n"));
     assert.match(texts[0], /turned off as planned \(12\/18/);
-    assert.match(texts[1], /is back on \(12\/28/);
-    assert.ok(fb.state.sends.every((s) => s.sheetRow === 7 && /pause timer/.test(s.who)), "every change goes through the switch with the client's row");
+    assert.match(texts[1], /tomorrow \(12\/28\) 8:00 AM her time we turn .* back ON/);
+    assert.match(texts[2], /is back on \(12\/28/);
+    assert.ok(fb.state.sends.every((s) => s.sheetRow === undefined && /pause timer/.test(s.who)), "timer never uses the saved sheet row");
   });
-  it("already off on the start day: left off, still turned on at the end", async () => {
+  it("heads-up says when it was already off before the pause, and when she is not Live", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb("PAUSED"); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
-    assert.equal(tables.campaign_pauses[0].was_off_already, true);
+    await runPauses(svc, deps(fb, OFF, texts));
     assert.match(texts[0], /was already off/);
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ), texts));
-    assert.equal(fb.state.status, "ACTIVE");
+    tables.performance_overview[0].client_status = "Paused";
+    await runPauses(svc, deps(fb, at8("2026-12-27", TZ), texts));
+    assert.match(texts[1], /already OFF before the pause started/);
+    assert.match(texts[1], /marked "Paused".*will NOT turn it on/);
   });
-  it("someone turns it back on during the pause: we do NOT turn it off again, and tell him", async () => {
+  it("someone turns it back on during the pause: not turned off again, and he is told who", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb(); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
-    fb.state.status = "ACTIVE"; // the client turns it on herself
+    await runPauses(svc, deps(fb, OFF, texts));
+    fb.state.status = "ACTIVE";
+    tables.fb_campaign_switch_log.push({ campaign_id: "12345678", to_status: "ACTIVE", result: "done", who: "boss@studio.test", created_at: new Date(OFF + 60 * MIN).toISOString() });
     await runPauses(svc, deps(fb, at8("2026-12-20", TZ), texts));
-    assert.equal(tables.campaign_pauses[0].status, "ended_by_hand");
-    assert.match(texts.at(-1)!, /turned back ON by someone else/);
-    const sendsBefore = fb.state.sends.length;
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ), texts));
-    assert.equal(fb.state.sends.length, sendsBefore, "nothing more is sent after she took over");
+    assert.equal(pause(tables).status, "ended_by_hand");
+    assert.match(texts.at(-1)!, /turned back ON by boss@studio\.test on the dashboard/);
+    const sends = fb.state.sends.length;
+    await runPauses(svc, deps(fb, ON, texts));
+    assert.equal(fb.state.sends.length, sends, "nothing more is sent");
+  });
+  it("turned on outside the dashboard: says so (not 'someone else')", async () => {
+    const { svc } = fakeDb(SEED);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    fb.state.status = "ACTIVE";
+    await runPauses(svc, deps(fb, at8("2026-12-20", TZ), texts));
+    assert.match(texts.at(-1)!, /outside the dashboard/);
   });
   it("someone turns it OFF during the pause: still turned on at the end", async () => {
     const { svc } = fakeDb(SEED);
     const fb = fakeFb(); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ), texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    await runPauses(svc, deps(fb, ON, texts));
     assert.equal(fb.state.status, "ACTIVE");
   });
-  it("Facebook refuses the back-on: one red alert + one text, retry every run, then box closes and he is told", async () => {
+  it("no client name saved: texts say 'This client', never 'null'", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb(); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
-    const refusing = fakeFb("PAUSED", { refuse: "ACTIVE" });
-    const t0 = at8("2026-12-28", TZ);
-    await runPauses(svc, deps(refusing, t0, texts));
-    await runPauses(svc, deps(refusing, t0 + 30 * 60_000, texts));
-    await runPauses(svc, deps(refusing, t0 + 60 * 60_000, texts));
-    assert.equal(refusing.state.sends.length, 3, "tried every run");
-    assert.equal(tables.alerts.length, 1, "one red box, not three");
-    assert.equal(tables.alerts[0].severity, "high");
-    assert.equal(texts.filter((t) => t.startsWith("🔴")).length, 1, "one failure text, not three");
-    assert.equal(tables.campaign_pauses[0].status, "paused");
-    await runPauses(svc, deps(fb, t0 + 90 * 60_000, texts)); // Facebook says yes now
-    assert.equal(fb.state.status, "ACTIVE");
-    assert.equal(tables.campaign_pauses[0].status, "done");
-    assert.equal(tables.alerts[0].status, "resolved");
-    assert.match(texts.at(-1)!, /back on .*after a retry/);
+    pause(tables).client = null;
+    await runPauses(svc, deps(fb, OFF, texts));
+    assert.match(texts[0], /^⏸ This client:/);
+    assert.ok(!texts.some((t) => /null/.test(t)));
   });
-  it("Facebook refuses the turn-off the whole time: closed at the back-on day, nothing changed", async () => {
+});
+
+describe("pause dates — safety (SHOULD 2–7)", () => {
+  it("(2) a cancel seconds before the run wins: nothing sent", async () => {
+    let cancelled = false;
+    const hooks: Hooks = {};
+    const { svc, tables } = fakeDb(SEED, hooks);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    hooks.afterList = () => { if (!cancelled) { cancelled = true; tables.campaign_pauses[0].status = "cancelled"; } };
+    await runPauses(svc, deps(fb, OFF, texts));
+    assert.equal(fb.state.sends.length, 0);
+    assert.equal(texts.length, 0);
+  });
+  it("(2) a date change seconds before the run wins (new off day not reached → nothing sent)", async () => {
+    let changed = false;
+    const hooks: Hooks = {};
+    const { svc, tables } = fakeDb(SEED, hooks);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    hooks.afterList = () => { if (!changed) { changed = true; Object.assign(tables.campaign_pauses[0], { off_on: "2026-12-20", updated_at: new Date(OFF - 1000).toISOString() }); } };
+    await runPauses(svc, deps(fb, OFF, texts));
+    assert.equal(fb.state.sends.length, 0);
+  });
+  it("(2) set / cancel wait while the timer holds the lock", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb();
+    await set(svc, deps(fb, NOW, []));
+    tables.campaign_pauses[0].lock_until = new Date(OFF + 2 * MIN).toISOString();
+    const r = await cancelPause(svc, "12345678", "owner", { turnOn: false }, deps(fb, OFF, []));
+    assert.ok(!r.ok && /timer is switching/.test(r.error));
+  });
+  it("(3) two runs at once: one change, one text, no false alert", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("ACTIVE", { slow: 20 }); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    const [a, b] = await Promise.all([runPauses(svc, deps(fb, OFF, texts)), runPauses(svc, deps(fb, OFF, texts))]);
+    assert.equal(fb.state.sends.length, 1);
+    assert.equal(a.off + b.off, 1);
+    assert.equal(a.busy + b.busy, 1);
+    assert.equal(tables.alerts.length, 0);
+    assert.equal(texts.length, 1);
+    assert.match(texts[0], /turned off as planned/);
+  });
+  it("(4) back-on retries stop after MAX_TRIES: one final red box, clear end state, 2 texts in total", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    texts.length = 0;
+    fb.state.refuse = "ACTIVE";
+    for (let i = 0; i < MAX_TRIES + 5; i++) await runPauses(svc, deps(fb, ON + i * 30 * MIN, texts));
+    assert.equal(fb.state.sends.filter((s) => s.to === "ACTIVE").length, MAX_TRIES);
+    assert.equal(pause(tables).status, "failed");
+    assert.deepEqual(tables.alerts.map((a) => `${a.source_key}:${a.status}`).sort(), [`pause:${pause(tables).id}:gaveup:open`, `pause:${pause(tables).id}:on:resolved`]);
+    assert.equal(texts.length, 2, texts.join("\n"));
+    assert.match(texts[1], /gave up/);
+  });
+  it("(4) closing the red box by hand does not make a new box or text", async () => {
     const { svc, tables } = fakeDb(SEED);
     const fb = fakeFb("ACTIVE", { refuse: "PAUSED" }); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    tables.alerts[0].status = "resolved"; // he closes it
+    await runPauses(svc, deps(fb, OFF + 30 * MIN, texts));
+    await runPauses(svc, deps(fb, OFF + 60 * MIN, texts));
     assert.equal(tables.alerts.length, 1);
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ), texts));
-    assert.equal(tables.campaign_pauses[0].status, "done");
+    assert.equal(texts.length, 1);
+  });
+  it("(4) back-on refused, then OK: one box, one failure text, box closed, 'after a retry'", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    fb.state.refuse = "ACTIVE";
+    for (let i = 0; i < 3; i++) await runPauses(svc, deps(fb, ON + i * 30 * MIN, texts));
+    assert.equal(tables.alerts.length, 1);
+    fb.state.refuse = undefined;
+    await runPauses(svc, deps(fb, ON + 90 * MIN, texts));
+    assert.equal(fb.state.status, "ACTIVE");
+    assert.equal(tables.alerts[0].status, "resolved");
+    assert.equal(texts.filter((t) => t.startsWith("🔴")).length, 1);
+    assert.match(texts.at(-1)!, /after a retry/);
+  });
+  it("(5) the saved sheet row now belongs to another client: back-on still works (client found by ad account)", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    tables.performance_overview[0].sheet_row = 99;
+    tables.performance_overview.push({ sheet_row: 7, business_name: "Other Studio", ad_account_name: "Other Studio", acct_key: "other studio", client_status: "Live" });
+    await runPauses(svc, deps(fb, ON, texts));
+    assert.equal(fb.state.status, "ACTIVE");
+  });
+  it("(5)(7) client gone or not Live on the back-on day: left OFF (fail safe) and he is told", async () => {
+    for (const change of ["gone", "paused"] as const) {
+      const { svc, tables } = fakeDb(SEED);
+      const fb = fakeFb(); const texts: string[] = [];
+      await set(svc, deps(fb, NOW, texts));
+      await runPauses(svc, deps(fb, OFF, texts));
+      if (change === "gone") tables.performance_overview.length = 0; else tables.performance_overview[0].client_status = "Paused";
+      await runPauses(svc, deps(fb, ON, texts));
+      assert.equal(fb.state.status, "PAUSED", change);
+      assert.equal(pause(tables).status, "skipped");
+      assert.match(texts.at(-1)!, /left it OFF/);
+    }
+  });
+  it("(6) save fails after a real turn-off: next run says 'turned off', not 'was already off'", async () => {
+    let failOnce = true;
+    const { svc, tables } = fakeDb(SEED, { failUpdate: (t, p) => { if (t === "campaign_pauses" && p.status === "paused" && failOnce) { failOnce = false; return true; } return false; } });
+    const fb = fakeFb(); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    const r1 = await runPauses(svc, deps(fb, OFF, texts));
+    assert.equal(fb.state.status, "PAUSED");
+    assert.equal(texts.length, 0);
+    assert.equal(r1.errors.length, 1);
+    await runPauses(svc, deps(fb, OFF + 1 * MIN, texts)); // lock (3 min) still held → waits
+    assert.equal(texts.length, 0);
+    await runPauses(svc, deps(fb, OFF + 30 * MIN, texts));
+    assert.equal(pause(tables).status, "paused");
+    assert.equal(pause(tables).was_off_already, false);
+    assert.match(texts[0], /turned off as planned/);
+  });
+  it("(6) the alert box can't be saved: still only ONE failure text", async () => {
+    const { svc } = fakeDb(SEED, { failInsert: (t) => t === "alerts" });
+    const fb = fakeFb("ACTIVE", { refuse: "PAUSED" }); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    for (let i = 0; i < 4; i++) await runPauses(svc, deps(fb, OFF + i * 30 * MIN, texts));
+    assert.equal(texts.length, 1);
+  });
+  it("turn-off refused the whole time: closed at the back-on day, nothing changed", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("ACTIVE", { refuse: "PAUSED" }); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    await runPauses(svc, deps(fb, ON, texts));
+    assert.equal(pause(tables).status, "done");
     assert.equal(tables.alerts[0].status, "resolved");
     assert.equal(fb.state.status, "ACTIVE");
   });
-  it("never touches anything but the campaign: no client status, billing or other tables written", async () => {
+  it("never touches client status, billing or other tables", async () => {
     const { svc, tables } = fakeDb(SEED);
     const before = JSON.stringify({ p: tables.performance_overview, a: tables.meta_ad_accounts, s: tables.meta_ad_status });
     const fb = fakeFb(); const texts: string[] = [];
     await set(svc, deps(fb, NOW, texts));
-    await runPauses(svc, deps(fb, at8("2026-12-18", TZ), texts));
-    await runPauses(svc, deps(fb, at8("2026-12-28", TZ), texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    await runPauses(svc, deps(fb, ON, texts));
     assert.equal(JSON.stringify({ p: tables.performance_overview, a: tables.meta_ad_accounts, s: tables.meta_ad_status }), before);
-    assert.deepEqual(Object.keys(tables).sort(), ["alerts", "campaign_pauses", "meta_ad_accounts", "meta_ad_status", "performance_overview"]);
+    assert.deepEqual(Object.keys(tables).sort(), ["alerts", "campaign_pauses", "fb_campaign_switch_log", "meta_ad_accounts", "meta_ad_status", "performance_overview"]);
   });
 });

@@ -15,9 +15,9 @@ create table if not exists public.campaign_pauses (
   tz text not null,
   off_on date not null,
   back_on date not null,
-  -- scheduled → paused → done; or cancelled / ended_by_hand
+  -- scheduled → paused → done; or cancelled / ended_by_hand / failed (gave up) / skipped (client not Live)
   status text not null default 'scheduled'
-    check (status in ('scheduled', 'paused', 'done', 'cancelled', 'ended_by_hand')),
+    check (status in ('scheduled', 'paused', 'done', 'cancelled', 'ended_by_hand', 'failed', 'skipped')),
   was_off_already boolean not null default false,
   off_at timestamptz,
   on_at timestamptz,
@@ -25,6 +25,11 @@ create table if not exists public.campaign_pauses (
   last_error text,
   set_by text not null,
   history jsonb not null default '[]'::jsonb,
+  lock_until timestamptz,          -- the timer is switching it right now (3 min)
+  pending_step text,               -- 'off' / 'on' sent to Facebook, save not finished yet
+  alerted text,                    -- step already texted about (one text per step)
+  headsup_sent boolean not null default false,
+  off_at_set boolean,              -- campaign was already off when the pause was set
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (back_on > off_on)
