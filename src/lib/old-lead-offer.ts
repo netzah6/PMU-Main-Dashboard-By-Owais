@@ -1,0 +1,412 @@
+import { createServiceClient } from "@/lib/supabase/server";
+import { getAppLocationToken } from "@/lib/ghl-app";
+import { getSurveyFieldMap, locationTimezone } from "@/lib/onebox";
+import { firstName, hasPaidTag, last10 } from "@/lib/pick-email";
+import { keepAiOn, lowerTags, type AiRestore } from "@/lib/pick-sms";
+import { AI_HOLD, DEAD_APPT, STOP_TAGS, appointmentsOf, contactNow, dropLock, localParts, addDays, noTextDays, paidSamePhone, sendSms, takeLock, type Pipes } from "@/lib/rebook-sms";
+import { AI_HANDOFF_TAG } from "@/lib/ai-handoff";
+import { ALLURING_LOCATION, DEMO_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
+
+type Svc = ReturnType<typeof createServiceClient>;
+
+/* Old-lead offer texts — task #93, "Database Reactivation" (coach Cameron).
+   Owner approved the words + the 5 studios in Front Desk 12/16/2026 02:04
+   (plan: team/reports/reactivation-blast-plan-12-15.md).
+
+   TEXT 1 (studio clock, Mon–Sat 10 AM–6 PM, no holidays):
+     "Hi {first}, it's {name} from {studio}! I have a few openings in the next
+      2 weeks, and I can still give you our {offer} on your {area}. Reply YES
+      in the next 48 hours and I'll save one for you."
+   TEXT 2 (the next studio day only, same hours, only if she has not replied):
+     "Hi {first}, just a reminder: I can still save you a spot with our
+      {offer} until tomorrow. Want it? Just reply YES."
+   Then nothing more from here. {offer} = the studio's live "CC - Offer",
+   small letters; it must still equal the approved offer, else the studio is
+   paused. {area} empty → "permanent makeup".
+
+   WHO (every check LIVE in GHL right before each text; the synced contact
+   copy only lists who to look at): signed up 30–365 days ago; a phone; not
+   DND; no message in either direction for 30+ days; never booked (no
+   appointment that was not cancelled; no future AI hold); no paid / booked /
+   goodbye / declining / win-back / opt-out / handoff label; not in a booked,
+   deposit, declining or other stop stage; never paid on the funnel with her
+   phone; a real first name. Newest-old leads first.
+
+   AI: our text makes CloseBot switch itself off. After each text the label
+   (app_settings, default "win back" = the old-lead wake check Chloe set up
+   on 11/24) is added and keepAiOn puts the AI back on — also for a lead whose
+   "ai off" is 30+ days old (proved on Demo before any real send).
+
+   LIMITS: per studio per day ≤ dayCap text 1s (50 first, then 75); text 2s
+   come on top. A studio is only texted when its GHL daily text limit is
+   filled in, and only while today's texts so far (read live) + headroom stay
+   under that limit. A "limit reached" error pauses the studio for the day.
+
+   SWITCH: app_settings "old_lead_offer" — missing = OFF; each studio has its
+   own "on". Only the 5 approved studios can ever be on; Alluring and Yeni
+   never (hard-coded). ?dry=1 reads everything live, sends and writes nothing. */
+
+export const SETTINGS_KEY = "old_lead_offer";
+const LOCK_KEY = "old_lead_offer_lock";
+const TABLE = "old_lead_offer_people";
+const GHL = "https://services.leadconnectorhq.com";
+const DAY = 86400_000;
+
+/* The approved studios (owner 12/16) and the name / studio words in the text. */
+export const STUDIOS: Record<string, { studio: string; sender: string; offer: string }> = {
+  UOW0RIgGqQplNTIHEg1x: { studio: "Be Browed ATL", sender: "Naytika", offer: "$200 OFF" },
+  Q9diiTEnD9OtsAuJbTbv: { studio: "Permanent Perfection PMU", sender: "Dez", offer: "$150 OFF" },
+  IA1ZnIL1ednAz0Q9BII3: { studio: "Sidney le beauty", sender: "Imani", offer: "$200 OFF" },
+  eZfjBjy2fzdgXruhq68d: { studio: "Sabby Beauty Brows", sender: "Casandra", offer: "$200 OFF" },
+  LIaSUwibPM7KKuPNluS2: { studio: "Belisima Brows Orlando", sender: "Sima", offer: "$200 OFF" },
+};
+const NEVER = new Set([ALLURING_LOCATION, YENI_LOCATION]);
+
+const SEND_FROM = 10, SEND_TO = 18;     // studio clock, Mon–Sat
+const MIN_AGE = 30 * DAY, MAX_AGE = 365 * DAY;
+const QUIET_MS = 30 * DAY;
+const DEFAULT_HEADROOM = 150;           // room left for her normal texts + AI replies the rest of the day
+const CONCURRENCY = 4;                  // GHL allows ~100 reads / 10 s per studio; keepAiOn watches ~90 s per text
+const RUN_BUDGET_MS = 170_000;          // start no new text after this (the last watch ends < 300 s)
+const CANDIDATE_PAGE = 150;
+
+/* allowDecliningStage: in some studios a GHL automation parks quiet leads in
+   the "Declining" stage although they never said no (Permanent Perfection,
+   12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
+   text (safe default); the "declining" LABEL always blocks. */
+export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean };
+export type Settings = { studios: Record<string, StudioSetting>; label: string; testContacts: string[] };
+export async function getSettings(svc: Svc): Promise<Settings> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", SETTINGS_KEY).maybeSingle();
+  const v = ((data as { value?: Partial<Settings> } | null)?.value ?? {}) as Partial<Settings>;
+  return { studios: v.studios ?? {}, label: (v.label ?? "win back").trim() || "win back", testContacts: v.testContacts ?? [] };
+}
+
+// ─── Words (pure) ────────────────────────────────────────────────────────────
+/** "Eyebrows, Lips" → "eyebrows and lips"; nothing known → "permanent makeup". */
+export function areaWords(area: string | null | undefined): string {
+  const a = String(area ?? "").toLowerCase();
+  const parts: string[] = [];
+  if (/brow|microblad|microshad|nano|ombre|powder/.test(a)) parts.push("eyebrows");
+  if (/lip/.test(a)) parts.push("lips");
+  if (/liner|eye ?line/.test(a)) parts.push("eyeliner");
+  if (!parts.length) return "permanent makeup";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+export const offerWords = (offer: string) => offer.trim().toLowerCase();
+export function text1(v: { first: string; sender: string; studio: string; offer: string; area: string }): string {
+  return `Hi ${v.first}, it's ${v.sender} from ${v.studio}! I have a few openings in the next 2 weeks, and I can still give you our ${offerWords(v.offer)} on your ${v.area}. Reply YES in the next 48 hours and I'll save one for you.`;
+}
+export function text2(v: { first: string; offer: string }): string {
+  return `Hi ${v.first}, just a reminder: I can still save you a spot with our ${offerWords(v.offer)} until tomorrow. Want it? Just reply YES.`;
+}
+
+/** Pure: may we text now (studio clock)? Mon–Sat 10–18, no US holiday. */
+export function sendWindowOpen(now: number, tz: string): boolean {
+  const p = localParts(now, tz);
+  if (p.weekday <= 0) return false;
+  if (noTextDays(Number(p.ymd.slice(0, 4))).has(p.ymd)) return false;
+  return p.hour >= SEND_FROM && p.hour < SEND_TO;
+}
+/** Pure: text 2 only on the studio day right after text 1, inside the hours; "missed" = that day passed or is a Sunday / holiday. */
+export function text2Due(text1At: number, now: number, tz: string): "wait" | "now" | "missed" {
+  const d1 = localParts(text1At, tz).ymd, today = localParts(now, tz).ymd;
+  const next = addDays(d1, 1);
+  if (today < next) return "wait";
+  if (today > next) return "missed";
+  const p = localParts(now, tz);
+  if (p.weekday <= 0 || noTextDays(Number(today.slice(0, 4))).has(today)) return "missed";
+  if (p.hour < SEND_FROM) return "wait";
+  return p.hour < SEND_TO ? "now" : "missed";
+}
+
+// ─── GHL readers ─────────────────────────────────────────────────────────────
+type Msg = { at: number; dir: string; type: string };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** GET with retries on 429 / 5xx / network errors. */
+async function ghlGet(url: string, tok: string, version: string): Promise<Response | null> {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}`, Version: version, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (r && r.status !== 429 && r.status < 500) return r;
+    if (i < 3) await sleep(2_000 * (i + 1) + Math.floor(Math.random() * 1_000));
+  }
+  return null;
+}
+async function messagesOf(tok: string, loc: string, contactId: string): Promise<Msg[] | null> {
+  const r = await ghlGet(`${GHL}/conversations/messages/export?locationId=${encodeURIComponent(loc)}&contactId=${encodeURIComponent(contactId)}&limit=100`, tok, "2021-04-15");
+  if (!r || !r.ok) return null;
+  const ms = (((await r.json().catch(() => ({}))) as { messages?: Record<string, unknown>[] }).messages ?? []);
+  return ms.filter((m) => !/ACTIVITY/i.test(String(m.messageType ?? "")))
+    .map((m) => ({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? "") }));
+}
+
+/** Studio texts sent so far today (studio clock), read live. */
+async function textsToday(tok: string, loc: string, tz: string, now: number): Promise<number | null> {
+  const ymd = localParts(now, tz).ymd;
+  let start = now - 26 * 3600_000; // find the studio's midnight
+  while (localParts(start, tz).ymd !== ymd) start += 15 * 60_000;
+  let cursor = "", out = 0;
+  for (let i = 0; i < 30; i++) {
+    const u = `${GHL}/conversations/messages/export?locationId=${loc}&channel=SMS&startDate=${encodeURIComponent(new Date(start).toISOString())}&endDate=${encodeURIComponent(new Date(now).toISOString())}&limit=100${cursor ? `&cursor=${cursor}` : ""}`;
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-04-15", Accept: "application/json" } }).catch(() => null);
+    if (!r || !r.ok) return null;
+    const j = (await r.json()) as { messages?: { direction?: string }[]; nextCursor?: string };
+    out += (j.messages ?? []).filter((m) => m.direction === "outbound").length;
+    if (!j.nextCursor || !(j.messages ?? []).length) return out;
+    cursor = j.nextCursor;
+  }
+  return null; // too many to count → don't send
+}
+
+async function liveOffer(tok: string, loc: string): Promise<string | null> {
+  const r = await fetch(`${GHL}/locations/${loc}/customValues`, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json" } }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const cv = (((await r.json()) as { customValues?: { name?: string; value?: string }[] }).customValues ?? []);
+  return String(cv.find((x) => String(x.name ?? "").trim().toLowerCase() === "cc - offer")?.value ?? "").trim() || null;
+}
+
+async function addTag(tok: string, contactId: string, tag: string): Promise<string | null> {
+  const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tags`, {
+    method: "POST", headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ tags: [tag] }),
+  }).catch(() => null);
+  return r && r.ok ? null : `label HTTP ${r?.status ?? 0}`;
+}
+
+/* Stages where she is handled, booked, paid, declined or paused (rebook-sms's
+   list), EXCEPT "Reactivation": that stage is where quiet old leads sit, and
+   they are exactly who this text is for (she still must be 30+ days quiet). */
+const STOP_STAGE = /later|declin|dnd|do not|deposit|session|complete|closed|star|book|appointment|confirm|show|touch|retention|annual|training|student|course|cancel|contract|lost|not interested|\bwon\b|won.?t contact|paid|payment|consult|video|hold|pause|calendar|candidate|removal|returning|\bcall\b|tried|service done|disqualif|interview|registration/i;
+async function stageStop(tok: string, loc: string, contactId: string, pipes: Pipes, allowDeclining = false): Promise<{ ok: true; stop: string | null } | { ok: false; why: string }> {
+  const r = await ghlGet(`${GHL}/opportunities/search?location_id=${encodeURIComponent(loc)}&contact_id=${encodeURIComponent(contactId)}`, tok, "2021-07-28");
+  if (!r || !r.ok) return { ok: false, why: `opportunities HTTP ${r?.status ?? 0}` };
+  const opps = (((await r.json().catch(() => ({}))) as { opportunities?: { pipelineStageId?: string; status?: string }[] }).opportunities ?? []);
+  if (!opps.length) return { ok: true, stop: null };
+  let names = pipes.get(loc);
+  if (!names) {
+    const pr = await ghlGet(`${GHL}/opportunities/pipelines?locationId=${encodeURIComponent(loc)}`, tok, "2021-07-28");
+    if (!pr || !pr.ok) return { ok: false, why: `pipelines HTTP ${pr?.status ?? 0}` };
+    names = new Map();
+    for (const pl of (((await pr.json().catch(() => ({}))) as { pipelines?: { stages?: { id: string; name: string }[] }[] }).pipelines ?? [])) for (const st of pl.stages ?? []) names.set(st.id, st.name);
+    pipes.set(loc, names);
+  }
+  for (const o of opps) {
+    const status = String(o.status ?? "open").toLowerCase();
+    if (status === "won" || status === "lost") return { ok: true, stop: `opportunity ${status}` };
+    const stage = names.get(String(o.pipelineStageId ?? "")) ?? "";
+    if (STOP_STAGE.test(stage) && !(allowDeclining && /declin/i.test(stage) && !STOP_STAGE.test(stage.replace(/declin\w*/gi, "")))) return { ok: true, stop: stage };
+  }
+  return { ok: true, stop: null };
+}
+
+// ─── One lead ────────────────────────────────────────────────────────────────
+const NO_TAGS = ["booked", "deposit collected", "fanbasis buyer", "goodbye sent", "declining", AI_HANDOFF_TAG];
+export type Check = { ok: true; first: string; area: string; phone10: string } | { ok: false; why: string; final: boolean };
+
+/** Every live check for text 1 (step 1) or text 2 (step 2). Never throws. */
+export async function checkLead(svc: Svc, tok: string, loc: string, contactId: string, o: {
+  step: 1 | 2; now: number; tz: string; label: string; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean;
+}): Promise<Check> {
+  const no = (why: string, final = true): Check => ({ ok: false, why, final });
+  try {
+    const cr = await contactNow(tok, contactId);
+    if (cr.kind === "gone") return no("contact deleted");
+    if (cr.kind === "error") return no(cr.why, false);
+    const c = cr.c;
+    const tags = lowerTags(c);
+    const name = `${c.firstName ?? ""} ${c.lastName ?? ""} ${c.contactName ?? ""}`;
+    if (!o.test && /\btest\b/i.test(name)) return no("test contact");
+    if (!c.phone) return no("no phone");
+    const dnd = (c.dndSettings ?? {}) as Record<string, { status?: string } | undefined>;
+    if (c.dnd === true || String(dnd.SMS?.status ?? "").toLowerCase() === "active") return no("do not disturb");
+    if (hasPaidTag(c)) return no("paid");
+    // Text 1: any of these labels (our own AI label too = she was in a win-back before). Text 2: our own label is expected.
+    const stop = [...NO_TAGS, ...STOP_TAGS, o.label.toLowerCase()].find((t) => tags.includes(t) && !(o.step === 2 && t === o.label.toLowerCase()));
+    if (stop) return no(`label "${stop}"`);
+    if (o.step === 1 && !o.test) {
+      const added = Date.parse(String(c.dateAdded ?? ""));
+      if (!Number.isFinite(added) || o.now - added < MIN_AGE || o.now - added > MAX_AGE) return no("signed up less than 30 or more than 365 days ago");
+    }
+    const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? ""));
+    if (first === "there") return no("no usable first name");
+
+    const msgs = await messagesOf(tok, loc, contactId);
+    if (!msgs) return no("messages unreadable", false);
+    if (o.step === 1 && msgs.some((m) => Number.isFinite(m.at) && o.now - m.at < QUIET_MS)) return no("a text or call in the last 30 days");
+    if (o.step === 2 && msgs.some((m) => m.dir === "inbound" && m.at > (o.text1At ?? 0))) return no("she replied");
+
+    const ap = await appointmentsOf(tok, contactId, o.tz);
+    if (!ap) return no("appointments unreadable", false);
+    if (ap.some((a) => !DEAD_APPT.has(a.status) && a.status !== AI_HOLD)) return no("booked (now or before)");
+    if (ap.some((a) => a.status === AI_HOLD && a.startMs > o.now)) return no("AI is holding a time for her");
+
+    const st = await stageStop(tok, loc, contactId, o.pipes, !!o.allowDeclining);
+    if (!st.ok) return no(st.why, false);
+    if (st.stop) return no(`stage "${st.stop}"`);
+
+    const phone10 = last10(String(c.phone));
+    const paid = await paidSamePhone(svc, loc, phone10, o.now);
+    if (!paid.ok) return no(paid.why, false);
+    if (paid.paid) return no("paid on the booking page");
+
+    let area = "";
+    const fm = await getSurveyFieldMap(loc, tok);
+    if (fm.area) area = String(((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fm.area)?.value ?? "");
+    return { ok: true, first, area: areaWords(area), phone10 };
+  } catch (e) {
+    return no(e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+/** Send one text, add the AI label, put the AI back on. */
+async function sendOne(tok: string, loc: string, contactId: string, text: string, label: string): Promise<{ ok: boolean; messageId: string | null; error: string | null; limitHit: boolean; ai: AiRestore | null }> {
+  const s = await sendSms(tok, contactId, text);
+  if (!s.ok && !s.unknown) return { ok: false, messageId: null, error: s.error, limitHit: /limit/i.test(s.error ?? ""), ai: null };
+  const tagErr = await addTag(tok, contactId, label);
+  const ai = await keepAiOn(tok, loc, contactId, { messageId: s.messageId, text });
+  return { ok: true, messageId: s.messageId, error: [s.unknown ? s.error : null, tagErr].filter(Boolean).join("; ") || null, limitHit: false, ai };
+}
+
+// ─── The run ─────────────────────────────────────────────────────────────────
+type Row = { location_id: string; contact_id: string; status: string; text1_at: string | null };
+export type StudioReport = {
+  loc: string; studio: string; on: boolean; why?: string; tz?: string; offer?: string | null; textsToday?: number | null; limit?: number | null;
+  text1Today: number; dayCap: number; sent1: number; sent2: number; skipped: Record<string, number>;
+  samples: { contactId: string; step: 1 | 2; text: string; ai?: string | null; error?: string | null }[];
+};
+export type RunReport = { dry: boolean; at: string; studios: StudioReport[]; note?: string };
+
+export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: number; only?: string } = {}): Promise<RunReport> {
+  const dry = !!opts.dry;
+  const t0 = Date.now();
+  const now = opts.now ?? t0;
+  const settings = await getSettings(svc);
+  const report: RunReport = { dry, at: new Date(now).toISOString(), studios: [] };
+  const anyOn = Object.entries(settings.studios).some(([loc, s]) => s.on && STUDIOS[loc]);
+  if (!anyOn && !dry) return { ...report, note: "switched off" };
+  const lock = dry ? null : await takeLock(svc, LOCK_KEY);
+  if (!dry && !lock) return { ...report, note: "another run is busy" };
+  try {
+    const one = async (loc: string) => {
+      const cfg = STUDIOS[loc];
+      const set = settings.studios[loc] ?? {};
+      const dayCap = Math.max(0, Math.min(75, Number(set.dayCap ?? 50)));
+      const rep: StudioReport = { loc, studio: cfg.studio, on: !!set.on, text1Today: 0, dayCap, sent1: 0, sent2: 0, skipped: {}, samples: [] };
+      report.studios.push(rep);
+      const stopWhy = (w: string) => { rep.why = w; };
+      if (NEVER.has(loc)) { stopWhy("never this studio"); return; }
+      if (!set.on && !dry) { stopWhy("switched off"); return; }
+      const { token: tok } = await getAppLocationToken(loc);
+      if (!tok) { stopWhy("no GHL token"); return; }
+      const tz = await locationTimezone(loc, tok);
+      rep.tz = tz;
+      rep.offer = await liveOffer(tok, loc);
+      if (!rep.offer || rep.offer.trim().toUpperCase() !== cfg.offer.toUpperCase()) { stopWhy(`live offer "${rep.offer}" is not the approved "${cfg.offer}" — paused`); return; }
+      rep.limit = set.limit ?? null;
+      if (!rep.limit) { stopWhy("daily text limit not filled in — no texts"); if (!dry) return; }
+      if (!sendWindowOpen(now, tz)) { stopWhy("outside Mon–Sat 10 AM–6 PM studio time"); if (!dry) return; }
+      rep.textsToday = await textsToday(tok, loc, tz, now);
+      if (rep.textsToday === null) { stopWhy("today's texts unreadable — no texts"); return; }
+      let room = rep.limit ? rep.limit - (set.headroom ?? DEFAULT_HEADROOM) - rep.textsToday : 0;
+      if (rep.limit && room <= 0) { stopWhy(`near the daily limit (${rep.textsToday} sent today of ${rep.limit})`); if (!dry) return; }
+
+      const today = localParts(now, tz).ymd;
+      const { data: rows, error } = await svc.from(TABLE).select("location_id, contact_id, status, text1_at").eq("location_id", loc).limit(5000);
+      if (error && !dry) { stopWhy(`table unreadable: ${error.message}`); return; }
+      if (error) rep.why = `dry run: table not there yet (${error.message}) — treated as empty`;
+      const seen = new Map(((rows ?? []) as Row[]).map((r) => [r.contact_id, r]));
+      rep.text1Today = ((rows ?? []) as Row[]).filter((r) => r.text1_at && localParts(Date.parse(r.text1_at), tz).ymd === today).length;
+      const pipes: Pipes = new Map();
+      const skip = (why: string) => { rep.skipped[why] = (rep.skipped[why] ?? 0) + 1; };
+      const write = async (contactId: string, patch: Record<string, unknown>) => {
+        if (dry) return;
+        await svc.from(TABLE).upsert({ location_id: loc, contact_id: contactId, ...patch, updated_at: new Date().toISOString() });
+      };
+      const outOfTime = () => Date.now() - t0 > RUN_BUDGET_MS;
+      let limitHit = false;
+
+      // 1) Text 2 for yesterday's text 1s.
+      const open = ((rows ?? []) as Row[]).filter((r) => r.status === "text1" && r.text1_at);
+      const jobs2: (() => Promise<void>)[] = open.map((r) => async () => {
+        if (limitHit || outOfTime() || (!dry && room <= 0)) return;
+        const t1 = Date.parse(r.text1_at!);
+        const due = text2Due(t1, now, tz);
+        if (due === "wait") return;
+        if (due === "missed") { skip("text 2: next day passed"); await write(r.contact_id, { status: "done", reason: "no text 2 (next day passed or Sunday/holiday)" }); return; }
+        const ck = await checkLead(svc, tok, loc, r.contact_id, { step: 2, now, tz, label: settings.label, pipes, text1At: t1, allowDeclining: !!set.allowDecliningStage });
+        if (!ck.ok) { skip(`text 2: ${ck.why}`); if (ck.final) await write(r.contact_id, { status: "done", reason: ck.why }); return; }
+        const body = text2({ first: ck.first, offer: cfg.offer });
+        if (dry) { rep.sent2++; if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body }); return; }
+        room--;
+        await write(r.contact_id, { status: "done", reason: "text 2 sent", text2_at: new Date().toISOString(), text2_body: body });
+        const s = await sendOne(tok, loc, r.contact_id, body, settings.label);
+        if (!s.ok) { if (s.limitHit) limitHit = true; await write(r.contact_id, { status: "done", reason: "text 2 failed", error: s.error, text2_at: null }); return; }
+        rep.sent2++;
+        await write(r.contact_id, { text2_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
+        if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body, ai: s.ai?.result, error: s.error });
+      });
+      await pool(jobs2, CONCURRENCY);
+
+      // 2) Text 1 for new old leads, newest-old first, up to today's cap.
+      const minDate = new Date(now - MAX_AGE).toISOString(), maxDate = new Date(now - MIN_AGE).toISOString();
+      let want = dayCap - rep.text1Today;
+      for (let page = 0; want > 0 && !limitHit && !outOfTime() && page < 20; page++) {
+        const { data: cands, error: ce } = await svc.from("ghl_contacts").select("id, date_added").eq("location_id", loc)
+          .gte("date_added", minDate).lte("date_added", maxDate).not("phone", "is", null)
+          .order("date_added", { ascending: false }).range(page * CANDIDATE_PAGE, page * CANDIDATE_PAGE + CANDIDATE_PAGE - 1);
+        if (ce) { stopWhy(`contact copy unreadable: ${ce.message}`); break; }
+        if (!cands?.length) break;
+        const fresh = (cands as { id: string }[]).filter((c) => !seen.has(c.id));
+        const jobs1 = fresh.map((c) => async () => {
+          if (want <= 0 || limitHit || outOfTime() || (!dry && room <= 0)) return;
+          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, label: settings.label, pipes, allowDeclining: !!set.allowDecliningStage });
+          if (!ck.ok) { skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
+          if (want <= 0) return;
+          want--;
+          const body = text1({ first: ck.first, sender: cfg.sender, studio: cfg.studio, offer: cfg.offer, area: ck.area });
+          seen.set(c.id, { location_id: loc, contact_id: c.id, status: "text1", text1_at: new Date().toISOString() });
+          if (dry) { rep.sent1++; if (rep.samples.length < 6) rep.samples.push({ contactId: c.id, step: 1, text: body }); return; }
+          room--;
+          // Row first: a crash after the send must never text her twice.
+          await write(c.id, { status: "text1", text1_at: new Date().toISOString(), text1_body: body });
+          const s = await sendOne(tok, loc, c.id, body, settings.label);
+          if (!s.ok) { if (s.limitHit) limitHit = true; await write(c.id, { status: "send_failed", error: s.error }); return; }
+          rep.sent1++;
+          await write(c.id, { text1_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
+          if (rep.samples.length < 6) rep.samples.push({ contactId: c.id, step: 1, text: body, ai: s.ai?.result, error: s.error });
+        });
+        await pool(jobs1, CONCURRENCY);
+      }
+      if (limitHit) stopWhy("GHL said the daily text limit is reached — paused for today");
+    };
+    // Studios run side by side (GHL limits are per studio), each in the same time budget.
+    await Promise.all(Object.keys(STUDIOS).filter((loc) => !opts.only || opts.only === loc).map(one));
+    return report;
+  } finally {
+    if (lock) await dropLock(svc, lock, LOCK_KEY);
+  }
+}
+
+async function pool(jobs: (() => Promise<void>)[], n: number) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, async () => { while (i < jobs.length) await jobs[i++](); }));
+}
+
+/** Demo / test path: ONE text to a contact in testContacts, while switched OFF.
+ *  Uses that account's own live offer + owner name. Real checks run, except age/quiet/test-name when force=true. */
+export async function sendTest(svc: Svc, loc: string, contactId: string, step: 1 | 2, opts: { force?: boolean; dry?: boolean } = {}) {
+  const settings = await getSettings(svc);
+  if (!settings.testContacts.includes(contactId)) throw new Error("not an allowed test contact (app_settings old_lead_offer.testContacts)");
+  if (loc !== DEMO_LOCATION) throw new Error("test sends only on the Demo account");
+  const { token: tok } = await getAppLocationToken(loc);
+  if (!tok) throw new Error("no GHL token");
+  const tz = await locationTimezone(loc, tok);
+  const now = Date.now();
+  const offer = (await liveOffer(tok, loc)) ?? "$200 OFF";
+  const ck = await checkLead(svc, tok, loc, contactId, { step, now, tz, label: settings.label, pipes: new Map(), text1At: now - DAY, test: !!opts.force });
+  if (!ck.ok) return { sent: false, why: ck.why };
+  const body = step === 1 ? text1({ first: ck.first, sender: "Nicolas", studio: "Demo Studio", offer, area: ck.area }) : text2({ first: ck.first, offer });
+  if (opts.dry) return { sent: false, why: "dry", text: body };
+  const s = await sendOne(tok, loc, contactId, body, settings.label);
+  return { sent: s.ok, text: body, messageId: s.messageId, error: s.error, ai: s.ai };
+}
