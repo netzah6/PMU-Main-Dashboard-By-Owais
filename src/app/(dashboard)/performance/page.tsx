@@ -1024,7 +1024,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                               </div>
                             )}
                             <div className="lg:col-span-3">
-                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} sheetRow={r.sheet_row} />
+                              <AdsPanel slug={oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug} biz={r.business_name} acct={r.ad_account_name || r.business_name} sheetRow={r.sheet_row} pauses={pauses} onPauseChanged={loadPauses} />
                             </div>
                             <div className="lg:col-span-2">
                               <ActivityLog clientKey={(r.owner_name ?? "").toLowerCase().trim()} clientLabel={r.owner_name ?? undefined} />
