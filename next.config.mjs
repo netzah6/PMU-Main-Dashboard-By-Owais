@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  /* The build an open tab runs — compared with /api/version so an old tab
+     reloads after an update (components/layout/NewVersionReload, 12/16/2026). */
+  env: { NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
   experimental: {
     /* The reel judge runs ffmpeg (static binary from ffmpeg-static) to take
        frames from inside each reel — ship the binary with that function. */

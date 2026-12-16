@@ -5,6 +5,7 @@ import { Navbar } from "./Navbar";
 import { TabNav, pathAllowedFor, homeFor } from "./TabNav";
 import { FetchActivity } from "./FetchActivity";
 import { TaskPopup } from "./TaskPopup";
+import { NewVersionReload } from "./NewVersionReload";
 import { useUser } from "@/lib/hooks/useUser";
 
 // Role enforcement lives HERE, not in middleware. A per-request role lookup
@@ -41,6 +42,7 @@ export function DashboardShell({ children, userEmail, syncing }: DashboardShellP
     // fallback for browsers that don't know dvh (an unparsable inline value is
     // dropped and the class wins), and on desktop the two are the same number.
     <div className="flex flex-col h-screen overflow-hidden" style={{ height: "100dvh" }}>
+      <NewVersionReload />
       <Navbar userEmail={userEmail} syncing={syncing} sticky={false} />
       <TabNav />
       <FetchActivity />
