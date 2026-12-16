@@ -151,12 +151,17 @@ export function pageChecks(p: PageInput, now = Date.now()): Check[] {
   else if (ps.now > ps.then) out.push(mk("pposts", L6, "green", `+${ps.now - ps.then}`, `Her Instagram went from ${ps.then} posts (${usDay(ps.thenWeek)}) to ${ps.now} (${usDay(ps.nowWeek)}).`));
   else out.push(grey("pposts", L6, `Same count (${ps.now}) on ${usDay(ps.thenWeek)} and ${usDay(ps.nowWeek)} — it may be an old count copied forward, so not known.`));
 
-  /* 7. Pictures load — only pictures the page still shows, failing for 2+ visitors. */
-  const L7 = "Pictures load";
+  /* 7. Instagram pictures load — only pictures the page still shows, failing
+     for 2+ visitors. Visitors' browsers report broken pictures ONLY for the
+     Instagram grid and its profile picture (public/onebox.js), so this says
+     nothing about the top photo, result photos or review photos (Max 12/16:
+     no green "OK" for pictures it did not check). */
+  const L7 = "Instagram pictures load";
+  const NOT_COVERED = " Only her Instagram pictures are checked; her top photo, result photos and review photos are not checked yet.";
   if (!p.rendersOk || !p.extrasOk) out.push(grey("pimg", L7, READ_FAIL, "Not checked"));
   else if (p.renderVisitors < MIN_RENDERS) out.push(grey("pimg", L7, `Only ${p.renderVisitors} visitors reported in ${RENDER_DAYS} days (needs ${MIN_RENDERS}).`));
-  else if (p.brokenPics > 0) out.push(mk("pimg", L7, "red", "Broken", `${p.brokenPics} picture(s) on her page did not load for ${p.brokenVisitors} visitors (${RENDER_DAYS} days).`));
-  else out.push(mk("pimg", L7, "green", "OK", `No picture on her page failed for 2+ of ${p.renderVisitors} visitors (${RENDER_DAYS} days).`));
+  else if (p.brokenPics > 0) out.push(mk("pimg", L7, "red", "Broken", `${p.brokenPics} Instagram picture(s) on her page did not load for ${p.brokenVisitors} visitors (${RENDER_DAYS} days).${NOT_COVERED}`));
+  else out.push(mk("pimg", L7, "green", "Instagram OK", `No Instagram picture on her page failed for 2+ of ${p.renderVisitors} visitors (${RENDER_DAYS} days).${NOT_COVERED}`));
   return out;
 }
 
@@ -174,28 +179,44 @@ async function readAll<T>(q: (from: number, to: number) => PromiseLike<{ data: u
   } catch { return { data, ok: false }; }
 }
 
+/* Turn-away share per studio. Pure, exported for tests.
+   The page turns a lead away when she says she can't travel there
+   (commutable "No") or is not serious (seriousness "0-2") — see
+   api/onebox/submit. Only "true" is saved, so count only leads who were
+   ASKED one of those two questions; a form that asks neither stays grey,
+   never a green 0%. A person counts ONCE (same phone, else same browser):
+   her newest answer wins. Test names are skipped (Max 12/16). Rows must be
+   oldest first. */
+export type TurnAwayRow = { id?: number; slug: string; full_name?: string | null; phone?: string | null; visitor_id?: string | null; dq: boolean | null; ser: string | null; com: string | null };
+export function turnAwayCounts(rows: TurnAwayRow[]): Map<string, { known: number; yes: number; asked: boolean }> {
+  const newest = new Map<string, TurnAwayRow>();
+  rows.forEach((r, i) => {
+    if (/test/i.test(r.full_name ?? "")) return;
+    const p10 = String(r.phone ?? "").replace(/\D/g, "").slice(-10);
+    const who = p10.length === 10 ? `p:${p10}` : r.visitor_id ? `v:${r.visitor_id}` : `id:${r.id ?? i}`;
+    newest.set(`${r.slug}|${who}`, r);
+  });
+  const dq = new Map<string, { known: number; yes: number; asked: boolean }>();
+  for (const r of newest.values()) {
+    const d = dq.get(r.slug) ?? { known: 0, yes: 0, asked: false };
+    dq.set(r.slug, d);
+    if (r.ser == null && r.com == null && r.dq !== true) continue;
+    d.known++; d.asked = true;
+    if (r.dq === true) d.yes++;
+  }
+  return dq;
+}
+
 /* Her own visitors / leads / picked (same journey count as Performance)
    + turn-away answers, 14 days. strict: any failed read throws → grey. */
 async function ownRows(svc: SupabaseClient, slugs: string[], now: number): Promise<Map<string, { visitors: number; leads: number; picked: number; dqKnown: number; dqTrue: number; dqAsked: boolean }>> {
   const since = new Date(now - DAYS * 86400_000).toISOString();
   const [stats, dqRows] = await Promise.all([
     computeFunnelStats(svc, DAYS, { strict: true, onlySlugs: slugs }),
-    readAll<{ slug: string; dq: boolean | null; ser: string | null; com: string | null }>((a, b) => svc.from("onebox_leads").select("slug, dq:answers->disqualified, ser:answers->>seriousness, com:answers->>commutable").in("slug", slugs).gte("created_at", since).order("id").range(a, b)),
+    readAll<TurnAwayRow>((a, b) => svc.from("onebox_leads").select("id, slug, full_name, phone, visitor_id, dq:answers->disqualified, ser:answers->>seriousness, com:answers->>commutable").in("slug", slugs).gte("created_at", since).order("id").range(a, b)),
   ]);
   if (!dqRows.ok) throw new Error("turn-away answers could not be read");
-  const dq = new Map<string, { known: number; yes: number; asked: boolean }>();
-  for (const r of dqRows.data) {
-    /* The page turns a lead away when she says she can't travel there
-       (commutable "No") or is not serious (seriousness "0-2") — see
-       api/onebox/submit. Only "true" is saved, so count only leads who
-       were ASKED one of those two questions; a form that asks neither
-       stays grey, never a green 0%. */
-    const d = dq.get(r.slug) ?? { known: 0, yes: 0, asked: false };
-    if (r.ser == null && r.com == null && r.dq !== true) { dq.set(r.slug, d); continue; }
-    d.known++; d.asked = true;
-    if (r.dq === true) d.yes++;
-    dq.set(r.slug, d);
-  }
+  const dq = turnAwayCounts(dqRows.data);
   return new Map(stats.map((s) => {
     const d = dq.get(s.slug);
     return [s.slug, { visitors: s.visitors, leads: s.leads, picked: s.picked, dqKnown: d?.known ?? 0, dqTrue: d?.yes ?? 0, dqAsked: !!d?.asked }];
@@ -227,10 +248,13 @@ export async function lowDepositPageChecks(svc: SupabaseClient, slugs: string[],
     const rr = rs.filter((r) => r.kind === "render");
     const ex = extras.get(slug) ?? {};
     const feed = (ex.igFeed ?? {}) as { imgs?: string[]; posts?: Array<{ img?: string }>; profile?: { pic?: string } };
+    // A frozen feed shows its saved copies instead (onebox-page igFrozenImgs).
+    const frozen = ex.igFrozen ? ((ex.igSnapshot ?? {}) as { imgs?: string[] }).imgs ?? [] : [];
     const g = (ex.gReviews ?? null) as { count?: number; rating?: number; at?: string; reviews?: Array<{ pic?: string }> } | null;
-    /* Pictures the page still shows (her feed, its profile picture, the
-       reviewers' pictures). A failed old URL is not her page's problem. */
-    const served = new Set([...(feed.imgs ?? []), ...(feed.posts ?? []).map((x) => x.img ?? ""), feed.profile?.pic ?? "", ...(g?.reviews ?? []).map((x) => x.pic ?? "")].filter(Boolean));
+    /* Instagram pictures the page still shows (her feed or its frozen copy,
+       and its profile picture) — the only ones browsers report. A failed
+       old URL is not her page's problem. */
+    const served = new Set([...frozen, ...(feed.imgs ?? []), ...(feed.posts ?? []).map((x) => x.img ?? ""), feed.profile?.pic ?? ""].filter(Boolean));
     const errBy = new Map<string, Set<string>>();
     for (const r of rs) if (r.kind === "imgerr" && r.url && served.has(r.url)) errBy.set(r.url, (errBy.get(r.url) ?? new Set()).add(r.visitor_id));
     const broken = [...errBy.values()].filter((v) => v.size >= 2);

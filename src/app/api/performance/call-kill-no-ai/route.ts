@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { NO_AI_KEY } from "@/lib/call-kill";
+import { NO_AI_KEY, type NoAiValue } from "@/lib/call-kill";
 
 export const fetchCache = "force-no-store";
 
@@ -13,6 +13,8 @@ export async function GET() {
   if (!(await getAuth())) return NextResponse.json({ error: "Sign in" }, { status: 401 });
   const { data, error } = await createServiceClient().from("app_settings").select("value").eq("key", NO_AI_KEY).maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  const parts = ((data?.value ?? {}) as { parts?: Record<string, string[]> }).parts ?? {};
-  return NextResponse.json({ slugs: [...new Set(Object.values(parts).flat())] }, { headers: { "Cache-Control": "no-store" } });
+  const v = (data?.value ?? {}) as NoAiValue;
+  const flat = (m?: Record<string, string[]>) => [...new Set(Object.values(m ?? {}).flat())];
+  // slugs = AI off; notRead = never read (not enough data); notFull = last number kept, not fully read.
+  return NextResponse.json({ slugs: flat(v.parts), notRead: flat(v.notRead), notFull: flat(v.notFull) }, { headers: { "Cache-Control": "no-store" } });
 }
