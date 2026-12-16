@@ -2,6 +2,7 @@
    Run: npx tsx --test src/lib/old-lead-offer.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { smsSegments } from "./pick-sms";
 import { STUDIOS, areaWords, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
@@ -13,8 +14,9 @@ test("approved words (plan 12/15, owner yes 12/16)", () => {
 });
 test("only the 5 approved studios", () => {
   assert.deepEqual(Object.values(STUDIOS).map((s) => s.studio).sort(),
-    ["Be Browed ATL", "Belisima Brows Orlando", "Permanent Perfection PMU", "Sabby Beauty Brows", "Sidney le beauty"]);
-  assert.ok(!("dYwyxDQHMeVYzdEkste0" in STUDIOS) && !("bfrgIDvy4mFHwaQ2TOOq" in STUDIOS)); // Alluring, Yeni
+    ["Be Browed ATL", "Belisima Brows Orlando", "Naples Beauty", "Permanent Perfection PMU", "Sabby Beauty Brows"]);
+  assert.ok(!("dYwyxDQHMeVYzdEkste0" in STUDIOS) && !("bfrgIDvy4mFHwaQ2TOOq" in STUDIOS) && !("IA1ZnIL1ednAz0Q9BII3" in STUDIOS)); // Alluring, Yeni, Sidney (out 12/16)
+  assert.equal(STUDIOS.pYkhOKuPdDFCTUo4JcsV.sender, null); // Naples: name comes from settings after Max confirms
 });
 test("area words", () => {
   assert.equal(areaWords("Eyebrows"), "eyebrows");
@@ -41,4 +43,10 @@ test("text 2 only the next studio day", () => {
   assert.equal(text2Due(sat, Date.parse("2026-12-20T16:00:00Z"), ET), "missed"); // Sunday → no text 2
   const wed23 = Date.parse("2026-12-23T16:00:00Z");
   assert.equal(text2Due(wed23, Date.parse("2026-12-24T16:00:00Z"), ET), "missed"); // Christmas Eve
+});
+
+test("text 1 is 2 parts, text 2 is 1 part (plain letters)", () => {
+  const t = text1({ first: "Maria", sender: "Casandra", studio: "Sabby Beauty Brows", offer: "$200 OFF", area: "eyebrows" });
+  assert.deepEqual([smsSegments(t).unicode, smsSegments(t).segments], [false, 2]);
+  assert.equal(smsSegments(text2({ first: "Maria", offer: "$200 OFF" })).segments, 1);
 });

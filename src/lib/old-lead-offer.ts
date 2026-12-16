@@ -2,7 +2,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { getSurveyFieldMap, locationTimezone } from "@/lib/onebox";
 import { firstName, hasPaidTag, last10 } from "@/lib/pick-email";
-import { keepAiOn, lowerTags, type AiRestore } from "@/lib/pick-sms";
+import { keepAiOn, lowerTags, smsSegments, type AiRestore } from "@/lib/pick-sms";
 import { AI_HOLD, DEAD_APPT, STOP_TAGS, appointmentsOf, contactNow, dropLock, localParts, addDays, noTextDays, paidSamePhone, sendSms, takeLock, type Pipes } from "@/lib/rebook-sms";
 import { AI_HANDOFF_TAG } from "@/lib/ai-handoff";
 import { ALLURING_LOCATION, DEMO_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
@@ -53,19 +53,24 @@ const GHL = "https://services.leadconnectorhq.com";
 const DAY = 86400_000;
 
 /* The approved studios (owner 12/16) and the name / studio words in the text. */
-export const STUDIOS: Record<string, { studio: string; sender: string; offer: string }> = {
+/* Owner 12/16 02:17: Sidney le beauty OUT, Naples Beauty IN. Naples has no
+   sender name here yet (her owner field says "Tara Edge"): it sends nothing
+   until app_settings gives studios[loc].sender (Max confirms the name). */
+export const STUDIOS: Record<string, { studio: string; sender: string | null; offer: string }> = {
   UOW0RIgGqQplNTIHEg1x: { studio: "Be Browed ATL", sender: "Naytika", offer: "$200 OFF" },
   Q9diiTEnD9OtsAuJbTbv: { studio: "Permanent Perfection PMU", sender: "Dez", offer: "$150 OFF" },
-  IA1ZnIL1ednAz0Q9BII3: { studio: "Sidney le beauty", sender: "Imani", offer: "$200 OFF" },
   eZfjBjy2fzdgXruhq68d: { studio: "Sabby Beauty Brows", sender: "Casandra", offer: "$200 OFF" },
   LIaSUwibPM7KKuPNluS2: { studio: "Belisima Brows Orlando", sender: "Sima", offer: "$200 OFF" },
+  pYkhOKuPdDFCTUo4JcsV: { studio: "Naples Beauty", sender: null, offer: "$200 OFF" },
 };
-const NEVER = new Set([ALLURING_LOCATION, YENI_LOCATION]);
+const NEVER = new Set([ALLURING_LOCATION, YENI_LOCATION, "IA1ZnIL1ednAz0Q9BII3" /* Sidney le beauty, owner 12/16 */]);
 
 const SEND_FROM = 10, SEND_TO = 18;     // studio clock, Mon–Sat
 const MIN_AGE = 30 * DAY, MAX_AGE = 365 * DAY;
 const QUIET_MS = 30 * DAY;
-const DEFAULT_HEADROOM = 150;           // room left for her normal texts + AI replies the rest of the day
+const DEFAULT_HEADROOM = 150;           // parts kept free for her normal texts + AI replies the rest of the day
+const LIMIT_SHARE = 0.85;                // never plan past 85% of the GHL limit (Bella 12/16)
+const MAX_DAY_CAP = 75;
 const CONCURRENCY = 4;                  // GHL allows ~100 reads / 10 s per studio; keepAiOn watches ~90 s per text
 const RUN_BUDGET_MS = 170_000;          // start no new text after this (the last watch ends < 300 s)
 const CANDIDATE_PAGE = 150;
@@ -74,12 +79,12 @@ const CANDIDATE_PAGE = 150;
    the "Declining" stage although they never said no (Permanent Perfection,
    12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
    text (safe default); the "declining" LABEL always blocks. */
-export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean };
+export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string };
 export type Settings = { studios: Record<string, StudioSetting>; label: string; testContacts: string[] };
 export async function getSettings(svc: Svc): Promise<Settings> {
   const { data } = await svc.from("app_settings").select("value").eq("key", SETTINGS_KEY).maybeSingle();
   const v = ((data as { value?: Partial<Settings> } | null)?.value ?? {}) as Partial<Settings>;
-  return { studios: v.studios ?? {}, label: (v.label ?? "win back").trim() || "win back", testContacts: v.testContacts ?? [] };
+  return { studios: v.studios ?? {}, label: (v.label ?? "win back offer").trim() || "win back offer", testContacts: v.testContacts ?? [] };
 }
 
 // ─── Words (pure) ────────────────────────────────────────────────────────────
@@ -140,7 +145,7 @@ async function messagesOf(tok: string, loc: string, contactId: string): Promise<
     .map((m) => ({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? "") }));
 }
 
-/** Studio texts sent so far today (studio clock), read live. */
+/** Message PARTS the studio sent so far today (studio clock), read live — GHL's daily limit counts parts, not texts. */
 async function textsToday(tok: string, loc: string, tz: string, now: number): Promise<number | null> {
   const ymd = localParts(now, tz).ymd;
   let start = now - 26 * 3600_000; // find the studio's midnight
@@ -150,8 +155,8 @@ async function textsToday(tok: string, loc: string, tz: string, now: number): Pr
     const u = `${GHL}/conversations/messages/export?locationId=${loc}&channel=SMS&startDate=${encodeURIComponent(new Date(start).toISOString())}&endDate=${encodeURIComponent(new Date(now).toISOString())}&limit=100${cursor ? `&cursor=${cursor}` : ""}`;
     const r = await fetch(u, { headers: { Authorization: `Bearer ${tok}`, Version: "2021-04-15", Accept: "application/json" } }).catch(() => null);
     if (!r || !r.ok) return null;
-    const j = (await r.json()) as { messages?: { direction?: string }[]; nextCursor?: string };
-    out += (j.messages ?? []).filter((m) => m.direction === "outbound").length;
+    const j = (await r.json()) as { messages?: { direction?: string; status?: string; body?: string }[]; nextCursor?: string };
+    for (const m of j.messages ?? []) if (m.direction === "outbound" && m.status !== "failed") out += smsSegments(String(m.body ?? "")).segments;
     if (!j.nextCursor || !(j.messages ?? []).length) return out;
     cursor = j.nextCursor;
   }
@@ -270,7 +275,7 @@ async function sendOne(tok: string, loc: string, contactId: string, text: string
 // ─── The run ─────────────────────────────────────────────────────────────────
 type Row = { location_id: string; contact_id: string; status: string; text1_at: string | null };
 export type StudioReport = {
-  loc: string; studio: string; on: boolean; why?: string; tz?: string; offer?: string | null; textsToday?: number | null; limit?: number | null;
+  loc: string; studio: string; on: boolean; why?: string; tz?: string; offer?: string | null; textsToday?: number | null; // parts limit?: number | null;
   text1Today: number; dayCap: number; sent1: number; sent2: number; skipped: Record<string, number>;
   samples: { contactId: string; step: 1 | 2; text: string; ai?: string | null; error?: string | null }[];
 };
@@ -290,12 +295,15 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
     const one = async (loc: string) => {
       const cfg = STUDIOS[loc];
       const set = settings.studios[loc] ?? {};
-      const dayCap = Math.max(0, Math.min(75, Number(set.dayCap ?? 50)));
+      const dayCap = Math.max(0, Math.min(MAX_DAY_CAP, Number(set.dayCap ?? 0))); // no cap set = no text 1s
+      const sender = (set.sender ?? cfg.sender ?? "").trim() || (dry ? "{name}" : "");
       const rep: StudioReport = { loc, studio: cfg.studio, on: !!set.on, text1Today: 0, dayCap, sent1: 0, sent2: 0, skipped: {}, samples: [] };
       report.studios.push(rep);
-      const stopWhy = (w: string) => { rep.why = w; };
+      const stopWhy = (w: string) => { rep.why = rep.why ? `${rep.why}; ${w}` : w; };
       if (NEVER.has(loc)) { stopWhy("never this studio"); return; }
       if (!set.on && !dry) { stopWhy("switched off"); return; }
+      if (!(set.sender ?? cfg.sender ?? "").trim()) { stopWhy("sender name not set (app_settings studios[loc].sender)"); if (!dry) return; }
+      if (!dayCap) { stopWhy("daily cap not set — no text 1s"); if (!dry) return; }
       const { token: tok } = await getAppLocationToken(loc);
       if (!tok) { stopWhy("no GHL token"); return; }
       const tz = await locationTimezone(loc, tok);
@@ -307,13 +315,14 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
       if (!sendWindowOpen(now, tz)) { stopWhy("outside Mon–Sat 10 AM–6 PM studio time"); if (!dry) return; }
       rep.textsToday = await textsToday(tok, loc, tz, now);
       if (rep.textsToday === null) { stopWhy("today's texts unreadable — no texts"); return; }
-      let room = rep.limit ? rep.limit - (set.headroom ?? DEFAULT_HEADROOM) - rep.textsToday : 0;
-      if (rep.limit && room <= 0) { stopWhy(`near the daily limit (${rep.textsToday} sent today of ${rep.limit})`); if (!dry) return; }
+      // room = parts we may still add today: 85% of the limit, minus parts already sent, minus headroom for the rest of her day.
+      let room = rep.limit ? Math.floor(rep.limit * LIMIT_SHARE) - (set.headroom ?? DEFAULT_HEADROOM) - rep.textsToday : 0;
+      if (rep.limit && room <= 0) { stopWhy(`near the daily limit (${rep.textsToday} parts sent today of ${rep.limit})`); if (!dry) return; }
 
       const today = localParts(now, tz).ymd;
       const { data: rows, error } = await svc.from(TABLE).select("location_id, contact_id, status, text1_at").eq("location_id", loc).limit(5000);
       if (error && !dry) { stopWhy(`table unreadable: ${error.message}`); return; }
-      if (error) rep.why = `dry run: table not there yet (${error.message}) — treated as empty`;
+      if (error) stopWhy("dry run: table not created yet — treated as empty");
       const seen = new Map(((rows ?? []) as Row[]).map((r) => [r.contact_id, r]));
       rep.text1Today = ((rows ?? []) as Row[]).filter((r) => r.text1_at && localParts(Date.parse(r.text1_at), tz).ymd === today).length;
       const pipes: Pipes = new Map();
@@ -328,7 +337,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
       // 1) Text 2 for yesterday's text 1s.
       const open = ((rows ?? []) as Row[]).filter((r) => r.status === "text1" && r.text1_at);
       const jobs2: (() => Promise<void>)[] = open.map((r) => async () => {
-        if (limitHit || outOfTime() || (!dry && room <= 0)) return;
+        if (limitHit || outOfTime() || (!dry && room < 2)) return;
         const t1 = Date.parse(r.text1_at!);
         const due = text2Due(t1, now, tz);
         if (due === "wait") return;
@@ -337,7 +346,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         if (!ck.ok) { skip(`text 2: ${ck.why}`); if (ck.final) await write(r.contact_id, { status: "done", reason: ck.why }); return; }
         const body = text2({ first: ck.first, offer: cfg.offer });
         if (dry) { rep.sent2++; if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body }); return; }
-        room--;
+        room -= smsSegments(body).segments;
         await write(r.contact_id, { status: "done", reason: "text 2 sent", text2_at: new Date().toISOString(), text2_body: body });
         const s = await sendOne(tok, loc, r.contact_id, body, settings.label);
         if (!s.ok) { if (s.limitHit) limitHit = true; await write(r.contact_id, { status: "done", reason: "text 2 failed", error: s.error, text2_at: null }); return; }
@@ -349,7 +358,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
 
       // 2) Text 1 for new old leads, newest-old first, up to today's cap.
       const minDate = new Date(now - MAX_AGE).toISOString(), maxDate = new Date(now - MIN_AGE).toISOString();
-      let want = dayCap - rep.text1Today;
+      let want = (dayCap || (dry ? 10 : 0)) - rep.text1Today; // a dry run with no cap previews 10
       for (let page = 0; want > 0 && !limitHit && !outOfTime() && page < 20; page++) {
         const { data: cands, error: ce } = await svc.from("ghl_contacts").select("id, date_added").eq("location_id", loc)
           .gte("date_added", minDate).lte("date_added", maxDate).not("phone", "is", null)
@@ -358,15 +367,15 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         if (!cands?.length) break;
         const fresh = (cands as { id: string }[]).filter((c) => !seen.has(c.id));
         const jobs1 = fresh.map((c) => async () => {
-          if (want <= 0 || limitHit || outOfTime() || (!dry && room <= 0)) return;
+          if (want <= 0 || limitHit || outOfTime() || (!dry && room < 2)) return;
           const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, label: settings.label, pipes, allowDeclining: !!set.allowDecliningStage });
           if (!ck.ok) { skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
           if (want <= 0) return;
           want--;
-          const body = text1({ first: ck.first, sender: cfg.sender, studio: cfg.studio, offer: cfg.offer, area: ck.area });
+          const body = text1({ first: ck.first, sender, studio: cfg.studio, offer: cfg.offer, area: ck.area });
           seen.set(c.id, { location_id: loc, contact_id: c.id, status: "text1", text1_at: new Date().toISOString() });
           if (dry) { rep.sent1++; if (rep.samples.length < 6) rep.samples.push({ contactId: c.id, step: 1, text: body }); return; }
-          room--;
+          room -= smsSegments(body).segments;
           // Row first: a crash after the send must never text her twice.
           await write(c.id, { status: "text1", text1_at: new Date().toISOString(), text1_body: body });
           const s = await sendOne(tok, loc, c.id, body, settings.label);
