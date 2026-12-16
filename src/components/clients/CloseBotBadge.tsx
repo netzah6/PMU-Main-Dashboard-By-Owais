@@ -128,13 +128,13 @@ export function CloseBotBadge({ owner, business, version, status }: { owner: str
             <>
               {c.agents.length > 0 && <p><span className="text-[#697a91]">Agent:</span> {c.agents.join(", ")}</p>}
               {c.tags.length > 0 && <p><span className="text-[#697a91]">Tags:</span> {c.tags.join(", ")}</p>}
-              {c.source && <p><span className="text-[#697a91]">Source:</span> {c.source}</p>}
+              {c.source && <SourceLine source={c.source} business={business} />}
               {!v3 && <p className="text-[#d97706]">Not a V3 client, but the AI is on.</p>}
             </>
           ) : (
             <>
               <p>{c.state === "on" ? "The AI is off for this client (disconnected)" : WHY[c.state]}.</p>
-              {c.source && <p><span className="text-[#697a91]">Source:</span> {c.source}</p>}
+              {c.source && <SourceLine source={c.source} business={business} />}
               {!v3 && c.state === "no_source" && <p className="text-[#697a91]">Normal for a client who is not V3.</p>}
             </>
           )}
@@ -162,4 +162,17 @@ export function CloseBotBadge({ owner, business, version, status }: { owner: str
       )}
     </div>
   );
+}
+
+/* The CloseBot source keeps the name the account had when it was added there,
+   so a recycled account can show an old studio's name (Pretty's Brows and Ink
+   is "Swan Consulting Permanent Cosmetics" in CloseBot, 12/16/2026). Say so,
+   so nobody searches CloseBot for the wrong name. */
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+function SourceLine({ source, business }: { source: string; business: string }) {
+  const a = norm(source), b = norm(business);
+  const same = !b || a === b || (a.length >= 6 && b.length >= 6 && (a.includes(b) || b.includes(a)));
+  return same
+    ? <p><span className="text-[#697a91]">Source:</span> {source}</p>
+    : <p className="text-[#d97706]">Listed in CloseBot as &ldquo;{source}&rdquo; — search that name there.</p>;
 }
