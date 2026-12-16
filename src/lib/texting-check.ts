@@ -104,11 +104,14 @@ export function textingCard(f: TextingFinding) {
   };
 }
 
-export async function scanTexting(svc: SupabaseClient, opts: { dryRun?: boolean; nowMs?: number } = {}): Promise<{ studios: number; checked: number; bad: TextingFinding[]; notChecked: Array<{ name: string; why: string }>; filed: number; resolved: number }> {
+export async function scanTexting(svc: SupabaseClient, opts: { dryRun?: boolean; nowMs?: number } = {}): Promise<{ studios: number; checked: number; bad: TextingFinding[]; notChecked: Array<{ name: string; why: string }>; quiet: Array<{ name: string; slug: string }>; filed: number; resolved: number }> {
   const accounts = await textingAccounts(svc);
   const list = [...accounts.values()];
   const checked = new Set<string>();
   const bad: TextingFinding[] = [];
+  /* Checked but sent no text in the window: "none refused" means nothing
+     there (Low deposits shows grey, never green, for these). */
+  const quiet: Array<{ name: string; slug: string }> = [];
   const why = new Map<string, string>();
   const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
   const run = async (group: Account[], size: number, pause: number) => {
@@ -118,6 +121,7 @@ export async function scanTexting(svc: SupabaseClient, opts: { dryRun?: boolean;
         if (!r.checked || !r.verdict) { why.set(a.loc, r.why ?? "no answer"); return; }
         checked.add(a.loc);
         if (r.verdict.flagged) bad.push({ ...a, ...r.verdict });
+        else if (r.verdict.sent === 0) quiet.push({ name: a.name, slug: a.slug });
       }));
       await sleep(pause);
     }
@@ -132,7 +136,7 @@ export async function scanTexting(svc: SupabaseClient, opts: { dryRun?: boolean;
     await run(left, 1, 600);
   }
   const notChecked = list.filter((a) => !checked.has(a.loc)).map((a) => ({ name: a.name, why: why.get(a.loc) ?? "no answer" }));
-  if (opts.dryRun) return { studios: list.length, checked: checked.size, bad, notChecked, filed: 0, resolved: 0 };
+  if (opts.dryRun) return { studios: list.length, checked: checked.size, bad, notChecked, quiet, filed: 0, resolved: 0 };
 
   const { data: open } = await svc.from("alerts").select("id, source_key, detail").eq("type", TYPE).eq("status", "open");
   const openByKey = new Map(((open ?? []) as Array<{ id: string; source_key: string; detail: string | null }>).map((o) => [o.source_key, o]));
@@ -154,5 +158,5 @@ export async function scanTexting(svc: SupabaseClient, opts: { dryRun?: boolean;
   if (toClose.length) {
     await svc.from("alerts").update({ status: "resolved", resolved_by: "system (texts go out again)", resolved_at: new Date().toISOString() }).in("id", toClose);
   }
-  return { studios: list.length, checked: checked.size, bad, notChecked, filed, resolved: toClose.length };
+  return { studios: list.length, checked: checked.size, bad, notChecked, quiet, filed, resolved: toClose.length };
 }

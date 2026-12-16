@@ -170,8 +170,11 @@ export default function LowDepositsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Couldn't load"); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  /* "Why is she low" checks load after the list (they read each calendar live). */
+  /* "Why is she low" checks load after the list (they read each calendar live).
+     They run again only on ↻ or when the list of studios changes — saving a
+     note does not re-read every calendar (Max review 12/16). */
   const [checks, setChecks] = useState<ChecksBySlug>(null);
+  const [checksRun, setChecksRun] = useState(0);
   const slugKey = list?.low.map((r) => r.slug).join(",") ?? "";
   useEffect(() => {
     if (!slugKey) return;
@@ -182,7 +185,7 @@ export default function LowDepositsPage() {
       .then((j) => { if (!gone) setChecks(new Map(j.checks.map((c) => [c.slug, c.checks]))); })
       .catch(() => { if (!gone) setChecks("failed"); });
     return () => { gone = true; };
-  }, [slugKey, list?.countedAt]);
+  }, [slugKey, checksRun]);
   const checksFor = (slug: string): RowChecks => (checks === null || checks === "failed" ? checks : checks.get(slug));
 
   const waiting = list?.low.filter((r) => r.note?.status === "waiting").length ?? 0;
@@ -194,7 +197,7 @@ export default function LowDepositsPage() {
           <h1 className="text-lg font-semibold text-[#1f3559]">📉 Low deposit studios</h1>
           <p className="text-xs text-[#3d4a5c]">Paid deposits per 100 leads. Goal: 10.{list ? ` All V3 studios: ${num(list.fleet.per100)}.` : ""}</p>
         </div>
-        <button onClick={() => void load()} disabled={loading} aria-label="Count again" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#e4ebf2] bg-white text-[#34568a] disabled:opacity-60">
+        <button onClick={() => { void load(); setChecksRun((n) => n + 1); }} disabled={loading} aria-label="Count again" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#e4ebf2] bg-white text-[#34568a] disabled:opacity-60">
           {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
         </button>
       </div>

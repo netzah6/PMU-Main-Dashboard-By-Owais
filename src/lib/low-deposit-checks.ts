@@ -1,12 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { listStudios, readStudio, verdict } from "@/lib/open-times-alert";
+import { listStudios, readStudio, verdict, type StudioRead } from "@/lib/open-times-alert";
 import { PAY_LINK_STATUS_KEY } from "@/lib/pay-link-alert";
 import { TEXTING_STATUS_KEY } from "@/lib/texting-check";
 
 /* 📉 Low deposits → "why is she low?" checks (owner yes 12/15/2026, task
    #87). Per studio on the list, the reasons the dashboard can already COUNT
    today, each red / orange / green — or grey when there is not enough data
-   or the check could not run. Never green on a guess.
+   or the check could not run. Never green on a guess: a failed read, an old
+   count, a run that errored, a studio the check skipped, a muted or waiting
+   box — all grey (Max review 12/16/2026).
 
    Read only: it reads what the daily checks already saved, plus each
    studio's booking calendar live (free times, the same read as the
@@ -19,21 +21,149 @@ import { TEXTING_STATUS_KEY } from "@/lib/texting-check";
    comes back once that count is fixed. */
 
 export type CheckColor = "red" | "orange" | "green" | "grey";
-export type Check = { key: string; label: string; color: CheckColor; value: string; how: string };
+/* group: "lead" = how her leads are handled (#87), "page" = her booking page (#91). */
+export type Check = { key: string; label: string; color: CheckColor; value: string; how: string; group?: "lead" | "page" };
 export type StudioChecks = { slug: string; checks: Check[] };
 
 const FRESH_MS = 36 * 3600_000; // a daily check older than this counts as "not run"
+const SWEEP_FRESH_MS = 2 * 3600_000; // the "lead got no text" sweep runs every 30 min
 const KILL_MIN_QUALIFIED = 10;
 /* Kill Text finds her hand texts only among leads our copy of GHL marks
    "ai off". If our copy is missing many of her leads (BLM 12/15: 13 of 44),
    the count reads low — show grey instead of a green guess. */
 const KILL_MIN_COVERAGE = 0.8;
-const acctNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad\s*account.*$/i, "")
+export const acctNorm = (t: unknown) => String(t ?? "").toLowerCase().replace(/\s*-\s*ad\s*account.*$/i, "")
   .replace(/\b(llc|pllc|inc|co|corp|ltd|the)\b/g, " ").replace(/[^a-z0-9]/g, "");
 const usDay = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${m}/${d}/${y}`; };
 
-type StatusDoc = { at?: string; bad?: Array<{ slug?: string; name?: string; problem?: string; sent?: number; refused?: number }>; not_checked?: string[]; empty_no_ai?: string[] };
-type AlertRow = { type: string; status: string; source_key: string; title: string; created_at: string; resolved_at: string | null; meta: Record<string, unknown> | null };
+type Named = { name?: string; slug?: string; why?: string };
+/* What a daily check saved. A run that failed saves { at, error } only. */
+export type StatusDoc = { at?: string; error?: string; bad?: Array<{ slug?: string; name?: string; problem?: string; sent?: number; refused?: number }>; not_checked?: Array<Named | string>; empty_no_ai?: string[]; quiet?: Named[] };
+export type AlertRow = { type: string; status: string; muted: boolean | null; source_key: string; title: string; created_at: string; resolved_at: string | null };
+type Who = { slug: string; name: string };
+
+const grey = (key: string, label: string, how: string, value = "Not checked"): Check => ({ key, label, color: "grey", value, how });
+const isMe = (who: Who, n: Named | string) => typeof n === "string"
+  ? n === who.slug || acctNorm(n) === acctNorm(who.name)
+  : n.slug === who.slug || (!!n.name && acctNorm(n.name) === acctNorm(who.name));
+/* A saved daily run is usable only when it ran recently AND finished. */
+export function runProblem(doc: StatusDoc | undefined | null, now: number): string | null {
+  if (!doc?.at) return "The daily check has not saved a run.";
+  if (now - Date.parse(doc.at) > FRESH_MS) return "The daily check did not run in the last 36 hours.";
+  if (doc.error) return `The last daily check failed (${doc.error.slice(0, 80)}).`;
+  if (!Array.isArray(doc.bad)) return "The last daily check saved no result.";
+  return null;
+}
+
+/* ---------- pure checks (exported for tests) ---------- */
+
+export function killTextCheck(k: { qualified: number; texted: number; dead: number; computed_at: string } | null, cover: { n: number; known: number } | null, readOk: boolean, now: number): Check {
+  const L = "Artist texts by hand";
+  if (!readOk) return grey("killtext", L, "The count could not be read just now.");
+  if (k && now - Date.parse(k.computed_at) > FRESH_MS) return grey("killtext", L, `The count is old (last counted ${usDay(k.computed_at)}).`, "Not enough data");
+  if (cover && cover.n >= KILL_MIN_QUALIFIED && cover.known / cover.n < KILL_MIN_COVERAGE)
+    return grey("killtext", L, `Our copy of her account knows only ${cover.known} of her ${cover.n} new leads (14 days), so this count would read too low.${k ? ` It shows ${k.dead} of ${k.qualified}.` : ""}`, "Not enough data");
+  if (!cover) return grey("killtext", L, "Her new leads could not be matched with our copy of her account.", "Not enough data");
+  if (!k || k.qualified < KILL_MIN_QUALIFIED) return grey("killtext", L, k ? `Only ${k.qualified} good leads in 14 days (needs ${KILL_MIN_QUALIFIED}).` : "No count for this studio yet.", "Not enough data");
+  const pct = Math.round((k.dead / k.qualified) * 100);
+  return { key: "killtext", label: L, color: pct >= 15 ? "red" : pct >= 7 ? "orange" : "green", value: `${pct}%`,
+    how: `She texted ${k.texted} leads herself; ${k.dead} of ${k.qualified} good leads lost the AI after that (14 days, counted ${usDay(k.computed_at)}).` };
+}
+
+export function openTimesCheck(o: Pick<StudioRead, "open4" | "booked4" | "nextOpen"> | "failed" | null | undefined): Check {
+  const L = "Open times in calendar";
+  if (!o || o === "failed") return grey("open", L, o === "failed" ? "Her calendar could not be read just now." : "No booking calendar found for this studio.");
+  const v = verdict(o);
+  const next = o.nextOpen ? `next open time ${usDay(o.nextOpen)}` : "no open time in the next 21 days";
+  if (v?.kind === "closed") return { key: "open", label: L, color: "red", value: "Closed", how: `No open time in the next 4 days and only ${o.booked4} appointment(s); ${next}.` };
+  if (v?.kind === "full") return { key: "open", label: L, color: "orange", value: "Full", how: `Booked up: ${o.booked4} appointments, no free time in the next 4 days; ${next}.` };
+  return { key: "open", label: L, color: "green", value: `${o.open4} open`, how: `${o.open4} open times in the next 4 days (read just now).` };
+}
+
+export function payLinkCheck(who: Who, doc: StatusDoc | null | undefined, openBox: AlertRow | undefined, readOk: boolean, now: number): Check {
+  const L = "Pay link works";
+  if (!readOk) return grey("paylink", L, "The daily check's result could not be read just now.");
+  const bad = doc?.bad?.find((b) => b.slug === who.slug);
+  if (openBox) return { key: "paylink", label: L, color: "red", value: "Broken", how: openBox.title };
+  const prob = runProblem(doc, now);
+  if (prob) return grey("paylink", L, prob);
+  if (bad) return { key: "paylink", label: L, color: "red", value: "Broken", how: `Daily check: ${bad.problem ?? "link does not open"}.` };
+  if ((doc!.empty_no_ai ?? []).some((n) => isMe(who, n))) return grey("paylink", L, "AI is off for her, so the check skips her link.");
+  const nc = (doc!.not_checked ?? []).find((n) => isMe(who, n));
+  if (nc) return grey("paylink", L, `The daily check could not read her account${typeof nc !== "string" && nc.why ? ` (${nc.why})` : ""}.`);
+  return { key: "paylink", label: L, color: "green", value: "Works", how: `Opened by the daily check ${usDay(doc!.at!)}.` };
+}
+
+/* The 📵 sweep (every 30 min) saves, per lead it could NOT read, an entry
+   with her slug; its row's updated_at says when it last ran. */
+export function silentLeadsCheck(who: Who, sweepAt: string | null, uncheckedHere: number, boxes: AlertRow[], readOk: boolean, now: number): Check {
+  const L = "New leads get a text";
+  if (!readOk) return grey("silent", L, "The check's result could not be read just now.");
+  const mine = boxes.filter((a) => a.type === "silent_leads" && (a.source_key === `silent-leads:${who.slug}` || a.source_key === `silent-leads-unchecked:${who.slug}`))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const open = mine.find((a) => a.status === "open" && a.source_key === `silent-leads:${who.slug}` && !a.muted);
+  if (open) return { key: "silent", label: L, color: "red", value: "Some got none", how: open.title };
+  const muted = mine.find((a) => a.muted && a.status !== "resolved");
+  if (muted) return grey("silent", L, `A "lead got no text" box for her is muted, so this is not known: ${muted.title}`);
+  const waiting = mine.find((a) => a.status === "waiting");
+  if (waiting) return grey("silent", L, `A "lead got no text" box for her is waiting for a later check: ${waiting.title}`);
+  const cant = mine.find((a) => a.status === "open" && a.source_key === `silent-leads-unchecked:${who.slug}`);
+  if (cant) return grey("silent", L, cant.title);
+  if (uncheckedHere > 0) return grey("silent", L, `The last check could not read ${uncheckedHere} of her new lead(s).`);
+  if (!sweepAt || now - Date.parse(sweepAt) > SWEEP_FRESH_MS) return grey("silent", L, sweepAt ? `The check last ran ${usDay(sweepAt)}; it should run every 30 minutes.` : "The check has not saved a run.");
+  const last = mine.find((a) => a.source_key === `silent-leads:${who.slug}`);
+  return { key: "silent", label: L, color: "green", value: "OK", how: last ? `Last problem ${usDay(last.created_at)} (${last.title.replace(/^[^:]*:\s*/, "")}), fixed since.` : "No \"lead got no text\" box in 30 days." };
+}
+
+export function textingCheck(who: Who, loc: string, doc: StatusDoc | null | undefined, openBox: AlertRow | undefined, readOk: boolean, now: number): Check {
+  const L = "Texts not refused";
+  if (!readOk) return grey("texting", L, "The daily check's result could not be read just now.");
+  if (openBox) return { key: "texting", label: L, color: "red", value: "Refused", how: openBox.title };
+  const prob = runProblem(doc, now);
+  if (prob) return grey("texting", L, prob);
+  const bad = doc!.bad!.find((b) => b.slug === who.slug);
+  if (bad) return { key: "texting", label: L, color: "red", value: "Refused", how: `${bad.refused} of ${bad.sent} texts refused in 2 days.` };
+  const nc = (doc!.not_checked ?? []).find((n) => isMe(who, n));
+  if (nc) return grey("texting", L, `The daily check could not read her account${typeof nc !== "string" && nc.why ? ` (${nc.why})` : ""}.`);
+  /* Older runs did not save which studios sent nothing: unknown, not clean. */
+  if (!Array.isArray(doc!.quiet)) return grey("texting", L, "The daily check did not save how many texts she sent; shows from its next run.");
+  if (doc!.quiet.some((n) => isMe(who, n))) return grey("texting", L, "She sent no texts in the last 2 days, so there is nothing to judge.", "No texts");
+  void loc;
+  return { key: "texting", label: L, color: "green", value: "OK", how: `Daily check ${usDay(doc!.at!)}: texts went out, none refused.` };
+}
+
+export function adsCheck(mine: Array<{ account_id: string | number; checked_at: string | null }>, boxes: AlertRow[], readOk: boolean, now: number): Check {
+  const L = "Ads running right";
+  if (!readOk) return grey("ads", L, "Her ad data could not be read just now.");
+  const hers = boxes.filter((a) => a.type === "ad_problem" && mine.some((m) => a.source_key === `adprob:${m.account_id}`)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const open = hers.find((a) => a.status === "open" && !a.muted);
+  if (open) return { key: "ads", label: L, color: "red", value: "Problem", how: open.title };
+  const muted = hers.find((a) => a.muted && a.status !== "resolved");
+  if (muted) return grey("ads", L, `An ad problem box for her is muted, so this is not known: ${muted.title}`);
+  const waiting = hers.find((a) => a.status === "waiting");
+  if (waiting) return grey("ads", L, `An ad problem box for her is waiting for a later check: ${waiting.title}`);
+  const read = mine.filter((m) => m.checked_at && now - Date.parse(m.checked_at) < FRESH_MS);
+  if (!read.length) return grey("ads", L, mine.length ? "Her ad account was not read in the last 36 hours." : "No ad account found with her name.");
+  const last = hers[0];
+  return { key: "ads", label: L, color: "green", value: "OK", how: last ? `Facebook showed a problem ${usDay(last.created_at)}, fixed since.` : "Facebook shows no problem with her ads." };
+}
+
+/* ---------- reads ---------- */
+
+type Res<T> = { data: T[]; ok: boolean };
+/* Every read checks its error and pages past the 1,000-row cap; a failed
+   read makes only ITS checks grey. */
+async function readAll<T>(q: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<Res<T>> {
+  const data: T[] = [];
+  try {
+    for (let from = 0; ; from += 1000) {
+      const { data: d, error } = await q(from, from + 999);
+      if (error) return { data, ok: false };
+      data.push(...((d ?? []) as T[]));
+      if (!d || d.length < 1000) return { data, ok: true };
+    }
+  } catch { return { data, ok: false }; }
+}
 
 export async function lowDepositChecks(
   svc: SupabaseClient,
@@ -43,37 +173,37 @@ export async function lowDepositChecks(
   if (!studios.length) return [];
   const slugs = studios.map((s) => s.slug);
   const since30 = new Date(now - 30 * 86400_000).toISOString();
+  const since14 = new Date(now - 14 * 86400_000).toISOString();
 
-  const [killRes, statusRes, alertsRes, clientsRes, cmRes, acctRes, openList] = await Promise.all([
-    svc.from("text_kill_stats").select("slug, qualified, texted, dead, computed_at").in("slug", slugs),
-    svc.from("app_settings").select("key, value").in("key", [PAY_LINK_STATUS_KEY, TEXTING_STATUS_KEY]),
-    svc.from("alerts").select("type, status, source_key, title, created_at, resolved_at, meta")
+  const [killR, statusR, alertsR, clientsR, cmR, acctR, openList, recentR] = await Promise.all([
+    readAll<{ slug: string; qualified: number; texted: number; dead: number; computed_at: string }>((a, b) => svc.from("text_kill_stats").select("slug, qualified, texted, dead, computed_at").in("slug", slugs).order("slug").range(a, b)),
+    readAll<{ key: string; value: unknown; updated_at: string | null }>((a, b) => svc.from("app_settings").select("key, value, updated_at").in("key", [PAY_LINK_STATUS_KEY, TEXTING_STATUS_KEY, "silent_leads_unchecked"]).order("key").range(a, b)),
+    readAll<AlertRow>((a, b) => svc.from("alerts").select("type, status, muted, source_key, title, created_at, resolved_at")
       .in("type", ["silent_leads", "ad_problem", "pay_link", "texting_blocked"])
-      .or(`status.eq.open,created_at.gte.${since30}`),
-    svc.from("onebox_clients").select("slug, client_name, location_id, config").in("slug", slugs),
-    svc.from("clients_master").select("data"),
-    svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
+      .or(`status.in.(open,waiting),muted.eq.true,created_at.gte.${since30}`).order("id").range(a, b)),
+    readAll<{ slug: string; client_name: string | null; location_id: string | null; config: Record<string, unknown> | null }>((a, b) => svc.from("onebox_clients").select("slug, client_name, location_id, config").in("slug", slugs).order("slug").range(a, b)),
+    readAll<{ data: Record<string, unknown> }>((a, b) => svc.from("clients_master").select("data").order("id").range(a, b)),
+    readAll<{ account_id: string | number; name: string | null; checked_at: string | null }>((a, b) => svc.from("meta_ad_accounts").select("account_id, name, checked_at").order("account_id").range(a, b)),
     listStudios(svc).then((r) => r.studios).catch(() => null),
+    readAll<{ slug: string; ghl_contact_id: string | null; answers: Record<string, unknown> | null; full_name: string | null }>((a, b) => svc.from("onebox_leads").select("slug, ghl_contact_id, answers, full_name").in("slug", slugs).gte("created_at", since14).order("id").range(a, b)),
   ]);
 
-  const kill = new Map(((killRes.data ?? []) as Array<{ slug: string; qualified: number; texted: number; dead: number; computed_at: string }>).map((k) => [k.slug, k]));
-  const status = new Map(((statusRes.data ?? []) as Array<{ key: string; value: StatusDoc }>).map((s) => [s.key, s.value]));
-  const alerts = (alertsRes.data ?? []) as AlertRow[];
-  const clients = new Map(((clientsRes.data ?? []) as Array<{ slug: string; client_name: string | null; location_id: string | null; config: Record<string, unknown> | null }>).map((c) => [c.slug, c]));
+  const kill = new Map(killR.data.map((k) => [k.slug, k]));
+  const status = new Map(statusR.data.map((s) => [s.key, s]));
+  const clients = new Map(clientsR.data.map((c) => [c.slug, c]));
 
   /* Ad account(s) per studio: same name match as the ads panel (ignores case,
      LLC/Inc, "- Ad Account" and the "." a replacement account gets). */
   const adNameByBiz = new Map<string, string>();
-  for (const r of (cmRes.data ?? []) as Array<{ data: Record<string, unknown> }>) {
+  for (const r of cmR.data) {
     const d = r.data ?? {};
     const biz = acctNorm(d["Business Name"]);
     const ad = String(d["Ad account Name"] ?? d["Ad Account Name"] ?? "").trim();
     if (biz && ad) adNameByBiz.set(biz, ad);
   }
-  const accts = (acctRes.data ?? []) as Array<{ account_id: string | number; name: string | null; checked_at: string | null }>;
 
   /* Open times: read each studio's booking calendar live (read only). */
-  const openBySlug = new Map<string, { open4: number; booked4: number; nextOpen: string | null } | "failed">();
+  const openBySlug = new Map<string, StudioRead | "failed">();
   const toRead = (openList ?? []).filter((s) => slugs.includes(s.slug));
   for (let i = 0; i < toRead.length; i += 6) {
     await Promise.all(toRead.slice(i, i + 6).map(async (s) => {
@@ -82,90 +212,39 @@ export async function lowDepositChecks(
   }
 
   /* How many of each studio's last-14-day leads our GHL copy knows. */
-  const since14 = new Date(now - 14 * 86400_000).toISOString();
-  const { data: recent } = await svc.from("onebox_leads").select("slug, ghl_contact_id, answers, full_name").in("slug", slugs).gte("created_at", since14);
-  const recentRows = ((recent ?? []) as Array<{ slug: string; ghl_contact_id: string | null; answers: Record<string, unknown> | null; full_name: string | null }>)
-    .filter((l) => !(l.answers ?? {}).disqualified && !/test/i.test(l.full_name ?? "") && l.ghl_contact_id);
-  const known = new Set<string>();
+  const recentRows = recentR.data.filter((l) => !(l.answers ?? {}).disqualified && !/test/i.test(l.full_name ?? "") && l.ghl_contact_id);
   const ids = [...new Set(recentRows.map((l) => l.ghl_contact_id as string))];
-  for (let i = 0; i < ids.length; i += 300) {
-    const { data } = await svc.from("ghl_lead_status").select("contact_id").in("contact_id", ids.slice(i, i + 300));
+  const known = new Set<string>();
+  let coverOk = recentR.ok;
+  for (let i = 0; i < ids.length && coverOk; i += 300) {
+    const { data, error } = await svc.from("ghl_lead_status").select("contact_id").in("contact_id", ids.slice(i, i + 300));
+    if (error) { coverOk = false; break; }
     for (const r of data ?? []) known.add(String(r.contact_id));
   }
   const cover = new Map<string, { n: number; known: number }>();
   for (const l of recentRows) { const c = cover.get(l.slug) ?? { n: 0, known: 0 }; c.n++; if (known.has(l.ghl_contact_id as string)) c.known++; cover.set(l.slug, c); }
 
-  const fresh = (doc: StatusDoc | undefined) => !!doc?.at && now - Date.parse(doc.at) < FRESH_MS;
-  const pay = status.get(PAY_LINK_STATUS_KEY);
-  const txt = status.get(TEXTING_STATUS_KEY);
+  const pay = status.get(PAY_LINK_STATUS_KEY)?.value as StatusDoc | undefined;
+  const txt = status.get(TEXTING_STATUS_KEY)?.value as StatusDoc | undefined;
+  const sweep = status.get("silent_leads_unchecked");
+  const unchecked = Object.values((sweep?.value ?? {}) as Record<string, { slug?: string }>);
+  const alerts = alertsR.data;
 
   return studios.map((st) => {
     const c = clients.get(st.slug);
     const loc = c?.location_id ?? "";
-    const checks: Check[] = [];
-
-    /* 1. Artist texts leads by hand (Kill Text, 14 days) — same colors as Performance. */
-    const k = kill.get(st.slug);
-    const cv = cover.get(st.slug);
-    if (cv && cv.n >= KILL_MIN_QUALIFIED && cv.known / cv.n < KILL_MIN_COVERAGE) {
-      checks.push({ key: "killtext", label: "Artist texts by hand", color: "grey", value: "Not enough data", how: `Our copy of her account knows only ${cv.known} of her ${cv.n} new leads (14 days), so this count would read too low.${k ? ` It shows ${k.dead} of ${k.qualified}.` : ""}` });
-    } else if (!k || k.qualified < KILL_MIN_QUALIFIED) {
-      checks.push({ key: "killtext", label: "Artist texts by hand", color: "grey", value: "Not enough data", how: k ? `Only ${k.qualified} good leads in 14 days (needs ${KILL_MIN_QUALIFIED}).` : "No count for this studio yet." });
-    } else {
-      const pct = Math.round((k.dead / k.qualified) * 100);
-      checks.push({ key: "killtext", label: "Artist texts by hand", color: pct >= 15 ? "red" : pct >= 7 ? "orange" : "green", value: `${pct}%`,
-        how: `She texted ${k.texted} leads herself; ${k.dead} of ${k.qualified} good leads lost the AI after that (14 days, counted ${usDay(k.computed_at)}).` });
-    }
-
-    /* 2. Open times in the next 4 days — live from her booking calendar. */
-    const o = openBySlug.get(st.slug);
-    if (!o || o === "failed") {
-      checks.push({ key: "open", label: "Open times in calendar", color: "grey", value: "Not checked", how: o === "failed" ? "Her calendar could not be read just now." : "No booking calendar found for this studio." });
-    } else {
-      const v = verdict(o);
-      const next = o.nextOpen ? `next open time ${usDay(o.nextOpen)}` : "no open time in the next 21 days";
-      checks.push(v?.kind === "closed"
-        ? { key: "open", label: "Open times in calendar", color: "red", value: "Closed", how: `No open time in the next 4 days and only ${o.booked4} appointment(s); ${next}.` }
-        : v?.kind === "full"
-          ? { key: "open", label: "Open times in calendar", color: "orange", value: "Full", how: `Booked up: ${o.booked4} appointments, no free time in the next 4 days; ${next}.` }
-          : { key: "open", label: "Open times in calendar", color: "green", value: `${o.open4} open`, how: `${o.open4} open times in the next 4 days (read just now).` });
-    }
-
-    /* 3. Pay link works — the daily pay-link check (opens her link). */
-    const payBad = pay?.bad?.find((b) => b.slug === st.slug);
-    const payOpen = alerts.find((a) => a.type === "pay_link" && a.status === "open" && a.source_key === `paylink:${loc}`);
-    const aiOff = (pay?.empty_no_ai ?? []).some((n) => acctNorm(n) === acctNorm(st.name));
-    if (payBad || payOpen) checks.push({ key: "paylink", label: "Pay link works", color: "red", value: "Broken", how: payBad ? `Daily check: ${payBad.problem ?? "link does not open"}.` : payOpen!.title });
-    else if (!fresh(pay) || aiOff || (pay?.not_checked ?? []).some((n) => n === st.slug || acctNorm(n) === acctNorm(st.name)))
-      checks.push({ key: "paylink", label: "Pay link works", color: "grey", value: "Not checked", how: aiOff ? "AI is off for her, so the check skips her link." : "The daily check did not run in the last 36 hours." });
-    else checks.push({ key: "paylink", label: "Pay link works", color: "green", value: "Works", how: `Opened by the daily check ${usDay(pay!.at!)}.` });
-
-    /* 4. New leads get a text — the 📵 "lead got no text" box. */
-    const sl = alerts.filter((a) => a.type === "silent_leads" && a.source_key === `silent-leads:${st.slug}`).sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const slOpen = sl.find((a) => a.status === "open");
-    checks.push(slOpen
-      ? { key: "silent", label: "New leads get a text", color: "red", value: "Some got none", how: slOpen.title }
-      : { key: "silent", label: "New leads get a text", color: "green", value: "OK", how: sl[0] ? `Last problem ${usDay(sl[0].created_at)} (${sl[0].title.replace(/^[^:]*:\s*/, "")}), fixed since.` : "No \"lead got no text\" box in 30 days." });
-
-    /* 5. Texts not refused by the phone companies — the daily texting check. */
-    const tBad = txt?.bad?.find((b) => b.slug === st.slug);
-    const tOpen = alerts.find((a) => a.type === "texting_blocked" && a.status === "open" && a.source_key === `texting:${loc}`);
-    if (tBad || tOpen) checks.push({ key: "texting", label: "Texts not refused", color: "red", value: "Refused", how: tBad ? `${tBad.refused} of ${tBad.sent} texts refused in 2 days.` : tOpen!.title });
-    else if (!fresh(txt)) checks.push({ key: "texting", label: "Texts not refused", color: "grey", value: "Not checked", how: "The daily check did not run in the last 36 hours." });
-    else checks.push({ key: "texting", label: "Texts not refused", color: "green", value: "OK", how: `Daily check ${usDay(txt!.at!)}: no refused texts.` });
-
-    /* 6. Ad problem — the nightly Facebook read of her ad account. */
+    const who = { slug: st.slug, name: st.name };
     const wants = new Set([acctNorm(st.name), acctNorm(c?.client_name), acctNorm(c?.config?.biz), acctNorm(adNameByBiz.get(acctNorm(st.name)) ?? adNameByBiz.get(acctNorm(c?.config?.biz)))].filter(Boolean));
-    const mine = accts.filter((a) => wants.has(acctNorm(a.name)));
-    const adOpen = alerts.find((a) => a.type === "ad_problem" && a.status === "open" && mine.some((m) => a.source_key === `adprob:${m.account_id}`));
-    const read = mine.filter((m) => m.checked_at && now - Date.parse(m.checked_at) < FRESH_MS);
-    if (adOpen) checks.push({ key: "ads", label: "Ads running right", color: "red", value: "Problem", how: adOpen.title });
-    else if (!read.length) checks.push({ key: "ads", label: "Ads running right", color: "grey", value: "Not checked", how: mine.length ? "Her ad account was not read in the last 36 hours." : "No ad account found with her name." });
-    else {
-      const last = alerts.filter((a) => a.type === "ad_problem" && mine.some((m) => a.source_key === `adprob:${m.account_id}`)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-      checks.push({ key: "ads", label: "Ads running right", color: "green", value: "OK", how: last ? `Facebook showed a problem ${usDay(last.created_at)}, fixed since.` : "Facebook shows no problem with her ads." });
-    }
-
+    const mine = acctR.data.filter((a) => wants.has(acctNorm(a.name)));
+    const checks: Check[] = [
+      killTextCheck(kill.get(st.slug) ?? null, coverOk ? cover.get(st.slug) ?? { n: 0, known: 0 } : null, killR.ok, now),
+      openTimesCheck(openList === null ? "failed" : openBySlug.get(st.slug)),
+      payLinkCheck(who, pay, alerts.find((a) => a.type === "pay_link" && a.status === "open" && !a.muted && a.source_key === `paylink:${loc}`), statusR.ok && alertsR.ok, now),
+      silentLeadsCheck(who, sweep?.updated_at ?? null, unchecked.filter((u) => u.slug === st.slug).length, alerts, statusR.ok && alertsR.ok, now),
+      textingCheck(who, loc, txt, alerts.find((a) => a.type === "texting_blocked" && a.status === "open" && !a.muted && a.source_key === `texting:${loc}`), statusR.ok && alertsR.ok, now),
+      adsCheck(mine, alerts, acctR.ok && alertsR.ok && cmR.ok && clientsR.ok, now),
+    ];
+    for (const ch of checks) ch.group = "lead";
     return { slug: st.slug, checks };
   });
 }
