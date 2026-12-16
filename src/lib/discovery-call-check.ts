@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { ptLocalMs } from "@/lib/ghl-local-time";
+export { ptLocalMs };
 import { fileAlert, ghlContactUrl } from "@/lib/alerts";
 import { getReplyAccount, sendConversationMessage } from "@/lib/ghl-conversations";
 
@@ -176,18 +178,6 @@ export const NEXT_STEP_CALENDARS = new Set([
   "cxvzMMBnJvcp0LK6CYsy", // Launch Call
 ]);
 export type LeadAppt = { id?: string; calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean };
-// The contact's appointment list gives times as "2026-12-14 07:34:56" in the
-// account's own time zone (America/Los_Angeles), with no offset.
-export function ptLocalMs(v: string | undefined): number {
-  const s = String(v ?? "").trim();
-  if (!s) return NaN;
-  if (/[zZ]$|[+-]\d\d:?\d\d$/.test(s)) return Date.parse(s);
-  const asUtc = Date.parse(s.replace(" ", "T") + "Z");
-  if (!Number.isFinite(asUtc)) return NaN;
-  const pt = new Date(new Date(asUtc).toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
-  const utc = new Date(new Date(asUtc).toLocaleString("en-US", { timeZone: "UTC" }));
-  return asUtc + (utc.getTime() - pt.getTime());
-}
 export function nextStepBooked(appts: LeadAppt[], startMs: number): LeadAppt | null {
   return appts.find((a) =>
     NEXT_STEP_CALENDARS.has(a.calendarId ?? "") &&
