@@ -141,34 +141,56 @@ export function checkDates(p: { offOn: unknown; backOn: unknown; tz: unknown }, 
 /* The campaign must be one our nightly read knows, in THIS client's ad account (same check as the row panel switch). */
 export async function campaignBelongs(svc: Svc, campaignId: string, accountId: string, sheetRow: number): Promise<{ ok: true; client: string; name: string | null } | { ok: false; error: string }> {
   if (!/^\d{5,25}$/.test(campaignId) || !/^\d{5,25}$/.test(accountId) || !Number.isInteger(sheetRow)) return { ok: false, error: "Unknown campaign." };
-  const { data: known } = await svc.from("meta_ad_status").select("campaign_name").eq("campaign_id", campaignId).eq("account_id", accountId).limit(1);
+  const tryAgain = { ok: false as const, error: "Could not check this campaign just now. Try again in a minute." };
+  const { data: known, error: e1 } = await svc.from("meta_ad_status").select("campaign_name").eq("campaign_id", campaignId).eq("account_id", accountId).limit(1);
+  if (e1) return tryAgain;
   if (!known?.length) return { ok: false, error: "This campaign is not in our nightly Facebook read for this ad account." };
-  const { data: row } = await svc.from("performance_overview").select("business_name, ad_account_name, acct_key").eq("sheet_row", sheetRow).maybeSingle();
+  const { data: row, error: e2 } = await svc.from("performance_overview").select("business_name, ad_account_name, acct_key").eq("sheet_row", sheetRow).maybeSingle();
+  if (e2) return tryAgain;
   if (!row) return { ok: false, error: "Client not found." };
   const fams = new Set([acctFamily(row.acct_key), acctFamily(row.ad_account_name), acctFamily(row.business_name)].filter(Boolean));
-  const { data: acct } = await svc.from("meta_ad_accounts").select("name").eq("account_id", accountId).maybeSingle();
+  const { data: acct, error: e3 } = await svc.from("meta_ad_accounts").select("name").eq("account_id", accountId).maybeSingle();
+  if (e3) return tryAgain;
   if (!acct || !fams.has(acctFamily(acct.name))) return { ok: false, error: `This campaign is in ad account "${acct?.name ?? accountId}", which is not this client's ad account.` };
   return { ok: true, client: String(row.business_name ?? "").trim(), name: (known[0]?.campaign_name as string | null) ?? null };
 }
 
-/* Is the client behind this ad account still Live right now? Found by the ad account (stable id), never the saved sheet row. */
-export async function clientNow(svc: Svc, accountId: string): Promise<{ found: boolean; live: boolean; status: string | null }> {
-  const { data: acct } = await svc.from("meta_ad_accounts").select("name").eq("account_id", accountId).maybeSingle();
+/* Is the client behind this pause still Live right now?
+   Exact client first: the sheet row saved with the pause, if that row is still in this ad account's family.
+   Else by ad account family, but only if exactly ONE client row matches. Any read error, a cut-short list,
+   no match or several matches → "unknown" (the caller retries; it never treats unknown as "not Live"). */
+type PoRow = { sheet_row?: number | null; business_name: string | null; ad_account_name: string | null; acct_key: string | null; client_status: string | null };
+export type ClientNow = { state: "live" | "not_live"; status: string | null } | { state: "unknown"; why: string };
+export async function clientNow(svc: Svc, accountId: string, sheetRow: number | null): Promise<ClientNow> {
+  const { data: acct, error: e1 } = await svc.from("meta_ad_accounts").select("name").eq("account_id", accountId).maybeSingle();
+  if (e1) return { state: "unknown", why: `could not read the ad account (${e1.message})` };
   const fam = acctFamily(acct?.name);
-  if (!fam) return { found: false, live: false, status: null };
-  const { data: rows } = await svc.from("performance_overview").select("business_name, ad_account_name, acct_key, client_status");
-  const mine = ((rows ?? []) as { business_name: string | null; ad_account_name: string | null; acct_key: string | null; client_status: string | null }[])
-    .filter((r) => [acctFamily(r.acct_key), acctFamily(r.ad_account_name), acctFamily(r.business_name)].includes(fam));
-  if (!mine.length) return { found: false, live: false, status: null };
-  const live = mine.some((r) => (r.client_status ?? "").trim().toLowerCase() === "live");
-  return { found: true, live, status: live ? "Live" : (mine[0].client_status ?? "").trim() || null };
+  if (!fam) return { state: "unknown", why: "the ad account is not in our Facebook list" };
+  const famsOf = (r: PoRow) => [acctFamily(r.acct_key), acctFamily(r.ad_account_name), acctFamily(r.business_name)];
+  const verdict = (r: PoRow): ClientNow => {
+    const st = (r.client_status ?? "").trim();
+    return st.toLowerCase() === "live" ? { state: "live", status: "Live" } : { state: "not_live", status: st || null };
+  };
+  if (sheetRow != null) {
+    const { data: row, error: e2 } = await svc.from("performance_overview").select("sheet_row, business_name, ad_account_name, acct_key, client_status").eq("sheet_row", sheetRow).maybeSingle();
+    if (e2) return { state: "unknown", why: `could not read the client (${e2.message})` };
+    if (row && famsOf(row as PoRow).includes(fam)) return verdict(row as PoRow);
+  }
+  const { data: rows, error: e3, count } = await svc.from("performance_overview").select("sheet_row, business_name, ad_account_name, acct_key, client_status", { count: "exact" }).range(0, 4999);
+  if (e3) return { state: "unknown", why: `could not read the client list (${e3.message})` };
+  const list = (rows ?? []) as PoRow[];
+  if (count != null && list.length < count) return { state: "unknown", why: "the client list came back cut short" };
+  const mine = list.filter((r) => famsOf(r).includes(fam));
+  if (mine.length === 1) return verdict(mine[0]);
+  return { state: "unknown", why: mine.length ? `${mine.length} client rows match this ad account` : "no client row matches this ad account" };
 }
 
 /* ── Set or change ────────────────────────────────────────────────────── */
 export type SetInput = { campaignId: string; accountId: string; sheetRow: number; offOn: string; backOn: string; tz: string; who: string };
 export async function setPause(svc: Svc, inp: SetInput, deps: Deps = {}): Promise<{ ok: true; pause: PauseRow; changed: boolean } | { ok: false; error: string }> {
   const now = deps.now ?? Date.now();
-  const { data: open } = await svc.from(TABLE).select("*").eq("campaign_id", inp.campaignId).in("status", OPEN).limit(1);
+  const { data: open, error: e0 } = await svc.from(TABLE).select("*").eq("campaign_id", inp.campaignId).in("status", OPEN).limit(1);
+  if (e0) return { ok: false, error: "Could not read the pauses just now. Try again in a minute." };
   const cur = (open?.[0] as PauseRow | undefined) ?? null;
   if (cur && locked(cur, now)) return { ok: false, error: "The timer is switching this campaign right now. Try again in a minute." };
 
@@ -207,7 +229,8 @@ export async function setPause(svc: Svc, inp: SetInput, deps: Deps = {}): Promis
 /* ── Cancel ───────────────────────────────────────────────────────────── */
 export async function cancelPause(svc: Svc, campaignId: string, who: string, opts: { turnOn: boolean }, deps: Deps = {}): Promise<{ ok: true; turnedOn: boolean; note?: string } | { ok: false; error: string; canLeaveOff?: boolean }> {
   const now = deps.now ?? Date.now();
-  const { data: open } = await svc.from(TABLE).select("*").eq("campaign_id", campaignId).in("status", OPEN).limit(1);
+  const { data: open, error: e0 } = await svc.from(TABLE).select("*").eq("campaign_id", campaignId).in("status", OPEN).limit(1);
+  if (e0) return { ok: false, error: "Could not read the pauses just now. Try again in a minute." };
   const cur = (open?.[0] as PauseRow | undefined) ?? null;
   if (!cur) return { ok: false, error: "There is no pause set for this campaign." };
   if (locked(cur, now)) return { ok: false, error: "The timer is switching this campaign right now. Try again in a minute." };
@@ -218,8 +241,8 @@ export async function cancelPause(svc: Svc, campaignId: string, who: string, opt
     if (opts.turnOn) {
       const r = await sw(deps)(svc, { campaignId: cur.campaign_id, accountId: cur.account_id, to: "ACTIVE", client: who_(cur), who: `${who} (cancel pause)` });
       if (!r.ok) {
-        await guarded(svc, cur, { history: hist(cur, { what: "cancel + turn on failed", by: who, detail: r.error }, now) }, now);
-        return { ok: false, error: `Could not turn it back on: ${r.error} You can still close the pause with "Cancel and leave it off".`, canLeaveOff: true };
+        const saved = await guarded(svc, cur, { history: hist(cur, { what: "cancel + turn on failed", by: who, detail: r.error }, now) }, now);
+        return { ok: false, error: `Could not turn it back on: ${r.error} You can still close the pause with "Cancel and leave it off".${saved ? "" : " (This failed try could not be written to the pause history.)"}`, canLeaveOff: true };
       }
       turnedOn = !r.same;
       if (r.same) note = "It was already on.";
@@ -234,21 +257,25 @@ export async function cancelPause(svc: Svc, campaignId: string, who: string, opt
     history: hist(cur, { what, by: who }, now),
   }, now);
   if (!row) return { ok: false, error: turnedOn ? "It is back on, but the pause could not be closed (it changed meanwhile). Open it again and cancel." : "It changed meanwhile. Close and open it again." };
-  await resolveAlerts(svc, cur.id, `cancelled by ${who}`);
+  const e = await resolveAlerts(svc, cur.id, `cancelled by ${who}`);
+  if (e) note = `${note ? `${note} ` : ""}The red box on the Alerts tab could not be closed; close it by hand.`;
   return { ok: true, turnedOn, note };
 }
 
 /* ── Alerts box helpers ───────────────────────────────────────────────── */
-type Step = "off" | "on" | "gaveup";
+type Step = "off" | "on" | "gaveup" | "client";
 /* One box per pause and step, ever: an open box gets its text updated; a box he closed by hand is NOT re-made. */
 async function raise(svc: Svc, p: PauseRow, step: Step, error: string, errors: string[]): Promise<void> {
   const key = `pause:${p.id}:${step}`;
   const title = step === "on"
     ? `🔴 Could not turn ${camp(p)} back ON after the pause — ${who_(p)}`
     : step === "off" ? `🔴 Could not turn ${camp(p)} OFF for the pause — ${who_(p)}`
+    : step === "client" ? `🔴 Could not check if ${who_(p)} is Live, so ${camp(p)} is still OFF after the pause`
     : `🔴 Gave up turning ${camp(p)} back ON — ${who_(p)}`;
   const detail = step === "gaveup"
     ? `Facebook refused for a whole day (${MAX_TRIES} tries). Last answer: ${error} The campaign is still OFF. Turn it on by hand on the Performance tab.`
+    : step === "client"
+    ? `For a whole day (${MAX_TRIES} tries) we could not confirm her status: ${error}. The campaign is still OFF. If she is Live, turn it on by hand on the Performance tab.`
     : `${error} We try again every 30 minutes.${step === "on" ? " Or turn it on by hand on the Performance tab." : ""}`;
   const { data: existing, error: e1 } = await svc.from("alerts").select("id, status").eq("type", ALERT_TYPE).eq("source_key", key).limit(1);
   if (e1) { errors.push(`alert read: ${e1.message}`); return; }
@@ -260,9 +287,11 @@ async function raise(svc: Svc, p: PauseRow, step: Step, error: string, errors: s
   const { error: e3 } = await svc.from("alerts").insert({ type: ALERT_TYPE, severity: "high", title: title.slice(0, 300), detail, source_key: key, meta: { pause: p.id, campaign: p.campaign_id, step } });
   if (e3) errors.push(`alert insert: ${e3.message}`);
 }
-async function resolveAlerts(svc: Svc, pauseId: number, by: string, steps: Step[] = ["off", "on", "gaveup"]) {
-  await svc.from("alerts").update({ status: "resolved", resolved_by: by, resolved_at: new Date().toISOString() })
+/* Returns an error text, or null when it worked. */
+async function resolveAlerts(svc: Svc, pauseId: number, by: string, steps: Step[] = ["off", "on", "gaveup", "client"]): Promise<string | null> {
+  const { error } = await svc.from("alerts").update({ status: "resolved", resolved_by: by, resolved_at: new Date().toISOString() })
     .eq("type", ALERT_TYPE).in("source_key", steps.map((s) => `pause:${pauseId}:${s}`)).eq("status", "open");
+  return error ? `alert resolve (pause ${pauseId}): ${error.message}` : null;
 }
 
 /* Who turned it back on during the pause? From the dashboard's own change log; else outside the dashboard. */
@@ -282,6 +311,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
   const { data, error } = await svc.from(TABLE).select("id").in("status", OPEN).order("id");
   if (error) { res.errors.push(`read: ${error.message}`); return res; }
   const text = async (m: string) => { const e = await nt(deps)(svc, m); if (e) res.errors.push(`text: ${e}`); else res.texts++; };
+  const resolved = async (id: number, by: string, steps?: Step[]) => { const e = await resolveAlerts(svc, id, by, steps); if (e) res.errors.push(e); };
 
   for (const { id } of (data ?? []) as { id: number }[]) {
     res.checked++;
@@ -300,7 +330,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
           /* The back-on day came before we could ever turn it off (Facebook refused the whole time). */
           const row = await guarded(svc, p, { status: "done", history: hist(p, { what: "ended: the back-on day came before we could turn it off; left as it is" }, t) }, t);
           if (!row) { res.busy++; continue; }
-          await resolveAlerts(svc, p.id, "system (pause ended)");
+          await resolved(p.id, "system (pause ended)");
           await text(`${who_(p)}: the pause for ${camp(p)} ended before we could ever turn it off, so nothing changed. Pause closed.`);
           continue;
         }
@@ -310,15 +340,21 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
 
       /* status === "paused" */
       if (t < onMs) {
-        /* Heads-up the day before the back-on day (8 AM her time). */
-        if (!p.headsup_sent && daysBetween(p.off_on, p.back_on) >= 2 && t >= at8(dayBefore(p.back_on), p.tz)) {
-          const c = await clientNow(svc, p.account_id);
-          const row = await guarded(svc, p, { headsup_sent: true, history: hist(p, { what: "heads-up text: back on tomorrow" }, t) }, t);
+        /* Heads-up the day before the back-on day (8 AM her time). A 1-day pause: right after it turns off
+           (the day before IS the off day); a back-on day moved to less than a day away: at the next run. */
+        if (!p.headsup_sent && t >= at8(dayBefore(p.back_on), p.tz)) {
+          const row = await guarded(svc, p, { headsup_sent: true, history: hist(p, { what: "heads-up text: pause ends tomorrow" }, t) }, t);
           if (row) {
             res.headsUp++;
-            const notLive = !c.found ? " She is not on the Performance tab as Live now, so we will NOT turn it on unless that changes." : !c.live ? ` She is marked "${c.status}" now, so we will NOT turn it on unless she is Live again.` : "";
-            const wasOff = p.off_at_set || p.was_off_already ? " Note: this campaign was already OFF before the pause started." : "";
-            await text(`⏰ ${who_(p)}: tomorrow (${mmdd(p.back_on)}) 8:00 AM her time we turn ${camp(p)} back ON.${wasOff}${notLive} To keep it off, cancel the pause on the Performance tab.`);
+            const day = daysBetween(dayIn(p.tz, t), p.back_on) <= 0 ? "today" : "tomorrow";
+            if (p.was_off_already) {
+              await text(`⏰ ${who_(p)}: the pause for ${camp(p)} ends ${day} (${mmdd(p.back_on)}). It was already OFF when the pause started, so we will leave it OFF.`);
+            } else {
+              const c = await clientNow(svc, p.account_id, p.sheet_row);
+              const notLive = c.state === "not_live" ? ` She is marked "${c.status ?? "not Live"}" now, so we will NOT turn it on unless she is Live again.`
+                : c.state === "unknown" ? ` We could not check her status just now (${c.why}); we check again before turning it on.` : "";
+              await text(`⏰ ${who_(p)}: ${day} (${mmdd(p.back_on)}) 8:00 AM her time we turn ${camp(p)} back ON.${notLive} To keep it off, cancel the pause on the Performance tab.`);
+            }
           }
           continue;
         }
@@ -328,19 +364,42 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
           const by = await whoTurnedOn(svc, p);
           const row = await guarded(svc, p, { status: "ended_by_hand", history: hist(p, { what: `turned back on during the pause ${by}; we did not turn it off again` }, t) }, t);
           if (!row) { res.busy++; continue; }
-          await resolveAlerts(svc, p.id, "system (turned on by hand)");
+          await resolved(p.id, "system (turned on by hand)");
           res.endedByHand++;
           await text(`ℹ️ ${who_(p)}: ${camp(p)} was turned back ON ${by} during the pause. We did not turn it off again. The pause is ended.`);
         }
         continue;
       }
-      /* Back-on day: only for a client still Live right now (found by her ad account). */
-      const c = await clientNow(svc, p.account_id);
-      if (!c.live) {
-        const why = !c.found ? "we could not find her as a Live client on the Performance tab" : `she is marked "${c.status}" now`;
+      /* Back-on day. It was already OFF when the pause started → it stays off (we only undo our own change). */
+      if (p.was_off_already) {
+        const row = await guarded(svc, p, { status: "done", history: hist(p, { what: "back-on day: left OFF, it was already off when the pause started" }, t) }, t);
+        if (!row) { res.busy++; continue; }
+        await resolved(p.id, "system (pause ended)");
+        await text(`⏸ ${who_(p)}: the pause for ${camp(p)} ended (${mmdd(p.back_on)}). It was already OFF before the pause, so we left it OFF.`);
+        continue;
+      }
+      /* Only for a client confirmed Live right now. Could not check → keep the pause, try again next run;
+         only after a whole day of failed checks: red box + text. Only a CONFIRMED not-Live client is skipped. */
+      const c = await clientNow(svc, p.account_id, p.sheet_row);
+      if (c.state === "unknown") {
+        const tries = p.tries + 1;
+        const gaveUp = tries >= MAX_TRIES;
+        const row = await guarded(svc, p, {
+          tries, last_error: `client check: ${c.why}`, ...(gaveUp ? { status: "failed", alerted: "client" } : {}),
+          history: hist(p, { what: gaveUp ? `back-on day: could not check the client for ${tries} tries, gave up` : "back-on day: could not check the client, try again next run", detail: c.why }, t),
+        }, t);
+        if (!row) { res.busy++; continue; }
+        if (!gaveUp) { res.busy++; continue; }
+        res.gaveUp++;
+        await raise(svc, p, "client", c.why, res.errors);
+        await text(`🔴 ${who_(p)}: for a whole day we could not check if she is Live (${c.why}), so ${camp(p)} is still OFF after the pause. If she is Live, please turn it on by hand.`);
+        continue;
+      }
+      if (c.state === "not_live") {
+        const why = `she is marked "${c.status ?? "not Live"}" now`;
         const row = await guarded(svc, p, { status: "skipped", history: hist(p, { what: `back-on day: not turned on, ${why}` }, t) }, t);
         if (!row) { res.busy++; continue; }
-        await resolveAlerts(svc, p.id, "system (pause skipped)");
+        await resolved(p.id, "system (pause skipped)");
         res.skipped++;
         await text(`⏸ ${who_(p)}: back-on day for ${camp(p)}, but ${why}, so we left it OFF. Turn it on by hand if it should run.`);
         continue;
@@ -372,7 +431,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
             history: hist(p, { what: already ? "back-on day: it was already on" : "turned back on", detail: `Facebook says ${r.now}` }, t2) };
       const row = await guarded(svc, claimed, patch, t2);
       if (!row) { res.errors.push(`pause ${p.id}: turned ${which} on Facebook, but the save failed; the next run finishes it`); return; }
-      await resolveAlerts(svc, p.id, `system (turned ${which})`);
+      await resolved(p.id, `system (turned ${which})`);
       if (which === "off") {
         res.off++;
         await text(already
@@ -401,7 +460,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
     if (!row) { res.errors.push(`pause ${p.id}: could not save the failed try`); return; }
     if (gaveUp) {
       res.gaveUp++;
-      await resolveAlerts(svc, p.id, "system (gave up)", ["on"]);
+      await resolved(p.id, "system (gave up)", ["on"]);
       await raise(svc, p, "gaveup", r.error, res.errors);
       await text(`🔴 ${who_(p)}: gave up turning ${camp(p)} back on after a whole day of tries. ${r.error} It is still OFF. Please turn it on by hand.`);
       return;

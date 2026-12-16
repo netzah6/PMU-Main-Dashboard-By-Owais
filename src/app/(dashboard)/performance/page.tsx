@@ -316,6 +316,10 @@ function CampaignsCell({ campaigns, acctKey, onChanged, sw, client, sheetRow, pa
       {open && (
         <div className="mt-1 space-y-1">
           {sw?.allowed && !sw.on && <div className="text-[10px] text-[#94a3b8]">On/off switch: waiting for Facebook&apos;s permission.</div>}
+          {/* No Facebook key: open pauses still show, so they can be cancelled and left off. */}
+          {sw?.allowed && !sw.on && sheetRow != null && list.flatMap((c) => (c.fb ?? []).filter((f) => pauses?.get(f.id)).map((f) => (
+            <div key={`p${f.id}`} className="ml-5 text-[10px] whitespace-nowrap"><PauseDates fbOff fb={f} campName={c.name} client={client ?? ""} sheetRow={sheetRow} pause={pauses?.get(f.id) ?? null} onChanged={() => { onPauseChanged?.(); onChanged(); }} /></div>
+          )))}
           {list.map((c, i) => (
             <div key={i}>
             <label className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">

@@ -16,8 +16,9 @@ const usDay = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)
 const dayIn = (tz: string, plus = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + plus * 86400_000));
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
 
-export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged }: {
-  fb: { id: string; account_id: string; active: boolean }; campName: string; client: string; sheetRow: number; pause: OpenPause | null; onChanged: () => void;
+/* fbOff: no Facebook key right now → only the open pause and "Cancel and leave it off" (nothing on Facebook changes). */
+export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, fbOff = false }: {
+  fb: { id: string; account_id: string; active: boolean }; campName: string; client: string; sheetRow: number; pause: OpenPause | null; onChanged: () => void; fbOff?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,8 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged }:
     try {
       const r = await fetch("/api/performance/campaign-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel", campaignId: fb.id, turnOn }) });
       const j = await r.json().catch(() => ({}));
-      setMsg(j.ok ? { ok: true, text: j.turnedOn ? "Pause cancelled. It is back on." : j.note ? `Pause cancelled. ${j.note}` : "Pause cancelled." } : { ok: false, text: j.error ?? "Failed." });
+      setMsg(j.ok ? { ok: true, text: j.turnedOn ? `Pause cancelled. It is back on.${j.note ? ` ${j.note}` : ""}` : j.note ? `Pause cancelled. ${j.note}` : "Pause cancelled." } : { ok: false, text: j.error ?? "Failed." });
+      if (!j.ok && j.canLeaveOff) setChoosing(true);
       if (j.ok) onChanged();
     } catch { setMsg({ ok: false, text: "Could not reach the dashboard server." }); }
     setBusy(false);
@@ -46,17 +48,17 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged }:
             className={cn("px-1.5 py-0.5 rounded border text-[10px] font-bold", pause.last_error ? "bg-[#fde8ee] border-[#f5c2cf] text-[#be123c]" : "bg-[#fff4d6] border-[#f3d27a] text-[#8a5a00]")}>
             ⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}
           </span>
-          <button onClick={() => setOpen(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5] text-[10px] font-semibold">Change</button>
+          {!fbOff && <button onClick={() => setOpen(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5] text-[10px] font-semibold">Change</button>}
           {!choosing && <button onClick={() => (pause.status === "paused" ? setChoosing(true) : cancel(false))} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : "Cancel pause"}</button>}
           {choosing && (
             <>
-              <button onClick={() => cancel(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white text-[10px] font-semibold">Cancel and turn on now</button>
+              {!fbOff && <button onClick={() => cancel(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white text-[10px] font-semibold">Cancel and turn on now</button>}
               <button onClick={() => cancel(false)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#cfd7e2] text-[#5b6b80] text-[10px] font-semibold">Cancel and leave it off</button>
               <button onClick={() => setChoosing(false)} disabled={busy} className="px-1 text-[10px] text-[#94a3b8]">✕</button>
             </>
           )}
         </>
-      ) : (
+      ) : fbOff ? null : (
         <button onClick={() => setOpen(true)} title="Turn this campaign off on one day and back on by itself on another day"
           className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white hover:bg-[#0b7a74] text-[10px] font-semibold">⏸ Pause dates…</button>
       )}
@@ -119,7 +121,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
 
         {!fb.active && !offDone && (
           <div className="mt-3 text-xs rounded-lg border border-[#f3d27a] bg-[#fff4d6] text-[#8a5a00] p-2">
-            This campaign is OFF now. It stays off, and on the back-on day we will turn it ON.
+            This campaign is OFF now. If it is still off on the off day, we leave it OFF at the end too (we only undo our own change). To have it come on at the end, turn it on first.
           </div>
         )}
 

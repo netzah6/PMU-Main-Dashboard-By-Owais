@@ -29,8 +29,10 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!canSwitch(auth.role)) return NextResponse.json({ ok: false, error: "Only the owner, admins, client success coaches and media buyers can pause campaigns." }, { status: 403 });
-  if (!switchOn()) return NextResponse.json({ ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." }, { status: 409 });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  /* Needs Facebook only to set a pause or to turn it on now. "Cancel and leave it off" always works, even with no Facebook key. */
+  const needsFb = b.action === "set" || (b.action === "cancel" && b.turnOn === true);
+  if (needsFb && !switchOn()) return NextResponse.json({ ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet. You can still cancel a pause and leave the campaign off.", canLeaveOff: b.action === "cancel" }, { status: 409 });
   /* Recorded on the pause (set_by + every history line): who and their role. */
   const who = `${auth.email ?? auth.userId} (${roleLabel(auth.role)})`;
   const svc = createServiceClient();
