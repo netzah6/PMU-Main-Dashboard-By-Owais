@@ -124,3 +124,29 @@ describe("AI back on after a phone talk (owner 12/16/2026)", () => {
     assert.deepEqual(seen, [{ phoneTalk: false }]);
   });
 });
+
+describe("AI back on in Call Later / 2nd Attempt (owner 12/16/2026, 'Yes, come back')", () => {
+  /** AI talked, then the artist texted by hand 72 h ago, then silence. */
+  const afterText = (stage: string): Lead => ({
+    stage,
+    msgs: [
+      { at: NOW - 80 * H, dir: "inbound", body: "How much for brows?" },
+      { at: NOW - 80 * H + 60_000, dir: "outbound", app: "CloseBot", source: "api", body: "Brows are $497." },
+      { at: NOW - 72 * H, dir: "outbound", source: "app", body: "When would you like to come in?" },
+    ],
+  });
+  for (const stage of ["Call Later 📅", "2nd Attempt1️⃣", "Very Hot-Lead"]) {
+    it(`check-in in stage "${stage}"`, async () => {
+      fakeGhl(afterText(stage));
+      const d = await decide(ctx(), "loc1", "c1");
+      assert.equal(d.kind, "send");
+    });
+  }
+  for (const stage of ["Declining🔴", "Session Done✅", "Deposit Collected😍", "Booked", "Reactivation♻️3️⃣", "Contact Later"]) {
+    it(`still no check-in in stage "${stage}"`, async () => {
+      fakeGhl(afterText(stage));
+      const d = await decide(ctx(), "loc1", "c1");
+      assert.equal(d.kind, "skip");
+    });
+  }
+});

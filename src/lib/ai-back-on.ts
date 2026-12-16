@@ -46,8 +46,9 @@ type Svc = ReturnType<typeof createServiceClient>;
      message the AI would answer days late the moment it comes back;
    - nobody texted her at all (any outbound) in the last 48 hours;
    - her opportunity is open and not in a stage where the artist stopped
-     or finished (Call Later, Declining, booked, deposit, session done,
-     5 stars, Reactivation — the Reactivation texts handle her there);
+     or finished (Declining, booked, deposit, session done,
+     5 stars, Reactivation — the Reactivation texts handle her there).
+     Call Later and 2nd Attempt DO get it (owner 12/16/2026);
    - no appointment in GHL (only cancelled ones and expired AI holds,
      status "invalid", don't count);
    - a model reads the thread and finds no sign that she booked or paid
@@ -219,6 +220,11 @@ export async function history(tok: string, locationId: string, contactId: string
    5 Stars, booked / appointment / consultation / no-show, Reactivation (its
    own texts handle her), touch-ups and past clients, cancelled, contract,
    paid. Normal ones pass: Very Hot Lead, Text, 2nd/3rd Attempt, Warm/Hot. */
+/* Owner 12/16/2026 (#95, "Yes, come back"): leads the artist moved to "Call
+   Later" or "2nd Attempt" DO get the check-in after 2 quiet days. Checked
+   before STOP_STAGE ("later" would stop Call Later). Declining, Session
+   Done, booked and paid stages stay skipped. */
+export const COME_BACK_STAGE = /call\s*later|\b2nd\s*attempt|second\s*attempt/i;
 const STOP_STAGE = /later|declin|dnd|do not|deposit|session|complete|closed|star|book|appointment|confirm|show|reactiv|touch|retention|annual|training|student|cancel|contract|lost|not interested|\bwon\b|paid|payment|consult|video/i;
 /* AI_HANDOFF_TAG ("ai handoff"): the AI handed her to the artist after a firm
    cancel / refund ask (owner 11/30/2026) — her "ai off" must stay. */
@@ -247,6 +253,7 @@ async function oppCheck(tok: string, locationId: string, contactId: string, pipe
     const status = String(o.status ?? "open").toLowerCase();
     if (status !== "open") return { ok: false, why: `opportunity ${status}` };
     const stage = names.get(String(o.pipelineStageId ?? "")) ?? "";
+    if (COME_BACK_STAGE.test(stage)) continue;
     if (STOP_STAGE.test(stage)) return { ok: false, why: `stage: ${stage}` };
   }
   return { ok: true };
