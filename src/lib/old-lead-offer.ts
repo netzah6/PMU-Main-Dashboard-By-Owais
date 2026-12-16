@@ -275,7 +275,7 @@ async function sendOne(tok: string, loc: string, contactId: string, text: string
 // ─── The run ─────────────────────────────────────────────────────────────────
 type Row = { location_id: string; contact_id: string; status: string; text1_at: string | null };
 export type StudioReport = {
-  loc: string; studio: string; on: boolean; why?: string; tz?: string; offer?: string | null; textsToday?: number | null; // parts limit?: number | null;
+  loc: string; studio: string; on: boolean; why?: string; tz?: string; offer?: string | null; textsToday?: number | null /* parts */; limit?: number | null;
   text1Today: number; dayCap: number; sent1: number; sent2: number; skipped: Record<string, number>;
   samples: { contactId: string; step: 1 | 2; text: string; ai?: string | null; error?: string | null }[];
 };
