@@ -16,8 +16,13 @@ import { Check, MessageSquareText, Send, Star, X } from "lucide-react";
 export type AskVisit = { id: string; name: string; when: string; asked: string | null };
 export type AskCounts = { sessionsDone: number; sent: number; opened: number; gained: number; since: string };
 
-export const reviewText = (client: string, studio: string, artist: string) =>
-  `Hi ${client}, thank you for coming to ${studio}! Would you take a minute to share an honest review of your visit on Google? It helps other clients find me. [your review link] - ${artist}`;
+/* The owner's own two texts (12/16/2026), word for word. Text 2 goes 48
+   hours later, only if she has not opened the link (we cannot see who left a
+   review, only who opened the link). */
+export const reviewText1 = (client: string, studio: string, link: string) =>
+  `Hi ${client} Thank you so much for attending your appointment with our team at ${studio}!\n\nIf you wouldn't mind, we're currently trying to build our online reputation as a small business, and we'd really appreciate it if you could leave us a review using the link below.\n${link}\n\nNo pressure at all if you don't want to just yet, thank you anyway!`;
+export const reviewText2 = (client: string, studio: string, link: string) =>
+  `Hi ${client} did you get chance to leave us a review? If not, here's the link again in case you missed it :)\n\n${link}\n\n - The team at ${studio}`;
 
 function Counts({ c }: { c: AskCounts }) {
   const Box = ({ n, label, tone }: { n: string; label: string; tone: string }) => (
@@ -43,19 +48,25 @@ function Counts({ c }: { c: AskCounts }) {
   );
 }
 
-function Sheet({ v, studio, artist, onClose }: { v: AskVisit; studio: string; artist: string; onClose: () => void }) {
+function Sheet({ v, studio, onClose }: { v: AskVisit; studio: string; onClose: () => void }) {
   const first = v.name.split(/\s+/)[0] ?? v.name;
+  const LINK = "g.page/r/your-review-link";
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true" aria-label={`Ask ${v.name} for a Google review`}>
-      <div className="w-full max-w-md rounded-t-3xl bg-white p-4 pb-6">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-4 pb-6">
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate text-base font-extrabold text-[#1c2b3a]">Ask {v.name} for a review</p>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1 text-[#7b8a9c]"><X size={18} /></button>
         </div>
-        <p className="mt-1 text-xs text-[#7b8a9c]">This text goes to her phone, from your number:</p>
-        <div className="mt-2 flex gap-2 rounded-2xl bg-[#f1f5f9] p-3">
+        <p className="mt-1 text-xs text-[#7b8a9c]">Now, to her phone, from your number:</p>
+        <div className="mt-1.5 flex gap-2 rounded-2xl bg-[#f1f5f9] p-3">
           <MessageSquareText size={16} className="mt-0.5 shrink-0 text-[#0e8f88]" />
-          <p className="text-sm leading-snug text-[#1c2b3a]">{reviewText(first, studio, artist)}</p>
+          <p className="whitespace-pre-line text-[13px] leading-snug text-[#1c2b3a]">{reviewText1(first, studio, LINK)}</p>
+        </div>
+        <p className="mt-2.5 text-xs text-[#7b8a9c]">2 days later, only if she did not open the link:</p>
+        <div className="mt-1.5 flex gap-2 rounded-2xl bg-[#f1f5f9] p-3">
+          <MessageSquareText size={16} className="mt-0.5 shrink-0 text-[#0e8f88]" />
+          <p className="whitespace-pre-line text-[13px] leading-snug text-[#1c2b3a]">{reviewText2(first, studio, LINK)}</p>
         </div>
         <button type="button" disabled className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e8f88] py-3 text-sm font-bold text-white opacity-50">
           <Send size={15} /> Send
@@ -66,7 +77,7 @@ function Sheet({ v, studio, artist, onClose }: { v: AskVisit; studio: string; ar
   );
 }
 
-export function ReviewAskConnected({ visits, counts, studio, artist, listing, showText }: { visits: AskVisit[]; counts: AskCounts; studio: string; artist: string; listing: string; showText?: boolean }) {
+export function ReviewAskConnected({ visits, counts, studio, listing, showText }: { visits: AskVisit[]; counts: AskCounts; studio: string; listing: string; showText?: boolean }) {
   const [open, setOpen] = useState<AskVisit | null>(showText ? visits.find((v) => !v.asked) ?? null : null);
   return (
     <div className="space-y-3">
@@ -95,8 +106,8 @@ export function ReviewAskConnected({ visits, counts, studio, artist, listing, sh
           ))}
         </ul>
       </section>
-      <p className="px-1 text-[11px] leading-snug text-[#9aa8b8]">Every client gets the same short text. Google does not allow gifts for reviews or asking only some clients.</p>
-      {open && <Sheet v={open} studio={studio} artist={artist} onClose={() => setOpen(null)} />}
+      <p className="px-1 text-[11px] leading-snug text-[#9aa8b8]">Every client gets the same texts. Google does not allow gifts for reviews or asking only some clients.</p>
+      {open && <Sheet v={open} studio={studio} onClose={() => setOpen(null)} />}
     </div>
   );
 }

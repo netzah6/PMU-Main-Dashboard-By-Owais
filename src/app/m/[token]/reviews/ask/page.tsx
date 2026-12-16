@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { loadApp, niceName } from "@/lib/client-app";
+import { loadApp } from "@/lib/client-app";
 import { ReviewAskConnect, ReviewAskConnected, type AskCounts, type AskVisit } from "@/components/client-app/ReviewAsk";
 
 /* "Ask for a Google review" (owner, 12/16/2026) — PREVIEW ONLY, for the
@@ -23,7 +23,6 @@ export default async function ClientAppReviewAsk({ params, searchParams }: { par
   if (!app) return null;
   const connected = searchParams?.look === "connected";
   const studio = app.view.business || "my studio";
-  const artist = niceName(app.view.ownerName).split(/\s+/)[0] || "";
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -32,7 +31,7 @@ export default async function ClientAppReviewAsk({ params, searchParams }: { par
         <span className="ml-auto shrink-0 rounded-full bg-[#fff7e0] px-2 py-0.5 text-[10px] font-bold uppercase text-[#b98900]">Preview · sample</span>
       </div>
       {connected
-        ? <ReviewAskConnected visits={SAMPLE_VISITS} counts={SAMPLE_COUNTS} studio={studio} artist={artist} listing={studio} showText={searchParams?.text === "1"} />
+        ? <ReviewAskConnected visits={SAMPLE_VISITS} counts={SAMPLE_COUNTS} studio={studio} listing={studio} showText={searchParams?.text === "1"} />
         : <ReviewAskConnect video={VIDEO} />}
     </div>
   );
