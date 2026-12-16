@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LINES, pageChecks, type PageInput } from "./low-deposit-page-checks";
+import { LINES, pageChecks, turnAwayCounts, type PageInput } from "./low-deposit-page-checks";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 const base: PageInput = {
@@ -82,4 +82,27 @@ test("reviews / feed: empty red, off on purpose grey, no box orange", () => {
   assert.equal(by({ ...base, gWidgetOff: true }).prev.color, "grey");
   assert.equal(by({ ...base, gridEmpty: 25 }).pig.color, "red");
   assert.equal(by({ ...base, igWidgetOff: true }).pig.color, "grey");
+});
+
+test("F: turned-away counts a person once (newest answer) and skips test names", () => {
+  const r = (id: number, phone: string | null, dq: boolean | null, extra: Partial<{ full_name: string; visitor_id: string; ser: string | null; com: string | null }> = {}) =>
+    ({ id, slug: "s", phone, dq, ser: "5-7", com: "Yes", full_name: "Ann", visitor_id: null, ...extra });
+  const m = turnAwayCounts([
+    r(1, "(555) 111-2222", true),      // turned away, then came back and passed
+    r(2, "+1 555 111 2222", null),
+    r(3, "5553334444", true),          // same person twice, both turned away
+    r(4, "555-333-4444", true),
+    r(5, null, true, { visitor_id: "v1" }),
+    r(6, null, null, { visitor_id: "v1" }),
+    r(7, "5559990000", true, { full_name: "Test Lead" }),
+    r(8, "5558887777", null, { ser: null, com: null }), // not asked
+  ]);
+  assert.deepEqual(m.get("s"), { known: 3, yes: 1, asked: true });
+});
+
+test("F: pictures check names only what it covers", () => {
+  const c = pageChecks(base, NOW).find((x) => x.key === "pimg")!;
+  assert.equal(c.color, "green");
+  assert.match(c.label, /Instagram/);
+  assert.match(c.how, /not checked yet/);
 });

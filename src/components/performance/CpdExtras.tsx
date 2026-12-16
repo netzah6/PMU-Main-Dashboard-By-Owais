@@ -113,7 +113,9 @@ function ownerKeys(ownerKey: string | null | undefined): string[] {
 }
 
 type SchedFlag = { owner_name: string; schedule_installed_at: string | null; lead_status: string | null; notes: string | null };
-type Kill = { qualified: number; called: number; dead: number; ignored: number; noAi?: boolean };
+/* noAi = AI off; noAiUnknown = the AI-off list failed to load (Max 12/16: grey, never a green 0%);
+   notRead = her log was never read (no unpaid lead with a contact); notFull = last number kept, not fully read. */
+type Kill = { qualified: number; called: number; dead: number; ignored: number; noAi?: boolean; noAiUnknown?: boolean; notRead?: boolean; notFull?: boolean };
 type TextKillEvent = { contactId: string; name: string; at: string; message: string; ignored: boolean; reply?: string };
 export type TextKill = { qualified: number; texted: number; dead: number; ignored: number; events: TextKillEvent[]; computed_at?: string };
 type Brief = { status: "fix" | "watch" | "good"; headline: string };
@@ -158,8 +160,11 @@ export function useCpdData(enabled: boolean): { data: CpdData | null; error: str
       ]);
       /* Studios where the AI wrote no text in 14 days (AI off): Kill Call has nothing to measure. */
       /* Read through the server: the saved list sits in an admin-only table. */
-      const noAiRes = await fetch("/api/performance/call-kill-no-ai", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { slugs?: string[] } | null;
+      const noAiRes = await fetch("/api/performance/call-kill-no-ai", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { slugs?: string[]; notRead?: string[]; notFull?: string[] } | null;
+      const noAiUnknown = !noAiRes || !Array.isArray(noAiRes.slugs);
       const noAi = new Set<string>(noAiRes?.slugs ?? []);
+      const notRead = new Set<string>(noAiRes?.notRead ?? []);
+      const notFull = new Set<string>(noAiRes?.notFull ?? []);
       /* Kill stats are per funnel and carry GHL's owner name (on recycled
          sub-accounts the PREVIOUS owner) — index them under the Clients
          Master owner of that funnel too. */
@@ -188,7 +193,7 @@ export function useCpdData(enabled: boolean): { data: CpdData | null; error: str
       if (!kkRes.error && kkRes.data) {
         const m = new Map<string, Kill>();
         for (const k of kkRes.data as ({ slug: string; owner_key: string } & Kill)[]) {
-          const v = { qualified: k.qualified, called: k.called, dead: k.dead, ignored: k.ignored, noAi: noAi.has(k.slug) };
+          const v = { qualified: k.qualified, called: k.called, dead: k.dead, ignored: k.ignored, noAi: noAi.has(k.slug), noAiUnknown, notRead: notRead.has(k.slug), notFull: notFull.has(k.slug) };
           for (const key of keysFor(k.slug, k.owner_key)) m.set(key, v);
         }
         setKillMap(m);
@@ -302,7 +307,10 @@ export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused
     const call = (() => {
       if (!isV3) return notV3("Kill Call");
       if (!k || k.qualified === 0) return noLeads;
+      if (k.notRead) return <span className="text-[#8595a8] text-[10px] cursor-default" title="Not enough data: none of her qualified leads in 14 days is still unpaid with a contact (all paid, or no contact), so her messages were not read.">0% · not enough data</span>;
       if (k.noAi) return <span className="text-[#8595a8] text-[10px] cursor-default" title="The AI sent no text to any lead in the last 14 days (AI off / not connected), so a call can't switch it off.">AI off</span>;
+      // The AI-off list did not load: a 0% here could be an AI-off studio, so never show it green.
+      if (k.noAiUnknown && k.dead === 0) return <span className="text-[#8595a8] text-[10px] cursor-default" title="Could not load the list of studios with the AI off, so 0% can't be trusted here. Reload the page.">? not loaded</span>;
       const pct = Math.round((k.dead / k.qualified) * 100);
       const t = tone(pct);
       const fix = d.killFixes[key];
@@ -320,6 +328,7 @@ export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused
             : `Click once the call workflow is fixed for this client (calling a lead won't stop the AI).\n\n${why}`}>
           {saving && <Loader2 size={11} className="animate-spin" />}
           {k.qualified < 3 ? `${k.dead}/${k.qualified}` : `${pct}%`}
+          {k.notFull && <span className="text-[9px] font-bold text-[#8a6d00]" title="Not fully read on the last run (too many messages, a failed read, or time ran out). This is her last full number.">⚠ not fully read</span>}
           {fix && <span className={cn("text-[9px] font-bold uppercase", still ? "text-[#b91c1c]" : "opacity-70")}>{still ? "⚠ still" : `✓ ${fixLabel}`}</span>}
         </button>
       );

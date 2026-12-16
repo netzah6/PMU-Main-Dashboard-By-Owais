@@ -52,6 +52,9 @@ const WINDOW_DAYS = 14; // owner 10/27/2026: 14 days, same as Kill Text
 const isClosure = (body: string) => optOutReason(body) != null;
 const GHL = "https://services.leadconnectorhq.com";
 export const NO_AI_KEY = "call_kill_no_ai";
+/* Saved per part of the split daily run: parts = AI off, notRead = never
+   read (no unpaid lead with a contact), notFull = read but not to the end. */
+export type NoAiValue = { at?: string; parts?: Record<string, string[]>; notRead?: Record<string, string[]>; notFull?: Record<string, string[]> };
 
 async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = [];
@@ -152,7 +155,7 @@ export function inPart(loc: string, part: number, of: number): boolean {
 
 export type CallKillRow = { slug: string; owner_key: string; called: number; dead: number; ignored: number; closures: number; qualified: number; window_start: string; computed_at: string };
 
-export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts: { dry?: boolean; onlySlugs?: string[]; part?: number; of?: number } = {}): Promise<{ accounts: number; leadsChecked: number; partial: boolean; fromCallLog: number; fromSheetOnly: number; noAiSeen: string[]; noToken: number; rows?: CallKillRow[] }> {
+export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts: { dry?: boolean; onlySlugs?: string[]; part?: number; of?: number } = {}): Promise<{ accounts: number; leadsChecked: number; partial: boolean; fromCallLog: number; fromSheetOnly: number; noAiSeen: string[]; notReadSeen?: string[]; notFullSeen?: string[]; noToken: number; rows?: CallKillRow[] }> {
   const started = Date.now();
   const windowStart = new Date(Date.now() - WINDOW_DAYS * 86400_000);
   const sinceIso = windowStart.toISOString();
@@ -291,32 +294,54 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
   const fromCallLog = checked;
 
   const noAiSeen: string[] = [];
+  /* Never read: none of her qualified leads is still unpaid with a contact
+     (all paid, or no contact id), so her log was not read at all. We know
+     nothing about her AI then: "not enough data", never "AI off" (Max 12/16). */
+  const readLocs = new Set(locs);
+  const notReadSeen: string[] = [];
+  /* Read but not to the end (page cap, a failed page, time ran out, no
+     token): she keeps her last number, marked "not fully read" (Max 12/16). */
+  const notFullSeen = [...qualBySlug.entries()].filter(([, q]) => failedLocs.has(q.loc)).map(([slug]) => slug);
   const rows: CallKillRow[] = [...qualBySlug.entries()]
     // A sub-account whose log could not be read keeps yesterday's row.
     .filter(([, q]) => !failedLocs.has(q.loc))
     .map(([slug, q]) => {
       const a = acc.get(slug) ?? { owner_key: ownerByLoc.get(q.loc) ?? "", called: 0, dead: 0, ignored: 0, closures: 0 };
+      if (!readLocs.has(q.loc)) notReadSeen.push(slug);
       // No AI text at all in this sub-account: no AI to kill (AI off / not on CloseBot).
       // Listed even with 0 calls, so the cell says "AI off", not a green 0%.
-      if (!aiLocs.has(q.loc)) { noAiSeen.push(slug); a.dead = 0; a.ignored = 0; }
+      else if (!aiLocs.has(q.loc)) { noAiSeen.push(slug); a.dead = 0; a.ignored = 0; }
       return { slug, ...a, qualified: q.n, window_start: windowStart.toISOString().slice(0, 10), computed_at: new Date().toISOString() };
     });
   if ([...failedLocs].some((l) => !noTokenLocs.has(l))) partial = true;
-  if (opts.dry) return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, noToken: noTokenLocs.size, rows };
+  if (opts.dry) return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, notReadSeen, notFullSeen, noToken: noTokenLocs.size, rows };
   if (rows.length) await svc.from("call_kill_stats").upsert(rows, { onConflict: "slug" });
   // Which studios had no AI at all — the Performance cell shows "AI off" for them.
   const { data: prevNoAi } = await svc.from("app_settings").select("value").eq("key", NO_AI_KEY).maybeSingle();
-  const parts = { ...(((prevNoAi?.value ?? {}) as { parts?: Record<string, string[]> }).parts ?? {}) };
+  const prev = (prevNoAi?.value ?? {}) as NoAiValue;
+  const parts = { ...(prev.parts ?? {}) };
+  const notRead = { ...(prev.notRead ?? {}) };
+  const notFull = { ...(prev.notFull ?? {}) };
   /* A studio not read this run keeps its old row — and its old "AI off"
      mark, so an AI-off studio never turns into a green 0% on a failed read. */
   const keptSlugs = new Set([...qualBySlug.entries()].filter(([, q]) => failedLocs.has(q.loc)).map(([slug]) => slug));
   const wasNoAi = new Set(Object.values(parts).flat());
   const carried = [...keptSlugs].filter((s) => wasNoAi.has(s));
-  if ((opts.of ?? 1) <= 1) for (const k of Object.keys(parts)) delete parts[k];
-  parts[String(opts.part ?? 0)] = [...new Set([...noAiSeen, ...carried])];
-  await svc.from("app_settings").upsert({ key: NO_AI_KEY, value: { at: new Date().toISOString(), parts }, updated_at: new Date().toISOString() });
-  // An account that no longer has leads in the window must drop off: rows
-  // not refreshed by any part for 2 days are removed (split run safe).
-  if (!partial) await svc.from("call_kill_stats").delete().lt("computed_at", new Date(Date.now() - 48 * 3600_000).toISOString());
-  return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, noToken: noTokenLocs.size };
+  if ((opts.of ?? 1) <= 1) for (const m of [parts, notRead, notFull]) for (const k of Object.keys(m)) delete m[k];
+  const P = String(opts.part ?? 0);
+  parts[P] = [...new Set([...noAiSeen, ...carried])];
+  notRead[P] = notReadSeen;
+  notFull[P] = notFullSeen;
+  await svc.from("app_settings").upsert({ key: NO_AI_KEY, value: { at: new Date().toISOString(), parts, notRead, notFull } satisfies NoAiValue, updated_at: new Date().toISOString() });
+  /* An account that no longer has leads in the window must drop off: rows
+     not refreshed by any part for 2 days are removed (split run safe).
+     A studio that is still there but not fully read keeps her last number
+     (marked) instead of vanishing (Max 12/16). */
+  const keep = [...new Set(Object.values(notFull).flat())];
+  if (!partial) {
+    let del = svc.from("call_kill_stats").delete().lt("computed_at", new Date(Date.now() - 48 * 3600_000).toISOString());
+    if (keep.length) del = del.not("slug", "in", `(${keep.map((k) => `"${k.replace(/"/g, "")}"`).join(",")})`);
+    await del;
+  }
+  return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, notReadSeen, notFullSeen, noToken: noTokenLocs.size };
 }
