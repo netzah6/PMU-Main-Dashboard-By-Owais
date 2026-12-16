@@ -129,7 +129,7 @@ export function text2Due(text1At: number, now: number, tz: string): "wait" | "no
 }
 
 // ─── GHL readers ─────────────────────────────────────────────────────────────
-export type Msg = { at: number; dir: string; type: string };
+export type Msg = { at: number; dir: string; type: string; body?: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** GET with retries on 429 / 5xx / network errors. */
 async function ghlGet(url: string, tok: string, version: string): Promise<Response | null> {
@@ -155,7 +155,7 @@ async function messagesOf(tok: string, loc: string, contactId: string): Promise<
     const ms = j.messages ?? [];
     for (const m of ms) {
       if (/ACTIVITY/i.test(String(m.messageType ?? ""))) continue;
-      out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? "") });
+      out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? ""), body: String(m.body ?? "") });
     }
     if (!j.nextCursor || !ms.length) return out;
     cursor = j.nextCursor;
@@ -169,6 +169,42 @@ export function recentContact(msgs: Msg[], now: number): boolean {
 /** Pure: did she write after `sinceMs`? Order does not matter. */
 export function repliedSince(msgs: Msg[], sinceMs: number): boolean {
   return msgs.some((m) => m.dir === "inbound" && Number.isFinite(m.at) && m.at > sinceMs);
+}
+
+/* Opt-out words (Max 12/16, from Bella's live read of Permanent Perfection:
+   10 leads wrote "Stop" but had NO do-not-disturb mark). ANY past message
+   from her that says stop / unsubscribe / remove me / wrong number / not
+   interested (or "no thank you", "changed my mind", someone else) = she is
+   skipped for good. Unsure ("No", "Nope", "Who is this?") = skip too.
+   Price complaints ("too expensive", "out of my range") are NOT a skip: the
+   offer is made for them. Bella's 45 "real no" leads are the test cases. */
+/** Pure: does one message from her say "leave me alone"? Returns the reason, or null. */
+export function optOutReason(raw: string): string | null {
+  const t = String(raw ?? "").toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (/\b[Tt]his (is not|isn'?t) [A-Z][a-z]+\b/.test(String(raw))) return "wrong number";
+  const bare = t.replace(/[^a-z0-9 ']/g, " ").replace(/\s+/g, " ").trim();
+  // Carrier keywords / "stop" as the whole message or a request.
+  if (/^(stop|stop all|stopall|end|quit|cancel|unsubscribe|unsub|opt out|optout|remove|remove me|stop please|please stop|stop texting|stop it)$/.test(bare)) return "stop";
+  if (/\bstop (texting|messaging|contacting|sending|calling|txting|bothering)\b|\bplease stop\b|^stop\b/.test(t)) return "stop";
+  if (/unsubscribe|opt(ed)? ?out\b/.test(t)) return "stop";
+  if (/\bremove (me|my (number|name|info))\b|\b(take|delete) (me|my number) (off|from|out)\b|\bremoved from\b/.test(t)) return "remove me";
+  if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
+  if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
+  if (/\bnot interested\b|\bno longer interested\b|\bnot (really )?interested anymore\b|\bchanged my mind\b|\bno thank(s| you)\b|\bno,? thanks?\b|\bnot for me\b|\bnevermind\b|\bnever mind\b|\bpass\b$/.test(t)) return "not interested";
+  if (/\btoo pushy\b|\bharass/.test(t)) return "stop";
+  if (/\b(someone|somebody|another (artist|place|person)) else\b(?!')|\balready (have|had|got) (an appointment|it done|them done|my brows done)\b.*\b(else|elsewhere|someone)\b|\bwent (with|to) (someone|somebody|another)\b|\bi refuse\b|\bnot (gonna|going to|gonna be|going to be) able to (do it|make it|afford)\b/.test(t)) return "not interested";
+  if (/^(no|nope|nah|no sorry|sorry no|no sorry\.?)$/.test(bare)) return "just no (unsure)";
+  return null;
+}
+/** Pure: the first opt-out found in anything SHE ever wrote (any channel), or null. */
+export function optedOut(msgs: Msg[]): { reason: string; text: string } | null {
+  for (const m of msgs) {
+    if (m.dir !== "inbound") continue;
+    const reason = optOutReason(m.body ?? "");
+    if (reason) return { reason, text: (m.body ?? "").replace(/\s+/g, " ").slice(0, 80) };
+  }
+  return null;
 }
 
 /** Message PARTS the studio sent so far today (studio clock), read live — GHL's daily limit counts parts, not texts. */
@@ -264,6 +300,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
 
     const msgs = await messagesOf(tok, loc, contactId);
     if (!msgs) return no("messages unreadable", false);
+    const oo = optedOut(msgs);
+    if (oo) return no(`she wrote: ${oo.reason}`);
     if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
     if (o.step === 2 && repliedSince(msgs, o.text1At ?? 0)) return no("she replied");
 

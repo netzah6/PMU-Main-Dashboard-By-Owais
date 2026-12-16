@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -69,4 +69,41 @@ test("30-day quiet + replied checks do not depend on message order", () => {
 test("both labels are added: offer rules + wake check", () => {
   assert.deepEqual(ourLabels({ label: "win back offer", wakeLabel: "win back" }), ["win back offer", "win back"]);
   assert.deepEqual(ourLabels({ label: "win back", wakeLabel: "win back" }), ["win back"]);
+});
+
+// Bella's 12/16 live read of Permanent Perfection "Declining" chats (45 "real no / stop"); names removed.
+test("opt-out words: skip for good (Bella's real no / stop cases)", () => {
+  const skip = [
+    "Stop", "STOP", "stop.", "Please stop texting me. You have messaged me so many times and I'm no longer interested",
+    "Unsubscribe", "Hi, thank you, but I've moved out of state, so feel free to remove me from your text list",
+    "Wrong number", "wrong number", "No wrong #", "Sorry, wrong number.", "I'm sorry, you have the wrong number.",
+    "No this is Dale wrong number", "This is not Claudia.", "Who are you trying to reach?", "I think a scam is using my number lol",
+    "I'm sorry, I'm not interested", "No thank you", "No Thanks anyway", "No thank you.",
+    "Thank you I'm good. I changed my mind.", "We're not gonna be able to do it. Thanks though.",
+    "I already have an appointment with someone else today.", "Facebook, but i refuse a 25$ consultation over the phone",
+    "too pushy, no thank you. I don't like getting bothered continuously", "Don't text me again", "no more texts please",
+    "No", "Nope", "Who is this?", // unsure → skip
+  ];
+  for (const t of skip) assert.ok(optOutReason(t), `should skip: ${t}`);
+});
+
+test("opt-out words: NOT a skip (friendly, later, price)", () => {
+  const keep = [
+    "Yes", "How much?", "No I have not", "No previous work", "Can I see before and after images and pricing?",
+    "Sorry not paying $349...too expensive for me", "Not in my price range. But thank you", "that's a little out of my price range",
+    "I can't afford to have them done until the end of February", "Were you saying 12 o'clock would work if you move someone else's?",
+    "These have been on me for 9 years and this is not budging", "Wednesday will be great.", "Maybe after the holidays",
+    "I'll stop by Friday?",
+  ];
+  for (const t of keep) assert.equal(optOutReason(t), null, `should keep: ${t}`);
+});
+
+test("opt-out: only HER messages count, any of them, any order", () => {
+  const D = 86_400_000;
+  const ours = { at: 1, dir: "outbound", type: "TYPE_SMS", body: "Reply STOP to opt out" };
+  const hers = (body: string, at: number) => ({ at, dir: "inbound", type: "TYPE_SMS", body });
+  assert.equal(optedOut([ours]), null);
+  assert.equal(optedOut([hers("How much?", 3 * D), ours]), null);
+  assert.equal(optedOut([hers("Stop", D), hers("Hi again, how much?", 5 * D)])?.reason, "stop");
+  assert.equal(optedOut([hers("Hi again, how much?", 5 * D), hers("Wrong number", D)])?.reason, "wrong number");
 });
