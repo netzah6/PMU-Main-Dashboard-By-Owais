@@ -77,8 +77,16 @@
       "schedule": "6,36 * * * *"
     },
     {
-      "path": "/api/cron/call-kill",
+      "path": "/api/cron/call-kill?part=0&of=3",
       "schedule": "45 7 * * *"
+    },
+    {
+      "path": "/api/cron/call-kill?part=1&of=3",
+      "schedule": "52 7 * * *"
+    },
+    {
+      "path": "/api/cron/call-kill?part=2&of=3",
+      "schedule": "59 7 * * *"
     },
     {
       "path": "/api/cron/text-kill",

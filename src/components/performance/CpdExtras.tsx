@@ -113,7 +113,7 @@ function ownerKeys(ownerKey: string | null | undefined): string[] {
 }
 
 type SchedFlag = { owner_name: string; schedule_installed_at: string | null; lead_status: string | null; notes: string | null };
-type Kill = { qualified: number; called: number; dead: number; ignored: number };
+type Kill = { qualified: number; called: number; dead: number; ignored: number; noAi?: boolean };
 type TextKillEvent = { contactId: string; name: string; at: string; message: string; ignored: boolean; reply?: string };
 export type TextKill = { qualified: number; texted: number; dead: number; ignored: number; events: TextKillEvent[]; computed_at?: string };
 type Brief = { status: "fix" | "watch" | "good"; headline: string };
@@ -156,6 +156,10 @@ export function useCpdData(enabled: boolean): { data: CpdData | null; error: str
         supabase.from("onebox_active_clients").select("owner_name, slug"),
         supabase.from("call_kill_stats").select("slug, owner_key, qualified, called, dead, ignored"),
       ]);
+      /* Studios where the AI wrote no text in 14 days (AI off): Kill Call has nothing to measure. */
+      /* Read through the server: the saved list sits in an admin-only table. */
+      const noAiRes = await fetch("/api/performance/call-kill-no-ai", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { slugs?: string[] } | null;
+      const noAi = new Set<string>(noAiRes?.slugs ?? []);
       /* Kill stats are per funnel and carry GHL's owner name (on recycled
          sub-accounts the PREVIOUS owner) — index them under the Clients
          Master owner of that funnel too. */
@@ -184,7 +188,7 @@ export function useCpdData(enabled: boolean): { data: CpdData | null; error: str
       if (!kkRes.error && kkRes.data) {
         const m = new Map<string, Kill>();
         for (const k of kkRes.data as ({ slug: string; owner_key: string } & Kill)[]) {
-          const v = { qualified: k.qualified, called: k.called, dead: k.dead, ignored: k.ignored };
+          const v = { qualified: k.qualified, called: k.called, dead: k.dead, ignored: k.ignored, noAi: noAi.has(k.slug) };
           for (const key of keysFor(k.slug, k.owner_key)) m.set(key, v);
         }
         setKillMap(m);
@@ -298,11 +302,12 @@ export function CpdCells({ group, d, spend, sheetRow, ownerName, version, paused
     const call = (() => {
       if (!isV3) return notV3("Kill Call");
       if (!k || k.qualified === 0) return noLeads;
+      if (k.noAi) return <span className="text-[#8595a8] text-[10px] cursor-default" title="The AI sent no text to any lead in the last 14 days (AI off / not connected), so a call can't switch it off.">AI off</span>;
       const pct = Math.round((k.dead / k.qualified) * 100);
       const t = tone(pct);
       const fix = d.killFixes[key];
       const saving = d.killSaving === key;
-      const why = `${k.dead} of ${k.qualified} qualified leads (14d) lost the AI after an artist call — the artist called ${k.called} of them${k.ignored ? `, ${k.ignored} replied and got silence` : ""}. Cause: the outgoing-call workflow stops the CC- Funnel Survey flow while it's still active.`;
+      const why = `${k.dead} of ${k.qualified} qualified leads (14d) lost the AI after an artist call — the artist called ${k.called} of them${k.ignored ? `, ${k.ignored} replied and got silence` : ""}. Dead = after her call the AI left the lead's text unanswered, or no AI or automatic text went out for 24 h. Counts every call GHL logged (12/15/2026). Cause: the outgoing-call workflow stops the CC- Funnel Survey flow while it's still active.`;
       const fixDate = fix ? new Date(fix.fixed_at) : null;
       const fixAgeDays = fixDate ? (Date.now() - fixDate.getTime()) / 864e5 : 0;
       const still = !!fix && fixAgeDays > 14 && k.dead > 0;
