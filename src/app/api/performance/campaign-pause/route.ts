@@ -3,16 +3,18 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { switchOn } from "@/lib/fb-campaign-switch";
 import { cancelPause, guessTz, setPause, TABLE, ZONES } from "@/lib/campaign-pause";
+import { canSwitch, roleLabel } from "@/lib/switch-roles";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
-/* Performance tab → Campaigns → "Pause dates…" (src/lib/campaign-pause.ts). Admins only, like the switch.
+/* Performance tab → Campaigns → "Pause dates…" (src/lib/campaign-pause.ts). Same people as the on/off
+   switch — owner, admins, coaches, media buyers — by the ONE shared check (src/lib/switch-roles.ts).
    GET: open pauses (+ ?sheetRow=N → best-guess time zone). POST: { action: "set" | "cancel", … }. */
 export async function GET(req: NextRequest) {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (auth.role !== "admin") return NextResponse.json({ allowed: false, pauses: [] });
+  if (!canSwitch(auth.role)) return NextResponse.json({ allowed: false, pauses: [] });
   const svc = createServiceClient();
   const sheetRow = Number(req.nextUrl.searchParams.get("sheetRow"));
   if (req.nextUrl.searchParams.has("sheetRow") && Number.isInteger(sheetRow)) {
@@ -26,10 +28,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (auth.role !== "admin") return NextResponse.json({ ok: false, error: "Only the owner and admins can pause campaigns." }, { status: 403 });
+  if (!canSwitch(auth.role)) return NextResponse.json({ ok: false, error: "Only the owner, admins, client success coaches and media buyers can pause campaigns." }, { status: 403 });
   if (!switchOn()) return NextResponse.json({ ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." }, { status: 409 });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const who = auth.email ?? auth.userId;
+  /* Recorded on the pause (set_by + every history line): who and their role. */
+  const who = `${auth.email ?? auth.userId} (${roleLabel(auth.role)})`;
   const svc = createServiceClient();
   if (b.action === "cancel") {
     const r = await cancelPause(svc, String(b.campaignId ?? ""), who, { turnOn: b.turnOn === true });

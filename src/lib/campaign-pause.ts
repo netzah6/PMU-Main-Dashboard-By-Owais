@@ -6,7 +6,9 @@ import { readCampaignStatus, switchCampaign, type SwitchInput, type SwitchResult
    "pause my campaign from in 2 days and only continue it after 10 days".
    Performance tab → Campaigns → "Pause dates…" next to the on/off switch.
 
-   - Owner/admins only, like the switch. One open pause per campaign; he
+   - Same people as the switch: owner, admins, coaches, media buyers (ONE
+     shared check, src/lib/switch-roles.ts). Texts always go to the owner;
+     who set / changed / cancelled (with role) is in set_by + history. One open pause per campaign; he
      can change it or cancel it ("Cancel and turn on now" / "Cancel and
      leave it off" — the second always works, even when Facebook refuses).
    - Off at 8:00 AM CLIENT time on the start day, back on at 8:00 AM on the
@@ -375,7 +377,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
         res.off++;
         await text(already
           ? `⏸ ${who_(p)}: ${camp(p)} was already off on ${mmdd(p.off_on)}, so we left it off. It will be turned back on ${mmdd(p.back_on)}, 8:00 AM her time.`
-          : `⏸ ${who_(p)}: ${camp(p)} turned off as planned (${mmdd(p.off_on)}, 8:00 AM her time). Back on ${mmdd(p.back_on)}.`);
+          : `⏸ ${who_(p)}: ${camp(p)} turned off as planned (${mmdd(p.off_on)}, 8:00 AM her time). Back on ${mmdd(p.back_on)}. Set by ${p.set_by}.`);
       } else {
         res.on++;
         await text(already

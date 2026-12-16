@@ -4,8 +4,9 @@ import { cn } from "@/lib/utils";
 
 /* "Pause dates…" next to the campaign on/off switch on the Performance tab
    (owner yes 12/16/2026, task #96). Server: /api/performance/campaign-pause,
-   timer: src/lib/campaign-pause.ts. Admins only (the cell shows it only
-   where the switch shows). */
+   timer: src/lib/campaign-pause.ts. Same people as the on/off switch (owner,
+   admins, coaches, media buyers — src/lib/switch-roles.ts); the cell shows it
+   only where the switch shows. */
 
 export type OpenPause = { id: number; campaign_id: string; tz: string; off_on: string; back_on: string; status: "scheduled" | "paused"; was_off_already: boolean; last_error: string | null; tries: number };
 type Zone = { tz: string; label: string };

@@ -145,6 +145,21 @@ describe("pause dates — set, change", () => {
   });
 });
 
+describe("pause dates — who did it (same people as the switch)", () => {
+  it("records who set, changed and cancelled, with their role; the off text says who set it", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb(); const texts: string[] = [];
+    await setPause(svc, { campaignId: "12345678", accountId: "99999", sheetRow: 7, offOn: "2026-12-18", backOn: "2026-12-28", tz: TZ, who: "stephanie@studio.test (coach)" }, deps(fb, NOW, texts));
+    await setPause(svc, { campaignId: "12345678", accountId: "99999", sheetRow: 7, offOn: "2026-12-18", backOn: "2026-12-29", tz: TZ, who: "marie@studio.test (media buyer)" }, deps(fb, NOW + MIN, texts));
+    await runPauses(svc, deps(fb, OFF, texts));
+    assert.match(texts[0], /Set by stephanie@studio\.test \(coach\)/);
+    await cancelPause(svc, "12345678", "nicolas@studio.test (admin)", { turnOn: true }, deps(fb, OFF + 60 * MIN, texts));
+    const p = pause(tables);
+    assert.equal(p.set_by, "stephanie@studio.test (coach)");
+    assert.deepEqual(p.history.map((h) => h.by ?? "timer"), ["stephanie@studio.test (coach)", "marie@studio.test (media buyer)", "timer", "nicolas@studio.test (admin)"]);
+  });
+});
+
 describe("pause dates — cancel (MUST 1)", () => {
   it("before the off day: nothing sent to Facebook", async () => {
     const { svc, tables } = fakeDb(SEED);

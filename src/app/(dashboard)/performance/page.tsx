@@ -25,6 +25,7 @@ import { CPD_ALL, CPD_GROUPS, CPD_SORTS, CpdCells, CpdColumnsMenu, CpdNameMarks,
 import { LeadBreakdown } from "@/components/clients/LeadBreakdown";
 import { AdsPanel } from "@/components/performance/AdsPanel";
 import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
+import { canSwitch } from "@/lib/switch-roles";
 
 interface PerfRow {
   sheet_row: number;
@@ -447,10 +448,10 @@ function AdSpendNudge({ sheetRow, lastAskedAt, onSent }: { sheetRow: number; las
    link and ?view=cpd open Performance with all those columns on. */
 export default function PerformancePage() {
   const { role } = useUser();
-  return <PerformanceView canWorth={role === "admin"} />;
+  return <PerformanceView canWorth={role === "admin"} canUseSwitch={canSwitch(role)} />;
 }
 
-function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
+function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?: boolean; canUseSwitch?: boolean }) {
   /* Owner 11/28/2026: a button to hide the worth box + column; the choice is
      remembered on this computer. */
   const [hideWorth, setHideWorth] = useState(false);
@@ -501,12 +502,16 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fbRead, setFbRead] = useState<FbRead | null>(null);
   const [noSheet, setNoSheet] = useState(false);
   const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
+  /* On/off switch + Pause dates: owner, admins, coaches, media buyers (src/lib/switch-roles.ts); the server checks the role again. */
   useEffect(() => {
-    if (!canWorth) return;
+    if (!canUseSwitch) return;
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSwitchState(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     loadPauses();
+  }, [canUseSwitch, loadPauses]);
+  useEffect(() => {
+    if (!canWorth) return;
     fetch("/api/performance/onebox-offers").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => setBoxOffers(j.bySlug ?? {})).catch(() => {});
-  }, [canWorth, loadPauses]);
+  }, [canWorth]);
   const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
   useEffect(() => {
     if (!canWorth) return;
