@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -49,4 +49,19 @@ test("text 1 is 2 parts, text 2 is 1 part (plain letters)", () => {
   const t = text1({ first: "Maria", sender: "Casandra", studio: "Sabby Beauty Brows", offer: "$200 OFF", area: "eyebrows" });
   assert.deepEqual([smsSegments(t).unicode, smsSegments(t).segments], [false, 2]);
   assert.equal(smsSegments(text2({ first: "Maria", offer: "$200 OFF" })).segments, 1);
+});
+
+test("30-day quiet + replied checks do not depend on message order", () => {
+  const now = Date.parse("2026-12-16T16:00:00Z"), D = 86400_000;
+  const old = Array.from({ length: 150 }, (_, i) => ({ at: now - (40 + i) * D, dir: "outbound", type: "TYPE_SMS" }));
+  const lastWeek = { at: now - 7 * D, dir: "outbound", type: "TYPE_SMS" };
+  // a text last week hidden at the END of a long oldest-last list, or at the start
+  assert.equal(recentContact([...old, lastWeek], now), true);
+  assert.equal(recentContact([lastWeek, ...old], now), true);
+  assert.equal(recentContact(old, now), false);
+  assert.equal(recentContact([{ at: NaN, dir: "inbound", type: "TYPE_SMS" }], now), true); // unreadable date = not quiet
+  const reply = { at: now - 2 * 3600_000, dir: "inbound", type: "TYPE_SMS" };
+  assert.equal(repliedSince([...old, reply], now - D), true);
+  assert.equal(repliedSince([reply, ...old], now - D), true);
+  assert.equal(repliedSince(old, now - D), false);
 });

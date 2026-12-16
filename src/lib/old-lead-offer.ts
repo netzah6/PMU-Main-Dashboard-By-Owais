@@ -126,7 +126,7 @@ export function text2Due(text1At: number, now: number, tz: string): "wait" | "no
 }
 
 // ─── GHL readers ─────────────────────────────────────────────────────────────
-type Msg = { at: number; dir: string; type: string };
+export type Msg = { at: number; dir: string; type: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** GET with retries on 429 / 5xx / network errors. */
 async function ghlGet(url: string, tok: string, version: string): Promise<Response | null> {
@@ -137,12 +137,35 @@ async function ghlGet(url: string, tok: string, version: string): Promise<Respon
   }
   return null;
 }
+/* Her WHOLE history, every page. GHL returns newest first (checked live 12/16
+   on a 276-message Demo chat: 3 pages, 100/100/76, newest → oldest), but the
+   checks below never rely on the order. Too long to read = null ("can't
+   tell"), never "quiet". */
+const MAX_MSG_PAGES = 10;
 async function messagesOf(tok: string, loc: string, contactId: string): Promise<Msg[] | null> {
-  const r = await ghlGet(`${GHL}/conversations/messages/export?locationId=${encodeURIComponent(loc)}&contactId=${encodeURIComponent(contactId)}&limit=100`, tok, "2021-04-15");
-  if (!r || !r.ok) return null;
-  const ms = (((await r.json().catch(() => ({}))) as { messages?: Record<string, unknown>[] }).messages ?? []);
-  return ms.filter((m) => !/ACTIVITY/i.test(String(m.messageType ?? "")))
-    .map((m) => ({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? "") }));
+  const out: Msg[] = [];
+  let cursor = "";
+  for (let page = 0; page < MAX_MSG_PAGES; page++) {
+    const r = await ghlGet(`${GHL}/conversations/messages/export?locationId=${encodeURIComponent(loc)}&contactId=${encodeURIComponent(contactId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, tok, "2021-04-15");
+    if (!r || !r.ok) return null;
+    const j = (await r.json().catch(() => ({}))) as { messages?: Record<string, unknown>[]; nextCursor?: string | null };
+    const ms = j.messages ?? [];
+    for (const m of ms) {
+      if (/ACTIVITY/i.test(String(m.messageType ?? ""))) continue;
+      out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? "") });
+    }
+    if (!j.nextCursor || !ms.length) return out;
+    cursor = j.nextCursor;
+  }
+  return null;
+}
+/** Pure: any message (either way) in the last 30 days? Order of `msgs` does not matter; an unreadable date counts as recent. */
+export function recentContact(msgs: Msg[], now: number): boolean {
+  return msgs.some((m) => !Number.isFinite(m.at) || now - m.at < QUIET_MS);
+}
+/** Pure: did she write after `sinceMs`? Order does not matter. */
+export function repliedSince(msgs: Msg[], sinceMs: number): boolean {
+  return msgs.some((m) => m.dir === "inbound" && Number.isFinite(m.at) && m.at > sinceMs);
 }
 
 /** Message PARTS the studio sent so far today (studio clock), read live — GHL's daily limit counts parts, not texts. */
@@ -237,8 +260,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
 
     const msgs = await messagesOf(tok, loc, contactId);
     if (!msgs) return no("messages unreadable", false);
-    if (o.step === 1 && msgs.some((m) => Number.isFinite(m.at) && o.now - m.at < QUIET_MS)) return no("a text or call in the last 30 days");
-    if (o.step === 2 && msgs.some((m) => m.dir === "inbound" && m.at > (o.text1At ?? 0))) return no("she replied");
+    if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
+    if (o.step === 2 && repliedSince(msgs, o.text1At ?? 0)) return no("she replied");
 
     const ap = await appointmentsOf(tok, contactId, o.tz);
     if (!ap) return no("appointments unreadable", false);
@@ -336,20 +359,27 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
 
       // 1) Text 2 for yesterday's text 1s.
       const open = ((rows ?? []) as Row[]).filter((r) => r.status === "text1" && r.text1_at);
+      /* Parts are TAKEN from `room` before any await (4 jobs run at once, so a
+         check-then-await would let them all pass and overshoot) and given
+         back on every way out that sends nothing. */
+      const take = (n: number) => { if (dry) return true; if (room < n) return false; room -= n; return true; };
+      const giveBack = (n: number) => { if (!dry) room += n; };
+      const P1 = 2, P2 = 1; // text 1 / text 2 parts (tested)
       const jobs2: (() => Promise<void>)[] = open.map((r) => async () => {
-        if (limitHit || outOfTime() || (!dry && room < 2)) return;
+        if (limitHit || outOfTime()) return;
         const t1 = Date.parse(r.text1_at!);
         const due = text2Due(t1, now, tz);
         if (due === "wait") return;
         if (due === "missed") { skip("text 2: next day passed"); await write(r.contact_id, { status: "done", reason: "no text 2 (next day passed or Sunday/holiday)" }); return; }
+        if (!take(P2)) return;
         const ck = await checkLead(svc, tok, loc, r.contact_id, { step: 2, now, tz, label: settings.label, pipes, text1At: t1, allowDeclining: !!set.allowDecliningStage });
-        if (!ck.ok) { skip(`text 2: ${ck.why}`); if (ck.final) await write(r.contact_id, { status: "done", reason: ck.why }); return; }
+        if (!ck.ok) { giveBack(P2); skip(`text 2: ${ck.why}`); if (ck.final) await write(r.contact_id, { status: "done", reason: ck.why }); return; }
         const body = text2({ first: ck.first, offer: cfg.offer });
         if (dry) { rep.sent2++; if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body }); return; }
-        room -= smsSegments(body).segments;
+        room -= smsSegments(body).segments - P2; // 0 unless a name made it longer
         await write(r.contact_id, { status: "done", reason: "text 2 sent", text2_at: new Date().toISOString(), text2_body: body });
         const s = await sendOne(tok, loc, r.contact_id, body, settings.label);
-        if (!s.ok) { if (s.limitHit) limitHit = true; await write(r.contact_id, { status: "done", reason: "text 2 failed", error: s.error, text2_at: null }); return; }
+        if (!s.ok) { giveBack(smsSegments(body).segments); if (s.limitHit) limitHit = true; await write(r.contact_id, { status: "done", reason: "text 2 failed", error: s.error, text2_at: null }); return; }
         rep.sent2++;
         await write(r.contact_id, { text2_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
         if (rep.samples.length < 6) rep.samples.push({ contactId: r.contact_id, step: 2, text: body, ai: s.ai?.result, error: s.error });
@@ -367,19 +397,20 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         if (!cands?.length) break;
         const fresh = (cands as { id: string }[]).filter((c) => !seen.has(c.id));
         const jobs1 = fresh.map((c) => async () => {
-          if (want <= 0 || limitHit || outOfTime() || (!dry && room < 2)) return;
+          if (want <= 0 || limitHit || outOfTime()) return;
+          if (!take(P1)) return;
           const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, label: settings.label, pipes, allowDeclining: !!set.allowDecliningStage });
-          if (!ck.ok) { skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
-          if (want <= 0) return;
+          if (!ck.ok) { giveBack(P1); skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
+          if (want <= 0) { giveBack(P1); return; }
           want--;
           const body = text1({ first: ck.first, sender, studio: cfg.studio, offer: cfg.offer, area: ck.area });
           seen.set(c.id, { location_id: loc, contact_id: c.id, status: "text1", text1_at: new Date().toISOString() });
           if (dry) { rep.sent1++; if (rep.samples.length < 6) rep.samples.push({ contactId: c.id, step: 1, text: body }); return; }
-          room -= smsSegments(body).segments;
+          room -= smsSegments(body).segments - P1; // a long name can make it 3 parts
           // Row first: a crash after the send must never text her twice.
           await write(c.id, { status: "text1", text1_at: new Date().toISOString(), text1_body: body });
           const s = await sendOne(tok, loc, c.id, body, settings.label);
-          if (!s.ok) { if (s.limitHit) limitHit = true; await write(c.id, { status: "send_failed", error: s.error }); return; }
+          if (!s.ok) { giveBack(smsSegments(body).segments); if (s.limitHit) limitHit = true; await write(c.id, { status: "send_failed", error: s.error }); return; }
           rep.sent1++;
           await write(c.id, { text1_msg_id: s.messageId, ai_restore: s.ai?.result ?? null, error: s.error });
           if (rep.samples.length < 6) rep.samples.push({ contactId: c.id, step: 1, text: body, ai: s.ai?.result, error: s.error });
