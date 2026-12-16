@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { optOutReason } from "@/lib/old-lead-offer";
 
 /* Kill Rate: per sub-account, how often the AI dies after an artist's
    outgoing call. Root cause (2026-09-22, Venita Lewis / Tangilaya Thomas):
@@ -43,7 +44,12 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 
 type Svc = ReturnType<typeof createServiceClient>;
 const WINDOW_DAYS = 14; // owner 10/27/2026: 14 days, same as Kill Text
-const CLOSURE = /\bstop\b|not interested|no longer|already (did|done|booked elsewhere)|wrong number/i;
+/* She closed the chat (stop / not interested / wrong number / a bare "no"):
+   the AI is meant to stay quiet. Same tested words as the old-leads offer
+   (12/16/2026, Max review: the old word list skipped "Can I stop by
+   tomorrow?"). A bare "no" is counted as closed too, so the kill count is
+   never pushed up by an unclear answer. */
+const isClosure = (body: string) => optOutReason(body) != null;
 const GHL = "https://services.leadconnectorhq.com";
 export const NO_AI_KEY = "call_kill_no_ai";
 
@@ -60,10 +66,13 @@ async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T
 
 type ExportMsg = { dateAdded?: string; direction?: string; messageType?: string; contactId?: string; body?: string; source?: string; meta?: { marketplace?: { appName?: string } } };
 export const exportStats = { requests: 0, ms: 0, retries: 0, failed: 0 };
-async function getPage(url: string, H: Record<string, string>): Promise<Response | null> {
+/* Every read stops at the run's deadline (checked before each page and
+   each retry; one page waits at most 20 s), so a run ends in time to save. */
+async function getPage(url: string, H: Record<string, string>, deadline: number): Promise<Response | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (Date.now() > deadline) break;
     const t0 = Date.now();
-    const r = await fetch(url, { headers: H, cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const r = await fetch(url, { headers: H, cache: "no-store", signal: AbortSignal.timeout(Math.max(1000, Math.min(20_000, deadline - Date.now() + 15_000))) }).catch(() => null);
     exportStats.requests++; exportStats.ms += Date.now() - t0;
     if (r && r.ok) return r;
     // Busy (429) or a GHL hiccup (5xx / no answer): wait a little and try again.
@@ -74,19 +83,63 @@ async function getPage(url: string, H: Record<string, string>): Promise<Response
   exportStats.failed++;
   return null;
 }
-async function exportPages(url: string, H: Record<string, string>, maxPages: number): Promise<ExportMsg[] | null> {
+/* null = not read to the end: a page failed, the answer was not readable,
+   time ran out, or the page cap was hit with more pages left. A read that
+   is not complete is never used for a number. */
+async function exportPages(url: string, H: Record<string, string>, maxPages: number, deadline: number): Promise<ExportMsg[] | null> {
   const out: ExportMsg[] = [];
   let cursor = "";
   for (let p = 0; p < maxPages; p++) {
-    const r = await getPage(`${url}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, H);
+    if (Date.now() > deadline) return null;
+    const r = await getPage(`${url}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, H, deadline);
     if (!r) return null;
     const j = (await r.json().catch(() => null)) as { messages?: ExportMsg[]; nextCursor?: string } | null;
-    const ms = j?.messages ?? [];
+    if (!j || !Array.isArray(j.messages)) return null;
+    const ms = j.messages;
     out.push(...ms);
-    if (!ms.length || !j?.nextCursor) break;
+    if (!ms.length || !j.nextCursor) return out;
     cursor = j.nextCursor;
   }
-  return out;
+  return null; // page cap hit with more pages left
+}
+
+/* Pure: how one called lead ends up. msgs = her texts and calls, oldest
+   first. Exported for tests.
+   - "closure": her last text closes the chat (stop / not interested / no).
+   - "dead": (a) after a call she texted after the AI's last text and the
+     AI left it unanswered 2+ hours — "after a call" = after her FIRST call
+     in the window, so call → she texts → AI silent → call again → one
+     automatic follow-up still counts dead (Max review 12/16); or (b) for
+     24+ hours after her last call no AI text and no automatic follow-up.
+   - "alive": anything else. ignored = nobody at all wrote after her text. */
+export type KillMsg = { t: number; dir: string; isCall: boolean; body: string; ai: boolean; flow: boolean };
+export function judgeLead(msgs: KillMsg[], now: number): { kind: "alive" | "dead" | "closure"; ignored: boolean } {
+  const calls = msgs.filter((m) => m.isCall && m.dir === "outbound");
+  if (!calls.length) return { kind: "alive", ignored: false };
+  const firstCall = calls[0].t;
+  const lastCall = calls[calls.length - 1].t;
+  const texts = msgs.filter((m) => !m.isCall);
+  const aiTexts = texts.filter((m) => m.dir === "outbound" && m.ai);
+  const lastAi = aiTexts.length ? aiTexts[aiTexts.length - 1].t : 0;
+  const inAfterAi = texts.filter((m) => m.dir === "inbound" && m.t > lastAi);
+  const lastIn = inAfterAi[inAfterAi.length - 1];
+  const herLast = texts.filter((m) => m.dir === "inbound").pop();
+  if (herLast && isClosure(herLast.body)) return { kind: "closure", ignored: false };
+  if (lastIn && lastIn.t > firstCall && now - lastIn.t > 2 * 3600_000) {
+    return { kind: "dead", ignored: !texts.some((m) => m.dir === "outbound" && m.t > lastIn.t) };
+  }
+  if (!texts.some((m) => m.dir === "outbound" && m.flow && m.t > lastCall) && now - lastCall > 24 * 3600_000) return { kind: "dead", ignored: false };
+  return { kind: "alive", ignored: false };
+}
+
+/* Pure: sub-accounts NOT read to the end — any of their reads (calls or
+   one day of texts) did not finish. Such a studio gets no number this run.
+   Exported for tests. */
+export function notFullyRead(taskLocs: string[], finishedLocs: string[]): Set<string> {
+  const left = new Map<string, number>();
+  for (const l of taskLocs) left.set(l, (left.get(l) ?? 0) + 1);
+  for (const l of finishedLocs) left.set(l, (left.get(l) ?? 0) - 1);
+  return new Set([...left].filter(([, n]) => n > 0).map(([l]) => l));
 }
 
 /* Which part of the split daily run a sub-account belongs to. */
@@ -140,7 +193,10 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
   // One token request per sub-account, shared by all its reads (they start together).
   const toks = new Map<string, Promise<string | null>>();
   const tokenFor = (loc: string) => {
-    if (!toks.has(loc)) toks.set(loc, getAppLocationToken(loc).then((r) => r.token ?? null).catch(() => null));
+    if (!toks.has(loc)) toks.set(loc, Promise.race([
+      getAppLocationToken(loc).then((r) => r.token ?? null).catch(() => null),
+      new Promise<null>((res) => setTimeout(() => res(null), 20_000)),
+    ]));
     return toks.get(loc)!;
   };
   const headers = (t: string) => ({ Authorization: `Bearer ${t}`, Version: "2021-04-15", Accept: "application/json" });
@@ -149,8 +205,7 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
      calls and its texts (the export keeps the CloseBot label on every
      text; the per-thread read drops it about half the time). Grouped by
      contact, so no read per lead. */
-  type Msg = { t: number; dir: string; isCall: boolean; body: string; ai: boolean; flow: boolean };
-  const byContact = new Map<string, Msg[]>();
+  const byContact = new Map<string, KillMsg[]>();
   const failedLocs = new Set<string>();
   const noTokenLocs = new Set<string>(); // our app can't read this sub-account: its old row stays
   const aiLocs = new Set<string>(); // sub-accounts where the AI wrote at least one text in the window
@@ -171,21 +226,26 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
     }
   }
   const readsByLoc = new Map<string, ExportMsg[]>();
+  /* A sub-account counts only when EVERY one of its reads (calls + each
+     day of texts) finished. Some days read and others not = no number for
+     it this run (missing follow-up texts would look like "dead"). */
+  const finished: string[] = [];
+  const deadline = started + deadlineMs;
   let ti = 0;
   await Promise.all(Array.from({ length: 24 }, async () => {
     while (ti < tasks.length) {
-      if (Date.now() - started > deadlineMs) { partial = true; return; }
+      if (Date.now() > deadline) { partial = true; return; }
       const task = tasks[ti++];
       if (failedLocs.has(task.loc)) continue;
       const t = await tokenFor(task.loc);
       if (!t) { noTokenLocs.add(task.loc); failedLocs.add(task.loc); continue; }
-      const got = await exportPages(task.url, headers(t), task.pages);
+      const got = await exportPages(task.url, headers(t), task.pages, deadline);
       if (!got) { failedLocs.add(task.loc); continue; }
       readsByLoc.set(task.loc, [...(readsByLoc.get(task.loc) ?? []), ...got]);
+      finished.push(task.loc);
     }
   }));
-  // A sub-account not read to the end (time ran out) counts as not read.
-  if (partial) for (const loc of locs) if (!readsByLoc.has(loc)) failedLocs.add(loc);
+  for (const loc of notFullyRead(tasks.map((t) => t.loc), finished)) failedLocs.add(loc);
   for (const [loc, msgsOfLoc] of readsByLoc) {
     if (failedLocs.has(loc)) continue;
     for (const m of msgsOfLoc) {
@@ -224,25 +284,9 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
     checked++;
     const a = bump(l.slug, l.location_id);
     a.called++;
-    const lastCall = calls[calls.length - 1].t;
-    const aiTexts = msgs.filter((m) => m.dir === "outbound" && m.ai && !m.isCall);
-    const lastAi = aiTexts.length ? aiTexts[aiTexts.length - 1].t : 0;
-    const texts = msgs.filter((m) => !m.isCall);
-    const inAfterAi = texts.filter((m) => m.dir === "inbound" && m.t > lastAi);
-    const lastIn = inAfterAi[inAfterAi.length - 1];
-    // She said stop / not interested (her last text): the AI is meant to stay quiet.
-    const herLast = texts.filter((m) => m.dir === "inbound").pop();
-    if (herLast && CLOSURE.test(herLast.body)) { a.closures++; continue; }
-    if (lastIn && lastIn.t > lastCall && NOW - lastIn.t > 2 * 3600_000) {
-      if (CLOSURE.test(lastIn.body)) { a.closures++; continue; }
-      a.dead++;
-      // "Ignored" = nobody at all (AI, artist or automation) wrote after her text.
-      if (!texts.some((m) => m.dir === "outbound" && m.t > lastIn.t)) a.ignored++;
-    } else if (!texts.some((m) => m.dir === "outbound" && m.flow && m.t > lastCall) && NOW - lastCall > 24 * 3600_000) {
-      // The call took her out of the lead flow: no AI text and no automatic
-      // follow-up since (the artist's own texts don't count as the flow).
-      a.dead++;
-    }
+    const v = judgeLead(msgs, NOW);
+    if (v.kind === "closure") a.closures++;
+    else if (v.kind === "dead") { a.dead++; if (v.ignored) a.ignored++; }
   }
   const fromCallLog = checked;
 
@@ -253,7 +297,8 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
     .map(([slug, q]) => {
       const a = acc.get(slug) ?? { owner_key: ownerByLoc.get(q.loc) ?? "", called: 0, dead: 0, ignored: 0, closures: 0 };
       // No AI text at all in this sub-account: no AI to kill (AI off / not on CloseBot).
-      if (a.called && !aiLocs.has(q.loc)) { noAiSeen.push(slug); a.dead = 0; a.ignored = 0; }
+      // Listed even with 0 calls, so the cell says "AI off", not a green 0%.
+      if (!aiLocs.has(q.loc)) { noAiSeen.push(slug); a.dead = 0; a.ignored = 0; }
       return { slug, ...a, qualified: q.n, window_start: windowStart.toISOString().slice(0, 10), computed_at: new Date().toISOString() };
     });
   if ([...failedLocs].some((l) => !noTokenLocs.has(l))) partial = true;
@@ -262,8 +307,13 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts:
   // Which studios had no AI at all — the Performance cell shows "AI off" for them.
   const { data: prevNoAi } = await svc.from("app_settings").select("value").eq("key", NO_AI_KEY).maybeSingle();
   const parts = { ...(((prevNoAi?.value ?? {}) as { parts?: Record<string, string[]> }).parts ?? {}) };
+  /* A studio not read this run keeps its old row — and its old "AI off"
+     mark, so an AI-off studio never turns into a green 0% on a failed read. */
+  const keptSlugs = new Set([...qualBySlug.entries()].filter(([, q]) => failedLocs.has(q.loc)).map(([slug]) => slug));
+  const wasNoAi = new Set(Object.values(parts).flat());
+  const carried = [...keptSlugs].filter((s) => wasNoAi.has(s));
   if ((opts.of ?? 1) <= 1) for (const k of Object.keys(parts)) delete parts[k];
-  parts[String(opts.part ?? 0)] = noAiSeen;
+  parts[String(opts.part ?? 0)] = [...new Set([...noAiSeen, ...carried])];
   await svc.from("app_settings").upsert({ key: NO_AI_KEY, value: { at: new Date().toISOString(), parts }, updated_at: new Date().toISOString() });
   // An account that no longer has leads in the window must drop off: rows
   // not refreshed by any part for 2 days are removed (split run safe).

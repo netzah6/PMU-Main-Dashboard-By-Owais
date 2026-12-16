@@ -157,8 +157,9 @@ export function useCpdData(enabled: boolean): { data: CpdData | null; error: str
         supabase.from("call_kill_stats").select("slug, owner_key, qualified, called, dead, ignored"),
       ]);
       /* Studios where the AI wrote no text in 14 days (AI off): Kill Call has nothing to measure. */
-      const noAiRes = await supabase.from("app_settings").select("value").eq("key", "call_kill_no_ai").maybeSingle();
-      const noAi = new Set<string>(Object.values(((noAiRes.data?.value ?? {}) as { parts?: Record<string, string[]> }).parts ?? {}).flat());
+      /* Read through the server: the saved list sits in an admin-only table. */
+      const noAiRes = await fetch("/api/performance/call-kill-no-ai", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { slugs?: string[] } | null;
+      const noAi = new Set<string>(noAiRes?.slugs ?? []);
       /* Kill stats are per funnel and carry GHL's owner name (on recycled
          sub-accounts the PREVIOUS owner) — index them under the Clients
          Master owner of that funnel too. */
