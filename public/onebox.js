@@ -601,7 +601,13 @@
     [/age group/i, "age"],
     [/commutable/i, "commute"],
     [/how serious/i, "serious"],
-    [/aftercare kit/i, "aftercare"]
+    [/aftercare kit/i, "aftercare"],
+    /* Two questions of the older GHL survey pages (CC Styling, 12/16/2026):
+       a studio that asks them again gets the answers in its own contact
+       fields (lib/onebox SURVEY_FIELD_MATCHERS), so its new-lead text that
+       reads those fields is full again. */
+    [/how soon do you want/i, "when_ready"],
+    [/best day and time to call/i, "best_time"]
   ];
   var usedK = {};
   String(C.surveyRaw || "").split(/\r?\n/).forEach(function (line, i) {
@@ -624,6 +630,12 @@
       if (usedK[k]) k = k.slice(0, 25) + "_q" + (i + 1);
     }
     usedK[k] = 1;
+    /* "Question | (text)" = the lead types the answer (e.g. "What is the
+       best day and time to call?") instead of picking an option. */
+    if (o.length === 1 && /^\(text\)$/i.test(o[0])) {
+      CUSTOM_SURVEY.push({ k: k, q: q, type: "text", ph: "Type your answer", free: true });
+      return;
+    }
     CUSTOM_SURVEY.push({ k: k, q: q, o: o });
   });
   var QUESTIONS = (CUSTOM_SURVEY.length ? CUSTOM_SURVEY : DEFAULT_SURVEY).concat([
@@ -927,7 +939,7 @@
         : '<button type="button" class="confyes" id="ob-submit" style="margin-top:16px"><b>Continue &rarr;</b></button>';
       return '<label class="qlabel" for="ob-f">' + esc(q.q) + '\u00A0<em>*</em></label>' +
         '<input class="field" id="ob-f" type="' + q.type + '" placeholder="' + esc(q.ph) + '" value="' +
-        esc(state.answers[q.k] || "") + '" autocomplete="' + (q.k === "phone" ? "tel" : q.k === "email" ? "email" : "name") + '"' +
+        esc(state.answers[q.k] || "") + '" autocomplete="' + (q.free ? "off" : q.k === "phone" ? "tel" : q.k === "email" ? "email" : "name") + '"' + (q.free ? ' maxlength="200"' : "") +
         extra + '><p class="err" id="ob-err"></p>' + note + submitBtn + back;
     }
     return '<p class="qlabel">' + esc(q.q) + '\u00A0<em>*</em></p><div class="opts">' +
@@ -1714,7 +1726,7 @@
       var err = document.getElementById("ob-err");
       var fld = document.getElementById("ob-f");
       function fail(msg) { err.textContent = msg; if (fld) fld.classList.add("err-f"); }
-      if (!val) { fail(q.type ? q.q + " is required" : "Please choose an option to continue"); return; }
+      if (!val) { fail(q.free ? "Please type your answer to continue" : q.type ? q.q + " is required" : "Please choose an option to continue"); return; }
       if (q.k === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)) {
         fail("Please enter a valid email address"); return;
       }
