@@ -94,8 +94,15 @@ export async function clientLogins(locationId: string): Promise<GhlUser[]> {
    screen, so nobody can turn them off there (seen 12/02/2026: Leah Payne
    after a full "Off" still read these 4 as on). They are not access. */
 const HIDDEN_FLAGS = new Set(["customMenuLinkReadOnly", "customMenuLinkWrite", "adPublishingReadOnly", "affiliateManagerEnabled", "phoneCallEnabled", "reportingEnabled"]);
+/* Same story for scopes (seen 12/16/2026, Beauty in the Brows): GHL now gives
+   every login the Events and Restaurants scopes, and keeps "Attribution
+   reporting" on, even after the Mac Mini read every switch OFF on the screen.
+   They showed a switched-off login as "On". They are not access either. */
+const HIDDEN_FLAGS_EXTRA = new Set(["attributionsReportingEnabled"]);
+const HIDDEN_SCOPE = /^(events-management|restaurants)\//;
 const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
-  Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k)).length + (u.scopes ?? []).length;
+  Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k) && !HIDDEN_FLAGS_EXTRA.has(k)).length
+  + (u.scopes ?? []).filter((s) => !HIDDEN_SCOPE.test(s)).length;
 const view = (u: GhlUser): LoginView => ({ name: String(u.name ?? "").trim(), email: String(u.email ?? ""), role: String(u.roles?.role ?? ""), on: onCount(u) });
 
 /* Plain names of what a login has on: GHL's permission switches, plus the
@@ -107,7 +114,7 @@ const SCOPE_MODULES: Array<[RegExp, string]> = [
   [/^reputation/, "Reputation"], [/^integrations?/, "Integrations"], [/^social/, "Social planner"],
 ];
 export function onNames(l: { permissions: Record<string, boolean>; scopes: string[] }): string[] {
-  const out = Object.entries(l.permissions).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k)).map(([k]) => PERM_LABELS[k] ?? k);
+  const out = Object.entries(l.permissions).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k) && !HIDDEN_FLAGS_EXTRA.has(k)).map(([k]) => PERM_LABELS[k] ?? k);
   for (const s of l.scopes) for (const [re, name] of SCOPE_MODULES) if (re.test(s) && !out.includes(name)) out.push(name);
   return out;
 }
