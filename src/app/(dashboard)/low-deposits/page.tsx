@@ -16,6 +16,45 @@ type Count = { leads: number; paid: number; per100: number | null };
 type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null };
 type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; countedAt: string; window: { from: string; to: string } };
 
+type CheckColor = "red" | "orange" | "green" | "grey";
+type Check = { key: string; label: string; color: CheckColor; value: string; how: string };
+/* null = still checking, "failed" = the checks could not load, undefined = none for this studio */
+type ChecksBySlug = Map<string, Check[]> | null | "failed";
+type RowChecks = Check[] | null | "failed" | undefined;
+const DOT: Record<CheckColor, string> = { red: "bg-[#ef4444]", orange: "bg-[#f59e0b]", green: "bg-[#22c55e]", grey: "bg-[#cbd5e1]" };
+const NOT_COUNTED_N = 8;
+const NOT_COUNTED = "Artist calls leads (count being fixed) · AI talks to her leads · leads on the right route · photo texts arrive · name in first text · booked with no deposit · AI price = page price · her own site or phone in her texts";
+
+function Dots({ checks }: { checks: RowChecks }) {
+  if (checks === null) return <span className="inline-flex items-center gap-1 text-[11px] text-[#697a91]"><Loader2 size={11} className="animate-spin" /> Checking…</span>;
+  if (checks === "failed") return <span className="text-[11px] text-[#697a91]">Checks did not load</span>;
+  if (!checks) return null;
+  return (
+    <span className="inline-flex items-center gap-[3px]" aria-label={checks.map((c) => `${c.label}: ${c.value}`).join(", ")}>
+      {checks.map((c) => <i key={c.key} className={cn("inline-block w-[9px] h-[9px] rounded-full", DOT[c.color])} />)}
+      <span className="ml-1 text-[10.5px] text-[#8595a8]">+{NOT_COUNTED_N} not counted yet</span>
+    </span>
+  );
+}
+
+function CheckList({ checks }: { checks: RowChecks }) {
+  if (checks === null) return <div className="flex items-center gap-2 text-xs text-[#556274]"><Loader2 size={13} className="animate-spin" /> Checking…</div>;
+  if (checks === "failed") return <div className="text-xs text-[#556274]">Checks could not load. Tap ↻ to try again.</div>;
+  if (!checks) return null;
+  return (
+    <div>
+      <div className="text-[11px] font-bold uppercase text-[#556274]">Why is she low? Checked by the computer</div>
+      {checks.map((c) => (
+        <div key={c.key} className="flex gap-2 py-1 border-t border-dashed border-[#eef1f5] first:border-t-0">
+          <i className={cn("mt-[5px] shrink-0 inline-block w-[9px] h-[9px] rounded-full", DOT[c.color])} />
+          <div className="min-w-0"><div className="text-sm text-[#1e2a3a]"><b className="font-semibold">{c.label}</b> — {c.value}</div><div className="text-[11.5px] text-[#556274]">{c.how}</div></div>
+        </div>
+      ))}
+      <div className="mt-1 rounded-lg bg-[#f3f5f8] px-2 py-1.5 text-[11.5px] text-[#556274]"><b>Not counted yet</b> (green above does not mean she is fine): {NOT_COUNTED}.</div>
+    </div>
+  );
+}
+
 const STATUS: Record<Status, { label: string; cls: string }> = {
   waiting: { label: "Your yes", cls: "bg-[#fff4e5] text-[#8a4b00]" },
   open: { label: "We work on it", cls: "bg-[#e8f1fd] text-[#1d4ed8]" },
@@ -63,7 +102,7 @@ function Editor({ row, onSaved }: { row: Row; onSaved: () => void }) {
   );
 }
 
-function StudioRow({ row, minAfter, onSaved }: { row: Row; minAfter: number; onSaved: () => void }) {
+function StudioRow({ row, minAfter, onSaved, checks }: { row: Row; minAfter: number; onSaved: () => void; checks?: RowChecks }) {
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
   const n = row.note;
@@ -76,6 +115,7 @@ function StudioRow({ row, minAfter, onSaved }: { row: Row; minAfter: number; onS
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-[#1e2a3a] truncate">{row.name}</div>
           <div className="text-xs text-[#556274] truncate">{n?.short || "Not checked yet"}</div>
+          <div className="mt-0.5"><Dots checks={checks} /></div>
         </div>
         <div className="text-right shrink-0">
           {done
@@ -100,6 +140,7 @@ function StudioRow({ row, minAfter, onSaved }: { row: Row; minAfter: number; onS
                 : <div className="text-xs font-semibold text-[#3d4a5c] leading-5">{done ? `Too early: ${row.after?.leads ?? 0} leads since the fix (needs ${minAfter})` : "Shows when the fix is done"}</div>}
             </div>
           </div>
+          <CheckList checks={checks} />
           {!edit && (
             <>
               <div><div className="text-[11px] font-bold uppercase text-[#556274]">What we found</div><div className="text-sm text-[#1e2a3a]">{n?.cause || "Not checked yet."}</div></div>
@@ -129,6 +170,23 @@ export default function LowDepositsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Couldn't load"); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  /* "Why is she low" checks load after the list (they read each calendar live).
+     They run again only on ↻ or when the list of studios changes — saving a
+     note does not re-read every calendar (Max review 12/16). */
+  const [checks, setChecks] = useState<ChecksBySlug>(null);
+  const [checksRun, setChecksRun] = useState(0);
+  const slugKey = list?.low.map((r) => r.slug).join(",") ?? "";
+  useEffect(() => {
+    if (!slugKey) return;
+    let gone = false;
+    setChecks(null);
+    fetch(`/api/low-deposits?checks=${encodeURIComponent(slugKey)}`, { cache: "no-store" })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j as { checks: Array<{ slug: string; checks: Check[] }> }; })
+      .then((j) => { if (!gone) setChecks(new Map(j.checks.map((c) => [c.slug, c.checks]))); })
+      .catch(() => { if (!gone) setChecks("failed"); });
+    return () => { gone = true; };
+  }, [slugKey, checksRun]);
+  const checksFor = (slug: string): RowChecks => (checks === null || checks === "failed" ? checks : checks.get(slug));
 
   const waiting = list?.low.filter((r) => r.note?.status === "waiting").length ?? 0;
   return (
@@ -139,7 +197,7 @@ export default function LowDepositsPage() {
           <h1 className="text-lg font-semibold text-[#1f3559]">📉 Low deposit studios</h1>
           <p className="text-xs text-[#3d4a5c]">Paid deposits per 100 leads. Goal: 10.{list ? ` All V3 studios: ${num(list.fleet.per100)}.` : ""}</p>
         </div>
-        <button onClick={() => void load()} disabled={loading} aria-label="Count again" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#e4ebf2] bg-white text-[#34568a] disabled:opacity-60">
+        <button onClick={() => { void load(); setChecksRun((n) => n + 1); }} disabled={loading} aria-label="Count again" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#e4ebf2] bg-white text-[#34568a] disabled:opacity-60">
           {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
         </button>
       </div>
@@ -157,7 +215,7 @@ export default function LowDepositsPage() {
 
           <div className="rounded-xl border border-[#e3e7ee] bg-white overflow-hidden">
             {list.low.length === 0 && <div className="px-3 py-4 text-sm text-[#556274]">No studio is low right now.</div>}
-            {list.low.map((r) => <StudioRow key={r.slug} row={r} minAfter={list.rule.afterMinLeads} onSaved={() => void load()} />)}
+            {list.low.map((r) => <StudioRow key={r.slug} row={r} minAfter={list.rule.afterMinLeads} onSaved={() => void load()} checks={checksFor(r.slug)} />)}
           </div>
 
           {list.fixed.length > 0 && (
@@ -169,6 +227,12 @@ export default function LowDepositsPage() {
             </>
           )}
 
+          <p className="text-[11px] leading-4 text-[#556274] flex flex-wrap gap-x-3 gap-y-1">
+            <span><i className={cn("inline-block w-2 h-2 rounded-full mr-1", DOT.red)} />reason found</span>
+            <span><i className={cn("inline-block w-2 h-2 rounded-full mr-1", DOT.orange)} />close to the line</span>
+            <span><i className={cn("inline-block w-2 h-2 rounded-full mr-1", DOT.green)} />checked, fine</span>
+            <span><i className={cn("inline-block w-2 h-2 rounded-full mr-1", DOT.grey)} />not enough data</span>
+          </p>
           <p className="text-[11px] leading-4 text-[#556274]">
             Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
           </p>

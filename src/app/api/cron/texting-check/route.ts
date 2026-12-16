@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       .then(({ error }) => { if (error) console.error("[texting-check] could not save the run status:", error.message); });
   try {
     const r = await scanTexting(svc, { dryRun });
-    const out = { started_at: started, at: new Date().toISOString(), dry: dryRun, studios: r.studios, checked: r.checked, filed: r.filed, resolved: r.resolved, bad: r.bad.map((f) => ({ name: f.name, slug: f.slug, from: f.from, refused: f.refused, sent: f.sent })), not_checked: r.notChecked };
+    const out = { started_at: started, at: new Date().toISOString(), dry: dryRun, studios: r.studios, checked: r.checked, filed: r.filed, resolved: r.resolved, bad: r.bad.map((f) => ({ name: f.name, slug: f.slug, from: f.from, refused: f.refused, sent: f.sent })), not_checked: r.notChecked, quiet: r.quiet };
     if (!dryRun) await save(out);
     return NextResponse.json(out);
   } catch (e) {

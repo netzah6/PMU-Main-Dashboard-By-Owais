@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
+import { lowDepositChecks } from "@/lib/low-deposit-checks";
 import { LOWDEP_STATUSES, lowDepositList, readNotes, saveNote, seedNote, type LowDepNote, type LowDepStatus } from "@/lib/low-deposits";
 
 export const fetchCache = "force-no-store";
@@ -10,15 +11,24 @@ export const maxDuration = 60;
    OUR note for a studio (app_settings "lowdep:<slug>"). Nothing here touches
    a studio's account or sends anything.
      GET                                       → the list
+     GET ?checks=slug1,slug2                   → "why is she low" checks (read only)
      POST { slug, short, cause, fix, who, status, fixedAt? } → save our note */
 async function admin() {
   const auth = await getAuth();
   return auth && auth.role === "admin" ? auth : null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: "Admins only" }, { status: 403 });
   try {
+    const want = req.nextUrl.searchParams.get("checks");
+    if (want != null) {
+      const svc = createServiceClient();
+      const slugs = [...new Set(want.split(",").map((s) => s.trim()).filter(Boolean))].slice(0, 40);
+      const { data } = await svc.from("onebox_clients").select("slug, client_name").in("slug", slugs);
+      const studios = ((data ?? []) as Array<{ slug: string; client_name: string | null }>).map((c) => ({ slug: c.slug, name: c.client_name || c.slug }));
+      return NextResponse.json({ checks: await lowDepositChecks(svc, studios), checkedAt: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
+    }
     return NextResponse.json(await lowDepositList(createServiceClient()), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
