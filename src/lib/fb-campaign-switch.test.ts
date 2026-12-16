@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { switchCampaign, plainError, type Fetcher } from "./fb-campaign-switch";
+import { switchCampaign, switchTokens, plainError, type Fetcher } from "./fb-campaign-switch";
 
 /* Fake Supabase: just the calls switchCampaign makes. */
 function fakeSvc(opts: { known?: boolean; busy?: boolean; logFails?: boolean } = {}) {
@@ -207,4 +207,46 @@ describe("whole campaign from the opened row panel (sheetRow given)", () => {
     assert.equal(r.ok, true); assert.equal(log[0].client, "Blossom Beauty");
     assert.equal(fb.calls.filter((c) => c.method === "POST").length, 1);
   });
+});
+
+describe("second helper key (12/15/2026, #92)", () => {
+  const keyOf = (c: { url: string; body?: string }) => (c.body ? new URLSearchParams(c.body).get("access_token") : new URL(c.url).searchParams.get("access_token"));
+  /* Facebook where only key K2 can see the campaign. */
+  const onlyK2 = () => {
+    const fb = fakeFb();
+    const fetcher: Fetcher = async (url, init) => {
+      const k = init?.body ? init.body.get("access_token") : new URL(url).searchParams.get("access_token");
+      if (k !== "K2") { fb.calls.push({ method: init?.method ?? "GET", url, body: init?.body?.toString() }); return { ok: false, status: 400, json: async () => ({ error: { code: 100, message: "Object does not exist or no permission" } }) }; }
+      return fb.fetcher(url, init);
+    };
+    return { fetcher, calls: fb.calls };
+  };
+  const withEnv = async (env: Record<string, string | undefined>, fn: () => Promise<void>) => {
+    const old = { m: process.env.META_ADS_MANAGE_TOKEN, t2: process.env.META_ADS_TOKEN_2 };
+    process.env.META_ADS_MANAGE_TOKEN = env.m ?? ""; if (env.t2 == null) delete process.env.META_ADS_TOKEN_2; else process.env.META_ADS_TOKEN_2 = env.t2;
+    try { await fn(); } finally { process.env.META_ADS_MANAGE_TOKEN = old.m ?? ""; if (old.t2 == null) delete process.env.META_ADS_TOKEN_2; else process.env.META_ADS_TOKEN_2 = old.t2; }
+  };
+
+  it("no second key saved: only the main key, exactly as before", () => withEnv({ m: "K1" }, async () => {
+    assert.deepEqual(switchTokens(), ["K1"]);
+  }));
+
+  it("same key saved twice counts once", () => withEnv({ m: "K1", t2: "K1" }, async () => {
+    assert.deepEqual(switchTokens(), ["K1"]);
+  }));
+
+  it("an ad account only the second key sees is switched with the second key", () => withEnv({ m: "K1", t2: "K2" }, async () => {
+    const { svc } = fakeSvc(); const fb = onlyK2();
+    const r = await switchCampaign(svc, inp, { fetcher: fb.fetcher });
+    assert.equal(r.ok, true);
+    const posts = fb.calls.filter((c) => c.method === "POST");
+    assert.equal(posts.length, 1); assert.equal(keyOf(posts[0]), "K2");
+    assert.equal(keyOf(fb.calls[0]), "K1"); // the main key is always tried first
+  }));
+
+  it("no key sees it: nothing is sent", () => withEnv({ m: "K1", t2: "K3" }, async () => {
+    const { svc } = fakeSvc(); const fb = onlyK2();
+    const r = await switchCampaign(svc, inp, { fetcher: fb.fetcher });
+    assert.equal(r.ok, false); assert.equal(fb.calls.filter((c) => c.method === "POST").length, 0);
+  }));
 });
