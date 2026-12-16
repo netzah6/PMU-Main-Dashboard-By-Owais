@@ -458,8 +458,8 @@
     "#onebox-root .tyx .tynote{margin:0 0 12px;font-family:var(--content);font-size:14.5px;line-height:1.6;color:var(--ink-soft);white-space:pre-line}" +
     "#onebox-root .tyx img,#onebox-root .tyx video{display:block;width:100%;max-width:520px;margin:0 auto 12px;border-radius:12px;background:#000}" +
     /* Shared thank-you video after payment (cfg.tyVideo, owner 12/16/2026). */
-    "#onebox-root .tyvid{margin:16px auto 0;max-width:520px;text-align:center}" +
-    "#onebox-root .tyvid .tyvlbl{margin:0 0 8px;font-family:var(--form);font-size:14px;font-weight:700;color:#000}" +
+    "#onebox-root .tyvid{margin:0 auto 14px;max-width:520px;text-align:center}" +
+    "#onebox-root .tyvid .tyvlbl{margin:0 0 6px;font-family:var(--form);font-size:14px;font-weight:700;color:#000}" +
     "#onebox-root .tyvid video{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:cover}" +
     "#onebox-root .tyx .tylink{display:inline-block;padding:12px 22px;border-radius:12px;background:var(--teal-deep);color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;text-decoration:none}" +
     /* Meet-your-artist card + per-service photo sets on the thank-you step
@@ -1598,12 +1598,18 @@
         ((C.igWidget || C.elfsightId || C.igFrozenImgs || C.igFeed) && IGLINK ? '<a class="donefollow" href="' + esc(IGLINK) + '" target="_blank" rel="noopener">' +
           "&#128248; Follow us on Instagram for daily results</a>" : "");
     }
+    /* With the shared video on, it sits right under the headline (owner
+       12/16/2026: "save some scrolling space and make the video more up"):
+       the party-popper emoji makes room for it, the confirmed card and
+       the calendar button follow right under the video. */
+    var tv = tyVideoHtml();
     return confettiHtml() +
-      '<div class="doneburst">&#127881;</div>' +
+      (tv ? "" : '<div class="doneburst">&#127881;</div>') +
       (TYA && TYA.head ? '<h2 class="phead donehead">' + esc(TYA.head.replace(/\{name\}/g, first || "").replace(/,\s*!/, "!").replace(/\s+!/, "!")) + "</h2>" +
         (TYA.sub ? '<p class="donesub">' + esc(TYA.sub) + "</p>" : "") :
       '<h2 class="phead donehead">' + (first ? esc(first) + ", you" : "You") + "&rsquo;re booked!</h2>" +
       '<p class="donesub">' + (FREE ? "Get excited &mdash; your " + APPT + " is officially on the calendar." : "Get excited &mdash; your transformation is officially on the calendar.") + "</p>") +
+      tv +
       '<div class="confcard donecard">' +
         "<h3>&#10004; Your " + APPT + " is confirmed</h3>" +
         (state.slotIso ? '<p class="confwhen">' + esc(fmtWhen(state.slotIso)) + "</p>" +
@@ -1612,7 +1618,6 @@
         (FREE ? "" : "<p>Your " + esc(DEPOSIT) + " reservation fee is fully refundable &mdash; we&rsquo;ll apply it to your service" + (VIDEO ? "" : " at your visit") + ".</p>") +
       "</div>" +
       '<div class="donecal-slot">' + calBtnHtml() + "</div>" +
-      tyVideoHtml() +
       tyArtistHtml() + tyExtraHtml() +
       ((C.igWidget || C.elfsightId || C.igFrozenImgs || C.igFeed) && IGLINK ? '<a class="donefollow" href="' + esc(IGLINK) + '" target="_blank" rel="noopener">' +
         "&#128248; Follow us on Instagram for daily results</a>" : "") +
