@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ptLocalMs } from "@/lib/ghl-local-time";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { fileAlert, ghlContactUrl } from "@/lib/alerts";
 import { getCheckSettings, pushTheOwner, textTheOwner } from "@/lib/discovery-call-check";
@@ -91,7 +92,7 @@ async function events(tok: string, calendarIds: string[], from: number, to: numb
 // one started, or starting later than it — not counting junk "invalid" ones)
 const isNewer = (e: CalEvent, afterMs: number, exceptId: string) =>
   e.id !== exceptId && NEXT_CALENDARS.has(e.calendarId) && statusOf(e) !== "invalid" && statusOf(e) !== "cancelled"
-  && (Date.parse(e.startTime) > afterMs || Date.parse(e.dateAdded ?? "") > afterMs);
+  && (ptLocalMs(e.startTime) > afterMs || ptLocalMs(e.dateAdded) > afterMs); // contact list times have no offset (Pacific)
 
 // Every sales / launch booking per lead, read from the calendars themselves.
 // 12/10/2026: Lesley M Stokes got a false alert — her demo was booked and

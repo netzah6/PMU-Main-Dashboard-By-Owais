@@ -34,6 +34,23 @@ export type Target = "ACTIVE" | "PAUSED";
 export const manageToken = (): string => (process.env.META_ADS_MANAGE_TOKEN ?? "").trim();
 export const switchOn = (): boolean => manageToken().length > 0;
 
+/* 12/15/2026 (owner, #92): a SECOND helper key, made in our other business
+   manager, for client ad accounts only that business manager can see
+   (Framed Brow Studio, Faces By Design, Nu U Beauty Studio). Saved by the
+   owner as META_ADS_TOKEN_2 (server secret only, like the first). The
+   nightly read already reads with every key (adsReadTokens in ad-names.ts)
+   and saves each ad account once, so nothing is counted twice. Here: the
+   switch uses the first key that can read the campaign or ad — the main
+   key first. With no second key saved, this is the main key alone, as before. */
+export function switchTokens(): string[] {
+  const out: string[] = [];
+  for (const v of [manageToken(), ...Array.from({ length: 8 }, (_, i) => process.env[`META_ADS_TOKEN_${i + 2}`])]) {
+    const t = (v ?? "").trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
 type FbError = { code?: number; error_subcode?: number; message?: string; error_user_msg?: string };
 type FbAnswer = Record<string, unknown> & { error?: FbError };
 export type Fetcher = (url: string, init?: { method?: string; body?: URLSearchParams }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
@@ -49,6 +66,17 @@ export function plainError(e: FbError | undefined, httpStatus?: number): string 
   if (code === 100) return `Facebook refused this change: ${e?.error_user_msg || e?.message || "bad request"}.`;
   const msg = e?.error_user_msg || e?.message;
   return msg ? `Facebook refused: ${msg}` : `Facebook did not answer properly${httpStatus ? ` (HTTP ${httpStatus})` : ""}.`;
+}
+
+/* Read one campaign or ad with the first key that can see it; that key is then used to switch it. */
+async function readWithKeys(fetcher: Fetcher, url: string, keys: string[]): Promise<{ ok: true; data: FbAnswer; token: string } | { ok: false; error: string }> {
+  let first: { ok: false; error: string } | null = null;
+  for (const k of keys) {
+    const r = await call(fetcher, url, k);
+    if (r.ok) return { ...r, token: k };
+    first ??= r;
+  }
+  return first ?? { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
 }
 
 async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string }> {
@@ -73,7 +101,8 @@ const defaultFetcher: Fetcher = (url, init) =>
   fetch(url, { method: init?.method ?? "GET", body: init?.body, cache: "no-store", signal: AbortSignal.timeout(20000) });
 
 export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<SwitchResult> {
-  const token = opts.token ?? manageToken();
+  const keys = opts.token ? [opts.token] : switchTokens();
+  let token = keys[0] ?? "";
   const fetcher = opts.fetcher ?? defaultFetcher;
   if (!token) return { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
   if (inp.to !== "ACTIVE" && inp.to !== "PAUSED") return { ok: false, error: "Only on or off is allowed." };
@@ -100,8 +129,9 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
   if (busy?.length) return { ok: false, error: "A switch for this campaign is already being sent. Wait a minute." };
 
   /* 3. Ask Facebook what it is now, and that it really is in this ad account. */
-  const before = await call(fetcher, `${GRAPH}/${inp.campaignId}?fields=account_id,name,status,effective_status`, token);
+  const before = await readWithKeys(fetcher, `${GRAPH}/${inp.campaignId}?fields=account_id,name,status,effective_status`, keys);
   if (!before.ok) return { ok: false, error: before.error };
+  token = before.token;
   const acct = String(before.data.account_id ?? "");
   if (acct !== inp.accountId) return { ok: false, error: "Facebook says this campaign is in another ad account. Nothing was changed." };
   const from = String(before.data.status ?? "");
@@ -164,7 +194,8 @@ const effectiveNote = (eff: string) =>
     : undefined;
 
 export async function switchAd(svc: SupabaseClient, inp: AdSwitchInput, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<AdSwitchResult> {
-  const token = opts.token ?? manageToken();
+  const keys = opts.token ? [opts.token] : switchTokens();
+  let token = keys[0] ?? "";
   const fetcher = opts.fetcher ?? defaultFetcher;
   if (!token) return { ok: false, error: "The switch is off: Facebook has not given us the right to change ads yet." };
   if (inp.to !== "ACTIVE" && inp.to !== "PAUSED") return { ok: false, error: "Only on or off is allowed." };
@@ -188,8 +219,9 @@ export async function switchAd(svc: SupabaseClient, inp: AdSwitchInput, opts: { 
   if (busy?.length) return { ok: false, error: "A switch for this ad is already being sent. Wait a minute." };
 
   /* 4. Ask Facebook first. */
-  const before = await call(fetcher, `${GRAPH}/${inp.adId}?fields=account_id,name,status,effective_status,campaign_id`, token);
+  const before = await readWithKeys(fetcher, `${GRAPH}/${inp.adId}?fields=account_id,name,status,effective_status,campaign_id`, keys);
   if (!before.ok) return { ok: false, error: before.error };
+  token = before.token;
   if (String(before.data.account_id ?? "") !== String(k.account_id)) return { ok: false, error: "Facebook says this ad is in another ad account. Nothing was changed." };
   const from = String(before.data.status ?? "");
   if (from === inp.to) { const eff = String(before.data.effective_status ?? from); return { ok: true, from, to: inp.to, now: from, effective: eff, logId: null, same: true, note: effectiveNote(eff) }; }

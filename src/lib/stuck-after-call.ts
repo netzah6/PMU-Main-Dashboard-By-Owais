@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { ptLocalMs } from "@/lib/ghl-local-time";
 import { getCheckSettings, textTheOwner } from "@/lib/discovery-call-check";
 
 // ── "The call happened but nobody moved the stage" ─────────────────────────
@@ -76,7 +77,8 @@ type Appt = { id: string; calendarId: string; contactId?: string; startTime: str
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 const statusOf = (a: Appt) => String(a.appointmentStatus ?? a.appoinmentStatus ?? "").toLowerCase();
-const ms = (s?: string | null) => (s ? new Date(s).getTime() : NaN);
+// Contact appointment times have no offset (Pacific) — see ghl-local-time.
+const ms = (s?: string | null) => ptLocalMs(s);
 
 /** Which stage names mean "still waiting for the call's outcome". */
 export function waitingKind(stageName: string): "discovery" | "demo" | null {

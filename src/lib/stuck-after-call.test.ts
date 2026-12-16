@@ -2,6 +2,7 @@
    Run: npx tsx --test src/lib/stuck-after-call.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { ptLocalMs } from "./ghl-local-time";
 import { judgeDeal, recapText, waitingKind, type StuckItem } from "./stuck-after-call";
 
 const NOW = Date.parse("2026-12-13T20:00:00Z");
@@ -106,4 +107,16 @@ test("Sunday text: counts, who, longest-stuck names first, max 3", () => {
     "Full list: Sales tab.",
   ].join("\n"));
   assert.match(recapText([], NOW), /nobody is stuck/);
+});
+
+test("contact list times are Pacific: a call later the same day is never stuck (12/15 bug)", () => {
+  // NOW = 12/13 12:00 PM PT. Call today at 3:00 PM PT, written the way the
+  // contact appointment list gives it (no offset). Read as UTC it was 7 AM PT,
+  // i.e. "ended 4.5 h ago" → wrongly stuck.
+  const later = { id: "x", calendarId: DISC, startTime: "2026-12-13 15:00:00", endTime: "2026-12-13 15:15:00", appointmentStatus: "confirmed" };
+  const earlier = { id: "y", calendarId: DISC, startTime: "2026-12-12 09:00:00", endTime: "2026-12-12 09:15:00", appointmentStatus: "confirmed" };
+  assert.deepEqual(judgeDeal({ ...base, appts: [later] }), { skip: "future call" });
+  assert.deepEqual(judgeDeal({ ...base, appts: [earlier, later] }), { skip: "future call" });
+  const r = judgeDeal({ ...base, appts: [earlier] });
+  assert.ok("stuck" in r && Date.parse(new Date(ptLocalMs(r.stuck.startTime)).toISOString()) === Date.parse("2026-12-12T09:00:00-08:00"));
 });
