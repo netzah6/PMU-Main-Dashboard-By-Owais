@@ -25,6 +25,7 @@ import { CPD_ALL, CPD_GROUPS, CPD_SORTS, CpdCells, CpdColumnsMenu, CpdNameMarks,
 import { LeadBreakdown } from "@/components/clients/LeadBreakdown";
 import { AdsPanel } from "@/components/performance/AdsPanel";
 import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
+import { SwitchHistory } from "@/components/performance/SwitchHistory";
 import { canSwitch } from "@/lib/switch-roles";
 
 interface PerfRow {
@@ -255,7 +256,7 @@ function PmuServicesCell({ value }: { value: string | null }) {
   );
 }
 
-/* Owner's on/off switch per Facebook campaign (Task 71, src/lib/fb-campaign-switch.ts). Admins only. */
+/* On/off switch per Facebook campaign (Task 71, src/lib/fb-campaign-switch.ts). Owner, admins, coaches, media buyers (#97). */
 type SwitchState = { on: boolean; allowed: boolean };
 const fbStatusWord = (s?: string | null) => (s === "ACTIVE" ? "On" : s === "PAUSED" ? "Off" : s ? s.toLowerCase() : "unknown");
 
@@ -759,6 +760,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-semibold text-[#1f3559]">Performance</h1>
             <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} noSheet={noSheet} />
+            {canWorth && <SwitchHistory />}
             {canWorth && <Link href="/low-deposits" className="px-2.5 py-1 rounded-lg border border-[#f0c98f] bg-[#fff4e5] text-xs font-semibold text-[#8a4b00] hover:bg-[#ffe9cc]">📉 Low deposits</Link>}
           </div>
         </div>
