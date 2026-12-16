@@ -58,6 +58,10 @@ export const WORDS_TAG_A = "words-a";
 export const WORDS_TAG_B = "words-b";
 const OFFER_TAG = "offer made"; // the AI sent the promo text (kept for a later side number)
 const TEST_TAG = "claude-test";
+/* Old leads who got the old-lead offer text (task #93, src/lib/old-lead-offer.ts)
+   carry this label. Their first reply makes the AI give them words-a / words-b,
+   but they are not new leads: kept out of this test (Max 12/16). */
+export const OLD_OFFER_TAG = "win back offer";
 export const WORDS_WINDOW_MS = 8 * 86400_000;
 const LAG_MS = 2 * 3600_000; // GHL's contact search can trail a tag by a while
 const MAX_LOOKBACK_MS = 26 * 3600_000; // a new lead's first text is looked for at most this long before we first saw her tag
@@ -340,7 +344,7 @@ export async function checkWords(svc: Svc, deadlineMs = 250_000) {
         }
         const c = (cr.json?.contact ?? {}) as { phone?: string; tags?: string[] };
         const tags = (c.tags ?? []).map((t) => String(t).toLowerCase());
-        if (!prev && (tags.includes(TEST_TAG) || !wordsArm(tags))) { skipped++; freshDone(it.loc); continue; }
+        if (!prev && (tags.includes(TEST_TAG) || tags.includes(OLD_OFFER_TAG) || !wordsArm(tags))) { skipped++; freshDone(it.loc); continue; }
         const msgs = await readThread(tok, it.loc, it.contact);
         if (!msgs) { await touch(); continue; }
         checked++;
