@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Check, MessageSquareText, Send, Star, X } from "lucide-react";
 
 /* Client app · "Ask for a Google review" (owner, 12/16/2026). LOOK ONLY:
+   (Owner 12/16 on the first picture: drop the "opened the link" box; the
+   ask must look clearly like a button.)
    sending is OFF. Nothing here sends a text, writes a row or calls Google.
 
    - Connected (her OWN Google listing is on file): her finished visits with
@@ -14,7 +16,7 @@ import { Check, MessageSquareText, Send, Star, X } from "lucide-react";
    and the text is the same for all. */
 
 export type AskVisit = { id: string; name: string; when: string; asked: string | null };
-export type AskCounts = { sessionsDone: number; sent: number; opened: number; gained: number; since: string };
+export type AskCounts = { sessionsDone: number; sent: number; gained: number; since: string };
 
 /* The owner's own two texts (12/16/2026), word for word. Text 2 goes 48
    hours later, only if she has not opened the link (we cannot see who left a
@@ -38,10 +40,9 @@ function Counts({ c }: { c: AskCounts }) {
         <p className="text-sm font-extrabold text-[#1c2b3a]">Your review wins</p>
         <span className="ml-auto text-[11px] font-semibold text-[#7b8a9c]">since {c.since}</span>
       </div>
-      <div className="mt-2 grid grid-cols-4 gap-1.5">
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
         <Box n={String(c.sessionsDone)} label="Sessions done" tone="text-[#1c2b3a]" />
         <Box n={String(c.sent)} label="Asked" tone="text-[#0e8f88]" />
-        <Box n={String(c.opened)} label="Opened the link" tone="text-[#0e8f88]" />
         <Box n={`+${c.gained}`} label="New Google reviews" tone="text-[#15803d]" />
       </div>
     </section>
@@ -98,8 +99,8 @@ export function ReviewAskConnected({ visits, counts, studio, listing, showText }
                 <span className="shrink-0 rounded-full bg-[#e6f7ee] px-2.5 py-1 text-[11px] font-bold text-[#15803d]">Asked {v.asked}</span>
               ) : (
                 <button type="button" onClick={() => setOpen(v)}
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-[#fff7e0] px-3 py-1.5 text-xs font-bold text-[#8a6100] active:opacity-80">
-                  <Star size={12} className="fill-[#f5b301] text-[#f5b301]" /> Ask for a Google review
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0e8f88] px-3 py-2 text-xs font-bold text-white shadow-[0_2px_0_#0a6b66,0_3px_8px_rgba(14,143,136,0.25)] active:translate-y-[1px] active:shadow-none">
+                  <Star size={13} className="fill-[#ffd54a] text-[#ffd54a]" /> Ask for a Google review
                 </button>
               )}
             </li>

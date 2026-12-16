@@ -16,7 +16,7 @@ const SAMPLE_VISITS: AskVisit[] = [
   { id: "s3", name: "Jenny Thum", when: "Thu, Dec 10 · Eyebrows", asked: "Dec 11" },
   { id: "s4", name: "Dana Brooks", when: "Tue, Dec 8 · Touch-up", asked: "Dec 9" },
 ];
-const SAMPLE_COUNTS: AskCounts = { sessionsDone: 12, sent: 9, opened: 6, gained: 4, since: "Dec 1" };
+const SAMPLE_COUNTS: AskCounts = { sessionsDone: 12, sent: 9, gained: 4, since: "Dec 1" };
 
 export default async function ClientAppReviewAsk({ params, searchParams }: { params: { token: string }; searchParams?: { look?: string; text?: string } }) {
   const app = await loadApp(params.token);
