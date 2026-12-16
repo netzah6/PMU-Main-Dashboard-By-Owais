@@ -182,3 +182,9 @@ test("rule B: only a REAL exchange blocks (Max 12/16, off by default)", () => {
   assert.ok(handledExchange([hand("Hi beautiful, your appointment is confirmed for Tuesday")]));
   assert.ok(handledExchange([hand("What day can you come in?")]));
 });
+
+test("Bella round 3 (Naples): not interest, Spanish no, too far", () => {
+  for (const t of ["To far . I am in north Naples.", "Too far", "That's so far from me", "I live far away", "Not interest at this time. Sorry",
+    "No estoy interesada ahora gracias", "Gracias , no estoy interesada en el momento", "No me interesa", "No gracias"]) assert.ok(optOutReason(t), `skip: ${t}`);
+  for (const t of ["How far is it from Naples?", "It's not far from me", "Gracias", "Thanks so far!", "that is a little out of my budget"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});

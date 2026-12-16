@@ -193,6 +193,9 @@ export function optOutReason(raw: string): string | null {
   if (/\bremove (me|my (number|name|info))\b|\b(take|delete) (me|my number) (off|from|out)\b|\bremoved from\b/.test(t)) return "remove me";
   if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
   if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
+  // 12/16 Bella round 3 (Naples): "Not interest at this time", "no estoy interesada", "To far . I am in north Naples".
+  if (/\bnot interest|\bno (estoy|estamos) interesad[ao]s?\b|\bno me interesa\b|\bno,? gracias\b/.test(t)) return "not interested";
+  if (/(?<!\bnot )(?<!\bisn'?t )\b(too|to) far\b|\b(is|it'?s|that'?s|you'?re|you are) so far\b|(?<!\bnot )\bfar (from|away)\b|\b(live|lives|living) (too |so )?far\b/.test(t)) return "moved / not in the area";
   if (/\bnot interested\b|\bno longer interested\b|\bnot (really )?interested anymore\b|\bchanged my mind\b|\bno thank(s| you)\b|\bno,? thanks?\b|\bnot for me\b|\bnevermind\b|\bnever mind\b|\bpass\b$/.test(t)) return "not interested";
   if (/\btoo pushy\b|\bharass/.test(t)) return "stop";
   if (/\b(someone|somebody|another (artist|place|person)) else\b(?!')|\balready (have|had|got) (an appointment|it done|them done|my brows done)\b.*\b(else|elsewhere|someone)\b|\bwent (with|to) (someone|somebody|another)\b|\bi refuse\b|\bnot (gonna|going to|gonna be|going to be) able to (do it|make it|afford)\b/.test(t)) return "not interested";
