@@ -144,6 +144,15 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "the account's own outgoing texts in GHL (carrier answer on each text)",
   },
+  login_back_on: {
+    normal: [
+      "team pressed \"Turn login back on\" → last task is On → skipped",
+      "old switches GHL returns but no longer shows (Events, Restaurants, Attribution) → not counted",
+      "protected / Demo accounts → skipped",
+      "GHL gives no answer → nothing said, nothing closed",
+    ],
+    live: "the client's own login in GHL (role, permissions, scopes), read live every day",
+  },
   pay_link: {
     normal: ["paused client → board holds it off", "studio not on the one-box page → no pay link needed"],
     live: "the account's pay-link value in GHL",
