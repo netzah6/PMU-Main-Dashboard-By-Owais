@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, bookedTrace, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -106,4 +106,30 @@ test("opt-out: only HER messages count, any of them, any order", () => {
   assert.equal(optedOut([hers("How much?", 3 * D), ours]), null);
   assert.equal(optedOut([hers("Stop", D), hers("Hi again, how much?", 5 * D)])?.reason, "stop");
   assert.equal(optedOut([hers("Hi again, how much?", 5 * D), hers("Wrong number", D)])?.reason, "wrong number");
+});
+
+// 12/16 Bella hand-read 30 passing leads: 4 should not get the text. Each is a case below.
+test("junk first names are skipped, real ones kept", () => {
+  for (const n of ["Givbf", "Bccg", "Kp", "Tk", "Hmmm", "Asdf", "Q", "J0hn"]) assert.ok(junkName(n), `junk: ${n}`);
+  for (const n of ["Tammy", "Deamarshea", "Kaeleigh", "Porscha", "O’Shea", "De'Nisha", "Kai’Yanni", "Lynn", "Gwyn", "José", "Angélica", "Mary-Jo", "Christy", "Ashley"]) assert.equal(junkName(n), null, `real: ${n}`);
+});
+
+test("moved / no longer / won't be able = skip (Adelaida, Rebeca)", () => {
+  for (const t of ["I'm no longer in the area", "for now I will not be able to do the service", "I won't be able to come", "I can't do it right now",
+    "I moved to Texas", "We relocated back home", "I live too far", "Not in the area anymore", "I'm out of state"]) assert.ok(optOutReason(t), `skip: ${t}`);
+  for (const t of ["Is it in the Orlando area?", "Do u have Saturday appointments ?", "I'm able to come Friday"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});
+
+test("booked before, seen in her chat even if GHL deleted it (Madeline)", () => {
+  const m = (body: string, dir = "outbound") => ({ at: 1, dir, type: "TYPE_SMS", body });
+  assert.ok(bookedTrace([m("Hi! This is a friendly reminder of your appointment on Sunday at 9:00 AM")]));
+  assert.ok(bookedTrace([m("Good morning I have super strong back pain I have to cancel")]));
+  assert.ok(bookedTrace([m("Perfect Carol, you're set for 8/25 at 2:00 PM.")]));
+  assert.ok(bookedTrace([m("Hi Erica, your permanent makeup appointment is confirmed for Tuesday")]));
+  assert.equal(bookedTrace([m("Would you like to book an appointment?"), m("Do u have Saturday appointments ?", "inbound")]), null);
+});
+
+test("lead source: only our survey funnel or booking page", () => {
+  for (const s of ["CC - PMU Survey", "cc - pmu survey", "CC - PMU Survey (V3)", "One-Box Funnel"]) assert.ok(fromOurFunnel(s), s);
+  for (const s of ["", "manual", "Import", "Instagram"]) assert.equal(fromOurFunnel(s), false, s);
 });
