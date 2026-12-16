@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { GRAPH, manageToken, switchAd, switchCampaign, switchOn, switchTokens, SWITCH_LOG, type Target } from "@/lib/fb-campaign-switch";
+import { GRAPH, manageToken, switchAd, switchCampaign, switchOn, switchTokens, SWITCH_LOG } from "@/lib/fb-campaign-switch";
+import { canSwitch, switchRequest } from "@/lib/switch-access";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 /* Performance tab → Campaigns → on/off switch (src/lib/fb-campaign-switch.ts).
-   Admins only. GET: is the switch on + the last changes. POST: switch one campaign. */
+   Owner, admins, Client Success Coaches and Media Buyers (src/lib/switch-access.ts, #97).
+   GET: is the switch on (+ for admins: the last changes). POST: switch one campaign or ad. */
 export async function GET(req: NextRequest) {
   const auth = await getAuth();
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (auth.role !== "admin") return NextResponse.json({ on: false, allowed: false });
+  if (!canSwitch(auth.role)) return NextResponse.json({ on: false, allowed: false });
+  /* Coaches and media buyers: the switch only, not the history or the key check. */
+  if (auth.role !== "admin") return NextResponse.json({ on: switchOn(), allowed: true });
   const svc = createServiceClient();
   /* ?check=1 — READ ONLY: what the switch key may do and which of our ad accounts it sees. Never returns the key. */
   if (req.nextUrl.searchParams.get("check") === "1") {
@@ -76,26 +80,25 @@ export async function GET(req: NextRequest) {
         .map((a) => ({ name: a.name, status: a.account_status })).sort((x, y) => String(x.name).localeCompare(String(y.name))),
     });
   }
-  const { data } = await svc.from(SWITCH_LOG).select("created_at, kind, who, client, campaign_name, ad_name, from_status, to_status, result, read_back, error").order("created_at", { ascending: false }).limit(30);
+  const { data } = await svc.from(SWITCH_LOG).select("created_at, kind, who, who_role, client, campaign_name, ad_name, from_status, to_status, result, read_back, error").order("created_at", { ascending: false }).limit(Math.min(500, Math.max(1, Number(req.nextUrl.searchParams.get("limit")) || 30)));
   return NextResponse.json({ on: switchOn(), allowed: true, log: data ?? [] });
 }
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth();
-  if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (auth.role !== "admin") return NextResponse.json({ ok: false, error: "Only the owner and admins can switch campaigns and ads." }, { status: 403 });
-  const b = (await req.json().catch(() => ({}))) as { kind?: unknown; adId?: unknown; sheetRow?: unknown; campaignId?: unknown; accountId?: unknown; to?: unknown; client?: unknown };
-  const to = b.to === "ACTIVE" || b.to === "PAUSED" ? (b.to as Target) : null;
-  if (!to) return NextResponse.json({ ok: false, error: "Only on or off is allowed." }, { status: 400 });
-  /* A single ad (Task 71 add-on): the client is looked up on the server from its Performance row. */
-  if (b.kind === "ad") {
-    const r = await switchAd(createServiceClient(), { adId: String(b.adId ?? ""), sheetRow: Number(b.sheetRow), to, who: auth.email ?? auth.userId });
-    return NextResponse.json(r, { status: r.ok ? 200 : 409 });
-  }
-  const res = await switchCampaign(createServiceClient(), {
-    campaignId: String(b.campaignId ?? ""), accountId: String(b.accountId ?? ""), to,
-    client: String(b.client ?? "").slice(0, 200), who: auth.email ?? auth.userId,
-    ...(b.sheetRow != null ? { sheetRow: Number(b.sheetRow) } : {}),
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const svc = createServiceClient();
+  const r = await switchRequest(svc, auth, body, {
+    campaign: switchCampaign,
+    ad: switchAd,
+    name: async (s, userId) => {
+      const { data } = await s.from("user_roles").select("team_name, sales_name").eq("user_id", userId).maybeSingle();
+      return (data?.team_name || data?.sales_name || null) as string | null;
+    },
+    tellOwner: async (s, message) => {
+      const { getCheckSettings, textTheOwner } = await import("@/lib/discovery-call-check");
+      return textTheOwner((await getCheckSettings(s)).phone, message);
+    },
   });
-  return NextResponse.json(res, { status: res.ok ? 200 : 409 });
+  return NextResponse.json(r.body, { status: r.status });
 }

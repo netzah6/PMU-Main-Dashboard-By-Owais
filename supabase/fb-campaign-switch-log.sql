@@ -21,3 +21,7 @@ create table if not exists public.fb_campaign_switch_log (
 create index if not exists fb_campaign_switch_log_campaign on public.fb_campaign_switch_log (campaign_id, created_at desc);
 alter table public.fb_campaign_switch_log enable row level security;
 create index if not exists fb_campaign_switch_log_ad on public.fb_campaign_switch_log (ad_id, created_at desc);
+
+-- 12/16/2026 (#97): the switch is open to Client Success Coaches (role "editor")
+-- and Media Buyers (role "media_buyer") too; every row says the person's role.
+alter table public.fb_campaign_switch_log add column if not exists who_role text;

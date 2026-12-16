@@ -92,7 +92,7 @@ async function call(fetcher: Fetcher, url: string, token: string, body?: Record<
   }
 }
 
-export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string; sheetRow?: number };
+export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string; sheetRow?: number; role?: string | null };
 export type SwitchResult =
   | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean }
   | { ok: false; error: string; now?: string; logId?: number | null };
@@ -140,7 +140,7 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
 
   /* 4. Log first; no log = no change. */
   const { data: logRow, error: logErr } = await svc.from(SWITCH_LOG).insert({
-    who: inp.who, client: inp.client, account_id: inp.accountId, campaign_id: inp.campaignId,
+    who: inp.who, who_role: inp.role ?? null, client: inp.client, account_id: inp.accountId, campaign_id: inp.campaignId,
     campaign_name: String(before.data.name ?? name ?? ""), from_status: from, to_status: inp.to, result: "sending",
   }).select("id").single();
   if (logErr || !logRow) return { ok: false, error: "Could not write the change log, so nothing was sent to Facebook." };
@@ -193,7 +193,7 @@ export async function readCampaignStatus(campaignId: string, opts: { token?: str
    and campaign are never touched. If the ad is on but its campaign or ad set
    is off, the read-back says so. */
 
-export type AdSwitchInput = { adId: string; sheetRow: number; to: Target; who: string };
+export type AdSwitchInput = { adId: string; sheetRow: number; to: Target; who: string; role?: string | null };
 export type AdSwitchResult =
   | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean; note?: string }
   | { ok: false; error: string; now?: string; logId?: number | null };
@@ -239,7 +239,7 @@ export async function switchAd(svc: SupabaseClient, inp: AdSwitchInput, opts: { 
 
   /* 5. Log first; no log = no change. */
   const { data: logRow, error: logErr } = await svc.from(SWITCH_LOG).insert({
-    kind: "ad", who: inp.who, client, account_id: String(k.account_id), campaign_id: String(before.data.campaign_id ?? k.campaign_id ?? ""),
+    kind: "ad", who: inp.who, who_role: inp.role ?? null, client, account_id: String(k.account_id), campaign_id: String(before.data.campaign_id ?? k.campaign_id ?? ""),
     campaign_name: k.campaign_name, ad_id: inp.adId, ad_name: String(before.data.name ?? k.ad_name ?? ""), from_status: from, to_status: inp.to, result: "sending",
   }).select("id").single();
   if (logErr || !logRow) return { ok: false, error: "Could not write the change log, so nothing was sent to Facebook." };

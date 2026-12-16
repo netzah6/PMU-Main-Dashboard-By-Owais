@@ -102,7 +102,7 @@ function RangeRows({ label, get }: { label: React.ReactNode; get: (r: Range) => 
   );
 }
 
-/* Owner's on/off switch for ONE ad (Task 71 add-on, src/lib/fb-campaign-switch.ts switchAd). Admins only; off until the switch key exists. */
+/* On/off switch for ONE ad (Task 71 add-on, src/lib/fb-campaign-switch.ts switchAd). Owner, admins, coaches, media buyers (#97; the server decides); off until the switch key exists. */
 const adOwnStatus = (s: string | null | undefined): "ACTIVE" | "PAUSED" | null =>
   s === "ACTIVE" || s === "CAMPAIGN_PAUSED" || s === "ADSET_PAUSED" ? "ACTIVE" : s === "PAUSED" ? "PAUSED" : null;
 const onOff = (s?: string | null) => (s === "ACTIVE" ? "On" : s === "PAUSED" ? "Off" : s ? s.toLowerCase().replace(/_/g, " ") : "unknown");
