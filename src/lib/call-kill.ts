@@ -13,17 +13,39 @@ import { getAppLocationToken } from "@/lib/ghl-app";
    qualified leads the account received in the window that lost the AI to
    a call, not merely the share of called leads.
 
-   A lead counts as DEAD when its thread has an outgoing call and either
-   (a) the lead's last inbound SMS came after our last outbound SMS and
-   sat unanswered for 2+ hours (excluding closures: STOP / not
-   interested), or (b) no outbound SMS at all since the last call for
-   24+ hours. Population: qualified (non-disqualified) one-box leads
-   still in "created" status whose phone appears in the outgoing-calls
-   sheet inside the window. */
+   Who was called (fixed 12/15/2026, owner yes, task #90): every outgoing
+   call GHL logged in the window (its call log, read per sub-account), plus
+   the outgoing-calls sheet. Before, only the sheet counted, and it misses
+   calls (Annie Eyelash: 7 of 27 called leads were not in it).
+
+   A lead counts as DEAD when, after the artist's last call, either
+   (a) the lead texted after the AI's last text and sat unanswered by the
+   AI for 2+ hours (excluding closures: STOP / not interested), or
+   (b) for 24+ hours no text from the lead flow — no AI text and no
+   automatic follow-up — went out since the call (the call workflow took
+   her out of the flow). The artist's own texts don't count as the flow.
+   "The AI" = texts GHL labels as sent by the CloseBot app (read from the
+   message export, which keeps that label). Fixed 12/15/2026: before, ANY
+   outgoing text counted, so in (a) an automatic follow-up ("Rosie?") or
+   the artist's own reply made an unanswered lead look answered, and in
+   (b) the artist's own text made a dropped lead look alive.
+   Not counted (on purpose): a lead who never wrote back while the
+   automatic follow-ups go on — the AI only answers replies, so its
+   silence there is normal, call or not.
+   Annie Eyelash, 14 days: 11 dead before, 15 after (7 unanswered + 8
+   dropped from the flow).
+   Population (unchanged): qualified (non-disqualified) one-box leads still
+   in "created" status (unpaid) with an outgoing call in the window.
+   A sub-account where the AI wrote no text at all in the window is left
+   at 0 dead (no AI to kill there — AI off / not on CloseBot); it is listed
+   in the run result as noAiSeen. A sub-account whose log can't be read
+   keeps its previous row. */
 
 type Svc = ReturnType<typeof createServiceClient>;
 const WINDOW_DAYS = 14; // owner 10/27/2026: 14 days, same as Kill Text
 const CLOSURE = /\bstop\b|not interested|no longer|already (did|done|booked elsewhere)|wrong number/i;
+const GHL = "https://services.leadconnectorhq.com";
+export const NO_AI_KEY = "call_kill_no_ai";
 
 async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = [];
@@ -36,12 +58,53 @@ async function allRows<T>(q: (from: number, to: number) => PromiseLike<{ data: T
   return out;
 }
 
-export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000): Promise<{ accounts: number; leadsChecked: number; partial: boolean }> {
+type ExportMsg = { dateAdded?: string; direction?: string; messageType?: string; contactId?: string; body?: string; source?: string; meta?: { marketplace?: { appName?: string } } };
+export const exportStats = { requests: 0, ms: 0, retries: 0, failed: 0 };
+async function getPage(url: string, H: Record<string, string>): Promise<Response | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const t0 = Date.now();
+    const r = await fetch(url, { headers: H, cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    exportStats.requests++; exportStats.ms += Date.now() - t0;
+    if (r && r.ok) return r;
+    // Busy (429) or a GHL hiccup (5xx / no answer): wait a little and try again.
+    if (r && r.status !== 429 && r.status < 500) break;
+    exportStats.retries++;
+    await new Promise((res) => setTimeout(res, 1500 * (attempt + 1)));
+  }
+  exportStats.failed++;
+  return null;
+}
+async function exportPages(url: string, H: Record<string, string>, maxPages: number): Promise<ExportMsg[] | null> {
+  const out: ExportMsg[] = [];
+  let cursor = "";
+  for (let p = 0; p < maxPages; p++) {
+    const r = await getPage(`${url}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, H);
+    if (!r) return null;
+    const j = (await r.json().catch(() => null)) as { messages?: ExportMsg[]; nextCursor?: string } | null;
+    const ms = j?.messages ?? [];
+    out.push(...ms);
+    if (!ms.length || !j?.nextCursor) break;
+    cursor = j.nextCursor;
+  }
+  return out;
+}
+
+/* Which part of the split daily run a sub-account belongs to. */
+export function inPart(loc: string, part: number, of: number): boolean {
+  if (of <= 1) return true;
+  let h = 0;
+  for (const ch of String(loc)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % of === part;
+}
+
+export type CallKillRow = { slug: string; owner_key: string; called: number; dead: number; ignored: number; closures: number; qualified: number; window_start: string; computed_at: string };
+
+export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000, opts: { dry?: boolean; onlySlugs?: string[]; part?: number; of?: number } = {}): Promise<{ accounts: number; leadsChecked: number; partial: boolean; fromCallLog: number; fromSheetOnly: number; noAiSeen: string[]; noToken: number; rows?: CallKillRow[] }> {
   const started = Date.now();
   const windowStart = new Date(Date.now() - WINDOW_DAYS * 86400_000);
   const sinceIso = windowStart.toISOString();
 
-  // Called phone numbers inside the window (call sheet dates are D/M/YYYY).
+  // Called phone numbers from the outgoing-calls sheet (dates are D/M/YYYY).
   const callRows = await allRows<{ data: Record<string, unknown> }>((f, t) => svc.from("outgoing_calls").select("data").range(f, t));
   const calledP10 = new Set<string>();
   for (const r of callRows) {
@@ -54,11 +117,14 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000): Prom
   }
 
   type Lead = { slug: string; full_name: string; phone: string; ghl_contact_id: string | null; location_id: string; ghl_status: string; answers: Record<string, unknown> | null };
-  const leads = await allRows<Lead>((f, t) =>
+  const leads = (await allRows<Lead>((f, t) =>
     svc.from("onebox_leads")
       .select("slug, full_name, phone, ghl_contact_id, location_id, ghl_status, answers")
       .gte("created_at", sinceIso)
-      .range(f, t));
+      .range(f, t)))
+    .filter((l) => !opts.onlySlugs || opts.onlySlugs.includes(l.slug))
+    // The daily run is split in parts (one sub-account always in the same part).
+    .filter((l) => inPart(l.location_id, opts.part ?? 0, opts.of ?? 1));
   const qualified = leads
     .filter((l) => !(l.answers ?? {}).disqualified)
     .filter((l) => !/test/i.test(l.full_name ?? ""));
@@ -67,20 +133,76 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000): Prom
     const q = qualBySlug.get(l.slug) ?? { n: 0, loc: l.location_id };
     q.n++; qualBySlug.set(l.slug, q);
   }
-  // Only still-active (unpaid) called leads can be victims — a paid lead's
-  // AI going quiet is expected, not a kill.
-  const cands = qualified
-    .filter((l) => l.ghl_status === "created" && l.ghl_contact_id)
-    .filter((l) => calledP10.has(String(l.phone ?? "").replace(/\D/g, "").slice(-10)));
+  // Only still-active (unpaid) leads can be victims — a paid lead's AI going
+  // quiet is expected, not a kill.
+  const active = qualified.filter((l) => l.ghl_status === "created" && l.ghl_contact_id);
+
+  // One token request per sub-account, shared by all its reads (they start together).
+  const toks = new Map<string, Promise<string | null>>();
+  const tokenFor = (loc: string) => {
+    if (!toks.has(loc)) toks.set(loc, getAppLocationToken(loc).then((r) => r.token ?? null).catch(() => null));
+    return toks.get(loc)!;
+  };
+  const headers = (t: string) => ({ Authorization: `Bearer ${t}`, Version: "2021-04-15", Accept: "application/json" });
+
+  /* Per sub-account, two reads of GHL's message log for the window: its
+     calls and its texts (the export keeps the CloseBot label on every
+     text; the per-thread read drops it about half the time). Grouped by
+     contact, so no read per lead. */
+  type Msg = { t: number; dir: string; isCall: boolean; body: string; ai: boolean; flow: boolean };
+  const byContact = new Map<string, Msg[]>();
+  const failedLocs = new Set<string>();
+  const noTokenLocs = new Set<string>(); // our app can't read this sub-account: its old row stays
+  const aiLocs = new Set<string>(); // sub-accounts where the AI wrote at least one text in the window
+  let partial = false;
+  const NOW_MS = Date.now();
+  const SLICE_MS = 86400_000;
+  /* One shared queue of small reads: per sub-account its calls, and its
+     texts one day at a time. A busy studio has thousands of texts; read
+     page by page in one go it alone would take minutes. */
+  const locs = [...new Set(active.map((l) => l.location_id))];
+  type Task = { loc: string; url: string; pages: number };
+  const tasks: Task[] = [];
+  for (const loc of locs) {
+    const base = `${GHL}/conversations/messages/export?locationId=${encodeURIComponent(loc)}&limit=100`;
+    tasks.push({ loc, url: `${base}&channel=Call&startDate=${encodeURIComponent(sinceIso)}`, pages: 40 });
+    for (let from = windowStart.getTime(); from < NOW_MS; from += SLICE_MS) {
+      tasks.push({ loc, url: `${base}&channel=SMS&startDate=${encodeURIComponent(new Date(from).toISOString())}&endDate=${encodeURIComponent(new Date(Math.min(from + SLICE_MS, NOW_MS)).toISOString())}`, pages: 30 });
+    }
+  }
+  const readsByLoc = new Map<string, ExportMsg[]>();
+  let ti = 0;
+  await Promise.all(Array.from({ length: 24 }, async () => {
+    while (ti < tasks.length) {
+      if (Date.now() - started > deadlineMs) { partial = true; return; }
+      const task = tasks[ti++];
+      if (failedLocs.has(task.loc)) continue;
+      const t = await tokenFor(task.loc);
+      if (!t) { noTokenLocs.add(task.loc); failedLocs.add(task.loc); continue; }
+      const got = await exportPages(task.url, headers(t), task.pages);
+      if (!got) { failedLocs.add(task.loc); continue; }
+      readsByLoc.set(task.loc, [...(readsByLoc.get(task.loc) ?? []), ...got]);
+    }
+  }));
+  // A sub-account not read to the end (time ran out) counts as not read.
+  if (partial) for (const loc of locs) if (!readsByLoc.has(loc)) failedLocs.add(loc);
+  for (const [loc, msgsOfLoc] of readsByLoc) {
+    if (failedLocs.has(loc)) continue;
+    for (const m of msgsOfLoc) {
+        if (!m.contactId) continue;
+        const tm = Date.parse(String(m.dateAdded));
+        if (!Number.isFinite(tm)) continue;
+        if (m.meta?.marketplace?.appName === "CloseBot") aiLocs.add(loc);
+        const list = byContact.get(m.contactId) ?? [];
+        list.push({ t: tm, dir: String(m.direction ?? ""), isCall: String(m.messageType ?? "").includes("CALL"), body: String(m.body ?? ""), ai: m.meta?.marketplace?.appName === "CloseBot",
+          // Still in the lead flow = a text from the AI or from the account's automations.
+          flow: m.meta?.marketplace?.appName === "CloseBot" || m.source === "workflow" });
+        byContact.set(m.contactId, list);
+    }
+  }
 
   const { data: sync } = await svc.from("ghl_sync_status").select("location_id, owner_key");
   const ownerByLoc = new Map((sync ?? []).map((s) => [s.location_id as string, String(s.owner_key ?? "")]));
-
-  const toks = new Map<string, string | null>();
-  const tokenFor = async (loc: string) => {
-    if (!toks.has(loc)) toks.set(loc, (await getAppLocationToken(loc)).token ?? null);
-    return toks.get(loc);
-  };
 
   const acc = new Map<string, { owner_key: string; called: number; dead: number; ignored: number; closures: number }>();
   const bump = (slug: string, loc: string) => {
@@ -89,62 +211,62 @@ export async function computeCallKillStats(svc: Svc, deadlineMs = 240_000): Prom
     return a;
   };
 
-  let checked = 0;
-  let partial = false;
+  let checked = 0, fromSheetOnly = 0;
   const NOW = Date.now();
-  async function checkLead(l: Lead) {
-    const t = await tokenFor(l.location_id);
-    if (!t) return;
-    const H4 = { Authorization: `Bearer ${t}`, Version: "2021-04-15", Accept: "application/json" };
-    const H7 = { ...H4, Version: "2021-07-28" };
-    if (!l.ghl_contact_id) return;
-    const vr = await fetch(`https://services.leadconnectorhq.com/conversations/search?locationId=${l.location_id}&contactId=${l.ghl_contact_id}`, { headers: H4 }).catch(() => null);
-    if (!vr || !vr.ok) return;
-    const conv = (((await vr.json()) as { conversations?: { id: string }[] }).conversations ?? [])[0];
-    if (!conv) return;
-    const mr = await fetch(`https://services.leadconnectorhq.com/conversations/${conv.id}/messages?limit=80`, { headers: H7 }).catch(() => null);
-    if (!mr || !mr.ok) return;
-    const raw = ((await mr.json()) as { messages?: { messages?: { dateAdded?: string; direction?: string; messageType?: string; type?: string; body?: string }[] } }).messages?.messages ?? [];
-    const msgs = raw
-      .map((m) => ({ t: Date.parse(String(m.dateAdded)), dir: m.direction, type: String(m.messageType ?? m.type ?? ""), body: String(m.body ?? "") }))
-      .filter((m) => Number.isFinite(m.t))
-      .sort((a, b) => a.t - b.t);
-    const calls = msgs.filter((m) => m.type.includes("CALL"));
-    if (!calls.length) return; // call not visible in the thread — don't count
+  for (const l of active) {
+    const msgs = (byContact.get(l.ghl_contact_id as string) ?? []).sort((a, b) => a.t - b.t);
+    const calls = msgs.filter((m) => m.isCall && m.dir === "outbound");
+    if (!calls.length) {
+      // In the old call sheet but no call in GHL's log: can't be judged (as before).
+      if (calledP10.has(String(l.phone ?? "").replace(/\D/g, "").slice(-10))) fromSheetOnly++;
+      continue;
+    }
     checked++;
     const a = bump(l.slug, l.location_id);
     a.called++;
     const lastCall = calls[calls.length - 1].t;
-    const outSms = msgs.filter((m) => m.dir === "outbound" && m.type.includes("SMS"));
-    const inSms = msgs.filter((m) => m.dir === "inbound" && m.type.includes("SMS"));
-    const lastOut = outSms.length ? outSms[outSms.length - 1].t : 0;
-    const inAfterOut = inSms.filter((m) => m.t > lastOut);
-    const lastIn = inAfterOut[inAfterOut.length - 1];
-    if (lastIn && NOW - lastIn.t > 2 * 3600_000) {
-      if (CLOSURE.test(lastIn.body)) { a.closures++; return; }
-      a.dead++; a.ignored++;
-    } else if (lastOut < lastCall && NOW - lastCall > 24 * 3600_000) {
+    const aiTexts = msgs.filter((m) => m.dir === "outbound" && m.ai && !m.isCall);
+    const lastAi = aiTexts.length ? aiTexts[aiTexts.length - 1].t : 0;
+    const texts = msgs.filter((m) => !m.isCall);
+    const inAfterAi = texts.filter((m) => m.dir === "inbound" && m.t > lastAi);
+    const lastIn = inAfterAi[inAfterAi.length - 1];
+    // She said stop / not interested (her last text): the AI is meant to stay quiet.
+    const herLast = texts.filter((m) => m.dir === "inbound").pop();
+    if (herLast && CLOSURE.test(herLast.body)) { a.closures++; continue; }
+    if (lastIn && lastIn.t > lastCall && NOW - lastIn.t > 2 * 3600_000) {
+      if (CLOSURE.test(lastIn.body)) { a.closures++; continue; }
+      a.dead++;
+      // "Ignored" = nobody at all (AI, artist or automation) wrote after her text.
+      if (!texts.some((m) => m.dir === "outbound" && m.t > lastIn.t)) a.ignored++;
+    } else if (!texts.some((m) => m.dir === "outbound" && m.flow && m.t > lastCall) && NOW - lastCall > 24 * 3600_000) {
+      // The call took her out of the lead flow: no AI text and no automatic
+      // follow-up since (the artist's own texts don't count as the flow).
       a.dead++;
     }
   }
+  const fromCallLog = checked;
 
-  let i = 0;
-  await Promise.all(
-    Array.from({ length: 5 }, async () => {
-      while (i < cands.length) {
-        if (Date.now() - started > deadlineMs) { partial = true; return; }
-        const l = cands[i++];
-        await checkLead(l);
-      }
-    })
-  );
-
-  const rows = [...qualBySlug.entries()].map(([slug, q]) => {
-    const a = acc.get(slug) ?? { owner_key: ownerByLoc.get(q.loc) ?? "", called: 0, dead: 0, ignored: 0, closures: 0 };
-    return { slug, ...a, qualified: q.n, window_start: windowStart.toISOString().slice(0, 10), computed_at: new Date().toISOString() };
-  });
-  // Full refresh: an account whose calls aged out of the window must drop off.
-  if (!partial) await svc.from("call_kill_stats").delete().neq("slug", "");
+  const noAiSeen: string[] = [];
+  const rows: CallKillRow[] = [...qualBySlug.entries()]
+    // A sub-account whose log could not be read keeps yesterday's row.
+    .filter(([, q]) => !failedLocs.has(q.loc))
+    .map(([slug, q]) => {
+      const a = acc.get(slug) ?? { owner_key: ownerByLoc.get(q.loc) ?? "", called: 0, dead: 0, ignored: 0, closures: 0 };
+      // No AI text at all in this sub-account: no AI to kill (AI off / not on CloseBot).
+      if (a.called && !aiLocs.has(q.loc)) { noAiSeen.push(slug); a.dead = 0; a.ignored = 0; }
+      return { slug, ...a, qualified: q.n, window_start: windowStart.toISOString().slice(0, 10), computed_at: new Date().toISOString() };
+    });
+  if ([...failedLocs].some((l) => !noTokenLocs.has(l))) partial = true;
+  if (opts.dry) return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, noToken: noTokenLocs.size, rows };
   if (rows.length) await svc.from("call_kill_stats").upsert(rows, { onConflict: "slug" });
-  return { accounts: rows.length, leadsChecked: checked, partial };
+  // Which studios had no AI at all — the Performance cell shows "AI off" for them.
+  const { data: prevNoAi } = await svc.from("app_settings").select("value").eq("key", NO_AI_KEY).maybeSingle();
+  const parts = { ...(((prevNoAi?.value ?? {}) as { parts?: Record<string, string[]> }).parts ?? {}) };
+  if ((opts.of ?? 1) <= 1) for (const k of Object.keys(parts)) delete parts[k];
+  parts[String(opts.part ?? 0)] = noAiSeen;
+  await svc.from("app_settings").upsert({ key: NO_AI_KEY, value: { at: new Date().toISOString(), parts }, updated_at: new Date().toISOString() });
+  // An account that no longer has leads in the window must drop off: rows
+  // not refreshed by any part for 2 days are removed (split run safe).
+  if (!partial) await svc.from("call_kill_stats").delete().lt("computed_at", new Date(Date.now() - 48 * 3600_000).toISOString());
+  return { accounts: rows.length, leadsChecked: checked, partial, fromCallLog, fromSheetOnly, noAiSeen, noToken: noTokenLocs.size };
 }
