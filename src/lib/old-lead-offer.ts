@@ -102,6 +102,18 @@ export function wrongService(area: string | null | undefined): string | null {
   if (/touch.?up|correct|cover.?up|fix/.test(a) && areaWords(a) === "permanent makeup") return "touch-up / correction only";
   return null;
 }
+/* Pure (Bella round 4, Sabrina: "I am interested in facials", empty area):
+   she asked for another service, or her area is empty and she never named a
+   permanent-makeup area. Returns why, or null. */
+const PMU_WORDS = /brow|microblad|microshad|ombre|powder|nano|lip|liner|eye ?line|permanent make ?up|\bpmu\b|tattoo/i;
+const OTHER_SERVICE = /facial|\blash(es)?\b(?! line)|lash (lift|extension|tint)|\bwax|laser hair|hair removal|botox|filler|massage|nails?\b|manicure|pedicure/i;
+export function otherService(area: string | null | undefined, msgs: Msg[]): string | null {
+  const hers = msgs.filter((m) => m.dir === "inbound").map((m) => m.body ?? "");
+  const other = hers.find((b) => OTHER_SERVICE.test(b) && !PMU_WORDS.test(b));
+  if (other) return "she asked for another service";
+  if (!String(area ?? "").trim() && !hers.some((b) => PMU_WORDS.test(b))) return "no area and she never named brows / lips / liner";
+  return null;
+}
 export function areaWords(area: string | null | undefined): string {
   const a = String(area ?? "").toLowerCase();
   const parts: string[] = [];
@@ -204,7 +216,7 @@ export function optOutReason(raw: string): string | null {
   if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
   if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
   // 12/16 Bella round 3 (Naples): "Not interest at this time", "no estoy interesada", "To far . I am in north Naples".
-  if (/\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
+  if (/\bnot (by|with) you\b|\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
   // Spanish (Max 12/16: every studio; Belisima has many Spanish speakers). Accents are stripped above.
   if (/\bno (estoy|estamos) interesad[ao]s?\b|\bno me interesa\b|\bno,? gracias\b|\bya no\b/.test(t)) return "not interested";
   if (/\bnumero equivocado\b|\bse equivoc/.test(t)) return "wrong number";
@@ -411,6 +423,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     if (fm.area) area = String(((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fm.area)?.value ?? "");
     const ws = wrongService(area);
     if (ws) return no(`area is ${ws} (wrong service for this offer)`);
+    const os = otherService(area, msgs);
+    if (os) return no(os);
     return { ok: true, first, area: areaWords(area), phone10 };
   } catch (e) {
     return no(e instanceof Error ? e.message : String(e), false);
