@@ -194,9 +194,40 @@ export function optOutReason(raw: string): string | null {
   if (/\bnot interested\b|\bno longer interested\b|\bnot (really )?interested anymore\b|\bchanged my mind\b|\bno thank(s| you)\b|\bno,? thanks?\b|\bnot for me\b|\bnevermind\b|\bnever mind\b|\bpass\b$/.test(t)) return "not interested";
   if (/\btoo pushy\b|\bharass/.test(t)) return "stop";
   if (/\b(someone|somebody|another (artist|place|person)) else\b(?!')|\balready (have|had|got) (an appointment|it done|them done|my brows done)\b.*\b(else|elsewhere|someone)\b|\bwent (with|to) (someone|somebody|another)\b|\bi refuse\b|\bnot (gonna|going to|gonna be|going to be) able to (do it|make it|afford)\b/.test(t)) return "not interested";
+  // 12/16 Bella's hand read: "no longer in the area", "for now I will not be able to do the service".
+  const later = /\b(next|later|until|month|week|weekend|yet|soon|after|holidays?|tomorrow|today|tonight|this (time|day)|that (time|day)|january|february|march|april|may|june|july|august|september|october|november|december)\b/.test(t);
+  if (/\bno longer (in|live|living|need|want|interested|looking|around|here)\b/.test(t)) return "not interested";
+  if (!later && /\b(will not|won'?t|wont|not) be able\b|\b(can'?t|cannot|can not) do (it|this|that)\b/.test(t)) return "not interested";
+  if (/\bnot (in|near|around) (the|this|your) area\b|\b(out of|outside) (the|your) area\b|\b(moved|moving|relocated) (away|out|to|back)\b|\b(i|we|i'?ve|i have|we have|just) (moved|relocated)\b(?! (here|from|to (the|this|your) area))|\b(live|lives|living) (too )?far\b|\btoo far\b|\bout of state\b/.test(t)) return "moved / not in the area";
   if (/^(no|nope|nah|no sorry|sorry no|no sorry\.?)$/.test(bare)) return "just no (unsure)";
   return null;
 }
+/** Pure: a first name that is not a real name (12/16 Bella: "Givbf" = keyboard mash, no chat). Returns why, or null. */
+export function junkName(first: string): string | null {
+  const n = first.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘`]/g, "'").toLowerCase().trim();
+  if (!/^[a-z][a-z' -]*[a-z]$/.test(n)) return "not letters";
+  const w = n.replace(/[' -]/g, "");
+  if (w.length < 2) return "under 2 letters";
+  if (!/[aeiouy]/.test(w)) return "no vowel";
+  if (/(.)\1\1/.test(w)) return "same letter 3 times";
+  if (/[bcdfghjklmnpqrstvwxz]{3}$/.test(w) && !/(rst|nds|rds|lds|nth|rth|tch)$/.test(w)) return "keyboard mash";
+  if (/asdf|qwer|wert|sdfg|dfgh|fghj|ghjk|hjkl|zxcv|xcvb|cvbn|vbnm|uiop|yuio|tyui/.test(w)) return "keyboard mash";
+  return null;
+}
+/* Pure: was she ever booked? Our own texts say so even when the appointment
+   was later DELETED in GHL (12/16 Madeline: booked 07/26, studio cancelled,
+   GHL shows no appointment at all, but her chat has "reminder of your
+   appointment"). Any direction. */
+const BOOKED_TRACE = /\b(remind(er)? (of|for|about) your (appointment|appt|session)|(confirm|reschedule) your (appointment|appt|session)|your (appointment|appt|session) (is|was|on|for|at|tomorrow|today|has been)|you'?re (all )?(set|booked|scheduled) for|(appointment|appt|session) (is |has been )?(confirmed|booked|scheduled|cancel+ed)|see you (on|tomorrow|at|this|next) |(have|need|had|going) to cancel|cancel+ (my|your|the) (appointment|appt|session)|reschedule (my|your|the) (appointment|appt|session))/i;
+export function bookedTrace(msgs: Msg[]): string | null {
+  const m = msgs.find((x) => BOOKED_TRACE.test(x.body ?? ""));
+  return m ? (m.body ?? "").replace(/\s+/g, " ").slice(0, 80) : null;
+}
+/** Pure: came from our survey funnel or our booking page (not added by hand). */
+export function fromOurFunnel(source: string): boolean {
+  return /pmu survey|one-?box/i.test(source);
+}
+
 /** Pure: the first opt-out found in anything SHE ever wrote (any channel), or null. */
 export function optedOut(msgs: Msg[]): { reason: string; text: string } | null {
   for (const m of msgs) {
@@ -297,17 +328,26 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     }
     const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? ""));
     if (first === "there") return no("no usable first name");
+    const junk = junkName(first);
+    if (junk) return no(`junk first name (${junk})`);
+    if (!o.test && !fromOurFunnel(String(c.source ?? ""))) return no("no lead source (not from our survey or booking page)");
 
     const msgs = await messagesOf(tok, loc, contactId);
     if (!msgs) return no("messages unreadable", false);
     const oo = optedOut(msgs);
     if (oo) return no(`she wrote: ${oo.reason}`);
+    if (!msgs.length) return no("no message at all in her chat");
+    if (bookedTrace(msgs)) return no("booked before (seen in her chat)");
     if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
     if (o.step === 2 && repliedSince(msgs, o.text1At ?? 0)) return no("she replied");
 
     const ap = await appointmentsOf(tok, contactId, o.tz);
     if (!ap) return no("appointments unreadable", false);
     if (ap.some((a) => !DEAD_APPT.has(a.status) && a.status !== AI_HOLD)) return no("booked (now or before)");
+    if (ap.some((a) => DEAD_APPT.has(a.status))) return no("booked before (cancelled)");
+    const ours = await everBookedOurs(svc, loc, contactId, String(c.email ?? ""));
+    if (!ours.ok) return no(ours.why, false);
+    if (ours.why) return no(ours.why);
     if (ap.some((a) => a.status === AI_HOLD && a.startMs > o.now)) return no("AI is holding a time for her");
 
     const st = await stageStop(tok, loc, contactId, o.pipes, !!o.allowDeclining);
@@ -326,6 +366,25 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
   } catch (e) {
     return no(e instanceof Error ? e.message : String(e), false);
   }
+}
+
+/* Our own records of any booking or deposit, ANY time and any status (the
+   synced appointment copy keeps cancelled ones; booking-page rows; deposit
+   sheet by email). */
+async function everBookedOurs(svc: Svc, loc: string, contactId: string, email: string): Promise<{ ok: true; why: string | null } | { ok: false; why: string }> {
+  const a = await svc.from("ghl_appointments").select("status").eq("location_id", loc).eq("contact_id", contactId).limit(5);
+  if (a.error) return { ok: false, why: `appointment copy: ${a.error.message}` };
+  if ((a.data ?? []).length) return { ok: true, why: `booked before (our copy: ${String(a.data![0].status ?? "?")})` };
+  const b = await svc.from("onebox_leads").select("ghl_appointment_id, paid_at, ghl_status").eq("location_id", loc).eq("ghl_contact_id", contactId).limit(20);
+  if (b.error) return { ok: false, why: `booking-page rows: ${b.error.message}` };
+  if ((b.data ?? []).some((r) => r.ghl_appointment_id || r.paid_at || /booked|paid/i.test(String(r.ghl_status ?? "")))) return { ok: true, why: "booked or paid on our booking page" };
+  const e = email.trim().toLowerCase();
+  if (e.includes("@")) {
+    const d = await svc.from("deposits").select("id").ilike("data->>Email", e).limit(1);
+    if (d.error) return { ok: false, why: `deposits: ${d.error.message}` };
+    if ((d.data ?? []).length) return { ok: true, why: "paid a deposit before (same email)" };
+  }
+  return { ok: true, why: null };
 }
 
 /** Send one text, add both AI labels, put the AI back on. */
