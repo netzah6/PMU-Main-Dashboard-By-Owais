@@ -65,3 +65,15 @@ test("point 6: an old Kill Text count gets no colour", () => {
   assert.equal(killTextCheck(k, { n: 40, known: 40 }, true, NOW).color, "green");
   assert.equal(killTextCheck({ ...k, computed_at: ago(60) }, { n: 40, known: 40 }, true, NOW).color, "grey");
 });
+
+test("D: twin pages on one account — the second page is matched by account", () => {
+  const twin = { slug: "studio-b", name: "Studio B Lips", loc: "LOC1", locOf: (n: { slug?: string; name?: string } | string) => {
+    const k = typeof n === "string" ? n : n.slug ?? n.name;
+    return k === "studio-a" || k === "Studio A Brows" ? "LOC1" : null;
+  } };
+  assert.equal(payLinkCheck(twin, { ...okDoc, not_checked: [{ name: "Studio A Brows", why: "no answer" }] }, undefined, true, NOW).color, "grey");
+  assert.equal(payLinkCheck(twin, { ...okDoc, bad: [{ slug: "studio-a", name: "Studio A Brows", problem: "empty" }] }, undefined, true, NOW).color, "red");
+  assert.equal(textingCheck(twin, "LOC1", { ...okDoc, quiet: [{ name: "Studio A Brows", slug: "studio-a" }] }, undefined, true, NOW).color, "grey");
+  assert.equal(textingCheck(twin, "LOC1", { ...okDoc, bad: [{ slug: "studio-a", refused: 5, sent: 9 }] }, undefined, true, NOW).color, "red");
+  assert.equal(textingCheck(twin, "LOC1", okDoc, undefined, true, NOW).color, "green");
+});

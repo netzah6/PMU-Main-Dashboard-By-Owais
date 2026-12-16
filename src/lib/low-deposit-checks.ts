@@ -40,12 +40,21 @@ type Named = { name?: string; slug?: string; why?: string };
 /* What a daily check saved. A run that failed saves { at, error } only. */
 export type StatusDoc = { at?: string; error?: string; bad?: Array<{ slug?: string; name?: string; problem?: string; sent?: number; refused?: number }>; not_checked?: Array<Named | string>; empty_no_ai?: string[]; quiet?: Named[] };
 export type AlertRow = { type: string; status: string; muted: boolean | null; source_key: string; title: string; created_at: string; resolved_at: string | null };
-type Who = { slug: string; name: string };
+/* loc = her GHL account. Two booking pages can share one account (twin
+   pages); the daily checks save ONE slug/name per account, so a studio is
+   matched by account too (Max review 12/16). locOf turns a saved slug or
+   name into its account. */
+type Who = { slug: string; name: string; loc?: string; locOf?: (n: Named | string) => string | null };
 
 const grey = (key: string, label: string, how: string, value = "Not checked"): Check => ({ key, label, color: "grey", value, how });
-const isMe = (who: Who, n: Named | string) => typeof n === "string"
-  ? n === who.slug || acctNorm(n) === acctNorm(who.name)
-  : n.slug === who.slug || (!!n.name && acctNorm(n.name) === acctNorm(who.name));
+const isMe = (who: Who, n: Named | string) => {
+  const same = typeof n === "string"
+    ? n === who.slug || acctNorm(n) === acctNorm(who.name)
+    : n.slug === who.slug || (!!n.name && acctNorm(n.name) === acctNorm(who.name));
+  if (same) return true;
+  const l = who.loc && who.locOf ? who.locOf(n) : null;
+  return !!l && l === who.loc;
+};
 /* A saved daily run is usable only when it ran recently AND finished. */
 export function runProblem(doc: StatusDoc | undefined | null, now: number): string | null {
   if (!doc?.at) return "The daily check has not saved a run.";
@@ -83,7 +92,7 @@ export function openTimesCheck(o: Pick<StudioRead, "open4" | "booked4" | "nextOp
 export function payLinkCheck(who: Who, doc: StatusDoc | null | undefined, openBox: AlertRow | undefined, readOk: boolean, now: number): Check {
   const L = "Pay link works";
   if (!readOk) return grey("paylink", L, "The daily check's result could not be read just now.");
-  const bad = doc?.bad?.find((b) => b.slug === who.slug);
+  const bad = doc?.bad?.find((b) => isMe(who, b));
   if (openBox) return { key: "paylink", label: L, color: "red", value: "Broken", how: openBox.title };
   const prob = runProblem(doc, now);
   if (prob) return grey("paylink", L, prob);
@@ -121,7 +130,7 @@ export function textingCheck(who: Who, loc: string, doc: StatusDoc | null | unde
   if (openBox) return { key: "texting", label: L, color: "red", value: "Refused", how: openBox.title };
   const prob = runProblem(doc, now);
   if (prob) return grey("texting", L, prob);
-  const bad = doc!.bad!.find((b) => b.slug === who.slug);
+  const bad = doc!.bad!.find((b) => isMe(who, b));
   if (bad) return { key: "texting", label: L, color: "red", value: "Refused", how: `${bad.refused} of ${bad.sent} texts refused in 2 days.` };
   const nc = (doc!.not_checked ?? []).find((n) => isMe(who, n));
   if (nc) return grey("texting", L, `The daily check could not read her account${typeof nc !== "string" && nc.why ? ` (${nc.why})` : ""}.`);
@@ -175,7 +184,7 @@ export async function lowDepositChecks(
   const since30 = new Date(now - 30 * 86400_000).toISOString();
   const since14 = new Date(now - 14 * 86400_000).toISOString();
 
-  const [killR, statusR, alertsR, clientsR, cmR, acctR, openList, recentR] = await Promise.all([
+  const [killR, statusR, alertsR, clientsR, cmR, acctR, openList, recentR, allR] = await Promise.all([
     readAll<{ slug: string; qualified: number; texted: number; dead: number; computed_at: string }>((a, b) => svc.from("text_kill_stats").select("slug, qualified, texted, dead, computed_at").in("slug", slugs).order("slug").range(a, b)),
     readAll<{ key: string; value: unknown; updated_at: string | null }>((a, b) => svc.from("app_settings").select("key, value, updated_at").in("key", [PAY_LINK_STATUS_KEY, TEXTING_STATUS_KEY, "silent_leads_unchecked"]).order("key").range(a, b)),
     readAll<AlertRow>((a, b) => svc.from("alerts").select("type, status, muted, source_key, title, created_at, resolved_at")
@@ -186,7 +195,16 @@ export async function lowDepositChecks(
     readAll<{ account_id: string | number; name: string | null; checked_at: string | null }>((a, b) => svc.from("meta_ad_accounts").select("account_id, name, checked_at").order("account_id").range(a, b)),
     listStudios(svc).then((r) => r.studios).catch(() => null),
     readAll<{ slug: string; ghl_contact_id: string | null; answers: Record<string, unknown> | null; full_name: string | null }>((a, b) => svc.from("onebox_leads").select("slug, ghl_contact_id, answers, full_name").in("slug", slugs).gte("created_at", since14).order("id").range(a, b)),
+    readAll<{ slug: string; client_name: string | null; location_id: string | null }>((a, b) => svc.from("onebox_clients").select("slug, client_name, location_id").order("slug").range(a, b)),
   ]);
+  /* Saved slug / name → GHL account, for twin pages on one account. */
+  const locBySlug = new Map(allR.data.map((c) => [c.slug, c.location_id ?? ""]));
+  const locByName = new Map(allR.data.filter((c) => c.client_name).map((c) => [acctNorm(c.client_name), c.location_id ?? ""]));
+  const locOf = (n: Named | string): string | null => {
+    const slug = typeof n === "string" ? n : n.slug;
+    const name = typeof n === "string" ? n : n.name;
+    return (slug && locBySlug.get(slug)) || (name && locByName.get(acctNorm(name))) || null;
+  };
 
   const kill = new Map(killR.data.map((k) => [k.slug, k]));
   const status = new Map(statusR.data.map((s) => [s.key, s]));
@@ -233,15 +251,15 @@ export async function lowDepositChecks(
   return studios.map((st) => {
     const c = clients.get(st.slug);
     const loc = c?.location_id ?? "";
-    const who = { slug: st.slug, name: st.name };
+    const who: Who = { slug: st.slug, name: st.name, loc: loc || undefined, locOf };
     const wants = new Set([acctNorm(st.name), acctNorm(c?.client_name), acctNorm(c?.config?.biz), acctNorm(adNameByBiz.get(acctNorm(st.name)) ?? adNameByBiz.get(acctNorm(c?.config?.biz)))].filter(Boolean));
     const mine = acctR.data.filter((a) => wants.has(acctNorm(a.name)));
     const checks: Check[] = [
       killTextCheck(kill.get(st.slug) ?? null, coverOk ? cover.get(st.slug) ?? { n: 0, known: 0 } : null, killR.ok, now),
       openTimesCheck(openList === null ? "failed" : openBySlug.get(st.slug)),
-      payLinkCheck(who, pay, alerts.find((a) => a.type === "pay_link" && a.status === "open" && !a.muted && a.source_key === `paylink:${loc}`), statusR.ok && alertsR.ok, now),
+      payLinkCheck(who, pay, alerts.find((a) => a.type === "pay_link" && a.status === "open" && !a.muted && a.source_key === `paylink:${loc}`), statusR.ok && alertsR.ok && allR.ok, now),
       silentLeadsCheck(who, sweep?.updated_at ?? null, unchecked.filter((u) => u.slug === st.slug).length, alerts, statusR.ok && alertsR.ok, now),
-      textingCheck(who, loc, txt, alerts.find((a) => a.type === "texting_blocked" && a.status === "open" && !a.muted && a.source_key === `texting:${loc}`), statusR.ok && alertsR.ok, now),
+      textingCheck(who, loc, txt, alerts.find((a) => a.type === "texting_blocked" && a.status === "open" && !a.muted && a.source_key === `texting:${loc}`), statusR.ok && alertsR.ok && allR.ok, now),
       adsCheck(mine, alerts, acctR.ok && alertsR.ok && cmR.ok && clientsR.ok, now),
     ];
     for (const ch of checks) ch.group = "lead";
