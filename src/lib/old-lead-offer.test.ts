@@ -161,3 +161,9 @@ test("handled by hand: a person typed a text, or a 1+ minute call (Max 12/16)", 
   assert.equal(handledByHand([call(5), call(null), call(59, "inbound")]), null);
   assert.equal(handledByHand([{ at: 1, dir: "inbound", type: "TYPE_SMS", body: "hi", source: "app", app: "" }]), null);
 });
+
+test("Bella round 3 (Naples): not interest, Spanish no, too far", () => {
+  for (const t of ["To far . I am in north Naples.", "Too far", "That's so far from me", "I live far away", "Not interest at this time. Sorry",
+    "No estoy interesada ahora gracias", "Gracias , no estoy interesada en el momento", "No me interesa", "No gracias"]) assert.ok(optOutReason(t), `skip: ${t}`);
+  for (const t of ["How far is it from Naples?", "It's not far from me", "Gracias", "Thanks so far!", "that is a little out of my budget"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});
