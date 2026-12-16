@@ -92,6 +92,16 @@ export async function getSettings(svc: Svc): Promise<Settings> {
 
 // ─── Words (pure) ────────────────────────────────────────────────────────────
 /** "Eyebrows, Lips" → "eyebrows and lips"; nothing known → "permanent makeup". */
+/* Pure: her survey area is a service the offer is not for (12/16 Bella:
+   Gildete's area = "Tattoo Removal"; the text would offer "$200 off on your
+   permanent makeup"). Removal anywhere = skip. Touch-up / correction ONLY
+   (no brows / lips / liner named) = skip too (unsure = skip). */
+export function wrongService(area: string | null | undefined): string | null {
+  const a = String(area ?? "").toLowerCase();
+  if (/remov/.test(a)) return "removal";
+  if (/touch.?up|correct|cover.?up|fix/.test(a) && areaWords(a) === "permanent makeup") return "touch-up / correction only";
+  return null;
+}
 export function areaWords(area: string | null | undefined): string {
   const a = String(area ?? "").toLowerCase();
   const parts: string[] = [];
@@ -182,7 +192,7 @@ export function repliedSince(msgs: Msg[], sinceMs: number): boolean {
    offer is made for them. Bella's 45 "real no" leads are the test cases. */
 /** Pure: does one message from her say "leave me alone"? Returns the reason, or null. */
 export function optOutReason(raw: string): string | null {
-  const t = String(raw ?? "").toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
+  const t = String(raw ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
   if (!t) return null;
   if (/\b[Tt]his (is not|isn'?t) [A-Z][a-z]+\b/.test(String(raw))) return "wrong number";
   const bare = t.replace(/[^a-z0-9 ']/g, " ").replace(/\s+/g, " ").trim();
@@ -193,6 +203,15 @@ export function optOutReason(raw: string): string | null {
   if (/\bremove (me|my (number|name|info))\b|\b(take|delete) (me|my number) (off|from|out)\b|\bremoved from\b/.test(t)) return "remove me";
   if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
   if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
+  // 12/16 Bella round 3 (Naples): "Not interest at this time", "no estoy interesada", "To far . I am in north Naples".
+  if (/\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
+  // Spanish (Max 12/16: every studio; Belisima has many Spanish speakers). Accents are stripped above.
+  if (/\bno (estoy|estamos) interesad[ao]s?\b|\bno me interesa\b|\bno,? gracias\b|\bya no\b/.test(t)) return "not interested";
+  if (/\bnumero equivocado\b|\bse equivoc/.test(t)) return "wrong number";
+  if (/\bdeja(n)? de (escribir|mandar|enviar|textear)|\bno me (escriba|escriban|escribas|manden|mande|envien|envie)\b/.test(t)) return "stop";
+  if (/\bmuy lejos\b|\b(me|nos) (mude|mudamos|mudo)\b/.test(t)) return "moved / not in the area";
+  if (!/\b(manana|semana|mes|luego|despues|pronto|hoy|todavia|aun|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(t) && /\bno puedo\b/.test(t)) return "not interested";
+  if (!t.includes("?") && /(?<!\bnot )(?<!\bisn'?t )\b(too|to) far\b|\b(is|it'?s|that'?s|you'?re|you are) so far\b|(?<!\bnot )\bfar away\b|(?<!\bnot )\bfar from (me|us|my|where i)\b|\b(live|lives|living) (too |so )?far\b/.test(t)) return "moved / not in the area";
   if (/\bnot interested\b|\bno longer interested\b|\bnot (really )?interested anymore\b|\bchanged my mind\b|\bno thank(s| you)\b|\bno,? thanks?\b|\bnot for me\b|\bnevermind\b|\bnever mind\b|\bpass\b$/.test(t)) return "not interested";
   if (/\btoo pushy\b|\bharass/.test(t)) return "stop";
   if (/\b(someone|somebody|another (artist|place|person)) else\b(?!')|\balready (have|had|got) (an appointment|it done|them done|my brows done)\b.*\b(else|elsewhere|someone)\b|\bwent (with|to) (someone|somebody|another)\b|\bi refuse\b|\bnot (gonna|going to|gonna be|going to be) able to (do it|make it|afford)\b/.test(t)) return "not interested";
@@ -390,6 +409,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     let area = "";
     const fm = await getSurveyFieldMap(loc, tok);
     if (fm.area) area = String(((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fm.area)?.value ?? "");
+    const ws = wrongService(area);
+    if (ws) return no(`area is ${ws} (wrong service for this offer)`);
     return { ok: true, first, area: areaWords(area), phone10 };
   } catch (e) {
     return no(e instanceof Error ? e.message : String(e), false);
