@@ -24,6 +24,8 @@ import { sortedKey } from "@/lib/ltv-keys";
 import { CPD_ALL, CPD_GROUPS, CPD_SORTS, CpdCells, CpdColumnsMenu, CpdNameMarks, TextKillDialog, cpdDivider, cpdSortValue, useCpdData, type CpdGroup, type CpdSort, type TextKill } from "@/components/performance/CpdExtras";
 import { LeadBreakdown } from "@/components/clients/LeadBreakdown";
 import { AdsPanel } from "@/components/performance/AdsPanel";
+import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
+import { canSwitch } from "@/lib/switch-roles";
 
 interface PerfRow {
   sheet_row: number;
@@ -285,7 +287,7 @@ function CampaignSwitch({ fb, campName, client, onChanged }: { fb: NonNullable<C
   );
 }
 
-function CampaignsCell({ campaigns, acctKey, onChanged, sw, client }: { campaigns: PerfRow["campaigns"]; acctKey: string | null; onChanged: () => void; sw?: SwitchState | null; client?: string }) {
+function CampaignsCell({ campaigns, acctKey, onChanged, sw, client, sheetRow, pauses, onPauseChanged }: { campaigns: PerfRow["campaigns"]; acctKey: string | null; onChanged: () => void; sw?: SwitchState | null; client?: string; sheetRow?: number; pauses?: Map<string, OpenPause>; onPauseChanged?: () => void }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const list = campaigns ?? [];
@@ -314,6 +316,10 @@ function CampaignsCell({ campaigns, acctKey, onChanged, sw, client }: { campaign
       {open && (
         <div className="mt-1 space-y-1">
           {sw?.allowed && !sw.on && <div className="text-[10px] text-[#94a3b8]">On/off switch: waiting for Facebook&apos;s permission.</div>}
+          {/* No Facebook key: open pauses still show, so they can be cancelled and left off. */}
+          {sw?.allowed && !sw.on && sheetRow != null && list.flatMap((c) => (c.fb ?? []).filter((f) => pauses?.get(f.id)).map((f) => (
+            <div key={`p${f.id}`} className="ml-5 text-[10px] whitespace-nowrap"><PauseDates fbOff fb={f} campName={c.name} client={client ?? ""} sheetRow={sheetRow} pause={pauses?.get(f.id) ?? null} onChanged={() => { onPauseChanged?.(); onChanged(); }} /></div>
+          )))}
           {list.map((c, i) => (
             <div key={i}>
             <label className="flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer">
@@ -330,6 +336,7 @@ function CampaignsCell({ campaigns, acctKey, onChanged, sw, client }: { campaign
               <div key={f.id} className="ml-5 mt-0.5 flex items-center gap-1.5 text-[10px] text-[#697a91] whitespace-nowrap">
                 {(c.fb?.length ?? 0) > 1 && <span>…{f.id.slice(-4)} {fbStatusWord(f.active ? "ACTIVE" : "PAUSED")}</span>}
                 <CampaignSwitch fb={f} campName={c.name} client={client ?? ""} onChanged={onChanged} />
+                {sheetRow != null && <PauseDates fb={f} campName={c.name} client={client ?? ""} sheetRow={sheetRow} pause={pauses?.get(f.id) ?? null} onChanged={() => { onPauseChanged?.(); onChanged(); }} />}
               </div>
             ))}
             </div>
@@ -445,10 +452,10 @@ function AdSpendNudge({ sheetRow, lastAskedAt, onSent }: { sheetRow: number; las
    link and ?view=cpd open Performance with all those columns on. */
 export default function PerformancePage() {
   const { role } = useUser();
-  return <PerformanceView canWorth={role === "admin"} />;
+  return <PerformanceView canWorth={role === "admin"} canUseSwitch={canSwitch(role)} />;
 }
 
-function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
+function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?: boolean; canUseSwitch?: boolean }) {
   /* Owner 11/28/2026: a button to hide the worth box + column; the choice is
      remembered on this computer. */
   const [hideWorth, setHideWorth] = useState(false);
@@ -458,6 +465,12 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   /* Owner 12/07/2026: the Offer column is hidden by default; a button shows it. */
   const [showOfferCol, setShowOfferCol] = useState(false);
   const [switchState, setSwitchState] = useState<SwitchState | null>(null);
+  /* Pause dates (#96): open pauses by Facebook campaign id. */
+  const [pauses, setPauses] = useState<Map<string, OpenPause>>(new Map());
+  const loadPauses = useCallback(() => {
+    fetch("/api/performance/campaign-pause").then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.pauses) setPauses(new Map((j.pauses as OpenPause[]).map((p) => [p.campaign_id, p]))); }).catch(() => {});
+  }, []);
   useEffect(() => { try { setShowOfferCol(localStorage.getItem("perf:showOffer") === "1"); } catch {} }, []);
   const toggleOfferCol = () => setShowOfferCol((v) => { try { localStorage.setItem("perf:showOffer", v ? "0" : "1"); } catch {} return !v; });
   const showOffer = canWorth && showOfferCol;
@@ -493,9 +506,14 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
   const [fbRead, setFbRead] = useState<FbRead | null>(null);
   const [noSheet, setNoSheet] = useState(false);
   const [boxOffers, setBoxOffers] = useState<Record<string, { offer: string; status: string; names?: string[] }> | null>(null);
+  /* On/off switch + Pause dates: owner, admins, coaches, media buyers (src/lib/switch-roles.ts); the server checks the role again. */
+  useEffect(() => {
+    if (!canUseSwitch) return;
+    fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSwitchState(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
+    loadPauses();
+  }, [canUseSwitch, loadPauses]);
   useEffect(() => {
     if (!canWorth) return;
-    fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSwitchState(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     fetch("/api/performance/onebox-offers").then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => setBoxOffers(j.bySlug ?? {})).catch(() => {});
   }, [canWorth]);
   const [pps, setPps] = useState<{ owners: Set<string>; businesses: Set<string> } | null>(null);
@@ -989,7 +1007,7 @@ function PerformanceView({ canWorth = false }: { canWorth?: boolean }) {
                       {num(r.spent7) == null ? <span className="text-[#a6b3c4]">—</span> : formatCurrency(num(r.spent7))}<SheetMark r={r} w={7} kind="spent" />
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-[#1e2a3a] whitespace-nowrap" title={allTitle(r)}>{num(r.spent_all) ? formatCurrency(num(r.spent_all)) : "—"}{!r.fb_cpl?.all && !r.no_sheet && <sup className={SMALL_MARK}>sheet</sup>}</td>
-                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} sw={switchState} client={r.business_name || r.owner_name || ""} />{!r.fb_cpl?.camp && !r.no_sheet && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
+                    <td className="px-2 sm:px-3 py-1 align-top" title={campTitle(r, "list")}><CampaignsCell campaigns={r.campaigns} acctKey={r.acct_key} onChanged={load} sw={switchState} client={r.business_name || r.owner_name || ""} sheetRow={r.sheet_row} pauses={pauses} onPauseChanged={loadPauses} />{!r.fb_cpl?.camp && !r.no_sheet && !!r.campaigns?.length && <sup className={SMALL_MARK}>sheet</sup>}</td>
                   </tr>
                   {isOpen && (
                     <tr className="bg-[#f3f7fb]">

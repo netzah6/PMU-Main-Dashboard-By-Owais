@@ -50,6 +50,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   ad_problem: { label: "Facebook ad problem", icon: "📣", chip: "bg-red-50 text-red-700 border-red-200" },
   low_open_times: { label: "No open times soon", icon: "📅", chip: "bg-red-50 text-red-700 border-red-200" },
   ab_zero: { label: "Test has an empty side", icon: "🧪", chip: "bg-red-50 text-red-700 border-red-200" },
+  campaign_pause: { label: "Pause dates failed", icon: "⏸", chip: "bg-red-50 text-red-700 border-red-200" },
   fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
   texting_blocked: { label: "Texts not going out", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },
   login_back_on: { label: "Login on again", icon: "🔓", chip: "bg-red-50 text-red-700 border-red-200" },

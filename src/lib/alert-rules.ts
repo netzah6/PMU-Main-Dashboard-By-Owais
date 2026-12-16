@@ -50,6 +50,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "GHL free times for the page's own calendar (same source the booking page shows) + the appointments on it",
   },
+  campaign_pause: {
+    normal: [
+      "owner cancelled the pause → open boxes close, no new box",
+      "someone turned the campaign back on during the pause → pause ends, no box (text only)",
+      "client no longer Live on the back-on day → left off on purpose, text only, no box",
+      "a box he closed by hand → never re-made for the same pause step",
+      "Facebook busy for a moment → box only after a real refusal; retried every 30 min",
+    ],
+    live: "Facebook's own answer to the on/off change (read back after every change)",
+  },
   ab_zero: {
     normal: [
       "test switched off / ended → not checked; open box closes",
