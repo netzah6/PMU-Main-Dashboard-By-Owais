@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -64,4 +64,9 @@ test("30-day quiet + replied checks do not depend on message order", () => {
   assert.equal(repliedSince([...old, reply], now - D), true);
   assert.equal(repliedSince([reply, ...old], now - D), true);
   assert.equal(repliedSince(old, now - D), false);
+});
+
+test("both labels are added: offer rules + wake check", () => {
+  assert.deepEqual(ourLabels({ label: "win back offer", wakeLabel: "win back" }), ["win back offer", "win back"]);
+  assert.deepEqual(ourLabels({ label: "win back", wakeLabel: "win back" }), ["win back"]);
 });
