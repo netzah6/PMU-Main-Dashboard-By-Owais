@@ -36,7 +36,11 @@ type Svc = ReturnType<typeof createServiceClient>;
      outbound text with no app name that no automation sent, or an outbound
      call (GHL's export names every app's message, so a text with no app
      name was typed by a person — same rule as src/lib/pick-sms.ts). A call
-     she ANSWERED for a minute or more → skip (we can't know what they agreed);
+     she ANSWERED for a minute or more counts the same since 12/17/2026
+     (owner 12/16: the AI never stays off for good after a phone talk — it
+     waits 2 quiet days and comes back, unless booked / paid / said no /
+     stop). Phone talks before PHONE_TALK_SINCE are still skipped, so the
+     day the rule goes live there is no backlog of old calls to text;
    - that last person touch is 48 hours to 7 days ago, and she has sent
      NOTHING since (any channel, any inbound) — so she has no unanswered
      message the AI would answer days late the moment it comes back;
@@ -85,6 +89,10 @@ const MAX_PER_RUN = 25;               // texts per run (each needs ~1.5 min of A
 const CONCURRENCY = 4;
 const MODEL = process.env.AI_BACK_ON_MODEL || "claude-opus-5-5";
 const TALK_SECONDS = 60;              // an answered call this long = they talked
+/* Owner 12/16/2026 (#95): after a real phone talk (1+ min) the AI also comes
+   back after 2 quiet days — same text, same skips. Only talks from this
+   moment on: older ones stay skipped, so going live texts no backlog. */
+export const PHONE_TALK_SINCE = Date.parse("2026-12-17T00:00:00Z");
 const ROUTE_LIMIT_MS = 300_000;       // the route's maxDuration
 const RESTORE_MS = 135_000;           // keepAiOn: 80 s watch + 45 s hard stop + the last read
 const SEND_DEADLINE_MS = ROUTE_LIMIT_MS - RESTORE_MS - 20_000; // no text starts after this
@@ -291,13 +299,18 @@ function threadText(msgs: Msg[]): string {
   }).join("\n");
 }
 
-async function modelSays(client: Anthropic, msgs: Msg[]): Promise<{ send: boolean; why: string; english?: boolean } | null> {
+/* After a phone talk we can't hear what they said. The phone call itself is
+   then not a reason to say no (that is the point of the owner's 12/16 rule);
+   every other sign in the texts still is. */
+const PHONE_TALK_NOTE = `NOTE: the artist's last touch was a phone call where they talked. We cannot hear the call. The call by itself is NOT a reason for send=false — ignore the rule about moving the conversation to a phone call for THIS call. Still answer send=false for any other sign above in the texts (booked, a date agreed, paid, said no, asked to wait, existing client, the artist said she will follow up herself).`;
+
+async function modelSays(client: Anthropic, msgs: Msg[], phoneTalk = false): Promise<{ send: boolean; why: string; english?: boolean } | null> {
   try {
     const res = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 1500,
       system: SYSTEM,
-      messages: [{ role: "user", content: `Thread (oldest first):\n${threadText(msgs)}\n\nShould we send the check-in now? JSON only.` }],
+      messages: [{ role: "user", content: `Thread (oldest first):\n${threadText(msgs)}\n\n${phoneTalk ? `${PHONE_TALK_NOTE}\n\n` : ""}Should we send the check-in now? JSON only.` }],
       betas: ["server-side-fallback-2026-07-01"],
       ...({ fallbacks: "default", output_config: { effort: "low" } } as Record<string, unknown>),
     });
@@ -321,8 +334,8 @@ export type Decision =
   | { kind: "later"; why: string; at?: string }
   | { kind: "error"; why: string };
 
-type Judge = (msgs: Msg[]) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
-type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean };
+type Judge = (msgs: Msg[], info?: { phoneTalk: boolean }) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
+type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean; phoneTalkSince?: number };
 
 export async function decide(ctx: Ctx, locationId: string, contactId: string): Promise<Decision> {
   const { tok, now } = ctx;
@@ -358,7 +371,9 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   const touchAge = now - lastPerson.at;
   if (touchAge < ctx.quietMs) return { kind: "later", why: "artist touch under 48 h ago" };
   if (touchAge > ctx.maxAgeMs) return { kind: "skip", why: "artist touch over 7 days ago" };
-  if (isCall(lastPerson) && lastPerson.callSecs >= TALK_SECONDS) return { kind: "skip", why: "the artist talked with her by phone" };
+  const phoneTalk = isCall(lastPerson) && lastPerson.callSecs >= TALK_SECONDS;
+  // A phone talk from before the rule went live stays skipped (no backlog — owner 12/16/2026).
+  if (phoneTalk && lastPerson.at < (ctx.phoneTalkSince ?? PHONE_TALK_SINCE)) return { kind: "skip", why: "the artist talked with her by phone (before the rule went live)" };
   if (msgs.some((m) => m.dir === "inbound" && m.at > lastPerson.at)) return { kind: "skip", why: "she replied after the artist" };
   // Belt and braces next to the table: our check-in anywhere in her thread → never a second one.
   if (msgs.some((m) => m.dir === "outbound" && m.at >= (ctx.guardSince ?? 0) && CHECK_IN_SENT.test(m.body))) return { kind: "skip", why: "already checked in (thread)" };
@@ -389,7 +404,7 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   // 5. The model reads the thread (cached "no" while the thread is unchanged).
   if (ctx.modelNo.get(contactId) === lastMessageId) return { kind: "skip", why: "model: no (thread unchanged)", lastMessageId };
   if (!ctx.judge && !ctx.client) return { kind: "error", why: "no model key" };
-  const v = ctx.judge ? await ctx.judge(msgs) : await modelSays(ctx.client!, msgs);
+  const v = ctx.judge ? await ctx.judge(msgs, { phoneTalk }) : await modelSays(ctx.client!, msgs, phoneTalk);
   if (!v) return { kind: "error", why: "model gave no answer" };
   if (v.english === false) return { kind: "skip", why: "she writes in another language (check-in is English only)", lastMessageId, modelNo: true };
   if (!v.send) return { kind: "skip", why: `model: ${v.why || "no"}`, lastMessageId, modelNo: true };
@@ -494,6 +509,7 @@ export async function runAiBackOn(svc: Svc, opts: {
   judge?: Judge;
   testGuardSince?: number; // test runs only: the Demo thread keeps earlier test check-ins; ignore those older than this
   testAnyHour?: boolean;    // test runs only: skip the daytime gate (tested on real leads in the fleet dry run)
+  testPhoneTalkSince?: number; // test/dry runs only: count phone talks from this moment (default PHONE_TALK_SINCE)
 } = {}): Promise<AiBackOnRun> {
   const started = Date.now();
   const elapsed = () => Date.now() - started;
@@ -632,7 +648,7 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (!st.tok) { bump(res.skipped, "no studio token"); return; }
       let d: Decision;
       try {
-        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo }, c.locationId, c.contactId);
+        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo }, c.locationId, c.contactId);
       } catch (e) {
         d = { kind: "error", why: e instanceof Error ? e.message : String(e) };
       }
