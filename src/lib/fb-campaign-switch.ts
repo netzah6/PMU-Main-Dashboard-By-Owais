@@ -173,6 +173,16 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
   return { ok: true, from, to: inp.to, now, effective: effective || now, logId };
 }
 
+/* Read-only: a campaign's on/off on Facebook right now (pause dates, #96:
+   "did someone turn it back on by hand during the pause?"). Nothing is changed. */
+export async function readCampaignStatus(campaignId: string, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+  const keys = opts.token ? [opts.token] : switchTokens();
+  if (!keys.length) return { ok: false, error: "The switch is off." };
+  if (!/^\d{5,25}$/.test(campaignId)) return { ok: false, error: "Unknown campaign." };
+  const r = await readWithKeys(opts.fetcher ?? defaultFetcher, `${GRAPH}/${campaignId}?fields=status`, keys);
+  return r.ok ? { ok: true, status: String(r.data.status ?? "") } : { ok: false, error: r.error };
+}
+
 /* ── Single ad (owner yes 12/15/2026, Task 71 add-on) ─────────────────────
    Same care as the campaign switch above, plus: the ad must belong to THIS
    client's ad account. The server looks the client up itself (Performance

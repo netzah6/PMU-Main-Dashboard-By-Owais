@@ -5,6 +5,10 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/campaign-pauses",
+      "schedule": "0,30 * * * *"
+    },
+    {
       "path": "/api/cron/sync",
       "schedule": "*/15 * * * *"
     },
