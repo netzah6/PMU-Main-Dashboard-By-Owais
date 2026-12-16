@@ -777,6 +777,10 @@ const SURVEY_FIELD_MATCHERS: [string, RegExp][] = [
   ["seriousness", /how serious/i],
   ["aftercare_kit", /aftercare kit/i],
   ["reserved_time", /reserved appointment time/i],
+  /* Older GHL survey questions a studio can ask again on its booking page
+     (public/onebox.js CANON when_ready / best_time, 12/16/2026). */
+  ["when_ready", /how soon do you want to schedule/i],
+  ["best_time", /best day and time to call/i],
 ];
 const surveyFieldCache = new Map<string, { at: number; map: Record<string, string> }>();
 export async function getSurveyFieldMap(locationId: string, token: string): Promise<Record<string, string>> {
