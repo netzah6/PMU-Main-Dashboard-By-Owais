@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, wrongService, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, everReplied, otherService, wrongService, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -182,4 +182,23 @@ test("wrong service for the offer: removal, touch-up only (Bella 12/16, Gildete)
   assert.equal(wrongService("Touch Up"), "touch-up / correction only");
   assert.equal(wrongService("Correction of old work"), "touch-up / correction only");
   for (const a of ["Eyebrows", "Microblading", "Lips", "Eyeliner", "Brow touch up", "", "Other"]) assert.equal(wrongService(a), null, a);
+});
+
+test("Bella round 4: not by you; other service / empty area (Vanessa, Sabrina)", () => {
+  assert.ok(optOutReason("Not by you. But thank you very much."));
+  assert.ok(optOutReason("Not with you, thanks"));
+  const her = (body: string) => ({ at: 1, dir: "inbound", type: "TYPE_SMS", body });
+  assert.ok(otherService("", [her("I am interested in facials")]));
+  assert.ok(otherService("Eyebrows", [her("Do you do lash extensions?")]));
+  assert.ok(otherService("", [her("Hi"), her("How much?")]));
+  assert.equal(otherService("", [her("How much for microblading?")]), null);
+  assert.equal(otherService("Eyebrows", [her("How much?")]), null);
+  assert.equal(otherService("Eyeliner", [her("Is the lash line enhancement painful?")]), null);
+  assert.equal(otherService("Lips", [her("Can I wax before my lip blush?")]), null);
+});
+
+test("never-replied round: any message from her (text, email, call, chat) = replied (Max 12/16)", () => {
+  const m = (dir: string, type: string) => ({ at: 1, dir, type, body: "" });
+  assert.equal(everReplied([m("outbound", "TYPE_SMS"), m("outbound", "TYPE_EMAIL"), m("outbound", "TYPE_CALL")]), false);
+  for (const t of ["TYPE_SMS", "TYPE_EMAIL", "TYPE_CALL", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_LIVE_CHAT"]) assert.equal(everReplied([m("outbound", "TYPE_SMS"), m("inbound", t)]), true, t);
 });

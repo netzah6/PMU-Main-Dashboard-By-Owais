@@ -80,7 +80,7 @@ const CANDIDATE_PAGE = 150;
    the "Declining" stage although they never said no (Permanent Perfection,
    12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
    text (safe default); the "declining" LABEL always blocks. */
-export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string; /** default true: skip leads the studio texted by hand or called 1+ min */ skipHandledByHand?: boolean };
+export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string; /** default true: skip leads the studio texted by hand or called 1+ min */ skipHandledByHand?: boolean; /** default true (Max 12/16): text 1 only to leads who NEVER wrote, emailed, called or chatted in */ neverRepliedOnly?: boolean };
 export type Settings = { studios: Record<string, StudioSetting>; label: string; wakeLabel: string; testContacts: string[] };
 /** Both labels we add after each text (offer rules + wake check). */
 export const ourLabels = (s: Pick<Settings, "label" | "wakeLabel">): string[] => [...new Set([s.label, s.wakeLabel].filter(Boolean))];
@@ -100,6 +100,18 @@ export function wrongService(area: string | null | undefined): string | null {
   const a = String(area ?? "").toLowerCase();
   if (/remov/.test(a)) return "removal";
   if (/touch.?up|correct|cover.?up|fix/.test(a) && areaWords(a) === "permanent makeup") return "touch-up / correction only";
+  return null;
+}
+/* Pure (Bella round 4, Sabrina: "I am interested in facials", empty area):
+   she asked for another service, or her area is empty and she never named a
+   permanent-makeup area. Returns why, or null. */
+const PMU_WORDS = /brow|microblad|microshad|ombre|powder|nano|lip|liner|eye ?line|permanent make ?up|\bpmu\b|tattoo/i;
+const OTHER_SERVICE = /facial|\blash(es)?\b(?! line)|lash (lift|extension|tint)|\bwax|laser hair|hair removal|botox|filler|massage|nails?\b|manicure|pedicure/i;
+export function otherService(area: string | null | undefined, msgs: Msg[]): string | null {
+  const hers = msgs.filter((m) => m.dir === "inbound").map((m) => m.body ?? "");
+  const other = hers.find((b) => OTHER_SERVICE.test(b) && !PMU_WORDS.test(b));
+  if (other) return "she asked for another service";
+  if (!String(area ?? "").trim() && !hers.some((b) => PMU_WORDS.test(b))) return "no area and she never named brows / lips / liner";
   return null;
 }
 export function areaWords(area: string | null | undefined): string {
@@ -204,7 +216,7 @@ export function optOutReason(raw: string): string | null {
   if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
   if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
   // 12/16 Bella round 3 (Naples): "Not interest at this time", "no estoy interesada", "To far . I am in north Naples".
-  if (/\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
+  if (/\bnot (by|with) you\b|\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
   // Spanish (Max 12/16: every studio; Belisima has many Spanish speakers). Accents are stripped above.
   if (/\bno (estoy|estamos) interesad[ao]s?\b|\bno me interesa\b|\bno,? gracias\b|\bya no\b/.test(t)) return "not interested";
   if (/\bnumero equivocado\b|\bse equivoc/.test(t)) return "wrong number";
@@ -267,6 +279,13 @@ export function handledByHand(msgs: Msg[]): string | null {
     if (m.dir === "outbound" && /^(app|mobile)$/i.test(m.source ?? "") && !m.app) return "the studio texted her by hand";
   }
   return null;
+}
+
+/* Pure (Max 12/16 after Bella's 4 hand-read rounds: every wrong lead had
+   REPLIED with words we could not foresee; all never-replied ones were fine):
+   did she ever reach out to us in any way — text, email, chat, or a call? */
+export function everReplied(msgs: Msg[]): boolean {
+  return msgs.some((m) => m.dir === "inbound");
 }
 
 /** Pure: came from our survey funnel or our booking page (not added by hand). */
@@ -349,7 +368,7 @@ export type Check = { ok: true; first: string; area: string; phone10: string } |
 
 /** Every live check for text 1 (step 1) or text 2 (step 2). Never throws. */
 export async function checkLead(svc: Svc, tok: string, loc: string, contactId: string, o: {
-  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean; skipHandled?: boolean;
+  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean; skipHandled?: boolean; neverRepliedOnly?: boolean;
 }): Promise<Check> {
   const no = (why: string, final = true): Check => ({ ok: false, why, final });
   try {
@@ -383,6 +402,7 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     const oo = optedOut(msgs);
     if (oo) return no(`she wrote: ${oo.reason}`);
     if (!msgs.length) return no("no message at all in her chat");
+    if (!o.test && o.step === 1 && o.neverRepliedOnly !== false && everReplied(msgs)) return no("she replied before (never-replied round only)");
     if (bookedTrace(msgs)) return no("booked before (seen in her chat)");
     if (!o.test && o.skipHandled !== false && o.step === 1) { const h = handledByHand(msgs); if (h) return no(`handled by hand: ${h}`); }
     if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
@@ -411,6 +431,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     if (fm.area) area = String(((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fm.area)?.value ?? "");
     const ws = wrongService(area);
     if (ws) return no(`area is ${ws} (wrong service for this offer)`);
+    const os = otherService(area, msgs);
+    if (os) return no(os);
     return { ok: true, first, area: areaWords(area), phone10 };
   } catch (e) {
     return no(e instanceof Error ? e.message : String(e), false);
@@ -549,7 +571,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         const jobs1 = fresh.map((c) => async () => {
           if (want <= 0 || limitHit || outOfTime()) return;
           if (!take(P1)) return;
-          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage, skipHandled: set.skipHandledByHand !== false });
+          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage, skipHandled: set.skipHandledByHand !== false, neverRepliedOnly: set.neverRepliedOnly !== false });
           if (!ck.ok) { giveBack(P1); skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
           if (want <= 0) { giveBack(P1); return; }
           want--;
