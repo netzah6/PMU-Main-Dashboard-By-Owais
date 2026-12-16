@@ -7,6 +7,7 @@ import { buildFunnelPage, lockFunnelPage, type FrozenPage, type OneboxRow as Row
 import { frozenEngineSrc, liveEngineSrc } from "@/lib/onebox-engine";
 import { getPriceHead, priceGroup, PRICE_TEST_INCLUDE } from "@/lib/price-head";
 import { signLogoUrl } from "@/lib/logo-sign";
+import { getTyVideo, tyVideoForPage } from "@/lib/ty-video";
 
 // Public one-box funnel page: /f/<slug>, served as raw HTML (no React —
 // the hosted engine public/onebox.js owns the DOM; a hydrated page would
@@ -223,6 +224,12 @@ export async function GET(
     try { if ((await getPriceHead(svc)).on) cfg.priceTest = "1"; } catch { /* page renders without the test */ }
   }
   if (PRICE_TEST_INCLUDE.includes(row.slug)) cfg.priceIn = "1";
+  /* Shared thank-you video after payment (lib/ty-video, owner 12/16/2026):
+     ships OFF — only with the switch on and the studio on the checked list.
+     A frozen page keeps the page it was frozen on. */
+  if (!row.frozen_engine) {
+    try { const tv = tyVideoForPage(await getTyVideo(svc), row.slug); if (tv) cfg.tyVideo = tv; } catch { /* page renders without it */ }
+  }
   const boot = (
     `window.OB_CONFIG=${JSON.stringify(cfg)};` +
     `window.OB_FAQS=${JSON.stringify(faqs)};`

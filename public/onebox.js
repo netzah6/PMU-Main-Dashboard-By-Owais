@@ -457,6 +457,10 @@
     "#onebox-root .tyx{margin:14px 0 0;text-align:center}" +
     "#onebox-root .tyx .tynote{margin:0 0 12px;font-family:var(--content);font-size:14.5px;line-height:1.6;color:var(--ink-soft);white-space:pre-line}" +
     "#onebox-root .tyx img,#onebox-root .tyx video{display:block;width:100%;max-width:520px;margin:0 auto 12px;border-radius:12px;background:#000}" +
+    /* Shared thank-you video after payment (cfg.tyVideo, owner 12/16/2026). */
+    "#onebox-root .tyvid{margin:0 auto 14px;max-width:520px;text-align:center}" +
+    "#onebox-root .tyvid .tyvlbl{margin:0 0 6px;font-family:var(--form);font-size:14px;font-weight:700;color:#000}" +
+    "#onebox-root .tyvid video{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:cover}" +
     "#onebox-root .tyx .tylink{display:inline-block;padding:12px 22px;border-radius:12px;background:var(--teal-deep);color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;text-decoration:none}" +
     /* Meet-your-artist card + per-service photo sets on the thank-you step
        (extras.tyArtist, owner 11/25/2026 — Fine Arts asked for her website's
@@ -1496,6 +1500,20 @@
     if (safe(TYX.linkUrl)) out += '<a class="tylink" href="' + esc(TYX.linkUrl) + '" target="_blank" rel="noopener">' + esc(TYX.linkLabel || "Visit our website") + "</a>";
     return out ? '<div class="tyx">' + out + "</div>" : "";
   }
+  /* One shared thank-you video (owner 12/16/2026, #104): the server sends
+     cfg.tyVideo only with the switch on and the studio on the checked list
+     (src/lib/ty-video.ts). Paid bookings only — never V1, free bookings or
+     video consultations. No autoplay: the visitor taps play, with sound;
+     preload="none" keeps the page as fast as before (cover picture only). */
+  var TYVD = null;
+  try { TYVD = C.tyVideo ? JSON.parse(C.tyVideo) : null; } catch (e) { TYVD = null; }
+  function tyVideoHtml() {
+    if (!TYVD || FLOW_V1 || VIDEO || FREE) return "";
+    if (!/^https:\/\//i.test(String(TYVD.v || ""))) return "";
+    var poster = /^https:\/\//i.test(String(TYVD.p || "")) ? ' poster="' + esc(TYVD.p) + '"' : "";
+    return '<div class="tyvid"><p class="tyvlbl">' + esc(TYVD.label || "\u25B6 A quick message before your visit") + "</p>" +
+      '<video src="' + esc(TYVD.v) + '"' + poster + ' controls playsinline preload="none"></video></div>';
+  }
   /* Meet-your-artist card, custom thank-you headline and per-service photo
      sets (extras.tyArtist, owner 11/25/2026). All optional, per client. */
   var TYA = null;
@@ -1580,12 +1598,18 @@
         ((C.igWidget || C.elfsightId || C.igFrozenImgs || C.igFeed) && IGLINK ? '<a class="donefollow" href="' + esc(IGLINK) + '" target="_blank" rel="noopener">' +
           "&#128248; Follow us on Instagram for daily results</a>" : "");
     }
+    /* With the shared video on, it sits right under the headline (owner
+       12/16/2026: "save some scrolling space and make the video more up"):
+       the party-popper emoji makes room for it, the confirmed card and
+       the calendar button follow right under the video. */
+    var tv = tyVideoHtml();
     return confettiHtml() +
-      '<div class="doneburst">&#127881;</div>' +
+      (tv ? "" : '<div class="doneburst">&#127881;</div>') +
       (TYA && TYA.head ? '<h2 class="phead donehead">' + esc(TYA.head.replace(/\{name\}/g, first || "").replace(/,\s*!/, "!").replace(/\s+!/, "!")) + "</h2>" +
         (TYA.sub ? '<p class="donesub">' + esc(TYA.sub) + "</p>" : "") :
       '<h2 class="phead donehead">' + (first ? esc(first) + ", you" : "You") + "&rsquo;re booked!</h2>" +
       '<p class="donesub">' + (FREE ? "Get excited &mdash; your " + APPT + " is officially on the calendar." : "Get excited &mdash; your transformation is officially on the calendar.") + "</p>") +
+      tv +
       '<div class="confcard donecard">' +
         "<h3>&#10004; Your " + APPT + " is confirmed</h3>" +
         (state.slotIso ? '<p class="confwhen">' + esc(fmtWhen(state.slotIso)) + "</p>" +
@@ -1787,7 +1811,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "140";
+  var ENGINE_V = "141";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
