@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AdBreakdown } from "@/lib/ad-breakdown";
+import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
 
 /* Performance → open a client: leads and deposits per ad, counted by us
    with no 7-day limit (owner 12/01/2026). See src/lib/ad-breakdown.ts.
@@ -169,7 +170,8 @@ function CampaignPanelSwitch({ campaignId, accountId, status, sheetRow, client, 
   );
 }
 
-export function AdsPanel({ slug, biz, acct, sheetRow }: { slug?: string; biz?: string | null; acct?: string | null; sheetRow?: number }) {
+/* pauses + onPauseChanged: the Performance tab's open pauses, so "Pause dates…" here and in the Campaigns column stay the same (owner 12/16: he looks here). */
+export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: { slug?: string; biz?: string | null; acct?: string | null; sheetRow?: number; pauses?: Map<string, OpenPause>; onPauseChanged?: () => void }) {
   const [data, setData] = useState<Ranges | null>(null);
   const [sw, setSw] = useState<{ on: boolean; allowed: boolean } | null>(null);
   const [adStatus, setAdStatus] = useState<Record<string, string>>({});
@@ -231,6 +233,12 @@ export function AdsPanel({ slug, biz, acct, sheetRow }: { slug?: string; biz?: s
                           <CampaignPanelSwitch campaignId={c.campaignId} accountId={c.accountId} status={campStatus[c.campaignId] ?? c.status} sheetRow={sheetRow}
                             client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
                             onDone={(st) => setCampStatus((m) => ({ ...m, [c.campaignId]: st }))} />
+                        )}
+                        {/* ⏸ Pause dates… next to "Turn off campaign" — same picker, same people (the server checks the role). With no Facebook key only an open pause shows, to cancel and leave it off. */}
+                        {sw?.allowed && sheetRow != null && c.accountId && pauses && (sw.on || pauses.has(c.campaignId)) && (
+                          <PauseDates fbOff={!sw.on} fb={{ id: c.campaignId, account_id: c.accountId, active: (campStatus[c.campaignId] ?? c.status) === "ACTIVE" }}
+                            campName={c.name ?? `Campaign …${c.campaignId.slice(-6)}`} client={biz ?? ""} sheetRow={sheetRow}
+                            pause={pauses.get(c.campaignId) ?? null} onChanged={() => onPauseChanged?.()} />
                         )}
                         <span className="text-[10px] text-[#5b6b80]">Budget <b>{c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b></span>
                       </div>

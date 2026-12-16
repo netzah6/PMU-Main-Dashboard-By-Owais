@@ -41,7 +41,7 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
   }
 
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex flex-wrap items-center gap-1">
       {pause ? (
         <>
           <span title={pause.last_error ? `Last try failed: ${pause.last_error}` : `8:00 AM her time (${pause.tz})`}
