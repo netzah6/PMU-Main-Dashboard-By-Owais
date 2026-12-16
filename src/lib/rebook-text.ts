@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { ptLocalMs } from "@/lib/ghl-local-time";
 import { recentThread } from "@/lib/pick-sms";
 
 // ── Rebook text sender (owner 12/13/2026, via Max; words approved 12/13) ────
@@ -274,7 +275,7 @@ export async function decide(tok: string, cal: Calendars, p: { contactId: string
   if (!first) return no("no first name");
   if (!c.timezone) return no("no time zone on her contact");
   const { events } = await ghl<{ events?: Appt[] }>(tok, `/contacts/${p.contactId}/appointments`);
-  const future = (events ?? []).some((a) => !a.deleted && SALES_CALENDARS.has(a.calendarId) && Date.parse(a.startTime) > p.now
+  const future = (events ?? []).some((a) => !a.deleted && SALES_CALENDARS.has(a.calendarId) && ptLocalMs(a.startTime) > p.now
     && !["cancelled", "invalid", "noshow"].includes(String(a.appointmentStatus ?? a.appoinmentStatus ?? "").toLowerCase()));
   if (future && !p.allowTest) return no("she already has a call booked");
   if (p.kind === "demo" && !cal.diego) cal.diego = await diegoCalendar(tok, p.now);
