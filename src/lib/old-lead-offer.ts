@@ -80,7 +80,7 @@ const CANDIDATE_PAGE = 150;
    the "Declining" stage although they never said no (Permanent Perfection,
    12/16: 18 of 25 sampled had friendly replies). Off = that stage blocks the
    text (safe default); the "declining" LABEL always blocks. */
-export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string; /** default true: skip leads the studio texted by hand or called 1+ min */ skipHandledByHand?: boolean };
+export type StudioSetting = { on?: boolean; dayCap?: number; limit?: number | null; headroom?: number; allowDecliningStage?: boolean; sender?: string; /** default true: skip leads the studio texted by hand or called 1+ min */ skipHandledByHand?: boolean; /** default false: with the hand rule on, block only a REAL exchange (rule B, needs its own hand-read first) */ handExchangeOnly?: boolean };
 export type Settings = { studios: Record<string, StudioSetting>; label: string; wakeLabel: string; testContacts: string[] };
 /** Both labels we add after each text (offer rules + wake check). */
 export const ourLabels = (s: Pick<Settings, "label" | "wakeLabel">): string[] => [...new Set([s.label, s.wakeLabel].filter(Boolean))];
@@ -139,7 +139,7 @@ export function text2Due(text1At: number, now: number, tz: string): "wait" | "no
 }
 
 // ─── GHL readers ─────────────────────────────────────────────────────────────
-export type Msg = { at: number; dir: string; type: string; body?: string; source?: string; app?: string; callSec?: number | null };
+export type Msg = { at: number; dir: string; type: string; body?: string; source?: string; app?: string; callSec?: number | null; user?: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** GET with retries on 429 / 5xx / network errors. */
 async function ghlGet(url: string, tok: string, version: string): Promise<Response | null> {
@@ -167,7 +167,7 @@ async function messagesOf(tok: string, loc: string, contactId: string): Promise<
       if (/ACTIVITY/i.test(String(m.messageType ?? ""))) continue;
       const meta = (m.meta ?? {}) as { marketplace?: { appName?: string }; call?: { duration?: number | null } };
       out.push({ at: Date.parse(String(m.dateAdded ?? "")), dir: String(m.direction ?? "").toLowerCase(), type: String(m.messageType ?? ""), body: String(m.body ?? ""),
-        source: String(m.source ?? ""), app: String(meta.marketplace?.appName ?? ""), callSec: meta.call ? Number(meta.call.duration ?? 0) : null });
+        source: String(m.source ?? ""), app: String(meta.marketplace?.appName ?? ""), callSec: meta.call ? Number(meta.call.duration ?? 0) : null, user: String(m.userId ?? "") });
     }
     if (!j.nextCursor || !ms.length) return out;
     cursor = j.nextCursor;
@@ -269,6 +269,28 @@ export function handledByHand(msgs: Msg[]): string | null {
   return null;
 }
 
+/* Rule B (Max 12/16, OFF by default, per studio): the studio handled her by
+   hand only if there was a REAL exchange. One unanswered "still interested?"
+   ping or a missed-call note does not block. A real exchange =
+   - a call of 60+ seconds, either way; or
+   - she wrote back within 3 days after a hand-typed text; or
+   - a hand-typed text with a time, an address, a link, or a booking word
+     (appointment, confirm, consult form, aftercare, deposit, come in, see you).
+   Facebook's own auto-reply (no user on it) is not "by hand". */
+const HAND_BOOKING = /\b\d{1,2}(:\d\d)? ?(am|pm)\b|https?:\/\/|www\.|\baddress\b|\b\d+ [a-z]+ (st|street|ave|avenue|blvd|rd|road|dr|drive|ln|lane|way|pkwy|hwy)\b|\bsuite\b|\bappointment|\bappt\b|\bconfirm|\bconsent\b|\bafter ?care\b|\bdeposit\b|\bcome in\b|\bsee you\b|\bbooked\b|\bschedule(d)? (you|for)\b/i;
+const EXCHANGE_WINDOW_MS = 3 * DAY;
+export function handledExchange(msgs: Msg[]): string | null {
+  const byHand = (m: Msg) => m.dir === "outbound" && /^(app|mobile)$/i.test(m.source ?? "") && !m.app && !!m.user && !(m.callSec != null || /CALL/i.test(m.type));
+  for (const m of msgs) if ((m.callSec ?? 0) >= 60) return "a call of 1+ minute";
+  const hand = msgs.filter(byHand);
+  for (const h of hand) if (HAND_BOOKING.test(h.body ?? "")) return "a hand text with a time / address / link / booking word";
+  for (const h of hand) {
+    if (!Number.isFinite(h.at)) return "she answered a hand text"; // can't tell → block
+    if (msgs.some((m) => m.dir === "inbound" && !(m.callSec != null || /CALL/i.test(m.type)) && Number.isFinite(m.at) && m.at > h.at && m.at - h.at <= EXCHANGE_WINDOW_MS)) return "she answered a hand text";
+  }
+  return null;
+}
+
 /** Pure: came from our survey funnel or our booking page (not added by hand). */
 export function fromOurFunnel(source: string): boolean {
   return /pmu survey|one-?box/i.test(source);
@@ -349,7 +371,7 @@ export type Check = { ok: true; first: string; area: string; phone10: string } |
 
 /** Every live check for text 1 (step 1) or text 2 (step 2). Never throws. */
 export async function checkLead(svc: Svc, tok: string, loc: string, contactId: string, o: {
-  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean; skipHandled?: boolean;
+  step: 1 | 2; now: number; tz: string; labels: string[]; pipes: Pipes; text1At?: number; test?: boolean; allowDeclining?: boolean; skipHandled?: boolean; exchangeOnly?: boolean;
 }): Promise<Check> {
   const no = (why: string, final = true): Check => ({ ok: false, why, final });
   try {
@@ -384,7 +406,7 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     if (oo) return no(`she wrote: ${oo.reason}`);
     if (!msgs.length) return no("no message at all in her chat");
     if (bookedTrace(msgs)) return no("booked before (seen in her chat)");
-    if (!o.test && o.skipHandled !== false && o.step === 1) { const h = handledByHand(msgs); if (h) return no(`handled by hand: ${h}`); }
+    if (!o.test && o.skipHandled !== false && o.step === 1) { const h = o.exchangeOnly ? handledExchange(msgs) : handledByHand(msgs); if (h) return no(`handled by hand: ${h}`); }
     if (o.step === 1 && recentContact(msgs, o.now)) return no("a text or call in the last 30 days");
     if (o.step === 2 && repliedSince(msgs, o.text1At ?? 0)) return no("she replied");
 
@@ -549,7 +571,7 @@ export async function runOldLeadOffer(svc: Svc, opts: { dry?: boolean; now?: num
         const jobs1 = fresh.map((c) => async () => {
           if (want <= 0 || limitHit || outOfTime()) return;
           if (!take(P1)) return;
-          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage, skipHandled: set.skipHandledByHand !== false });
+          const ck = await checkLead(svc, tok, loc, c.id, { step: 1, now, tz, labels: ourLabels(settings), pipes, allowDeclining: !!set.allowDecliningStage, skipHandled: set.skipHandledByHand !== false, exchangeOnly: set.handExchangeOnly === true });
           if (!ck.ok) { giveBack(P1); skip(ck.why); if (ck.final) { seen.set(c.id, { location_id: loc, contact_id: c.id, status: "skipped", text1_at: null }); await write(c.id, { status: "skipped", reason: ck.why }); } return; }
           if (want <= 0) { giveBack(P1); return; }
           want--;
