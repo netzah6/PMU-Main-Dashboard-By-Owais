@@ -24,12 +24,14 @@ export type FunnelStat = {
    "no traffic" flags about clients with 166 real visitors). So visitor
    numbers are COUNTED per slug instead of fetched, and row fetches page
    until exhausted. */
-export async function countHitsBySlug(svc: SupabaseClient, slugs: string[], sinceIso?: string): Promise<Record<string, number>> {
+export async function countHitsBySlug(svc: SupabaseClient, slugs: string[], sinceIso?: string, strict = false): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   await Promise.all(slugs.map(async (slug) => {
     let q = svc.from("onebox_hits").select("slug", { count: "exact", head: true }).eq("slug", slug);
     if (sinceIso) q = q.gte("created_at", sinceIso);
-    const { count } = await q;
+    const { count, error } = await q;
+    // strict: a failed count throws instead of reading as 0 visitors.
+    if (strict && (error || count == null)) throw new Error(`visitor count failed for ${slug}`);
     out[slug] = count ?? 0;
   }));
   return out;
@@ -56,20 +58,27 @@ export async function fetchAllRows<T>(page: (from: number, to: number) => Promis
 export const DB_SWITCH_AT = "2026-09-19T11:39:00Z";
 export type StatsWindow = 7 | 14 | 30 | "since";
 
-export async function computeFunnelStats(svc: SupabaseClient, days: StatsWindow): Promise<FunnelStat[]> {
+/* opts.strict (Low deposits, 12/16/2026): any failed read THROWS instead of
+   giving partial numbers. opts.onlySlugs: count just these studios. */
+export async function computeFunnelStats(svc: SupabaseClient, days: StatsWindow, opts: { strict?: boolean; onlySlugs?: string[] } = {}): Promise<FunnelStat[]> {
   const since = days === "since" ? DB_SWITCH_AT : new Date(Date.now() - days * 86400000).toISOString();
-  const { data: clients } = await svc
+  let cq = svc
     .from("onebox_clients")
     .select("slug, client_name, status, extras")
     .eq("status", "live")
     .not("slug", "in", "(demo-v3,pmu-bookings)");
+  if (opts.onlySlugs) cq = cq.in("slug", opts.onlySlugs);
+  const { data: clients, error: clientsErr } = await cq;
+  if (opts.strict && clientsErr) throw new Error(`studios: ${clientsErr.message}`);
   const live = (clients ?? []).filter((c) => ((c.extras ?? {}) as { template?: string }).template !== "b2b");
   const slugs = live.map((c) => c.slug as string);
+  const pageLeads = (from: number, to: number) =>
+    svc.from("onebox_leads").select("slug, ghl_status, picked_time_at, answers, created_at, phone, full_name")
+      .in("slug", slugs).gte("created_at", since).order("id").range(from, to)
+      .then((r) => { if (opts.strict && r.error) throw new Error(`leads: ${r.error.message}`); return r; });
   const [winLeads, hitC, { data: perfRows }] = await Promise.all([
-    fetchAllRows((from, to) =>
-      svc.from("onebox_leads").select("slug, ghl_status, picked_time_at, answers, created_at, phone, full_name")
-        .in("slug", slugs).gte("created_at", since).order("id").range(from, to)),
-    countHitsBySlug(svc, slugs, since),
+    fetchAllRows(pageLeads),
+    countHitsBySlug(svc, slugs, since, !!opts.strict),
     svc.from("performance_overview").select("owner_name, spent7, spent14, cpl30, l30"),
   ]);
 
