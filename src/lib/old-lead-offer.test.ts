@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smsSegments } from "./pick-sms";
-import { STUDIOS, areaWords, wrongService, bookedTrace, handledByHand, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
+import { STUDIOS, areaWords, wrongService, bookedTrace, handledByHand, handledExchange, fromOurFunnel, junkName, optOutReason, optedOut, ourLabels, recentContact, repliedSince, sendWindowOpen, text1, text2, text2Due } from "./old-lead-offer";
 
 const ET = "America/New_York";
 test("approved words (plan 12/15, owner yes 12/16)", () => {
@@ -182,4 +182,25 @@ test("wrong service for the offer: removal, touch-up only (Bella 12/16, Gildete)
   assert.equal(wrongService("Touch Up"), "touch-up / correction only");
   assert.equal(wrongService("Correction of old work"), "touch-up / correction only");
   for (const a of ["Eyebrows", "Microblading", "Lips", "Eyeliner", "Brow touch up", "", "Other"]) assert.equal(wrongService(a), null, a);
+});
+
+test("rule B: only a REAL exchange blocks (Max 12/16, off by default)", () => {
+  const D = 86_400_000;
+  const hand = (body: string, at = 10 * D) => ({ at, dir: "outbound", type: "TYPE_SMS", body, source: "app", app: "", user: "u1" });
+  const her = (body: string, at: number) => ({ at, dir: "inbound", type: "TYPE_SMS", body, source: "", app: "", user: "" });
+  const call = (sec: number) => ({ at: 5 * D, dir: "outbound", type: "TYPE_CALL", body: "", source: "app", app: "", user: "u1", callSec: sec });
+  // does NOT block: one unanswered ping, a missed-call note, short calls, FB auto-reply, AI replies she answered
+  assert.equal(handledExchange([hand("Hi are you still interested in getting your brows done?")]), null);
+  assert.equal(handledExchange([call(8), hand("Hi I just tried to call you to do a quick phone consultation for your brows")]), null);
+  assert.equal(handledExchange([{ ...hand("Hi, thanks for contacting us. We've received your message"), user: "" }, her("hi", 10 * D + 60_000)]), null);
+  assert.equal(handledExchange([hand("Still interested?", 10 * D), her("yes!", 20 * D)]), null); // answered 10 days later = to the AI, not to her
+  assert.equal(handledExchange([{ at: 10 * D, dir: "outbound", type: "TYPE_SMS", body: "When works?", source: "app", app: "CloseBot", user: "u1" }, her("Friday", 10 * D + 600_000)]), null);
+  // blocks: a call of 1+ min, she answered the artist, a time / address / link / booking word (Jewell, Connie)
+  assert.ok(handledExchange([call(75)]));
+  assert.ok(handledExchange([hand("Hi are you still interested?"), her("Yes, how much?", 10 * D + 3_600_000)]));
+  assert.ok(handledExchange([hand("12 pm on Wednesday 23rd the address is 1205 Hargett st")]));
+  assert.ok(handledExchange([hand("1205 Hargett st Jacksonville Nc")]));
+  assert.ok(handledExchange([hand("https://app.squarespacescheduling.com/x/invoice/y/pay")]));
+  assert.ok(handledExchange([hand("Hi beautiful, your appointment is confirmed for Tuesday")]));
+  assert.ok(handledExchange([hand("What day can you come in?")]));
 });
