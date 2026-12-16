@@ -165,6 +165,10 @@
       "schedule": "20 15 * * *"
     },
     {
+      "path": "/api/cron/login-back-on",
+      "schedule": "40 14 * * *"
+    },
+    {
       "path": "/api/cron/pay-link-check",
       "schedule": "40 11 * * *"
     },

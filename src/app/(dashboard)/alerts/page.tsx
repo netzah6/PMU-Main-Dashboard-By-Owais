@@ -52,6 +52,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   ab_zero: { label: "Test has an empty side", icon: "🧪", chip: "bg-red-50 text-red-700 border-red-200" },
   fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
   texting_blocked: { label: "Texts not going out", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },
+  login_back_on: { label: "Login on again", icon: "🔓", chip: "bg-red-50 text-red-700 border-red-200" },
   pay_link: { label: "Pay link broken", icon: "💳", chip: "bg-red-50 text-red-700 border-red-200" },
 };
 
@@ -206,7 +207,7 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
               {link && (
                 <a href={link} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f7f5] text-[#0e8f88] border-[#a7e3df] hover:bg-[#d5f0ee]">
-                  {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : a.type === "pay_link" ? "Open the value in GHL" : a.type === "texting_blocked" ? "Open Phone System in GHL" : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
+                  {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : a.type === "pay_link" ? "Open the value in GHL" : a.type === "texting_blocked" ? "Open Phone System in GHL" : a.type === "login_back_on" ? "Open the staff list in GHL" : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
                 </a>
               )}
             </div>

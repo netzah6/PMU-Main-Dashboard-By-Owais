@@ -91,7 +91,7 @@ export async function clientLogins(locationId: string): Promise<GhlUser[]> {
 }
 
 /* Old switches GHL still returns but no longer shows on the permissions
-   screen, so nobody can turn them off there (seen 12/02/2026: Leah Payne
+   screen, so nobody can turn them off there (seen 12/02/2026: a client
    after a full "Off" still read these 4 as on). They are not access. */
 const HIDDEN_FLAGS = new Set(["customMenuLinkReadOnly", "customMenuLinkWrite", "adPublishingReadOnly", "affiliateManagerEnabled", "phoneCallEnabled", "reportingEnabled"]);
 /* Same story for scopes (seen 12/16/2026, Beauty in the Brows): GHL now gives
@@ -100,7 +100,7 @@ const HIDDEN_FLAGS = new Set(["customMenuLinkReadOnly", "customMenuLinkWrite", "
    They showed a switched-off login as "On". They are not access either. */
 const HIDDEN_FLAGS_EXTRA = new Set(["attributionsReportingEnabled"]);
 const HIDDEN_SCOPE = /^(events-management|restaurants)\//;
-const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
+export const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
   Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k) && !HIDDEN_FLAGS_EXTRA.has(k)).length
   + (u.scopes ?? []).filter((s) => !HIDDEN_SCOPE.test(s)).length;
 const view = (u: GhlUser): LoginView => ({ name: String(u.name ?? "").trim(), email: String(u.email ?? ""), role: String(u.roles?.role ?? ""), on: onCount(u) });
@@ -213,6 +213,20 @@ async function insertTask(svc: Svc, a: { locationId: string; business: string; k
   return (ins as { id: string }).id;
 }
 
+/* Which access to save before an "Off" (owner via Max, 12/16/2026). A login
+   already saved before keeps that saved set when it holds more than what GHL
+   shows now: a login that is off, or only partly back on (12/16: one
+   "Dashboard" switch came back after her 12/02 Off), must never replace her
+   full saved access with the small leftover, or "On" could not give it back. */
+export function keepSaved(now: SavedLogin, prev: SavedLogin | undefined): SavedLogin {
+  if (!prev) return now;
+  const a = onCount(now), b = onCount(prev);
+  const nowAdmin = now.role === "admin", prevAdmin = prev.role === "admin";
+  if (nowAdmin && !prevAdmin) return now;
+  if (prevAdmin && !nowAdmin) return prev;
+  return a === 0 || b > a ? prev : now;
+}
+
 export async function queueAccessOff(svc: Svc, a: { locationId: string; business: string; by: string }): Promise<{ taskId: string; reused: boolean; logins: number }> {
   if (!accessAllowed(a.locationId)) throw new Error("This account is protected");
   const open = await openTask(svc, a.locationId);
@@ -222,12 +236,11 @@ export async function queueAccessOff(svc: Svc, a: { locationId: string; business
   if (!users.length) throw new Error("No client login found in this account");
   const prev = await loadRecord(svc, a.locationId);
   const keep = new Map((prev?.logins ?? []).map((l) => [l.id, l]));
-  // GHL's own record, saved first. A login that is already off keeps what was
-  // saved before, so a second "Off" never wipes the way back.
-  const logins: SavedLogin[] = users.map((u) => (onCount(u) === 0 && keep.has(u.id)) ? keep.get(u.id)! : {
+  // GHL's own record, saved first. See keepSaved: a second "Off" never wipes the way back.
+  const logins: SavedLogin[] = users.map((u) => keepSaved({
     id: u.id, name: String(u.name ?? "").trim(), email: String(u.email ?? ""), role: String(u.roles?.role ?? "user"),
     permissions: { ...(u.permissions ?? {}) }, scopes: [...(u.scopes ?? [])],
-  });
+  }, keep.get(u.id)));
   const taskId = await insertTask(svc, {
     ...a, kind: "off", plan: offPlan({ ...a, logins }),
     who: logins.map((l) => `${l.name || l.email} (${l.email})`).join("; "),
