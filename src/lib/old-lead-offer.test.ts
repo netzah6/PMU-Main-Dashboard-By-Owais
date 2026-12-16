@@ -167,3 +167,10 @@ test("Bella round 3 (Naples): not interest, Spanish no, too far", () => {
     "No estoy interesada ahora gracias", "Gracias , no estoy interesada en el momento", "No me interesa", "No gracias"]) assert.ok(optOutReason(t), `skip: ${t}`);
   for (const t of ["How far is it from Naples?", "It's not far from me", "Gracias", "Thanks so far!", "that is a little out of my budget"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
 });
+
+test("Max 12/16: more English + Spanish no words (every studio)", () => {
+  for (const t of ["No not now thank you", "Not now, thank you", "Not at this time", "no me interesa", "Ya no, gracias", "No estamos interesados",
+    "Número equivocado", "numero equivocado", "Deja de escribirme por favor", "No me escriban más", "Está muy lejos", "Me mudé a Tampa", "No puedo, lo siento",
+    "far from me", "It's far away"]) assert.ok(optOutReason(t), `skip: ${t}`);
+  for (const t of ["Hola, cuánto cuesta?", "Sí, me interesa", "No puedo mañana, el viernes sí", "Gracias!", "Is it far from downtown?"]) assert.equal(optOutReason(t), null, `keep: ${t}`);
+});
