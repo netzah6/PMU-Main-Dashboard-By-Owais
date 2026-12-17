@@ -31,6 +31,8 @@ export type AdLine = {
 export type CampaignLine = {
   campaignId: string; accountId?: string | null; name: string | null; status: string | null;
   dailyBudget: number | null; lifetimeBudget: number | null; spend: number; leads: number; deposits: number;
+  /* true = the daily budget sits on the campaign itself (only then it can be changed on the Performance tab, Task 125). */
+  budgetOnCampaign?: boolean;
 };
 export type AdBreakdown = {
   since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean;
@@ -213,6 +215,7 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
       campaignId: cid, accountId: r0?.account_id != null ? String(r0.account_id) : null, name: r0?.campaign_name ?? mine.find((a) => a.campaignName)?.campaignName ?? null, status: r0?.campaign_status ?? null,
       dailyBudget: r0?.campaign_daily_budget != null ? Number(r0.campaign_daily_budget) : sum((r) => r.adset_daily_budget),
       lifetimeBudget: r0?.campaign_lifetime_budget != null ? Number(r0.campaign_lifetime_budget) : sum((r) => r.adset_lifetime_budget),
+      budgetOnCampaign: r0?.campaign_daily_budget != null && Number(r0.campaign_daily_budget) > 0 && !(r0?.campaign_lifetime_budget != null && Number(r0.campaign_lifetime_budget) > 0),
       spend: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.spend ?? 0), 0),
       leads: mine.reduce((p, a) => p + a.leads, 0), deposits: mine.reduce((p, a) => p + a.deposits, 0),
     };
