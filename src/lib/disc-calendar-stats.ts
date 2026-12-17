@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { ptLocalMs } from "@/lib/ghl-local-time";
+import { buildOutreachRows, type OutreachRow } from "@/lib/outreach-box";
 
 /* Sales tab discovery numbers from the DISCOVERY CALENDARS (owner 12/17/2026:
    "I want the Sales tab right … a better source than the Google Sheet").
@@ -134,6 +135,7 @@ export type DiscCalendarState = {
   stats: Record<string, Record<Win, DiscStats>>; // "ALL" + each seat
   unmarked: UnmarkedCall[]; // every past booking still "confirmed" (≤ 14 d), newest first
   noAnswer?: NoAnswer[]; // no-show artists whose last message is theirs, unanswered
+  outreach?: OutreachRow[]; // one row per outreach group we started (see outreach-box.ts)
   talkCache: Record<string, boolean>; // bookingId → real talk (frozen once the call is 2+ days old)
   error?: string | null;
 };
@@ -274,7 +276,12 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
     noAnswer = pickNoAnswer(convs, futureBooked, now);
   } catch { noAnswer = prev?.noAnswer; } // keep the last list if the inbox read fails
 
-  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, talkCache, error: null };
+  // Outreach box: one row per outreach group (keep the last rows if GHL is busy).
+  let outreach: OutreachRow[] | undefined;
+  try { outreach = await buildOutreachRows(token, LOC, BASE, ghl, new Set([...DISC_CALENDARS, ...DEMO_CALENDARS])); }
+  catch { outreach = prev?.outreach; }
+
+  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, talkCache, error: null };
   if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
   return state;
 }
