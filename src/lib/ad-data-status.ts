@@ -18,9 +18,10 @@ import { NAMES_KEY } from "@/lib/ad-breakdown";
                 grey, not red: a known choice, not a problem to fix. */
 export type AdDataState = "ok" | "no_access" | "waiting" | "none" | "by_choice";
 
-/* Funnels whose ad account the owner chose NOT to connect. Remove a slug
+/* Funnels whose ad account the owner chose NOT to connect (Nu U 12/17;
+   Framed Brow Studio + Faces By Design 12/17, owner closed task 92). Remove a slug
    here if her account is connected later. */
-export const AD_DATA_NOT_CONNECTED = new Set<string>(["nu-u-beauty-studio"]);
+export const AD_DATA_NOT_CONNECTED = new Set<string>(["nu-u-beauty-studio", "framed-brow-studio", "faces-by-design"]);
 export type AdDataInfo = { state: AdDataState; account?: string | null; ads: number };
 
 type Entry = { n?: string; a?: string; miss?: string };
