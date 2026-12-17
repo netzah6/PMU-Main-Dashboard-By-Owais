@@ -562,10 +562,12 @@
        tyv-on class; every other page keeps the layout above. */
     "#onebox-root.tyv-on .trust{margin-bottom:8px}" +
     "#onebox-root.tyv-on .trust p{font-size:12.5px}" +
-    "#onebox-root.tyv-on .slide{padding-top:14px;padding-bottom:16px}" +
+    "#onebox-root.tyv-on .slide{padding-top:10px;padding-bottom:16px}" +
     "#onebox-root.tyv-on .donehead{margin-bottom:8px}" +
     "#onebox-root.tyv-on .donesub{display:none}" +
-    "#onebox-root.tyv-on .tyvid{max-width:250px;margin:0 auto 10px}" +
+    /* Owner 12/17/2026: "video in a bigger size like the other boxes":
+       full width of the confirmed card and buttons. */
+    "#onebox-root.tyv-on .tyvid{max-width:340px;margin:0 auto 10px}" +
     "#onebox-root.tyv-on .tyvid .tyvlbl{font-size:12.5px;margin:0 0 4px}" +
     "#onebox-root.tyv-on .tyvid video{border-radius:10px}" +
     "#onebox-root.tyv-on .donecard{padding:11px 14px 10px;margin-bottom:0}" +
@@ -578,8 +580,8 @@
     "#onebox-root.tyv-on .donefollow{margin-top:8px;padding:10px 16px;font-size:14px}" +
     "#onebox-root.tyv-on .donenote{margin-top:10px;font-size:12.5px}" +
     /* Small phones (iPhone SE: ~560px visible in Safari): drop the
-       "Trusted by" line and shrink the video a little more. */
-    "@media (max-height:620px){#onebox-root.tyv-on .trust{display:none}#onebox-root.tyv-on .tyvid{max-width:220px}}" +
+       "Trusted by" line and the small line above the video. */
+    "@media (max-height:620px){#onebox-root.tyv-on .trust,#onebox-root.tyv-on .tyvid .tyvlbl{display:none}}" +
     "#onebox-root .slide{position:relative}" +
     "#onebox-root .studio img{width:100%;display:block;border-radius:10px}" +
     "#onebox-root .vidbox{position:relative;cursor:pointer;margin:0 2px 14px;border-radius:10px;overflow:hidden;background:#000}" +
@@ -1643,8 +1645,9 @@
       "</div>" +
       '<div class="donecal-slot">' + calBtnHtml() + "</div>" +
       tyArtistHtml() + tyExtraHtml() +
+      /* Video pages: shorter one-line button text to save space (owner 12/17/2026). */
       ((C.igWidget || C.elfsightId || C.igFrozenImgs || C.igFeed) && IGLINK ? '<a class="donefollow" href="' + esc(IGLINK) + '" target="_blank" rel="noopener">' +
-        "&#128248; Follow us on Instagram for daily results</a>" : "") +
+        (tv ? "&#128248; Follow us on Instagram</a>" : "&#128248; Follow us on Instagram for daily results</a>") : "") +
       '<p class="donenote">' + (FREE && VIDEO ? "We&rsquo;ll text you the details for your video consultation before the call. Keep an eye on your phone! &#128241;" : "We&rsquo;ll be in touch shortly to prepare everything for your visit. Keep an eye on your phone! &#128241;") + "</p>";
   }
 
@@ -1836,7 +1839,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "142";
+  var ENGINE_V = "143";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
