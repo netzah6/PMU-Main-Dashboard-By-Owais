@@ -7,6 +7,9 @@ import type { SalesBoard as Board, SetterStats, CloserStats, Todo, Win } from "@
 import { TARGETS, WINDOWS, FORMER } from "@/lib/sales-board";
 import { CloserPayments } from "@/components/sales/CloserPayments";
 import { viewAsHeaders, setViewAsName, VIEW_AS_EVENT } from "@/lib/view-as";
+import type { DiscCalendarState, DiscStats } from "@/lib/disc-calendar-stats";
+
+type DiscCal = Omit<DiscCalendarState, "talkCache"> | null | undefined;
 
 /* The Sales tab: two seats — the appointment setter (discovery calls) and the
    closer (demo calls). For each: the KPIs the trackers print, graded against
@@ -124,15 +127,45 @@ function TodoList({ todos, who, kinds, win }: { todos: Todo[]; who: string; kind
   );
 }
 
-function SetterView({ b, who, win }: { b: Board; who: string; win: Win }) {
+/* Discovery calls from the 2 discovery calendars (owner 12/17/2026). One
+   booking = one call, counted on its call date. "Not marked" = the call time
+   passed, nobody set Showed / No-show, and no real talk is in the call log. */
+function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Win }) {
+  if (!cal) return <div className="text-[11px] text-[#8595a8]">Discovery calendar numbers are loading (first run in up to 30 min).</div>;
+  const seat = who === "ALL" ? "ALL" : cal.seats.find((n) => n.toLowerCase() === who.toLowerCase().split(/\s+/)[0]);
+  const s: DiscStats | undefined = seat ? cal.stats[seat]?.[win] : undefined;
+  if (!s) return <div className="text-[11px] text-[#8595a8]">No discovery calendar calls for {who} in the last {win} days.</div>;
+  const p = (v: number | null) => v == null ? "—" : `${v}%`;
+  const ago = Math.round((Date.now() - Date.parse(cal.checkedAt)) / 60000);
+  return (
+    <div className="space-y-1">
+      <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
+      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
+        <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
+        <Kpi label="Held" value={String(s.held)} sub={`${s.heldMarked} marked · ${s.heldTalk} by call log`} tone="green" hint="Marked Showed, OR not marked but the call log shows a real talk (picked up, 60 s+) around the call time." />
+        <Kpi label="Missed" value={String(s.missed)} sub={`${s.missedPeople} people`} tone={s.missed > 0 ? "red" : "gray"} hint="Marked No-show on the calendar." />
+        <Kpi label="Not marked" value={String(s.notMarked)} sub="mark Showed / No-show" tone={s.notMarked > 0 ? "red" : "gray"} hint="Call time passed, still 'confirmed', and no real talk in the call log. Not counted as held or missed — please mark them on the calendar." />
+        <Kpi label="Cancelled" value={String(s.cancelled)} hint="Cancelled (or invalid) on the calendar." />
+        <Kpi label="Show-up rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}%`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="held ÷ (calls booked − cancelled). Not-marked calls count as not held." />
+        <Kpi label="Missed → new call" value={String(s.rebooked)} sub={`of ${s.missed} missed`} hint="Missed calls where the person booked another discovery call later (not cancelled)." />
+        <Kpi label="Showed on new call" value={String(s.showedOnNew)} sub={`of ${s.rebooked} rebooked`} tone={s.showedOnNew > 0 ? "green" : "gray"} hint="Of those new calls, how many were held." />
+        <Kpi label="Held → demo" value={String(s.heldToDemo)} sub={`of ${s.held} held`} hint="Held calls followed by a demo booking on the demo calendar." />
+      </div>
+    </div>
+  );
+}
+
+function SetterView({ b, who, win }: { b: Board & { discCal?: DiscCal }; who: string; win: Win }) {
   const s: SetterStats | undefined = b.setterStats[who]?.[win];
   if (!s) return null;
   const p = (v: number | null) => v == null ? "—" : `${v}%`;
   return (
     <div className="space-y-3">
+      <DiscCalendarRow cal={b.discCal} who={who} win={win} />
+      <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Demos · from Jennifer&apos;s tracker (by sign-up date)</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-        <Kpi label="Discoveries" value={String(s.total)} sub={`${s.noStatus} without a status`} tone={s.noStatus > 0 ? "yellow" : "gray"} hint="Leads assigned in the window (by sign-up date)" />
-        <Kpi label="Show-up rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}% · ${s.noShow} no-show · ${s.cancelled} cancelled`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="(discoveries − no-shows − cancelled) ÷ discoveries" />
+        <Kpi label="Leads in tracker" value={String(s.total)} sub={`${s.noStatus} without a status`} tone={s.noStatus > 0 ? "yellow" : "gray"} hint="Rows in Jennifer's tracker signed up in the window (one row per person, latest status only)" />
+        <Kpi label="Tracker show-up" value={p(s.showUp)} sub={`${s.noShow} no-show · ${s.cancelled} cancelled (latest status only)`} tone="gray" hint="Old number from the tracker: (rows − no-shows − cancelled) ÷ rows. The calendar row above is the real show-up." />
         <Kpi label="Demos booked" value={String(s.demoScheduled)} sub={`${s.didntBook} didn't book · ${s.disqualified} disqualified`} tone="gray" />
         <Kpi label="Book rate" value={p(s.bookRate)} sub={`target ${TARGETS.bookRate}% · ${p(s.bookRateExDisq)} excl. disqualified`} tone={grade(s.bookRate, TARGETS.bookRate)} hint="demos booked ÷ discoveries (the tracker's definition)" />
         <Kpi label="Demo show-up" value={p(s.demoShowUp)} sub={`target ${TARGETS.demoShowUp}%`} tone={grade(s.demoShowUp, TARGETS.demoShowUp)} hint="Of the demos this setter booked that have a status, how many actually happened" />

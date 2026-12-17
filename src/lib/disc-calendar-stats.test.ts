@@ -1,0 +1,60 @@
+/* Sales tab discovery numbers + morning Slack text: pure rules.
+   Run: npx tsx --test src/lib/disc-calendar-stats.test.ts */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { realTalk, outcomeOf, computeStats, type Booking, type CallMsg } from "./disc-calendar-stats";
+import { buildText, yesterdays } from "./disc-unmarked-slack";
+
+const NOW = Date.parse("2026-12-17T20:00:00Z");
+const b = (id: string, contactId: string, startTime: string, appointmentStatus: string, calendarId = "sM5ENt37b5MGwKDOSOrl"): Booking => ({ id, contactId, startTime, appointmentStatus, calendarId });
+const call = (dateAdded: string, duration: number): CallMsg => ({ messageType: "TYPE_CALL", direction: "outbound", dateAdded, meta: { call: { duration } } });
+
+describe("realTalk", () => {
+  const start = Date.parse("2026-12-10T18:00:00Z");
+  it("60 s+ call near the start counts", () => assert.equal(realTalk([call("2026-12-10T18:02:00Z", 300)], start), true));
+  it("short ring does not", () => assert.equal(realTalk([call("2026-12-10T18:02:00Z", 20)], start), false));
+  it("talk 2 days later does not", () => assert.equal(realTalk([call("2026-12-12T18:02:00Z", 300)], start), false));
+});
+
+describe("outcomeOf", () => {
+  it("statuses", () => {
+    assert.equal(outcomeOf(b("1", "c", "2026-12-10T18:00:00Z", "noshow"), false, NOW), "missed");
+    assert.equal(outcomeOf(b("1", "c", "2026-12-10T18:00:00Z", "showed"), false, NOW), "held");
+    assert.equal(outcomeOf(b("1", "c", "2026-12-10T18:00:00Z", "cancelled"), false, NOW), "cancelled");
+    assert.equal(outcomeOf(b("1", "c", "2026-12-10T18:00:00Z", "confirmed"), true, NOW), "held");
+    assert.equal(outcomeOf(b("1", "c", "2026-12-10T18:00:00Z", "confirmed"), false, NOW), "notMarked");
+    assert.equal(outcomeOf(b("1", "c", "2026-12-20T18:00:00Z", "confirmed"), false, NOW), "upcoming");
+  });
+});
+
+describe("computeStats", () => {
+  it("counts a miss, the new call and the show on it, and a demo after a held call", () => {
+    const all = [
+      b("a1", "A", "2026-12-01T18:00:00Z", "noshow"),
+      b("a2", "A", "2026-12-05T18:00:00Z", "showed"),
+      b("b1", "B", "2026-12-02T18:00:00Z", "confirmed"),
+      b("c1", "C", "2026-12-03T18:00:00Z", "cancelled"),
+      b("d1", "D", "2026-12-04T18:00:00Z", "confirmed"),
+    ];
+    const demos = [b("x", "A", "2026-12-08T18:00:00Z", "confirmed", "8N5925C8NxX7E0Cbw1oF")];
+    const s = computeStats(all, all, demos, (x) => x.id === "b1", NOW);
+    const want = { booked: 5, people: 4, held: 2, heldMarked: 1, heldTalk: 1, missed: 1, notMarked: 1, cancelled: 1, rebooked: 1, showedOnNew: 1, heldToDemo: 1, showUp: 50 };
+    for (const [k, v] of Object.entries(want)) assert.equal(s[k as keyof typeof s], v, k);
+  });
+});
+
+describe("morning Slack text", () => {
+  it("lists only yesterday (Pacific) and nothing when empty", () => {
+    const list = [
+      { name: "Ana", at: "2026-12-16T18:00:00Z", talked: true, who: "Jennifer" },
+      { name: "Bea", at: "2026-12-16T22:30:00Z", talked: false, who: "Jennifer" },
+      { name: "Old", at: "2026-12-14T18:00:00Z", talked: false, who: "Jennifer" },
+    ];
+    const y = yesterdays(list, NOW);
+    assert.deepEqual(y.map((u) => u.name), ["Ana", "Bea"]);
+    const t = buildText(y, NOW)!;
+    assert.ok(t.includes("2 discovery calls"));
+    assert.ok(t.includes("Ana – 10:00 AM PT – the call log shows a talk"));
+    assert.equal(buildText([], NOW), null);
+  });
+});
