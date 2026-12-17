@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/rebook-text.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockText, dayWord, inTextingHours, pickRescheduleStages, pickThree, rebookText, slotAllowed } from "./rebook-text";
+import { clockText, dayWord, inTextingHours, pickRescheduleStages, pickThree, rebookText, saidNotNow, slotAllowed } from "./rebook-text";
 
 const TZ = "America/Chicago";
 // Monday 12/14/2026 8:00 AM Central = 14:00 UTC
@@ -91,6 +91,19 @@ test("reschedule stages: both, demo only, none, duplicate", () => {
   assert.equal(pickRescheduleStages(both).length, 2);
   // Owner 12/17: discovery Reschedule merged into No show → demo keeps working.
   assert.deepEqual(pickRescheduleStages([...base, { name: "🔁 Demo - Reschedule" }]).map((s) => s.name), ["🔁 Demo - Reschedule"]);
-  assert.throws(() => pickRescheduleStages(base), /no reschedule stage/);
+  assert.deepEqual(pickRescheduleStages(base), []); // both folded into the no-show stages → nothing to send
   assert.throws(() => pickRescheduleStages([...both, { name: "Demo - Reschedule (old)" }]), /same kind/);
 });
+
+const N = Date.parse("2026-12-17T16:10:00Z");
+const m = (direction: string, body: string, minAgo: number, type = "TYPE_SMS") => ({ direction, body, at: N - minAgo * 60_000, type });
+test("not now: skips her own not-now words and our 'text me when ready'", () => {
+    assert.match(saidNotNow([m("inbound", "No I will reschedule when I'm ready thank you", 20)], N) ?? "", /she said not now/);
+    assert.match(saidNotNow([m("inbound", "Please cancel", 22)], N) ?? "", /she said not now/);
+    assert.match(saidNotNow([m("outbound", "Ok I cancelled, you can text me as soon as you are ready. You're welcome!", 19)], N) ?? "", /text when ready/);
+  });
+test("not now: does not skip normal replies or old messages", () => {
+    assert.equal(saidNotNow([m("inbound", "Sorry I missed it, can we do tomorrow?", 30)], N), null);
+    assert.equal(saidNotNow([m("inbound", "Please cancel", 5 * 1440)], N), null);
+    assert.equal(saidNotNow([m("outbound", "Hi Ana, it's Nicolas. I can call you today at 3 PM", 10)], N), null);
+  });
