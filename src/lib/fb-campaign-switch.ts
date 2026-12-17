@@ -69,7 +69,7 @@ export function plainError(e: FbError | undefined, httpStatus?: number): string 
 }
 
 /* Read one campaign or ad with the first key that can see it; that key is then used to switch it. */
-async function readWithKeys(fetcher: Fetcher, url: string, keys: string[]): Promise<{ ok: true; data: FbAnswer; token: string } | { ok: false; error: string }> {
+export async function readWithKeys(fetcher: Fetcher, url: string, keys: string[]): Promise<{ ok: true; data: FbAnswer; token: string } | { ok: false; error: string }> {
   let first: { ok: false; error: string } | null = null;
   for (const k of keys) {
     const r = await call(fetcher, url, k);
@@ -79,7 +79,7 @@ async function readWithKeys(fetcher: Fetcher, url: string, keys: string[]): Prom
   return first ?? { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
 }
 
-async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string }> {
+export async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string }> {
   try {
     const r = body
       ? await fetcher(url, { method: "POST", body: new URLSearchParams({ ...body, access_token: token }) })
@@ -97,7 +97,7 @@ export type SwitchResult =
   | { ok: true; from: string; to: Target; now: string; effective: string; logId: number | null; same?: boolean }
   | { ok: false; error: string; now?: string; logId?: number | null };
 
-const defaultFetcher: Fetcher = (url, init) =>
+export const defaultFetcher: Fetcher = (url, init) =>
   fetch(url, { method: init?.method ?? "GET", body: init?.body, cache: "no-store", signal: AbortSignal.timeout(20000) });
 
 export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts: { token?: string; fetcher?: Fetcher } = {}): Promise<SwitchResult> {

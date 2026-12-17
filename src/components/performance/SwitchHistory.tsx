@@ -46,7 +46,7 @@ export function SwitchHistory() {
                       <td className="py-1 pr-2 whitespace-nowrap">{when(r.created_at)}</td>
                       <td className="py-1 pr-2">{r.who}{roleWord(r.who_role) && <span className="text-[#94a3b8]"> · {roleWord(r.who_role)}</span>}</td>
                       <td className="py-1 pr-2">{r.client}</td>
-                      <td className="py-1 pr-2">{r.kind === "ad" ? <>Ad: {r.ad_name}<div className="text-[#94a3b8]">{r.campaign_name}</div></> : r.campaign_name}</td>
+                      <td className="py-1 pr-2">{r.kind === "ad" ? <>Ad: {r.ad_name}<div className="text-[#94a3b8]">{r.campaign_name}</div></> : r.kind === "budget" ? <>Budget: {r.campaign_name}</> : r.campaign_name}</td>
                       <td className="py-1 pr-2 whitespace-nowrap">{word(r.from_status)} → <b>{word(r.to_status)}</b></td>
                       <td className={cn("py-1", r.result === "done" ? "text-[#0e8f88]" : "text-[#be123c]")} title={r.error ?? ""}>{r.result === "done" ? "Done" : r.result}{r.error ? ` — ${r.error.slice(0, 80)}` : ""}</td>
                     </tr>

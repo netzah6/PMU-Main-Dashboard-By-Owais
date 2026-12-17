@@ -4,6 +4,8 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AdBreakdown } from "@/lib/ad-breakdown";
 import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
+import { BudgetEdit, type BudgetLimits } from "@/components/performance/BudgetEdit";
+import { isExcluded } from "@/lib/budget-rules";
 
 /* Performance → open a client: leads and deposits per ad, counted by us
    with no 7-day limit (owner 12/01/2026). See src/lib/ad-breakdown.ts.
@@ -176,8 +178,12 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   const [sw, setSw] = useState<{ on: boolean; allowed: boolean } | null>(null);
   const [adStatus, setAdStatus] = useState<Record<string, string>>({});
   const [campStatus, setCampStatus] = useState<Record<string, string>>({});
+  /* Task 125: budget ✎ — on only when switched on AND this person may (the server checks both again). */
+  const [bud, setBud] = useState<BudgetLimits | null>(null);
+  const [campBudget, setCampBudget] = useState<Record<string, number>>({});
   useEffect(() => {
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSw(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
+    fetch("/api/performance/campaign-budget").then((r) => (r.ok ? r.json() : null)).then((j) => setBud(j?.on && j?.allowed ? { maxDaily: Number(j.maxDaily), stepPct: Number(j.stepPct) } : null)).catch(() => {});
   }, []);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -240,7 +246,11 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                             campName={c.name ?? `Campaign …${c.campaignId.slice(-6)}`} client={biz ?? ""} sheetRow={sheetRow}
                             pause={pauses.get(c.campaignId) ?? null} onChanged={() => onPauseChanged?.()} />
                         )}
-                        <span className="text-[10px] text-[#5b6b80]">Budget <b>{c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b></span>
+                        <span className="text-[10px] text-[#5b6b80]" title={c.lifetimeBudget != null && !c.budgetOnCampaign ? "Total (lifetime) budget: shown only, can't be changed here." : c.dailyBudget != null && !c.budgetOnCampaign ? "This budget is set on the campaign's ad sets: change it in Facebook." : undefined}>Budget <b>{campBudget[c.campaignId] != null ? `${usd(campBudget[c.campaignId])}/day` : c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b>{c.dailyBudget != null && !c.budgetOnCampaign && c.lifetimeBudget == null ? " (ad sets)" : ""}</span>
+                        {bud && sheetRow != null && c.accountId && c.budgetOnCampaign && c.dailyBudget != null && !isExcluded(biz, acct) && (
+                          <BudgetEdit campaignId={c.campaignId} accountId={c.accountId} sheetRow={sheetRow} client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
+                            daily={campBudget[c.campaignId] ?? c.dailyBudget} limits={bud} onDone={(now) => setCampBudget((m) => ({ ...m, [c.campaignId]: now }))} />
+                        )}
                       </div>
                     </div>
                   } />
