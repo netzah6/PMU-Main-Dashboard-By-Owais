@@ -20,15 +20,21 @@ test("counts reached, waiting, replied, booked, showed, stops", () => {
     p({ bookings: [{ calendarId: "disc", dateAdded: "2026-12-10 12:00:00", appointmentStatus: "confirmed" }] }), // old booking
     p({ bookings: [{ calendarId: "other", dateAdded: "2026-12-17 12:00:00" }] }), // not a sales calendar
   ], CAL);
-  assert.deepEqual({ ...r, key: undefined, name: undefined, tag: undefined, start: undefined }, { key: undefined, name: undefined, tag: undefined, start: undefined, inGroup: 9, reached: 3, waiting: 5, replied: 2, booked: 1, showed: 1, stops: 2 });
+  assert.deepEqual({ ...r, key: undefined, name: undefined, tag: undefined, start: undefined }, { key: undefined, name: undefined, tag: undefined, start: undefined, inGroup: 8, takenOut: 1, bookedCancelled: 0, reached: 3, waiting: 5, replied: 2, booked: 1, showed: 1, stops: 1 });
 });
 
-test("a booking cancelled later still counts as booked; invalid does not", () => {
+test("a cancelled booking is not booked (shown apart); invalid is neither", () => {
   const r = outreachRow(G, [
     p({ bookings: [{ calendarId: "disc", dateAdded: "2026-12-17 09:00:00", appointmentStatus: "cancelled" }] }),
     p({ bookings: [{ calendarId: "disc", dateAdded: "2026-12-17 09:00:00", appointmentStatus: "invalid" }] }),
   ], CAL);
-  assert.equal(r.booked, 1);
+  assert.equal(r.booked, 0);
+  assert.equal(r.bookedCancelled, 1);
+});
+
+test("people pulled out by hand do not count in the group", () => {
+  const r = outreachRow({ ...G, takenOut: ["x"] }, [p({ contactId: "x" }), p({ msgs: [out("delivered")] })], CAL);
+  assert.equal(r.inGroup, 1); assert.equal(r.takenOut, 1); assert.equal(r.waiting, 0);
 });
 
 test("text block from STOP (permanent) counts as blocked", () => {
