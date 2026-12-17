@@ -1,0 +1,224 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getAppLocationToken } from "@/lib/ghl-app";
+import { ptLocalMs } from "@/lib/ghl-local-time";
+
+/* Sales tab discovery numbers from the DISCOVERY CALENDARS (owner 12/17/2026:
+   "I want the Sales tab right … a better source than the Google Sheet").
+
+   Only the 2 real discovery calendars count — never the strategy / coach
+   calendars. One row = one booking, by its CALL date (not the sheet's
+   sign-up date), so a person who missed and rebooked shows both bookings.
+
+   Outcome of a booking whose call time has passed:
+     cancelled   — GHL status cancelled / invalid
+     missed      — marked no-show on the calendar
+     held        — marked showed, OR still "confirmed" but the call log shows a
+                   real talk (picked-up call of 60 s+ from 2 h before to 3 h
+                   after the start — same rule as the live "hasn't called" alert)
+     notMarked   — still "confirmed" and no real talk found. Never guessed:
+                   shown red so Jennifer marks it.
+   Extra: missed → got a new discovery booking later (not cancelled); showed on
+   that new booking; held → a demo booked after it.
+
+   A job every 30 min reads GHL and saves the result in app_settings
+   (sales_disc_calendar); the Sales tab only reads that row. */
+
+type Svc = SupabaseClient;
+const LOC = "SfpNMJ5YU9lBkxss47lK";
+const BASE = "https://services.leadconnectorhq.com";
+export const DISC_CALENDARS = ["sM5ENt37b5MGwKDOSOrl", "FCh30J8vxsFdVKQsBEMH"]; // Nicolas (CEO) | Discovery Call, PPS Discovery Call
+export const DEMO_CALENDARS = ["8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F"]; // Demo Call, Reschedule - Demo
+export const STATE_KEY = "sales_disc_calendar";
+export const WINDOWS = [14, 30, 60, 90] as const;
+export type Win = (typeof WINDOWS)[number];
+const DAY = 86400_000;
+const TALK_SECONDS = 60;
+const TALK_FROM_MIN = 120; // before the start
+const TALK_TO_MIN = 180; // after the start
+
+export type Booking = { id: string; calendarId: string; contactId: string; startTime: string; appointmentStatus?: string; assignedUserId?: string; title?: string; deleted?: boolean };
+export type CallMsg = { messageType?: string; direction?: string; status?: string; dateAdded: string; meta?: { call?: { status?: string; duration?: number } } };
+export type Outcome = "cancelled" | "missed" | "held" | "notMarked" | "upcoming";
+
+export type DiscStats = {
+  booked: number; people: number; held: number; heldMarked: number; heldTalk: number;
+  missed: number; missedPeople: number; notMarked: number; cancelled: number;
+  rebooked: number; showedOnNew: number; heldToDemo: number;
+  showUp: number | null; // held ÷ (booked − cancelled)
+};
+
+export const msOf = (s: string) => ptLocalMs(s);
+
+/** A real talk around the start: a picked-up call of 60 s or more. */
+export function realTalk(calls: CallMsg[], startMs: number): boolean {
+  return calls.some((m) => {
+    if (m.messageType !== "TYPE_CALL" && m.messageType !== "TYPE_CAMPAIGN_CALL") return false;
+    const t = Date.parse(m.dateAdded);
+    if (!(t >= startMs - TALK_FROM_MIN * 60_000 && t <= startMs + TALK_TO_MIN * 60_000)) return false;
+    return (m.meta?.call?.duration ?? 0) >= TALK_SECONDS;
+  });
+}
+
+export function outcomeOf(b: Booking, talked: boolean, now: number): Outcome {
+  const st = (b.appointmentStatus ?? "").toLowerCase();
+  if (st === "cancelled" || st === "invalid") return "cancelled";
+  if (msOf(b.startTime) > now) return "upcoming";
+  if (st === "noshow") return "missed";
+  if (st === "showed") return "held";
+  return talked ? "held" : "notMarked";
+}
+
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+
+/** The numbers for one window. `all` = every discovery booking we know (also
+ *  later / future ones, for "got a new call"); `demos` = demo bookings. */
+export function computeStats(inWin: Booking[], all: Booking[], demos: Booking[], talk: (b: Booking) => boolean, now: number): DiscStats {
+  const past = inWin.filter((b) => !b.deleted && msOf(b.startTime) <= now);
+  const out = past.map((b) => ({ b, o: outcomeOf(b, talk(b), now) }));
+  const n = (o: Outcome) => out.filter((x) => x.o === o).length;
+  const missed = out.filter((x) => x.o === "missed").map((x) => x.b);
+  let rebooked = 0, showedOnNew = 0;
+  for (const m of missed) {
+    const later = all.filter((a) => a.contactId === m.contactId && a.id !== m.id && !a.deleted && msOf(a.startTime) > msOf(m.startTime)
+      && !["cancelled", "invalid"].includes((a.appointmentStatus ?? "").toLowerCase()));
+    if (!later.length) continue;
+    rebooked++;
+    if (later.some((a) => outcomeOf(a, talk(a), now) === "held")) showedOnNew++;
+  }
+  const held = out.filter((x) => x.o === "held");
+  const heldToDemo = held.filter((x) => demos.some((d) => d.contactId === x.b.contactId && !d.deleted && msOf(d.startTime) > msOf(x.b.startTime)
+    && (d.appointmentStatus ?? "").toLowerCase() !== "invalid")).length;
+  const cancelled = n("cancelled");
+  return {
+    booked: past.length, people: new Set(past.map((b) => b.contactId)).size,
+    held: held.length, heldMarked: held.filter((x) => (x.b.appointmentStatus ?? "").toLowerCase() === "showed").length,
+    heldTalk: held.filter((x) => (x.b.appointmentStatus ?? "").toLowerCase() !== "showed").length,
+    missed: missed.length, missedPeople: new Set(missed.map((b) => b.contactId)).size,
+    notMarked: n("notMarked"), cancelled, rebooked, showedOnNew, heldToDemo,
+    showUp: pct(held.length, past.length - cancelled),
+  };
+}
+
+export type UnmarkedCall = { name: string; at: string; talked: boolean; who: string };
+export type DiscCalendarState = {
+  checkedAt: string;
+  seats: string[]; // assigned users with bookings in 90 d (first names), "ALL" not included
+  stats: Record<string, Record<Win, DiscStats>>; // "ALL" + each seat
+  unmarked: UnmarkedCall[]; // every past booking still "confirmed" (≤ 14 d), newest first
+  talkCache: Record<string, boolean>; // bookingId → real talk (frozen once the call is 2+ days old)
+  error?: string | null;
+};
+
+async function ghl<T>(tok: string, path: string, version = "2021-07-28"): Promise<T> {
+  let last = "";
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetch(BASE + path, { headers: { Authorization: `Bearer ${tok}`, Version: version }, cache: "no-store" });
+      if (r.ok) return (await r.json()) as T;
+      last = `${r.status}`;
+      if (r.status === 401 || r.status === 403 || r.status === 404) break;
+    } catch (e) { last = e instanceof Error ? e.message : "fetch failed"; }
+    await new Promise((res) => setTimeout(res, 600 * (i + 1)));
+  }
+  throw new Error(`GHL ${path.split("?")[0]} failed (${last})`);
+}
+
+async function calendarBookings(tok: string, cal: string, from: number, to: number): Promise<Booking[]> {
+  const out = new Map<string, Booking>();
+  for (let t = from; t < to; t += 14 * DAY) {
+    const r = await ghl<{ events?: Booking[] }>(tok, `/calendars/events?locationId=${LOC}&calendarId=${cal}&startTime=${t}&endTime=${Math.min(t + 14 * DAY, to)}`, "2021-04-15");
+    for (const e of r.events ?? []) if (e.contactId) out.set(e.id, e);
+  }
+  return [...out.values()];
+}
+
+/** Calls of one contact from `sinceMs` on (pages back until older). */
+async function callsSince(tok: string, contactId: string, sinceMs: number): Promise<CallMsg[]> {
+  const out: CallMsg[] = [];
+  const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${contactId}`);
+  for (const cv of conv.conversations ?? []) {
+    let last: string | null = null;
+    for (let page = 0; page < 6; page++) {
+      const r: { messages?: { messages?: (CallMsg & { id: string })[]; nextPage?: boolean; lastMessageId?: string } } =
+        await ghl(tok, `/conversations/${cv.id}/messages?limit=100${last ? `&lastMessageId=${last}` : ""}`);
+      const mm = r.messages?.messages ?? [];
+      out.push(...mm.filter((m) => m.messageType === "TYPE_CALL" || m.messageType === "TYPE_CAMPAIGN_CALL"));
+      const oldest = mm.length ? Math.min(...mm.map((m) => Date.parse(m.dateAdded))) : 0;
+      if (!r.messages?.nextPage || !mm.length || oldest < sinceMs) break;
+      last = r.messages?.lastMessageId ?? mm[mm.length - 1].id;
+    }
+  }
+  return out;
+}
+
+const firstName = (s: string | undefined) => (s ?? "").trim().split(/\s+/)[0] || "Unassigned";
+
+export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?: boolean } = {}): Promise<DiscCalendarState> {
+  const now = opts.now ?? Date.now();
+  const { data: prevRow } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
+  const prev = (prevRow?.value ?? null) as DiscCalendarState | null;
+  const { token, error } = await getAppLocationToken(LOC);
+  if (!token) throw new Error(error || "no GHL token");
+
+  const from = now - 100 * DAY, to = now + 45 * DAY;
+  const all: Booking[] = [];
+  for (const c of DISC_CALENDARS) all.push(...await calendarBookings(token, c, from, to));
+  const demos: Booking[] = [];
+  for (const c of DEMO_CALENDARS) demos.push(...await calendarBookings(token, c, from, to));
+
+  const users = new Map<string, string>();
+  try {
+    const u = await ghl<{ users?: { id: string; name?: string; firstName?: string }[] }>(token, `/users/?locationId=${LOC}`);
+    for (const x of u.users ?? []) users.set(x.id, firstName(x.firstName || x.name));
+  } catch { /* names are a nice-to-have */ }
+  const seatOf = (b: Booking) => (b.assignedUserId ? users.get(b.assignedUserId) ?? "Other" : "Unassigned");
+
+  // Real talk only matters for past bookings still "confirmed". Results of
+  // calls 2+ days old are kept (the call log does not change any more).
+  const talkCache: Record<string, boolean> = {};
+  const needTalk = all.filter((b) => !b.deleted && (b.appointmentStatus ?? "").toLowerCase() === "confirmed" && msOf(b.startTime) <= now && msOf(b.startTime) >= now - 92 * DAY);
+  const byContact = new Map<string, Booking[]>();
+  for (const b of needTalk) {
+    if (prev?.talkCache && b.id in prev.talkCache && msOf(b.startTime) < now - 2 * DAY) { talkCache[b.id] = prev.talkCache[b.id]; continue; }
+    byContact.set(b.contactId, [...(byContact.get(b.contactId) ?? []), b]);
+  }
+  for (const [cid, bs] of byContact) {
+    const since = Math.min(...bs.map((b) => msOf(b.startTime))) - TALK_FROM_MIN * 60_000;
+    const calls = await callsSince(token, cid, since);
+    for (const b of bs) talkCache[b.id] = realTalk(calls, msOf(b.startTime));
+  }
+  const talk = (b: Booking) => talkCache[b.id] === true;
+
+  const inWin = (b: Booking, w: Win) => { const t = msOf(b.startTime); return t <= now && now - t <= w * DAY; };
+  const recent = all.filter((b) => inWin(b, 90) && !b.deleted);
+  const seats = [...new Set(recent.map(seatOf))].sort();
+  const stats: DiscCalendarState["stats"] = {};
+  for (const seat of ["ALL", ...seats]) {
+    const mine = seat === "ALL" ? all : all.filter((b) => seatOf(b) === seat);
+    stats[seat] = Object.fromEntries(WINDOWS.map((w) => [w, computeStats(mine.filter((b) => inWin(b, w)), all, demos, talk, now)])) as Record<Win, DiscStats>;
+  }
+
+  // Calls still "confirmed" after their time (last 14 days) — for the morning list.
+  const names = new Map<string, string>();
+  const unmarkedB = all.filter((b) => !b.deleted && (b.appointmentStatus ?? "").toLowerCase() === "confirmed" && msOf(b.startTime) <= now - 60 * 60_000 && msOf(b.startTime) >= now - 14 * DAY)
+    .sort((a, b) => msOf(b.startTime) - msOf(a.startTime));
+  for (const b of unmarkedB) {
+    if (names.has(b.contactId)) continue;
+    const t = (b.title ?? "").split(/[–-]/)[0].trim();
+    names.set(b.contactId, t || "(no name)");
+  }
+  const unmarked = unmarkedB.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: talk(b), who: seatOf(b) }));
+
+  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, talkCache, error: null };
+  if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
+  return state;
+}
+
+export async function loadDiscCalendarStats(svc: Svc): Promise<Omit<DiscCalendarState, "talkCache"> | null> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
+  const v = (data?.value ?? null) as DiscCalendarState | null;
+  if (!v) return null;
+  const { talkCache: _drop, ...rest } = v; // never ship the cache to the page
+  void _drop;
+  return rest;
+}

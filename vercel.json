@@ -309,6 +309,14 @@
       "schedule": "10,40 * * * *"
     },
     {
+      "path": "/api/cron/disc-calendar-stats",
+      "schedule": "20,50 * * * *"
+    },
+    {
+      "path": "/api/cron/disc-unmarked-slack",
+      "schedule": "0 16 * * 1-6"
+    },
+    {
       "path": "/api/cron/stuck-recap",
       "schedule": "0 16 * * 0"
     },
