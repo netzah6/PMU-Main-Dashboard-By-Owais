@@ -21,7 +21,7 @@ const base = (): CplInput => ({
     { account_id: "A", campaign_id: "c1", day: "2026-12-04", spend: 30, leads: 5 }, // outside 7, inside 14
     { account_id: "A", campaign_id: "c1", day: "2026-12-12", spend: 99, leads: 9 }, // today: never counted
     { account_id: "A", campaign_id: "c2", day: "2026-12-10", spend: 43.8, leads: 2 }, // not a tracked campaign
-    { account_id: "A", campaign_id: "c3", day: "2026-12-10", spend: 7, leads: 1 }, // tracked but paused
+    { account_id: "A", campaign_id: "c3", day: "2026-12-10", spend: 7, leads: 1 }, // tracked, paused now, but spent in the window: counts (12/17)
   ],
   patterns: ["adsharkfu", "adsharkfu", "adsharke"],
   overrides: [],
@@ -29,10 +29,10 @@ const base = (): CplInput => ({
 const one = (i: CplInput) => computeCpl(i, NOW).get(1)!;
 
 describe("CPL from Facebook", () => {
-  it("adds up tracked, running campaigns over full days only", () => {
+  it("adds up tracked campaigns that are on now or spent in the window, over full days only", () => {
     const r = one(base());
-    assert.deepEqual(r.w7, { spend: 30, leads: 5, cpl: 6, from: "2026-12-05", to: "2026-12-11" });
-    assert.deepEqual(r.w14, { spend: 60, leads: 10, cpl: 6, from: "2026-11-28", to: "2026-12-11" });
+    assert.deepEqual(r.w7, { spend: 37, leads: 6, cpl: 6.17, from: "2026-12-05", to: "2026-12-11" });
+    assert.deepEqual(r.w14, { spend: 67, leads: 11, cpl: 6.09, from: "2026-11-28", to: "2026-12-11" });
     assert.equal(r.w30?.from, "2026-11-12");
     assert.equal(r.account, "Blossom Beauty.");
   });
@@ -48,7 +48,20 @@ describe("CPL from Facebook", () => {
     i.accounts.push({ account_id: "B", name: "Blossom Beauty", checked_at: READ });
     i.campaigns.push({ campaign_id: "c9", account_id: "B", campaign_name: "Ad.Shark (FU)", campaign_status: "ACTIVE" });
     i.days.push({ account_id: "B", campaign_id: "c9", day: "2026-12-06", spend: 5, leads: 0 });
-    assert.equal(one(i).w7?.spend, 35);
+    assert.equal(one(i).w7?.spend, 42);
+  });
+
+  it("a campaign switched off mid-week keeps its spend; one off the whole window does not; the team's untick wins", () => {
+    // off now, spent only before the 7-day window: in 14, not in 7
+    const i = base();
+    i.days = i.days.filter((d) => d.campaign_id !== "c3");
+    i.days.push({ account_id: "A", campaign_id: "c3", day: "2026-12-01", spend: 8, leads: 1 });
+    assert.equal(one(i).w7?.spend, 30);
+    assert.equal(one(i).w14?.spend, 68);
+    // the team unticked the paused campaign: never counted
+    const u = base();
+    u.overrides = [{ account_key: "blossom beauty.", campaign_norm: "adsharkfuold", include: false }];
+    assert.equal(one(u).w7?.spend, 30);
   });
 
   it("no leads gives no cost per lead", () => {
@@ -66,11 +79,11 @@ describe("CPL from Facebook", () => {
     // lead count missing on a day with spend
     const i = base();
     i.days[0].leads = null;
-    assert.deepEqual(one(i).w7, { spend: 30, leads: null, cpl: null, from: "2026-12-05", to: "2026-12-11" });
+    assert.deepEqual(one(i).w7, { spend: 37, leads: null, cpl: null, from: "2026-12-05", to: "2026-12-11" });
     assert.match(one(i).why.w7!, /lead count/);
     // lead count not switched on yet: spend from Facebook, no Facebook CPL
     const off = one({ ...base(), leadsOn: false });
-    assert.equal(off.w7?.spend, 30);
+    assert.equal(off.w7?.spend, 37);
     assert.equal(off.w7?.leads, null);
     assert.equal(off.w7?.cpl, null);
     // old read

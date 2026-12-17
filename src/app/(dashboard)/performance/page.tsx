@@ -188,7 +188,7 @@ function numTitle(r: PerfRow, w: 7 | 14 | 30, kind: "cpl" | "spent"): string {
   const c: CplCell | null | undefined = r.fb_cpl?.[`w${w}`];
   if (fromFb(r, w, kind) && c) {
     const sheet = kind === "cpl" ? r.sheet_nums?.[`cpl${w}`] : w === 30 ? null : r.sheet_nums?.[`spent${w}`];
-    return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null && !r.no_sheet ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}`;
+    return `From Facebook (ad account "${r.fb_cpl?.account ?? "?"}"), ${usDate(c.from)} to ${usDate(c.to)}: $${c.spend.toFixed(2)} spent${c.leads != null ? `, ${c.leads} leads (Facebook's count)` : ""}.${kind === "cpl" && c.leads === 0 ? " No leads, so no cost per lead." : ""}${sheet != null && !r.no_sheet ? ` The Google Sheet says: $${sheet.toFixed(2)}.` : ""}\nCounts our campaigns that are on now or spent money in these days, unless the team unticked them in the Campaigns column.`;
   }
   const why = r.fb_cpl?.why[`w${w}`] ?? "Facebook's numbers could not be loaded";
   if (r.no_sheet) return `No Facebook number for the last ${w} days: ${why}. ${NO_SHEET_TIP}`;
