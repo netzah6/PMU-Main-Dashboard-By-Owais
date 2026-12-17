@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   }
   try {
     const dry = req.nextUrl.searchParams.get("dry") === "1";
-    return NextResponse.json({ timestamp: new Date().toISOString(), dry, ...(await runUnmarkedSlack(createServiceClient(), { dry })) });
+    return NextResponse.json({ timestamp: new Date().toISOString(), ...(await runUnmarkedSlack(createServiceClient(), { dry })) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }
