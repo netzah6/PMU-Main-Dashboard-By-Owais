@@ -15,7 +15,9 @@ import { FB_ACCOUNT_STATUS, FB_FRESH_MS, acctFamily } from "@/lib/ad-account-sta
    - tracked campaigns only: the campaign name (letters and digits only)
      must contain one of tracked_campaigns.pattern;
    - a campaign counts when the team switched it on in the Campaigns column
-     (campaign_overrides), else when it is ACTIVE on Facebook now.
+     (campaign_overrides), else when it is ACTIVE on Facebook now or spent
+     money inside the window (12/17/2026: a campaign switched off mid-week
+     kept its spend out of Spent 7 / 14 / 30 and CPL). The team's untick wins.
    - CPL = spend ÷ Facebook's website leads, nothing when there are 0 leads.
 
    A window (7 / 14 / 30 days) = that many FULL days ending the day before
@@ -262,6 +264,15 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
       const from = addDays(end, -(w - 1));
       if (from < FB_DATA_SINCE) { res.why[`w${w}`] = `Facebook numbers are saved from ${usDate(FB_DATA_SINCE)} only; the full ${w} days are there from ${usDate(addDays(FB_DATA_SINCE, w))}`; continue; }
       let spend = 0, leads = 0, noLeadCount = 0, unknown = 0, staleSpend = 0;
+      /* Owner/Max 12/17/2026: money really spent must show. A campaign counts
+         when the team ticked it on, else when it is ON now OR it spent money
+         inside this window (switched off mid-week). The team's untick wins. */
+      const spentIn = new Set<string>();
+      for (const a of fam) for (const d of daysByAcct.get(a.account_id) ?? []) {
+        if (d.day < from || d.day > end || !(d.spend > 0) || !d.campaign_id) continue;
+        const norm = campName.get(d.campaign_id);
+        if (norm != null) spentIn.add(`${a.account_id}|${norm}`);
+      }
       for (const a of fam) {
         const key = String(a.name ?? "").trim().toLowerCase();
         for (const d of daysByAcct.get(a.account_id) ?? []) {
@@ -269,7 +280,8 @@ export function computeCpl(input: CplInput, now = Date.now()): Map<number, RowCp
           const norm = d.campaign_id ? campName.get(d.campaign_id) : undefined;
           if (norm == null) { unknown += d.spend; continue; }
           if (!tracked(norm)) continue;
-          if (!(override.get(`${key}|${norm}`) ?? activeNow.has(`${a.account_id}|${norm}`))) continue;
+          const ck = `${a.account_id}|${norm}`;
+          if (!(override.get(`${key}|${norm}`) ?? (activeNow.has(ck) || spentIn.has(ck)))) continue;
           if (!isFresh(a)) { staleSpend += d.spend; continue; }
           spend += d.spend;
           if (d.leads == null) noLeadCount += d.spend; else leads += d.leads;
