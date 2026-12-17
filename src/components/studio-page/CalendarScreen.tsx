@@ -20,18 +20,23 @@ import {
    Inside the Instagram / Facebook app on an iPhone, the Apple Calendar file
    may not open (their built-in browser). There a short line says how to open
    the page in Safari; Google Calendar works either way. */
-export function CalendarScreen({ e, logo, pin, icsHref, inAppIphone, notFoundText }: {
+export function CalendarScreen({ e, logo, pin, icsHref, inAppIphone, notFoundText, sampleNote }: {
   e: CalEntry | null;
   logo: string | null;
   pin: MapPin | null;
   icsHref: string;
   inAppIphone: boolean;
   notFoundText?: string;
+  /** Team preview only (/cal/sample): a small line on top saying this is a sample. */
+  sampleNote?: string;
 }) {
   return (
     <StudioScreen>
       {e ? (
         <>
+          {sampleNote ? (
+            <p className="mb-3 rounded-full bg-[#fff4d6] px-3 py-1.5 text-center text-[12.5px] font-semibold text-[#7a5a00]">{sampleNote}</p>
+          ) : null}
           {logo ? <StudioLogo src={logo} alt={e.studio} /> : null}
           <StudioCard
             title={e.title}
