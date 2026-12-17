@@ -63,6 +63,8 @@ const MIN_LEAD_MS = 3 * H; // owner 12/13: earliest time ≥3 h after the text, 
 const DAY_FROM = 8 * 60, DAY_TO = 20 * 60; // her clock, slot start
 const SEND_FROM = 9, SEND_TO = 19; // her clock, Mon–Sat
 const CHECKIN_AFTER_MS = 24 * H;
+/** Left the stage after the first text: still send the check-in only while the first text is younger than this. */
+const FOLLOW_MAX_MS = 72 * H;
 const MAX_SENDS_PER_RUN = 10;
 const LOOK_DAYS = 6;
 
@@ -367,14 +369,30 @@ export async function runRebookText(svc: Svc, opts: { now?: number; dry?: boolea
       for (const o of r.opportunities ?? []) opps.push({ ...o, kind: stageKind(s.name)! });
     }
 
+    // Keep following (Max 12/17/2026): someone who got the first text but no
+    // check-in yet stays ours after her deal left the stage (moved by hand),
+    // as long as the deal is still open and the first text is < 72 h old.
+    // Every stop below still applies; her stage-entry time is kept so this
+    // never starts a new round.
+    const following = new Set<string>();
+    const inStage = new Set(opps.map((o) => o.id));
+    for (const p of Object.values(state.people)) {
+      if (inStage.has(p.oppId) || p.done || !p.first || p.checkin) continue;
+      if (now - Date.parse(p.first.at) > FOLLOW_MAX_MS) continue;
+      try {
+        const { opportunity: o } = await ghl<{ opportunity: Opp & { status?: string } }>(token, `/opportunities/${p.oppId}`);
+        if (o && (o.status ?? "open") === "open") { opps.push({ ...o, id: p.oppId, contactId: o.contactId ?? p.contactId, kind: p.kind }); following.add(p.oppId); }
+      } catch { /* deal gone or unreadable → nothing to send */ }
+    }
+
     const cal: Calendars = { freeCache: new Map() };
     const decisions: RunResult["decisions"] = [];
     let sent = 0;
     for (const o of opps) {
       const contactId = o.contactId ?? o.contact?.id;
       if (!contactId) continue;
-      const enteredAt = o.lastStageChangeAt ?? o.updatedAt ?? o.createdAt ?? new Date(now).toISOString();
       let p = state.people[o.id];
+      const enteredAt = following.has(o.id) && p ? p.enteredAt : o.lastStageChangeAt ?? o.updatedAt ?? o.createdAt ?? new Date(now).toISOString();
       // Back in the stage after it left (a new missed call) → a new round.
       if (!p || (p.enteredAt !== enteredAt && Date.parse(enteredAt) > Date.parse(p.enteredAt) && (p.done || p.checkin))) {
         p = { oppId: o.id, contactId, kind: o.kind, name: o.contact?.name || o.name || "", enteredAt, lastSentAt: p?.lastSentAt };
