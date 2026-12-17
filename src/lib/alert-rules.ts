@@ -243,6 +243,16 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["AI turned off on purpose by the artist (takeover)", "lead opted out"],
     live: "GHL contact tags + chat",
   },
+  client_guard: {
+    normal: [
+      "former client with \"ppa ai on\" = the approved former-client offer → left on, not a box line",
+      "\"ai off\" is not an AI label (it stops the AI) → ignored",
+      "matched by name only → own short list for a person, nothing changed",
+      "test contacts (name has test / ignore) → never on the name list",
+      "clients list looks empty → run stops, nothing changed",
+    ],
+    live: "GHL agency contacts (labels, phone, email) + the clients list",
+  },
   rebook_sms: {
     normal: ["lead replied / rebooked before the wait ended"],
     live: "GHL chat + calendar",

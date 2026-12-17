@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/client-match.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clientRowOf, matchContacts, summarize, AI_LABEL } from "./client-match";
+import { clientRowOf, matchContacts, summarize, AI_LABEL, planGuard } from "./client-match";
 
 describe("client guard (report only)", () => {
   const live = clientRowOf(689, { "Business Name": "Studio A", col_1: "Live", "Contact ID": "C1", Phone: "(848) 200-9716", Email: "Owner@StudioA.com" });
@@ -26,5 +26,31 @@ describe("client guard (report only)", () => {
   it("AI label pattern", () => {
     for (const t of ["noshow demo ai", "survey ai", "ppa ai on", "noshow outreach start", "ai test only"]) assert.ok(AI_LABEL.test(t), t);
     for (const t of ["demo no show", "closed", "paid", "rain", "email"]) assert.ok(!AI_LABEL.test(t), t);
+  });
+});
+
+describe("weekly guard plan", () => {
+  const live = clientRowOf(1, { "Business Name": "Live Studio", col_1: "Live", Phone: "(848) 200-9716", "Owner Full Name": "Ana Lopez" });
+  const former = clientRowOf(2, { "Business Name": "Old Studio", col_1: "Offboarded", Email: "old@x.com", "Owner Full Name": "Bea Kim" });
+  const plan = planGuard([
+    { id: "A", name: "Ana Lopez", phone: "8482009716", email: "", tags: ["noshow demo ai", "ppa ai on", "noshow outreach start"] },
+    { id: "B", name: "Bea Kim", phone: "", email: "old@x.com", tags: ["ppa ai on", "client match"] },
+    { id: "C", name: "Bea  Kim", phone: "5550100", email: "", tags: [] },
+    { id: "D", name: "Bea Kim Test", phone: "", email: "", tags: [] },
+    { id: "E", name: "Someone", phone: "", email: "", tags: ["noshow disc ai"] },
+  ], [live, former]);
+  it("labels proven matches that miss the label", () => assert.deepEqual(plan.addLabel.map((x) => x.contactId), ["A"]));
+  it("takes AI labels off a current client, ppa ai on too; keeps the outreach marker as list only", () => {
+    assert.deepEqual(plan.remove, [{ contactId: "A", name: "Ana Lopez", business: "Live Studio", status: "Live", labels: ["noshow demo ai", "ppa ai on"] }]);
+    assert.deepEqual(plan.listOnly.map((x) => x.contactId), ["A"]);
+  });
+  it("leaves ppa ai on for a former client and lists it", () => {
+    assert.ok(!plan.remove.some((x) => x.contactId === "B"));
+    assert.deepEqual(plan.keptFormerOffer.map((x) => x.contactId), ["B"]);
+  });
+  it("name-only match is listed, never labelled; test names skipped; non-clients untouched", () => {
+    assert.deepEqual(plan.nameOnly.map((x) => x.contactId), ["C"]);
+    assert.ok(!plan.addLabel.some((x) => ["C", "D", "E"].includes(x.contactId)));
+    assert.deepEqual(plan.currentIds, ["A"]);
   });
 });
