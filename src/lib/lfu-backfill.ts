@@ -349,7 +349,7 @@ const NO_PHRASES: [RegExp, string][] = [
   [/ no (thanks|thank you|thank u|thx|ty|gracias) /, "no thanks"],
   [/ wrong (number|person|contact) /, "wrong number"],
   [/ who (is|s) (this|that|it) | whos (this|that) | who dis | who are you | dont know (you|who) /, "who is this"],
-  [/ remove me | take me off | lose my number | leave me alone |^ remove( me)? $/, "remove me"],
+  [/ remove me | take me off | lose my number | leave me alone | leave me a lone | leave me be |^ remove( me)? $/, "remove me"],
   // Review 12/05 (2nd pass): cancel / never mind / all set / don't need it / I'm ok only when they END the
   // message (or stand alone) — "Cancel that, Tuesday works better", "Never mind the price, when can I come in?",
   // "Are we all set for Saturday?", "I don't need it until spring, can I book?", "Yes I'm ok" are interested.
@@ -506,7 +506,7 @@ async function apptCheck(tok: string, contactId: string): Promise<Check> {
 const STOP_TAGS = new Set([
   "fanbasis buyer", "deposit collected", "onebox-booked", "booked", "goodbye sent", "declining", "stop nurturing",
   "ai off", "ai talking", "reactivation running", "win back", "stop", "dnd", "opt-out", "opt out", "opted out",
-  "do not contact", "wrong number", "not interested", "unsubscribed", AI_HANDOFF_TAG,
+  "do not contact", "do-not-contact", "wrong number", "not interested", "unsubscribed", AI_HANDOFF_TAG,
 ]);
 /** Why her contact (tags, DND, phone, who made it) rules her out — null = go on. */
 export function contactStop(c: Record<string, unknown>): string | null {

@@ -213,7 +213,7 @@ export function optOutReason(raw: string): string | null {
   if (/\bstop (texting|messaging|contacting|sending|calling|txting|bothering)\b|\bplease stop\b|^stop\b/.test(t)) return "stop";
   if (/unsubscribe|opt(ed)? ?out\b/.test(t)) return "stop";
   if (/\bremove (me|my (number|name|info))\b|\b(take|delete) (me|my number) (off|from|out)\b|\bremoved from\b/.test(t)) return "remove me";
-  if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me alone\b|\blose (my|this) number\b/.test(t)) return "stop";
+  if (/\b(don'?t|do not|dont|no more) (texts?|txts?|messages?|messaging|contact(ing)?|call(ing|s)?|bother(ing)?|send(ing)?)\b|\bleave me (alone|a lone|be)\b|\blose (my|this) number\b/.test(t)) return "stop";
   if (/\bwrong (number|num|person|phone)\b|\bwrong #|\bnot (me|her)\b.*\bnumber\b|\bnot [a-z]+'?s? (number|phone)\b|\bno one (here )?(by|named)\b|\bwho (is this|are you|are you trying to reach)\b|\bscam\b/.test(t)) return "wrong number";
   // 12/16 Bella round 3 (Naples): "Not interest at this time", "no estoy interesada", "To far . I am in north Naples".
   if (/\bnot (by|with) you\b|\bnot interest|\bno,? not now\b|\bnot now,? thank|\bnot at this time\b/.test(t)) return "not interested";
@@ -381,7 +381,8 @@ export async function checkLead(svc: Svc, tok: string, loc: string, contactId: s
     if (!o.test && /\btest\b/i.test(name)) return no("test contact");
     if (!c.phone) return no("no phone");
     const dnd = (c.dndSettings ?? {}) as Record<string, { status?: string } | undefined>;
-    if (c.dnd === true || String(dnd.SMS?.status ?? "").toLowerCase() === "active") return no("do not disturb");
+    if (c.dnd === true || ["active", "permanent"].includes(String(dnd.SMS?.status ?? "").toLowerCase())) return no("do not disturb");
+    if (tags.includes("do-not-contact") || tags.includes("do not contact")) return no("label \"do-not-contact\"");
     if (hasPaidTag(c)) return no("paid");
     // Text 1: any of these labels (our own labels too = she was in a win-back before). Text 2: our own labels are expected.
     const own = o.labels.map((l) => l.toLowerCase());

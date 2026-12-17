@@ -43,7 +43,7 @@ export const WORKFLOW_READ = {
 };
 
 const STOP_RE = /^\s*(stop|stopall|unsubscribe|cancel|end|quit|remove me|do not (text|contact)|don'?t (text|contact))\b/i;
-const NO_RE = /\b(not interested|no thank|no thanks|leave me alone|wrong number)\b/i;
+const NO_RE = /\b(not interested|no thank|no thanks|leave me alone|leave me a lone|leave me be|wrong number)\b/i;
 
 export type Verdict = "ok" | "warn" | "blocked" | "sent" | "error";
 export type CheckRow = OfferPerson & {
@@ -113,7 +113,7 @@ async function checkOne(p: OfferPerson, H: Record<string, string>, stages: Stage
     // Already in the pay-per-appointment AI / automation.
     if (tags.includes("ppa ai on")) reasons.push("already in the pay-per-appointment AI");
     // Said stop / do not text.
-    const smsDnd = c.dnd === true || c.dndSettings?.SMS?.status === "active" || tags.includes("dnd") || tags.includes("ai off");
+    const smsDnd = c.dnd === true || c.dndSettings?.SMS?.status === "active" || c.dndSettings?.SMS?.status === "permanent" || tags.includes("dnd") || tags.includes("do-not-contact") || tags.includes("do not contact") || tags.includes("ai off");
     if (smsDnd) reasons.push(tags.includes("ai off") && !c.dnd && c.dndSettings?.SMS?.status !== "active" ? "AI switched off for her (label \"ai off\")" : "do not text is on in GHL");
     // Outside the US.
     const country = (c.country ?? "").toUpperCase();
