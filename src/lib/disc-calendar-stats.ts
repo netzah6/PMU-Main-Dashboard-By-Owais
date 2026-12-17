@@ -100,11 +100,40 @@ export function computeStats(inWin: Booking[], all: Booking[], demos: Booking[],
 }
 
 export type UnmarkedCall = { name: string; at: string; talked: boolean; who: string };
+export type NoAnswer = { contactId: string; name: string; at: string; text: string };
+
+/* "Replied, no answer yet" (owner via Max 12/17/2026): a no-show artist (AI
+   label or outreach label) whose LAST message in the inbox is theirs, 30+ min
+   old and at most 14 days old, with no discovery call booked after now. Stops,
+   a plain "no" and wrong numbers are left out so the list stays short. Read
+   only — it messages nobody. */
+export const NO_ANSWER_TAGS = ["noshow disc ai", "noshow outreach start"];
+const CLIENT_TAG = /^(closed|closed by|fanbasis buyer|client|paid|signed)$/i;
+const STOP_WORDS = /\b(stop|unsubscribe|remove me|take me off|don'?t (text|contact|call)|leave me alone|wrong (number|person)|not interested|no thanks?|no thank you|not me)\b|^\s*(no|nope|stop)[.!]*\s*$/i;
+export type InboxConv = { contactId?: string; fullName?: string; contactName?: string; lastMessageDate?: number | string; lastMessageBody?: string; lastMessageDirection?: string; lastMessageType?: string; tags?: string[] };
+export function pickNoAnswer(convs: InboxConv[], futureBooked: Set<string>, now: number): NoAnswer[] {
+  const out = new Map<string, NoAnswer>();
+  for (const c of convs) {
+    if (!c.contactId || c.lastMessageDirection !== "inbound") continue;
+    const t = Number(c.lastMessageDate);
+    if (!(now - t >= 30 * 60_000 && now - t <= 14 * 86400_000)) continue;
+    const tags = (c.tags ?? []).map((x) => x.toLowerCase());
+    if (!tags.some((x) => NO_ANSWER_TAGS.includes(x))) continue;
+    if (tags.some((x) => CLIENT_TAG.test(x))) continue;
+    if (futureBooked.has(c.contactId)) continue;
+    const text = (c.lastMessageBody ?? "").split(/\n\s*(Sent from|On .{5,80} wrote:)/)[0].replace(/\s+/g, " ").trim();
+    if (STOP_WORDS.test(text)) continue;
+    const prev = out.get(c.contactId);
+    if (!prev || Date.parse(prev.at) < t) out.set(c.contactId, { contactId: c.contactId, name: (c.fullName || c.contactName || "(no name)").trim(), at: new Date(t).toISOString(), text: text.slice(0, 140) });
+  }
+  return [...out.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
 export type DiscCalendarState = {
   checkedAt: string;
   seats: string[]; // assigned users with bookings in 90 d (first names), "ALL" not included
   stats: Record<string, Record<Win, DiscStats>>; // "ALL" + each seat
   unmarked: UnmarkedCall[]; // every past booking still "confirmed" (≤ 14 d), newest first
+  noAnswer?: NoAnswer[]; // no-show artists whose last message is theirs, unanswered
   talkCache: Record<string, boolean>; // bookingId → real talk (frozen once the call is 2+ days old)
   error?: string | null;
 };
@@ -223,7 +252,24 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
   }
   const unmarked = unmarkedB.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: talk(b), who: seatOf(b) }));
 
-  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, talkCache, error: null };
+  // Inbox: conversations whose last message is inbound, newest first (≤ 3 pages).
+  let noAnswer: NoAnswer[] | undefined;
+  try {
+    const convs: InboxConv[] = [];
+    let startAfter: number | null = null;
+    for (let page = 0; page < 3; page++) {
+      const r: { conversations?: (InboxConv & { sort?: number[] })[] } = await ghl(token, `/conversations/search?locationId=${LOC}&lastMessageDirection=inbound&sortBy=last_message_date&sort=desc&limit=100${startAfter ? `&startAfterDate=${startAfter}` : ""}`);
+      const cs = r.conversations ?? [];
+      convs.push(...cs);
+      const oldest = cs.length ? Number(cs[cs.length - 1].lastMessageDate) : 0;
+      if (cs.length < 100 || now - oldest > 14 * DAY) break;
+      startAfter = oldest;
+    }
+    const futureBooked = new Set(all.filter((b) => !b.deleted && msOf(b.startTime) > now && !["cancelled", "invalid"].includes((b.appointmentStatus ?? "").toLowerCase())).map((b) => b.contactId));
+    noAnswer = pickNoAnswer(convs, futureBooked, now);
+  } catch { noAnswer = prev?.noAnswer; } // keep the last list if the inbox read fails
+
+  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, talkCache, error: null };
   if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
   return state;
 }
