@@ -86,3 +86,16 @@ describe("replied, no answer yet", () => {
     assert.deepEqual(list.map((x) => x.contactId), ["keep", "outreach"]);
   });
 });
+
+describe("replied, no answer yet", () => {
+  it("keeps only unanswered no-show replies, drops stops / no / clients / booked / too fresh", () => {
+    const at = (min: number) => NOW - min * 60_000;
+    const c = (contactId: string, body: string, min: number, tags = ["noshow disc ai"]) => ({ contactId, fullName: contactId, lastMessageDate: at(min), lastMessageBody: body, lastMessageDirection: "inbound", tags });
+    const list = pickNoAnswer([
+      c("keep", "?", 60), c("fresh", "yes", 10), c("stop", "STOP", 60), c("no", "No.", 60), c("wrong", "wrong number", 60),
+      c("client", "hi", 60, ["noshow disc ai", "closed"]), c("booked", "ok", 60), c("other", "hi", 60, ["discovery"]),
+      c("old", "hi", 60 * 24 * 20), c("outreach", "Who is this", 90, ["noshow outreach start"]),
+    ], new Set(["booked"]), NOW);
+    assert.deepEqual(list.map((x) => x.contactId), ["keep", "outreach"]);
+  });
+});

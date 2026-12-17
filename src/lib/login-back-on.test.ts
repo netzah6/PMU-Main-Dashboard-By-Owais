@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { keepSaved, type SavedLogin } from "@/lib/client-access";
 import { isBackOn, switchedOff } from "@/lib/login-back-on";
 
-const HIDDEN_SCOPES = ["events-management/tickets.write", "restaurants/menus.readonly"];
+const HIDDEN_SCOPES = ["events-management/tickets.write", "restaurants/menus.readonly", "meet.read", "meet.write"];
 const login = (permissions: Record<string, boolean>, scopes: string[] = [], role = "user"): SavedLogin =>
   ({ id: "u1", name: "Client One", email: "client@example.com", role, permissions, scopes });
 
