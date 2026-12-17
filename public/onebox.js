@@ -551,6 +551,13 @@
     "#onebox-root .donefollow{display:block;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border-radius:12px;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;text-decoration:none;background:linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);box-shadow:0 8px 18px -10px rgba(204,35,102,.6)}" +
     "#onebox-root .donecal{display:block;width:100%;text-align:center;margin:16px auto 0;max-width:340px;padding:12px 18px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-family:var(--form);font-weight:700;font-size:14.5px;background:var(--teal-deep);box-shadow:0 8px 18px -10px rgba(14,156,156,.6)}" +
     "#onebox-root .donecal:active{filter:brightness(.95)}" +
+    /* Apple + Google side by side (cal_direct studios, owner 12/17/2026). */
+    "#onebox-root .donecal2{display:flex;gap:8px;max-width:340px;margin:16px auto 0}" +
+    "#onebox-root .donecal2 .donecal{flex:1 1 0;min-width:0;margin:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:12px 6px;font-size:14px;white-space:nowrap;text-decoration:none}" +
+    "#onebox-root .donecal2 svg{width:16px;height:16px;flex:none}" +
+    "#onebox-root .donecal2 .donecal-a{background:#111315;color:#fff;box-shadow:0 8px 18px -10px rgba(0,0,0,.55)}" +
+    "#onebox-root .donecal2 .donecal-g{background:#fff;color:#111315;border:1.5px solid var(--teal);box-shadow:none}" +
+    "#onebox-root .donecalhint{text-align:center;font-family:var(--form);font-size:12px;color:var(--ink-soft);margin:6px 0 0}" +
     "#onebox-root .donenote{text-align:center;font-family:var(--form);font-size:13.5px;color:var(--ink-soft);margin:14px 0 0}" +
     "#onebox-root .confetti{position:absolute;left:0;right:0;top:0;height:0;pointer-events:none}" +
     "#onebox-root .confetti i{position:absolute;top:-14px;width:8px;height:14px;border-radius:2px;opacity:0;animation-name:obfall;animation-timing-function:linear;animation-fill-mode:forwards}" +
@@ -577,6 +584,8 @@
     "#onebox-root.tyv-on .donecard p{margin-bottom:4px}" +
     "#onebox-root.tyv-on .donecard p:last-child{margin-bottom:0;font-size:12px;line-height:1.4}" +
     "#onebox-root.tyv-on .donecal{margin-top:10px;padding:10px 16px}" +
+    "#onebox-root.tyv-on .donecal2{margin-top:10px}" +
+    "#onebox-root.tyv-on .donecal2 .donecal{padding:10px 6px}" +
     "#onebox-root.tyv-on .donefollow{margin-top:8px;padding:10px 16px;font-size:14px}" +
     "#onebox-root.tyv-on .donenote{margin-top:10px;font-size:12.5px}" +
     /* Small phones (iPhone SE: ~560px visible in Safari): drop the
@@ -1577,6 +1586,27 @@
   function calBtnHtml() {
     if (FLOW_V1 || VIDEO || FREE) return "";
     if (!PREVIEW_MODE && !state.calUrl) return "";
+    /* Two buttons side by side (owner 12/17/2026: "two buttons next to each
+       other ... the Google Calendar and the Apple Calendar instead of opening
+       another page"), studios on the cal_direct list only. Plain links: the
+       phone itself opens the Apple Calendar file / Google Calendar. The team
+       preview gets the same row with the made-up sample appointment. */
+    if (C.calDirect === "1") {
+      var ap, gg;
+      if (PREVIEW_MODE) { ap = "/api/cal/sample"; gg = "/cal/sample?go=google"; }
+      else { ap = state.calUrl.replace(/\/cal\/a\//, "/api/cal/a/"); gg = state.calUrl + (state.calUrl.indexOf("?") < 0 ? "?go=google" : "&go=google"); }
+      try { ap = new URL(ap, C.submitUrl || location.href).href; } catch (x) {}
+      try { gg = new URL(gg, C.submitUrl || location.href).href; } catch (x) {}
+      var ua = navigator.userAgent || "";
+      var inApp = /iPhone|iPad|iPod/i.test(ua) && /FBAN|FBAV|FBIOS|FB_IAB|Instagram/i.test(ua);
+      return '<div class="donecal2">' +
+          '<a class="donecal donecal-a" href="' + esc(ap) + '">' +
+            '<svg viewBox="0 0 384 512" aria-hidden="true"><path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>Apple Calendar</a>' +
+          '<a class="donecal donecal-g" href="' + esc(gg) + '" target="_blank" rel="noopener">' +
+            '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Google Calendar</a>' +
+        "</div>" +
+        (inApp ? '<p class="donecalhint">Apple not opening? Tap &bull;&bull;&bull; &rarr; Open in Safari</p>' : "");
+    }
     return '<button type="button" class="donecal">&#128197; Add to my calendar</button>';
   }
   /* Shrink a one-line heading until it fits its card (never below 12px). */
@@ -1599,34 +1629,24 @@
   }
   root.addEventListener("click", function (e) {
     var b = e.target && e.target.closest ? e.target.closest(".donecal") : null;
-    if (!b) return;
-    /* Straight to the calendar app (owner 12/17/2026, studios on the
-       cal_direct list): iPhone/iPad → Apple Calendar file, everyone else →
-       Google Calendar. Otherwise the two-button calendar page as before. */
-    var go = "";
-    if (C.calDirect === "1") {
-      var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      go = ios ? "apple" : "google";
-    }
-    function openCal(u) {
-      if (go === "apple") { location.href = u; return; } // the calendar sheet opens over this page
-      var w = null;
-      try { w = window.open(u, "_blank"); } catch (x) {}
-      if (!w) location.href = u;
-    }
+    if (!b || b.tagName === "A") return; // the two calendar links open by themselves
     /* Team preview (owner 12/17/2026 tapped it and nothing happened): open
        the sample calendar page, made-up data only. Real clients never have
        PREVIEW_MODE, so their button works exactly as before. */
     if (PREVIEW_MODE) {
-      var su = "/cal/sample" + (go ? "?go=" + go : "");
-      try { su = new URL(su, C.submitUrl || location.href).href; } catch (x) {}
-      openCal(su);
+      var su = "/cal/sample";
+      try { su = new URL("/cal/sample", C.submitUrl || location.href).href; } catch (x) {}
+      var sw = null;
+      try { sw = window.open(su, "_blank"); } catch (x) {}
+      if (!sw) location.href = su;
       return;
     }
     if (!state.calUrl) return;
-    var url = state.calUrl + (go ? (state.calUrl.indexOf("?") < 0 ? "?go=" : "&go=") + go : "");
-    try { url = new URL(url, C.submitUrl || location.href).href; } catch (x) {}
-    openCal(url);
+    var url = state.calUrl;
+    try { url = new URL(state.calUrl, C.submitUrl || location.href).href; } catch (x) {}
+    var w = null;
+    try { w = window.open(url, "_blank"); } catch (x) {}
+    if (!w) location.href = url;
   });
   function slideDone() {
     var first = (state.answers.full_name || "").split(/\s+/)[0] || "";
@@ -1861,7 +1881,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "145";
+  var ENGINE_V = "146";
   var obReported = {};
   function obReport(kind, data, once) {
     try {

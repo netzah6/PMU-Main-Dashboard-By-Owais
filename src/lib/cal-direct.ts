@@ -4,10 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
    want that button specifically will open just the add to Google Calendar.
    That's it." — no middle page with two buttons).
 
-   With the studio on the list, the thank-you button skips the /cal/a page:
-   iPhone / iPad → the Apple Calendar file (Apple Calendar is what iPhones
-   use; 76% of paying clients in the last 30 days were on iPhone);
-   everyone else → Google Calendar, already filled in.
+   12/17/2026 owner tested the one-tap version on his iPhone and did not get
+   it; new ask: TWO buttons side by side on the thank-you page. So with the
+   studio on the list, the thank-you page shows "Apple Calendar" (plain link
+   to the .ics file) and "Google Calendar" (/cal/a/<token>?go=google → the
+   filled-in Google page) instead of the one "Add to my calendar" button.
+   Inside the Instagram / Facebook app on iPhone a one-line tip says how to
+   open Safari if Apple Calendar doesn't open.
 
    app_settings "cal_direct" = { slugs: [...] }. No row / empty list = every
    page keeps the two-button page. Ships with Demo only until owner yes. */
