@@ -307,10 +307,27 @@ function stageKind(name: string): Kind | null {
  *  merged into "Discovery - No show" and will be removed later, so ONE stage
  *  (demo) is fine. Zero, or two of the same kind (renamed/duplicated) → stop,
  *  never guess. */
+/* "Not now" (Max 12/17/2026, after a real case: she wrote "Please cancel" /
+   "I will reschedule when I'm ready", the AI cancelled and said "text me as
+   soon as you are ready", and 10 min later this sender texted her 3 times).
+   Looks at the last 3 days: her own words saying not now / cancel / stop /
+   reschedule when ready, or our side (AI or a person) telling her to text us
+   when she is ready → no first text, no check-in. Read only. */
+const NOT_NOW_HER = /\b(cancel|stop|not now|not right now|not at this time|not interested|no thanks?|when i'?m ready|when i am ready|reschedule (it )?(later|myself|when)|i'?ll (reach out|text|call|let you know|get back)|i will (reach out|text|call|let you know|get back)|(text|call|reach out to) you (later|when)|busy right now|another time|maybe later|leave me alone|remove me|take me off|wrong number)\b/i;
+const NOT_NOW_US = /\b(text|message|call|reach out to|let) (me|us) (know )?(as soon as|when(ever)?|once) you('| a)?re ready\b|\bwhen(ever)? you('| a)?re ready,? (just )?(text|message|reach out|let)/i;
+export function saidNotNow(thread: { direction: string; body: string; at: number; type: string }[], now: number): string | null {
+  const recent = thread.filter((m) => Number.isFinite(m.at) && now - m.at <= 3 * 86400_000 && !/CALL|ACTIVITY/i.test(m.type));
+  const her = recent.find((m) => m.direction === "inbound" && NOT_NOW_HER.test(m.body));
+  if (her) return `she said not now: "${her.body.trim().slice(0, 80)}"`;
+  const us = recent.find((m) => m.direction === "outbound" && NOT_NOW_US.test(m.body));
+  if (us) return `we told her to text when ready: "${us.body.trim().slice(0, 80)}"`;
+  return null;
+}
+
+/** Both, one or NO reschedule stage (Task 121/118: both are being folded into the no-show stages; none = nothing to send). */
 export function pickRescheduleStages<T extends { name: string }>(all: T[]): T[] {
   const stages = all.filter((s) => stageKind(s.name));
   const kinds = stages.map((s) => stageKind(s.name));
-  if (!stages.length) throw new Error("no reschedule stage found");
   if (new Set(kinds).size !== kinds.length) throw new Error(`two reschedule stages of the same kind: ${stages.map((s) => s.name).join(", ")}`);
   return stages;
 }
@@ -383,6 +400,8 @@ export async function runRebookText(svc: Svc, opts: { now?: number; dry?: boolea
       const thread = await recentThread(token, LOC, contactId);
       if (thread === null) { skip("wait", "could not read her messages"); continue; }
       if (p.first && thread.some((m) => m.direction === "inbound" && m.at > Date.parse(p!.first!.at))) { skip("done", "she replied", true); continue; }
+      const notNow = saidNotNow(thread, now);
+      if (notNow) { skip("skip", notNow, true); continue; }
 
       // Fresh clock per person + a few minutes: a long run must never cut the 3 h notice short.
       const d = await decide(token, cal, { contactId, kind: o.kind, step, now: (opts.now ?? Date.now()) + SEND_SLACK_MS, exclude: [...(p.first?.slots ?? [])] });
