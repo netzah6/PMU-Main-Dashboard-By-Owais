@@ -137,8 +137,24 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
   if (!s) return <div className="text-[11px] text-[#8595a8]">No discovery calendar calls for {who} in the last {win} days.</div>;
   const p = (v: number | null) => v == null ? "—" : `${v}%`;
   const ago = Math.round((Date.now() - Date.parse(cal.checkedAt)) / 60000);
+  const na = cal.noAnswer ?? [];
+  const since = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   return (
     <div className="space-y-1">
+      {na.length > 0 && (
+        <div className="rounded-lg border border-[#f5c2cf] bg-[#fde8ee] px-3 py-2 mb-2">
+          <div className="text-[11px] font-bold text-[#be123c]">💬 Replied, no answer yet: {na.length}</div>
+          <div className="text-[10px] text-[#be123c] opacity-80 mb-1">Missed-call artists whose last text is theirs (30 min+). Answer them in GHL — the AI left these to the team.</div>
+          <ul className="space-y-0.5">
+            {na.slice(0, 15).map((x) => (
+              <li key={x.contactId} className="text-[11px] text-[#1f3559] truncate">
+                <a href={`https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/${x.contactId}`} target="_blank" rel="noreferrer" className="font-semibold underline">{x.name}</a>
+                <span className="text-[#8595a8]"> · {since(x.at)} · </span>&ldquo;{x.text}&rdquo;
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
         <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
