@@ -124,6 +124,8 @@ async function checkOne(p: OfferPerson, H: Record<string, string>, stages: Stage
     if (tags.includes("brow price high")) reasons.push("label \"brow price high\" (automation is meant to skip her)");
     if (tags.includes("quick start booked")) reasons.push("Quick Start call already booked");
     if (p.group !== "winback" && tags.includes("closed")) reasons.push("label \"closed\" (she became a client)");
+    // Weekly client check (Task 122): matches a client by phone / email / id. Past clients (winback group) keep the approved offer.
+    if (p.group !== "winback" && tags.includes("client match")) reasons.push("label \"client match\" (she is a client)");
     if (tags.includes("fanbasis buyer") && p.group !== "winback") reasons.push("paid (label \"fanbasis buyer\")");
 
     // Booked a call since the list was made.

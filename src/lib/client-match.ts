@@ -1,5 +1,5 @@
-/* Client guard, REPORT ONLY (Max 12/17/2026, owner yes needed before any label
-   is written or any automation is changed).
+/* Client guard. Owner yes 12/17/2026 (Task 122): run it ONCE A WEEK.
+   (Started as report only; runGuard below is the weekly job.)
    Why: a client can have a second agency contact with no client label (example:
    a live client's old lead contact got a demo no-show AI label). Our label
    automations and senders only see labels on THAT contact.
@@ -15,7 +15,7 @@ const LOC = "SfpNMJ5YU9lBkxss47lK";
 const BASE = "https://services.leadconnectorhq.com";
 export const REPORT_KEY = "client_match_report";
 
-export type ClientRow = { row: number; business: string; status: string; contactId: string; phones: string[]; emails: string[] };
+export type ClientRow = { row: number; business: string; status: string; contactId: string; phones: string[]; emails: string[]; owner?: string };
 export type AgencyContact = { id: string; name: string; phone: string; email: string; tags: string[] };
 export type Match = { contactId: string; name: string; row: number; business: string; status: string; by: ("contact id" | "phone" | "email")[]; clientLabel: boolean; aiLabels: string[] };
 
@@ -34,7 +34,7 @@ export function clientRowOf(row: number, data: Record<string, unknown>): ClientR
     for (const m of String(v ?? "").match(/\+?1?[\s().-]*\d{3}[\s().-]*\d{3}[\s.-]*\d{4}/g) ?? []) { const p = last10(m); if (p) phones.add(p); }
   }
   const emails = new Set((Object.values(data).map((v) => String(v ?? "")).join(" ").match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? []).map((e) => e.toLowerCase()));
-  return { row, business: String(data["Business Name"] ?? ""), status: String(data["col_1"] ?? ""), contactId: String(data["Contact ID"] ?? ""), phones: [...phones], emails: [...emails] };
+  return { row, business: String(data["Business Name"] ?? ""), status: String(data["col_1"] ?? ""), contactId: String(data["Contact ID"] ?? ""), phones: [...phones], emails: [...emails], owner: String(data["Owner Full Name"] ?? "") };
 }
 
 /** Pure: proven matches of agency contacts to client rows (contact id, phone, email). */
@@ -114,4 +114,126 @@ export async function runClientMatchReport(svc: SupabaseClient, opts: { dry?: bo
   const report = summarize(matchContacts(contacts, clients), contacts.length, clients.length, now);
   if (!opts.dry) await svc.from("app_settings").upsert({ key: REPORT_KEY, value: report, updated_at: new Date().toISOString() });
   return report;
+}
+
+/* ── Weekly guard (owner yes 12/17/2026, Task 122) ──────────────────────────
+   Proven match (contact id / phone / email; never name) →
+     • label "client match" (our 3 label automations and our agency senders skip it);
+     • any AI / outreach label on it is taken off and listed on the Alerts tab,
+       EXCEPT "ppa ai on" on a FORMER client (the approved former-client offer:
+       left on, only listed) and "ai off" (that one stops the AI).
+     • "noshow outreach start" is NOT taken off: it only marks who got the
+       2 missed-call texts (taking it off stops nothing); listed for a person.
+   Name-only match (same owner full name, no id/phone/email) → short list on
+   the Alerts tab for a person; no label. Sends nothing. */
+export const CLIENT_MATCH_LABEL = "client match";
+export const GUARD_KEY = "client_guard_last";
+const KEEP_FOR_FORMER = /^ppa ai on$/i;
+const LIST_ONLY = /^noshow outreach start$/i;
+export const isFormer = (status: string) => FORMER.test(status.trim());
+const normName = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+
+export type GuardPlan = {
+  addLabel: { contactId: string; name: string; business: string }[];
+  remove: { contactId: string; name: string; business: string; status: string; labels: string[] }[];
+  keptFormerOffer: { contactId: string; name: string; business: string }[];
+  listOnly: { contactId: string; name: string; business: string; status: string; labels: string[] }[];
+  nameOnly: { contactId: string; name: string; business: string; status: string; row: number }[];
+  currentIds: string[];
+};
+
+/** Pure: what the weekly run will do. */
+export function planGuard(contacts: AgencyContact[], clients: ClientRow[]): GuardPlan {
+  const matches = matchContacts(contacts, clients);
+  const tagsOf = new Map(contacts.map((c) => [c.id, c.tags]));
+  const plan: GuardPlan = { addLabel: [], remove: [], keptFormerOffer: [], listOnly: [], nameOnly: [], currentIds: [] };
+  for (const m of matches) {
+    const tags = tagsOf.get(m.contactId) ?? [];
+    const former = isFormer(m.status);
+    if (!former) plan.currentIds.push(m.contactId);
+    if (!tags.some((t) => t.toLowerCase() === CLIENT_MATCH_LABEL)) plan.addLabel.push({ contactId: m.contactId, name: m.name, business: m.business });
+    const off = m.aiLabels.filter((t) => !(former && KEEP_FOR_FORMER.test(t)) && !LIST_ONLY.test(t));
+    if (off.length) plan.remove.push({ contactId: m.contactId, name: m.name, business: m.business, status: m.status, labels: off });
+    if (former && m.aiLabels.some((t) => KEEP_FOR_FORMER.test(t))) plan.keptFormerOffer.push({ contactId: m.contactId, name: m.name, business: m.business });
+    const lo = m.aiLabels.filter((t) => LIST_ONLY.test(t));
+    if (lo.length) plan.listOnly.push({ contactId: m.contactId, name: m.name, business: m.business, status: m.status, labels: lo });
+  }
+  const matched = new Set(matches.map((m) => m.contactId));
+  const owners = new Map<string, ClientRow>();
+  for (const c of clients) { const n = normName(c.owner ?? ""); if (n.split(" ").length >= 2 && !owners.has(n)) owners.set(n, c); }
+  for (const a of contacts) {
+    if (matched.has(a.id)) continue;
+    const c = owners.get(normName(a.name));
+    if (c && !/\b(test|ignore)\b/i.test(a.name)) plan.nameOnly.push({ contactId: a.id, name: a.name, business: c.business, status: c.status, row: c.row });
+  }
+  return plan;
+}
+
+type Svc = SupabaseClient;
+async function tagCall(tok: string, contactId: string, method: "POST" | "DELETE", tags: string[]): Promise<string | null> {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(`${BASE}/contacts/${contactId}/tags`, { method, cache: "no-store",
+      headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json" }, body: JSON.stringify({ tags }) });
+    if (r.ok) return null;
+    if (r.status !== 429 && r.status < 500) return `${r.status}`;
+    await new Promise((res) => setTimeout(res, 2000 * (i + 1)));
+  }
+  return "retries used up";
+}
+async function inPool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
+async function openOrUpdateAlert(svc: Svc, sourceKey: string, title: string, detail: string, severity: "high" | "medium", meta: Record<string, unknown>) {
+  const { data: open } = await svc.from("alerts").select("id").eq("type", "client_guard").eq("source_key", sourceKey).eq("status", "open").maybeSingle();
+  if (open) { await svc.from("alerts").update({ title, detail, meta }).eq("id", open.id); return; }
+  await svc.from("alerts").insert({ type: "client_guard", severity, title: title.slice(0, 300), detail, source_key: sourceKey, meta });
+}
+
+export type GuardResult = { dry: boolean; checkedAt: string; contacts: number; clientRows: number; matched: number;
+  labelled: number; labelErrors: string[]; removed: GuardPlan["remove"]; removeErrors: string[];
+  keptFormerOffer: number; listOnly: GuardPlan["listOnly"]; nameOnly: GuardPlan["nameOnly"]; plannedLabels?: number };
+
+export async function runGuard(svc: Svc, opts: { dry?: boolean; now?: number } = {}): Promise<GuardResult> {
+  const now = opts.now ?? Date.now();
+  const dry = !!opts.dry;
+  const { token, error } = await getAppLocationToken(LOC);
+  if (!token) throw new Error(error || "no GHL token");
+  const rows: { sheet_row: number; data: Record<string, unknown> }[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error: e } = await svc.from("clients_master").select("sheet_row,data").range(from, from + 999);
+    if (e) throw new Error(e.message);
+    rows.push(...((data ?? []) as typeof rows));
+    if (!data || data.length < 1000) break;
+  }
+  if (rows.length < 100) throw new Error(`clients list looks empty (${rows.length} rows) — stopped, nothing changed`);
+  const clients = rows.map((r) => clientRowOf(r.sheet_row, r.data ?? {}));
+  const contacts = await allAgencyContacts(token);
+  const plan = planGuard(contacts, clients);
+  const matched = matchContacts(contacts, clients).length;
+  const res: GuardResult = { dry, checkedAt: new Date(now).toISOString(), contacts: contacts.length, clientRows: clients.length, matched,
+    labelled: 0, labelErrors: [], removed: [], removeErrors: [], keptFormerOffer: plan.keptFormerOffer.length, listOnly: plan.listOnly, nameOnly: plan.nameOnly };
+  if (dry) return { ...res, removed: plan.remove, plannedLabels: plan.addLabel.length };
+
+  // Safety: a sudden jump means something is off (bad list) → stop, change nothing.
+  if (plan.addLabel.length > 1500) throw new Error(`${plan.addLabel.length} new labels planned — too many, stopped`);
+  await inPool(plan.addLabel, 6, async (x) => { const e = await tagCall(token, x.contactId, "POST", [CLIENT_MATCH_LABEL]); if (e) res.labelErrors.push(`${x.name}: ${e}`); else res.labelled++; });
+  await inPool(plan.remove, 4, async (x) => { const e = await tagCall(token, x.contactId, "DELETE", x.labels); if (e) res.removeErrors.push(`${x.name}: ${e}`); else res.removed.push(x); });
+
+  const day = res.checkedAt.slice(0, 10);
+  if (res.removed.length || res.removeErrors.length || plan.listOnly.length) {
+    const lines = [
+      ...res.removed.map((x) => `Took off ${x.labels.map((l) => `"${l}"`).join(", ")} from ${x.name || "?"} (client: ${x.business}, ${x.status || "?"})`),
+      ...res.removeErrors.map((e) => `Could NOT take the label off: ${e} — please do it by hand`),
+      ...plan.listOnly.map((x) => `${x.name || "?"} (client: ${x.business}, ${x.status || "?"}) got the 2 missed-call texts — check by hand, nothing more goes out from us`),
+    ];
+    await openOrUpdateAlert(svc, `labels:${day}`, `Client check: ${res.removed.length} client contact(s) had an AI or text label`, `${lines.join("\n")}\n\nThese contacts match a client by phone, email or contact id. They now carry "client match", so our AIs and text lists skip them.`, "high", { removed: res.removed, listOnly: plan.listOnly });
+  }
+  if (plan.nameOnly.length) {
+    const lines = plan.nameOnly.slice(0, 25).map((x) => `${x.name} — same name as the owner of ${x.business} (${x.status || "?"})`);
+    await openOrUpdateAlert(svc, `names:${day}`, `Client check: ${plan.nameOnly.length} contact(s) only share a client's name`, `${lines.join("\n")}${plan.nameOnly.length > 25 ? `\n…and ${plan.nameOnly.length - 25} more` : ""}\n\nSame name only (no phone, email or id match), so no label was added. If one is really the client, add the label "client match" by hand.`, "medium", { nameOnly: plan.nameOnly });
+  }
+  await svc.from("app_settings").upsert({ key: GUARD_KEY, value: { ...res, currentIds: plan.currentIds }, updated_at: new Date().toISOString() });
+  return res;
 }

@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/client-match",
+      "schedule": "0 15 * * 1"
+    },
+    {
       "path": "/api/cron/old-lead-offer",
       "schedule": "*/10 * * * *"
     },

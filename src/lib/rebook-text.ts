@@ -269,6 +269,7 @@ export async function decide(tok: string, cal: Calendars, p: { contactId: string
   const no = (reason: string) => ({ ...out, reason });
   if (!p.allowTest && /\btest(ing)?\b/i.test(name)) return no("test contact");
   if (c.dnd === true || c.dndSettings?.SMS?.status === "active" || tags.includes("dnd") || tags.includes("do-not-contact") || tags.includes("do not contact")) return no("do not text (DND)");
+  if (tags.includes("client match")) return no("client (client match)");
   if (tags.includes("ppa ai on")) return no("label \"ppa ai on\"");
   if (tags.some((t) => t.includes("disqualif"))) return no("disqualified");
   if (!p.allowTest && (tags.includes("closed") || tags.includes("csm"))) return no("client (closed / csm)");
