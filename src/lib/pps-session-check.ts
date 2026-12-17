@@ -19,9 +19,12 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 //                     not_yet (moved to a later date) → held, re-checked next
 //                     Sunday; done / unsure → stay billable (the existing
 //                     past-date policy).
-//   stage/chat        done → billed as a chat:… charge the Monday auto-charge
+//   stage             done → billed as a chat:… charge the Monday auto-charge
 //                     collects; anything else → nothing billed (re-checked
 //                     next Sunday unless it's a final no-show / cancel).
+//   chat              done / unsure → billed (by default after the visit day,
+//                     owner 12/17/2026); not_yet → re-checked next Sunday;
+//                     no_show / cancelled → dismissed.
 // Every decision is logged in pps_session_checks with the AI's reason.
 
 const GHL_BASE = "https://services.leadconnectorhq.com";
@@ -48,7 +51,9 @@ interface Candidate {
   stage: string | null;
 }
 
-interface Check { verdict: Verdict; session_date: string | null; reason: string; evidence: string | null }
+// failed: the check itself broke (no contact, no chat, unreadable AI reply) —
+// never billed by default on a failure.
+interface Check { verdict: Verdict; session_date: string | null; reason: string; evidence: string | null; failed?: boolean }
 
 function authHeaders(token: string) {
   return { Authorization: `Bearer ${token}`, Version: CONV_VERSION, Accept: "application/json" };
@@ -120,7 +125,7 @@ async function judge(anthropic: Anthropic, c: Candidate, transcript: string, app
     const sd = typeof j.session_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.session_date) ? j.session_date : null;
     return { verdict, session_date: sd, reason: String(j.reason ?? "").slice(0, 300), evidence: j.evidence ? String(j.evidence).slice(0, 300) : null };
   } catch {
-    return { verdict: "unsure", session_date: null, reason: "AI reply could not be read.", evidence: null };
+    return { verdict: "unsure", session_date: null, reason: "AI reply could not be read.", evidence: null, failed: true };
   }
 }
 
@@ -310,7 +315,7 @@ export async function verifySessions(deadlineMs = 240_000, ownerKeyFilter?: stri
       const loc = c.locationId ?? locByOwner.get(c.client.ownerKey) ?? null;
       let check: Check;
       if (!loc || (!c.contactId && !c.conversationId)) {
-        check = { verdict: "unsure", session_date: null, reason: "Could not find this client's contact in GHL.", evidence: null };
+        check = { verdict: "unsure", session_date: null, reason: "Could not find this client's contact in GHL.", evidence: null, failed: true };
       } else {
         if (!tokens.has(loc)) tokens.set(loc, (await getAppLocationToken(loc)).token ?? null);
         const token = tokens.get(loc);
@@ -327,7 +332,7 @@ export async function verifySessions(deadlineMs = 240_000, ownerKeyFilter?: stri
         }
         check = transcript || appts
           ? await judge(anthropic, c, transcript, appts)
-          : { verdict: "unsure", session_date: null, reason: "No messages in this client's chat.", evidence: null };
+          : { verdict: "unsure", session_date: null, reason: "No messages in this client's chat.", evidence: null, failed: true };
       }
       summary.checked++;
       const action = await apply(svc, c, check, feeFor(c.client));
@@ -372,11 +377,17 @@ async function apply(svc: ReturnType<typeof createServiceClient>, c: Candidate, 
     }
     return "none";
   }
-  // stage / chat: only a confirmed session is billed.
-  if (check.verdict === "done") {
+  // stage: only a confirmed session is billed.
+  // chat: a booking agreed in chat is billed by default once its visit day
+  // has passed (owner, 12/17/2026) — the chat rarely proves the visit, so
+  // "unsure" bills too. Only a moved date (not_yet), a no-show or a cancel
+  // stops it.
+  const chatByDefault = c.kind === "chat" && check.verdict === "unsure" && !check.failed;
+  if (check.verdict === "done" || chatByDefault) {
     const when = check.session_date ? new Date(`${check.session_date}T12:00:00Z`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "UTC" }) : "date unknown";
+    const label = chatByDefault ? `Chat booking, visit day passed (${c.apptTime ?? "date unknown"}) — billed by default` : `AI-verified session (${when})`;
     await svc.from("ppa_charges").upsert({ appt_id: billKey(c), owner_key: c.client.ownerKey, charged: true, amount: fee,
-      note: `AI-verified session (${when}) — ${c.contactName ?? "client"}`, charged_at: ts, charged_by: CHECKER,
+      note: `${label} — ${c.contactName ?? "client"}`, charged_at: ts, charged_by: CHECKER,
       excluded: false, exclude_reason: null, updated_at: ts }, { onConflict: "appt_id" });
     if (c.kind === "chat" && c.conversationId) await svc.from("ppa_chat_flags").update({ billed: true }).eq("conversation_id", c.conversationId);
     return "billed";
