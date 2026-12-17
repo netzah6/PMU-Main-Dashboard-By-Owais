@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runDiscCalendarStats, type UnmarkedCall } from "@/lib/disc-calendar-stats";
 
-/* Morning Slack message: yesterday's discovery calls nobody marked Showed /
+/* Morning Slack message: yesterday's discovery calls AND demos nobody marked Showed /
    No-show. Owner 12/17/2026: ONE PRIVATE message per person (Jennifer, Diego),
    greeted by name, with only THEIR OWN calls (the booking's assigned person on
    the discovery calendar); nobody with zero calls gets a message.
@@ -24,15 +24,24 @@ export function yesterdays(list: UnmarkedCall[], now: number): UnmarkedCall[] {
   return list.filter((u) => ptDay(Date.parse(u.at)) === y).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+const callLine = (c: UnmarkedCall) => `• ${c.name} – ${ptTime(c.at)} PT – ${c.talked ? "the call log shows a talk → mark Showed" : "no call found → mark No-show (or Showed if you talked another way)"}`;
+const demoLine = (c: UnmarkedCall) => `• ${c.name} – ${ptTime(c.at)} PT → mark Showed or No-show`;
+const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+
+/** Demo bookings have kind "demo"; anything else (older saved rows) is a discovery call. */
 export function buildText(person: string, calls: UnmarkedCall[], now: number): string | null {
   if (!calls.length) return null;
   const day = new Date(now - 86400_000).toLocaleDateString("en-US", { timeZone: PT, weekday: "long", month: "2-digit", day: "2-digit" });
-  const lines = calls.map((c) => `• ${c.name} – ${ptTime(c.at)} PT – ${c.talked ? "the call log shows a talk → mark Showed" : "no call found → mark No-show (or Showed if you talked another way)"}`);
-  return [
-    `Good morning ${person} 👋 ${calls.length === 1 ? "1 of your discovery calls" : `${calls.length} of your discovery calls`} from ${day} ${calls.length === 1 ? "is" : "are"} not marked yet on the calendar:`,
-    ...lines,
-    "Please mark each one Showed or No-show today, so the Sales tab numbers are right. Thank you!",
-  ].join("\n");
+  const disc = calls.filter((c) => c.kind !== "demo");
+  const demo = calls.filter((c) => c.kind === "demo");
+  const what = [disc.length ? plural(disc.length, "discovery call", "discovery calls") : "", demo.length ? plural(demo.length, "demo", "demos") : ""].filter(Boolean).join(" and ");
+  const out = [`Good morning ${person} 👋 ${what} of yours from ${day} ${calls.length === 1 ? "is" : "are"} not marked yet on the calendar:`];
+  if (disc.length && demo.length) out.push("Discovery calls:");
+  out.push(...disc.map(callLine));
+  if (disc.length && demo.length) out.push("Demos:");
+  out.push(...demo.map(demoLine));
+  out.push("Please mark each one Showed or No-show today, so the Sales tab numbers are right. Thank you!");
+  return out.join("\n");
 }
 
 /** One message per person, only their own calls; people with none are left out. */

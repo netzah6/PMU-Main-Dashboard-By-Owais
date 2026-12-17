@@ -54,10 +54,36 @@ describe("morning Slack text", () => {
     assert.deepEqual(yesterdays(list, NOW).map((u) => u.name), ["Ana", "Cy", "Bea"]);
     const ms = buildMessages(list, NOW);
     assert.deepEqual(ms.map((m) => [m.person, m.calls]), [["Jennifer", 2]]);
-    assert.ok(ms[0].text.startsWith("Good morning Jennifer 👋 2 of your discovery calls"));
+    assert.ok(ms[0].text.startsWith("Good morning Jennifer 👋 2 discovery calls of yours"));
     assert.ok(ms[0].text.includes("Ana – 10:00 AM PT – the call log shows a talk"));
     assert.ok(!ms[0].text.includes("Cy"));
     assert.equal(buildText("Diego", [], NOW), null);
+  });
+  it("demos go to the person they are assigned to, in their own part", () => {
+    const list = [
+      { name: "Ana", at: "2026-12-16T18:00:00Z", talked: true, who: "Jennifer", kind: "discovery" as const },
+      { name: "Dee", at: "2026-12-16T19:00:00Z", talked: false, who: "Jennifer", kind: "demo" as const },
+      { name: "Eve", at: "2026-12-16T21:00:00Z", talked: false, who: "Diego", kind: "demo" as const },
+    ];
+    const ms = buildMessages(list, NOW);
+    assert.deepEqual(ms.map((m) => [m.person, m.calls]), [["Jennifer", 2], ["Diego", 1]]);
+    assert.ok(ms[0].text.includes("1 discovery call and 1 demo of yours"));
+    assert.ok(ms[0].text.includes("Demos:\n• Dee – 11:00 AM PT → mark Showed or No-show"));
+    assert.ok(ms[1].text.startsWith("Good morning Diego 👋 1 demo of yours"));
+    assert.ok(!ms[1].text.includes("Discovery calls:"));
+  });
+});
+
+describe("replied, no answer yet", () => {
+  it("keeps only unanswered no-show replies, drops stops / no / clients / booked / too fresh", () => {
+    const at = (min: number) => NOW - min * 60_000;
+    const c = (contactId: string, body: string, min: number, tags = ["noshow disc ai"]) => ({ contactId, fullName: contactId, lastMessageDate: at(min), lastMessageBody: body, lastMessageDirection: "inbound", tags });
+    const list = pickNoAnswer([
+      c("keep", "?", 60), c("fresh", "yes", 10), c("stop", "STOP", 60), c("no", "No.", 60), c("wrong", "wrong number", 60),
+      c("client", "hi", 60, ["noshow disc ai", "closed"]), c("booked", "ok", 60), c("other", "hi", 60, ["discovery"]),
+      c("old", "hi", 60 * 24 * 20), c("outreach", "Who is this", 90, ["noshow outreach start"]),
+    ], new Set(["booked"]), NOW);
+    assert.deepEqual(list.map((x) => x.contactId), ["keep", "outreach"]);
   });
 });
 

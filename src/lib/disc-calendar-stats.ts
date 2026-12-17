@@ -99,7 +99,7 @@ export function computeStats(inWin: Booking[], all: Booking[], demos: Booking[],
   };
 }
 
-export type UnmarkedCall = { name: string; at: string; talked: boolean; who: string };
+export type UnmarkedCall = { name: string; at: string; talked: boolean; who: string; kind?: "discovery" | "demo" };
 export type NoAnswer = { contactId: string; name: string; at: string; text: string };
 
 /* "Replied, no answer yet" (owner via Max 12/17/2026): a no-show artist (AI
@@ -239,9 +239,11 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
 
   // Calls still "confirmed" after their time (last 14 days) — for the morning list.
   const names = new Map<string, string>();
-  const unmarkedB = all.filter((b) => !b.deleted && (b.appointmentStatus ?? "").toLowerCase() === "confirmed" && msOf(b.startTime) <= now - 60 * 60_000 && msOf(b.startTime) >= now - 14 * DAY)
-    .sort((a, b) => msOf(b.startTime) - msOf(a.startTime));
-  for (const b of unmarkedB) {
+  const stillConfirmed = (b: Booking) => !b.deleted && (b.appointmentStatus ?? "").toLowerCase() === "confirmed" && msOf(b.startTime) <= now - 60 * 60_000 && msOf(b.startTime) >= now - 14 * DAY;
+  const unmarkedB = all.filter(stillConfirmed).sort((a, b) => msOf(b.startTime) - msOf(a.startTime));
+  // Demos too (owner via Max 12/17): each person gets the unmarked meetings assigned to them.
+  const unmarkedD = demos.filter(stillConfirmed).sort((a, b) => msOf(b.startTime) - msOf(a.startTime));
+  for (const b of [...unmarkedB, ...unmarkedD]) {
     if (names.has(b.contactId)) continue;
     let n = "";
     try {
@@ -250,7 +252,10 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
     } catch { /* fall back to the booking title */ }
     names.set(b.contactId, n || (b.title ?? "").split(/[–-]/)[0].trim() || "(no name)");
   }
-  const unmarked = unmarkedB.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: talk(b), who: seatOf(b) }));
+  const unmarked: UnmarkedCall[] = [
+    ...unmarkedB.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: talk(b), who: seatOf(b), kind: "discovery" as const })),
+    ...unmarkedD.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: false, who: seatOf(b), kind: "demo" as const })),
+  ];
 
   // Inbox: conversations whose last message is inbound, newest first (≤ 3 pages).
   let noAnswer: NoAnswer[] | undefined;

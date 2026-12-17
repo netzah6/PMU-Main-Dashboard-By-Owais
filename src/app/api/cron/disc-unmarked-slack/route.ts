@@ -4,7 +4,7 @@ import { runUnmarkedSlack } from "@/lib/disc-unmarked-slack";
 
 export const maxDuration = 300;
 
-// Mon–Sat 8 AM Pacific: yesterday's unmarked discovery calls → one private Slack message per person (OFF
+// Mon–Sat 8 AM Pacific: yesterday's unmarked discovery calls + demos → one private Slack message per person (OFF
 // until app_settings disc_unmarked_slack.enabled). ?dry=1 = show the text only.
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get("authorization");
