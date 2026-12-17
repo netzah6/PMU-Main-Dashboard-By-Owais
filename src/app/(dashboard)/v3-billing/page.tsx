@@ -613,7 +613,7 @@ function PpsStartCell({ value, onSave }: { value: string | null; onSave: (iso: s
   );
   return (
     <button onClick={() => setEditing(true)}
-      title={value ? "Only appointments from this date and time are billed. Click to change." : "Billing counts all appointments. Click to set the date this client switched to pay-per-show."}
+      title={value ? "Only clients booked on or after this day are billed (the day the deposit was paid, or the day the appointment was made). Click to change." : "Billing counts all appointments. Click to set the day this client switched to pay per appointment."}
       className={cn("px-1.5 py-0.5 rounded-lg text-[10px] font-semibold whitespace-nowrap border",
         value ? "bg-[#eef4ff] text-[#3b6fd4] border-[#c9dbfb]" : "text-[#94a3b8] border-transparent hover:border-[#e2e8f0]")}>
       {value
@@ -695,8 +695,9 @@ function ClientTableRow({ c, v, verifyLoading, onChange, onVerifyReload, open, o
               per-show fee. Clients who are not PPS (Standard) are not on this tab. */}
         </td>
 
-        {/* PPS since (owner, 11/02/2026): blank = bill all time; a date/time =
-            only appointments from then on count (retainer era before it). */}
+        {/* PPA since (owner, 11/02/2026; renamed + booked-day rule 12/17/2026): blank =
+            bill all time; a date = only clients BOOKED on or after that day count
+            (deposit day, else the day the appointment was made). */}
         <td className="px-2 py-1 text-center align-middle">
           <PpsStartCell value={c.ppsStart ?? null} onSave={(iso) => saveConfig({ pps_start: iso })} />
         </td>
@@ -1370,7 +1371,7 @@ function AdminBilling() {
             <thead>
               <tr className="border-b-2 border-[#e4ebf2] bg-[#f8fafc]">
                 {[
-                  ["Client", "left"], ["Fee", "center"], ["PPS since", "center"], ["Deposits · charged", "center"],
+                  ["Client", "left"], ["Fee", "center"], ["PPA since", "center"], ["Deposits · charged", "center"],
                   ["Upcoming", "center"], ["Owed now", "center"], ["Self-booked", "center"],
                   ["No appt", "center"], ["Card", "left"], ["Actions", "right"],
                 ].map(([h, align]) => (
