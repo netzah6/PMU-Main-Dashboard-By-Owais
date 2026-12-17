@@ -303,6 +303,18 @@ function stageKind(name: string): Kind | null {
   return null;
 }
 
+/** The Reschedule stages to work on. Owner 12/17/2026: the discovery one is
+ *  merged into "Discovery - No show" and will be removed later, so ONE stage
+ *  (demo) is fine. Zero, or two of the same kind (renamed/duplicated) → stop,
+ *  never guess. */
+export function pickRescheduleStages<T extends { name: string }>(all: T[]): T[] {
+  const stages = all.filter((s) => stageKind(s.name));
+  const kinds = stages.map((s) => stageKind(s.name));
+  if (!stages.length) throw new Error("no reschedule stage found");
+  if (new Set(kinds).size !== kinds.length) throw new Error(`two reschedule stages of the same kind: ${stages.map((s) => s.name).join(", ")}`);
+  return stages;
+}
+
 export type RunResult = { dry: boolean; enabled: boolean; since: string | null; sent: number; decisions: (Decision & { action: string })[]; note?: string };
 
 /** The cron. dry = read everything live, decide, send and save nothing. */
@@ -330,8 +342,7 @@ export async function runRebookText(svc: Svc, opts: { now?: number; dry?: boolea
     const { pipelines } = await ghl<{ pipelines: { id: string; name: string; stages: { id: string; name: string }[] }[] }>(token, `/opportunities/pipelines?locationId=${LOC}`);
     const sales = pipelines.find((p) => p.id === SALES_PIPELINE);
     if (!sales) throw new Error("SALES PIPELINE not found");
-    const stages = sales.stages.filter((s) => stageKind(s.name));
-    if (stages.length !== 2) throw new Error(`expected 2 reschedule stages, found ${stages.length}`); // renamed → stop, never guess
+    const stages = pickRescheduleStages(sales.stages);
 
     const opps: (Opp & { kind: Kind })[] = [];
     for (const s of stages) {

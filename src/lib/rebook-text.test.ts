@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/rebook-text.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockText, dayWord, inTextingHours, pickThree, rebookText, slotAllowed } from "./rebook-text";
+import { clockText, dayWord, inTextingHours, pickRescheduleStages, pickThree, rebookText, slotAllowed } from "./rebook-text";
 
 const TZ = "America/Chicago";
 // Monday 12/14/2026 8:00 AM Central = 14:00 UTC
@@ -83,4 +83,14 @@ test("texting hours Mon–Sat 9 AM–7 PM her time", () => {
   assert.equal(inTextingHours(MON_8AM + 3600_000, TZ), true);
   assert.equal(inTextingHours(Date.parse("2026-12-20T17:00:00Z"), TZ), false); // Sunday
   assert.equal(inTextingHours(Date.parse("2026-12-15T01:30:00Z"), TZ), false); // 7:30 PM
+});
+
+test("reschedule stages: both, demo only, none, duplicate", () => {
+  const base = [{ name: "👎 Discovery - No show " }, { name: "✅ Demo - Booked " }];
+  const both = [...base, { name: "🔁 Discovery - Reschedule" }, { name: "🔁 Demo - Reschedule" }];
+  assert.equal(pickRescheduleStages(both).length, 2);
+  // Owner 12/17: discovery Reschedule merged into No show → demo keeps working.
+  assert.deepEqual(pickRescheduleStages([...base, { name: "🔁 Demo - Reschedule" }]).map((s) => s.name), ["🔁 Demo - Reschedule"]);
+  assert.throws(() => pickRescheduleStages(base), /no reschedule stage/);
+  assert.throws(() => pickRescheduleStages([...both, { name: "Demo - Reschedule (old)" }]), /same kind/);
 });
