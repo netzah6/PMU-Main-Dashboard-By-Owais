@@ -8,6 +8,10 @@ import type { LaterPlan } from "@/lib/later-leads";
 const LATER_ONCE_KEY = "later_leads_once";
 const LATER_ONCE_PLANS = "later_leads_once_plans";
 type Kept = { studios: Record<string, string>; plans: LaterPlan[] };
+const NIGHT_KEY = "later_leads_night";
+const NIGHT_DRY_KEY = "later_leads_night_dry";
+const CALL_BUDGET_MS = 10 * 60_000; // stop starting new studios after 10 min (limit 800 s)
+type Night = { day: string; locs: string[]; done: string[]; plans: LaterPlan[]; read: number; skipped: Record<string, number>; errors: string[]; queued: { at: string; nudges: number; tasks: number } | null };
 
 export const maxDuration = 800;
 
@@ -65,12 +69,56 @@ export async function GET(req: NextRequest) {
   const on = (data?.value as { on?: boolean } | null)?.on === true;
   if (!on && !dry) return NextResponse.json({ off: true });
   try {
-    const run = await planLaterLeads(svc, { onlyLocations: loc ? [loc] : undefined });
+    if (loc) {
+      // One studio, read now (owner checks). Dry = show only.
+      const run = await planLaterLeads(svc, { onlyLocations: [loc] });
+      const nudges = await lastNudgePlans(svc);
+      const all = [...run.plans, ...nudges.plans.filter((p) => p.locationId === loc)];
+      if (dry) return NextResponse.json({ dry: true, ...run, nudges: nudges.plans.filter((p) => p.locationId === loc) });
+      const q = await queueLaterBooking(svc, all, { by: "later-leads run (one studio)" });
+      return NextResponse.json({ studios: run.studios, read: run.read, picked: run.plans.length, skipped: run.skipped, errors: run.errors, ...q });
+    }
+    /* The whole night (12/17/2026): a whole-fleet read hit the 800 s limit
+       (dry run, 504), so the night goes ONE STUDIO AT A TIME across several
+       calls (cron every 10 min, 07:00–08:50 UTC). Each call reads studios
+       until ~10 minutes are used, saves what it picked, and the call that
+       finishes the last studio books everything once (plus the last nudges).
+       Dry keeps its own progress row and never books. */
+    const key = dry ? NIGHT_DRY_KEY : NIGHT_KEY;
+    const today = new Date().toISOString().slice(0, 10);
+    const { data: nRow } = await svc.from("app_settings").select("value").eq("key", key).maybeSingle();
+    let night = (nRow?.value as Night | null) ?? null;
+    if (!night || night.day !== today || (dry && req.nextUrl.searchParams.get("fresh") === "1")) {
+      const list = await planLaterLeads(svc, { listOnly: true });
+      night = { day: today, locs: list.locations ?? [], done: [], plans: [], read: 0, skipped: {}, errors: [], queued: null };
+    }
+    const save = async () => { await svc.from("app_settings").upsert({ key, value: night, updated_by: "later leads night", updated_at: new Date().toISOString() }); };
+    if (night.queued) return NextResponse.json({ day: night.day, alreadyBooked: true, picked: night.plans.length, queued: night.queued });
+    const t0 = Date.now();
+    for (const l of night.locs) {
+      if (night.done.includes(l)) continue;
+      if (Date.now() - t0 > CALL_BUDGET_MS) break;
+      try {
+        const run = await planLaterLeads(svc, { onlyLocations: [l] });
+        night.plans.push(...run.plans);
+        night.read += run.read;
+        for (const [k, v] of Object.entries(run.skipped)) night.skipped[k] = (night.skipped[k] ?? 0) + v;
+        night.errors.push(...run.errors);
+      } catch (e) {
+        night.errors.push(`${l}: ${e instanceof Error ? e.message : "failed"}`);
+      }
+      night.done.push(l);
+      await save();
+    }
+    const left = night.locs.filter((l) => !night.done.includes(l)).length;
+    const summary = { day: night.day, studios: night.locs.length, left, read: night.read, picked: night.plans.length, texts: night.plans.filter((p) => p.arm === "text").length, comparison: night.plans.filter((p) => p.arm === "hold").length, skipped: night.skipped, errors: night.errors };
+    if (left > 0) return NextResponse.json({ dry, more: true, ...summary });
     const nudges = await lastNudgePlans(svc);
-    const all = [...run.plans, ...nudges.plans.filter((p) => !loc || p.locationId === loc)];
-    if (dry) return NextResponse.json({ dry: true, ...run, nudges: nudges.plans, nudgeSkipped: nudges.skipped });
-    const q = await queueLaterBooking(svc, all, { by: "nightly later-leads run" });
-    return NextResponse.json({ studios: run.studios, read: run.read, picked: run.plans.length, nudges: nudges.plans.length, skipped: run.skipped, errors: run.errors, ...q });
+    if (dry) return NextResponse.json({ dry: true, ...summary, plans: night.plans, nudges: nudges.plans, nudgeSkipped: nudges.skipped });
+    const q = await queueLaterBooking(svc, [...night.plans, ...nudges.plans], { by: "nightly later-leads run" });
+    night.queued = { at: new Date().toISOString(), nudges: nudges.plans.length, tasks: q.tasks?.length ?? 0 };
+    await save();
+    return NextResponse.json({ ...summary, nudges: nudges.plans.length, ...q });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }

@@ -52,7 +52,8 @@ export const LATER_SKIP_LOCATIONS = new Set(["dYwyxDQHMeVYzdEkste0", "bfrgIDvy4m
 export type LaterKind = "time" | "think" | "money";
 export const LATER_TEXTS = {
   time: "Hi {first}, it's {name}! You mentioned {when} would be a better time for your {area} 😊 Would you like me to find you a time that works?",
-  think: "Hi {first}, it's {name}! Just checking in. Do you have any questions about your {area} I can help with?",
+  // owner yes 12/17/2026 ("Yes, both"): the old "any questions?" got "No" answers that set off the promo.
+  think: "Hi {first}, it's {name}! Just checking in 😊 Are you still thinking about your {area}, or should I close your request for now?",
   money: "Hi {first}, it's {name}! No pressure at all. Whenever you're ready for your {area}, I'm happy to find a time that fits you. Would sometime next month work?",
   last: "Hi {first}, it's {name}. I'll keep your request for your {area} saved here. Just text me whenever you're ready 💕",
 } as const;
@@ -192,7 +193,7 @@ export type LaterPlan = {
   fill: { first: string; name: string; area: string }; // what went into the text (the last nudge reuses it)
   herWords: string; why: string; sendAt: string; text: string; lastNudgeAt: string;
 };
-export type LaterRun = { studios: number; candidates: number; read: number; plans: LaterPlan[]; skipped: Record<string, number>; errors: string[] };
+export type LaterRun = { studios: number; candidates: number; read: number; plans: LaterPlan[]; skipped: Record<string, number>; errors: string[]; locations?: string[] };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -226,7 +227,7 @@ async function search(tok: string, locationId: string, sinceIso: string, maxPage
    /api/cron/later-leads?once=1 (dry=1 first). */
 export const ONCE_MAX_DAYS = 120;
 
-export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge; onlyLocations?: string[]; maxReads?: number; lookbackDays?: number } = {}): Promise<LaterRun> {
+export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge; onlyLocations?: string[]; maxReads?: number; lookbackDays?: number; listOnly?: boolean } = {}): Promise<LaterRun> {
   const now = (opts.now ?? new Date()).getTime();
   const LOOKBACK = opts.lookbackDays ? Math.min(ONCE_MAX_DAYS, Math.max(1, opts.lookbackDays)) * 86400_000 : LOOKBACK_MS;
   const maxPages = opts.lookbackDays ? 40 : 5;
@@ -250,6 +251,8 @@ export async function planLaterLeads(svc: Svc, opts: { now?: Date; judge?: Judge
   const studios = dir.v3.filter((s) => s.locationId && s.status.toLowerCase() === "live" && !LATER_SKIP_LOCATIONS.has(s.locationId) && aiOn.has(s.locationId)
     && (!opts.onlyLocations || opts.onlyLocations.includes(s.locationId)));
   res.studios = studios.length;
+  // listOnly: just the studios a run would read (the nightly run goes one studio per call, a whole-fleet read does not fit in one call).
+  if (opts.listOnly) return { ...res, locations: studios.map((x) => x.locationId as string) };
   const sinceIso = new Date(now - LOOKBACK).toISOString();
   let reads = 0;
 
