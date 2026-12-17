@@ -16,8 +16,11 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 const GHL_BASE = "https://services.leadconnectorhq.com";
 const CONV_VERSION = "2021-04-15";
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
-const LOOKBACK_DAYS = 14;
-const MAX_CONVS_PER_CLIENT = 100;
+// 30 days (owner standing order 12/17/2026: scan before every Monday charge so
+// chat-only bookings are billed). 14 days missed bookings agreed earlier.
+const LOOKBACK_DAYS = 30;
+const PAGE_SIZE = 100;
+const MAX_PAGES = 5; // up to 500 recent chats per client — busy studios pass 100 in 30 days
 
 // Cheap prefilter so Claude only reads conversations that could plausibly
 // contain a booking — most threads are price questions and silence.
@@ -30,20 +33,29 @@ function authHeaders(token: string) {
 
 type Conv = { id: string; contactId: string | null; contactName: string; lastMessageAt: string | null };
 
-async function recentConversations(locationId: string, token: string): Promise<Conv[]> {
-  const url = `${GHL_BASE}/conversations/search?locationId=${locationId}&limit=${MAX_CONVS_PER_CLIENT}&sortBy=last_message_date&sort=desc`;
-  const r = await fetch(url, { headers: authHeaders(token) });
-  if (!r.ok) return [];
-  const j = (await r.json()) as { conversations?: Array<Record<string, unknown>> };
-  return (j.conversations ?? []).map((c) => {
-    const ts = Number(c.lastMessageDate ?? 0);
-    return {
-      id: String(c.id),
-      contactId: (c.contactId as string) ?? null,
-      contactName: String(c.contactName ?? c.fullName ?? "").trim(),
-      lastMessageAt: ts > 0 ? new Date(ts).toISOString() : null,
-    };
-  });
+async function recentConversations(locationId: string, token: string, cutoffMs: number): Promise<Conv[]> {
+  const out: Conv[] = [];
+  let after = "";
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = `${GHL_BASE}/conversations/search?locationId=${locationId}&limit=${PAGE_SIZE}&sortBy=last_message_date&sort=desc${after}`;
+    const r = await fetch(url, { headers: authHeaders(token) });
+    if (!r.ok) break;
+    const j = (await r.json()) as { conversations?: Array<Record<string, unknown>> };
+    const raw = j.conversations ?? [];
+    for (const c of raw) {
+      const ts = Number(c.lastMessageDate ?? 0);
+      out.push({
+        id: String(c.id),
+        contactId: (c.contactId as string) ?? null,
+        contactName: String(c.contactName ?? c.fullName ?? "").trim(),
+        lastMessageAt: ts > 0 ? new Date(ts).toISOString() : null,
+      });
+    }
+    const lastTs = Number(raw[raw.length - 1]?.lastMessageDate ?? 0);
+    if (raw.length < PAGE_SIZE || !lastTs || lastTs < cutoffMs) break; // sorted newest first
+    after = `&startAfterDate=${lastTs}`;
+  }
+  return out;
 }
 
 async function threadText(conversationId: string, token: string): Promise<string> {
@@ -189,7 +201,7 @@ export async function scanChats(deadlineMs = 240_000): Promise<ChatScanSummary> 
     try {
       const t = await getAppLocationToken(locationId);
       if (!t.token) continue;
-      const convs = await recentConversations(locationId, t.token);
+      const convs = await recentConversations(locationId, t.token, cutoff);
       for (const conv of convs) {
         if (Date.now() - started > deadlineMs) { summary.partial = true; break; }
         if (!conv.lastMessageAt || new Date(conv.lastMessageAt).getTime() < cutoff) break; // sorted desc
