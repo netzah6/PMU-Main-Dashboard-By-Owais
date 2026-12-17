@@ -1,15 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runDiscCalendarStats, type UnmarkedCall } from "@/lib/disc-calendar-stats";
 
-/* Morning Slack list: yesterday's discovery calls nobody marked Showed /
-   No-show (owner 12/17/2026: Jennifer must mark the same day; Diego + Jennifer
-   get the list). Built OFF: it posts only when app_settings
-   disc_unmarked_slack = { enabled: true, channel: "<Slack channel or DM id>" }
-   — the owner approves the words and the place first. */
+/* Morning Slack message: yesterday's discovery calls nobody marked Showed /
+   No-show. Owner 12/17/2026: ONE PRIVATE message per person (Jennifer, Diego),
+   greeted by name, with only THEIR OWN calls (the booking's assigned person on
+   the discovery calendar); nobody with zero calls gets a message.
+   Built OFF: sends only when app_settings disc_unmarked_slack.enabled = true.
+   The Slack person is found by first name among the workspace members
+   (or set by hand in disc_unmarked_slack.slackIds: { Jennifer: "U…" }). */
 
 type Svc = SupabaseClient;
 export const SLACK_KEY = "disc_unmarked_slack";
-export type SlackSettings = { enabled: boolean; channel: string | null };
+export const PEOPLE = ["Jennifer", "Diego"];
+export type SlackSettings = { enabled: boolean; slackIds?: Record<string, string> };
 const PT = "America/Los_Angeles";
 
 const ptDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: PT });
@@ -21,31 +24,67 @@ export function yesterdays(list: UnmarkedCall[], now: number): UnmarkedCall[] {
   return list.filter((u) => ptDay(Date.parse(u.at)) === y).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-export function buildText(calls: UnmarkedCall[], now: number): string | null {
+export function buildText(person: string, calls: UnmarkedCall[], now: number): string | null {
   if (!calls.length) return null;
   const day = new Date(now - 86400_000).toLocaleDateString("en-US", { timeZone: PT, weekday: "long", month: "2-digit", day: "2-digit" });
   const lines = calls.map((c) => `• ${c.name} – ${ptTime(c.at)} PT – ${c.talked ? "the call log shows a talk → mark Showed" : "no call found → mark No-show (or Showed if you talked another way)"}`);
   return [
-    `Good morning Jennifer and Diego 👋 ${calls.length === 1 ? "1 discovery call" : `${calls.length} discovery calls`} from ${day} ${calls.length === 1 ? "is" : "are"} not marked yet on the calendar:`,
+    `Good morning ${person} 👋 ${calls.length === 1 ? "1 of your discovery calls" : `${calls.length} of your discovery calls`} from ${day} ${calls.length === 1 ? "is" : "are"} not marked yet on the calendar:`,
     ...lines,
     "Please mark each one Showed or No-show today, so the Sales tab numbers are right. Thank you!",
   ].join("\n");
 }
 
-export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boolean } = {}): Promise<{ sent: boolean; text: string | null; reason?: string }> {
+/** One message per person, only their own calls; people with none are left out. */
+export function buildMessages(list: UnmarkedCall[], now: number): { person: string; calls: number; text: string }[] {
+  const y = yesterdays(list, now);
+  return PEOPLE.flatMap((p) => {
+    const mine = y.filter((u) => u.who.toLowerCase() === p.toLowerCase());
+    const text = buildText(p, mine, now);
+    return text ? [{ person: p, calls: mine.length, text }] : [];
+  });
+}
+
+async function slack<T>(method: string, body: Record<string, unknown>): Promise<T & { ok?: boolean; error?: string }> {
+  const r = await fetch(`https://slack.com/api/${method}`, {
+    method: "POST", headers: { Authorization: `Bearer ${process.env.SLACK_BOT_TOKEN}`, "Content-Type": "application/json; charset=utf-8" },
+    body: JSON.stringify(body),
+  });
+  return (await r.json()) as T & { ok?: boolean; error?: string };
+}
+
+/** Slack member id per person: by hand first, else the only active member whose first name matches. */
+async function slackIdsFor(cfg: SlackSettings): Promise<{ ids: Record<string, string>; note: string[] }> {
+  const ids: Record<string, string> = { ...(cfg.slackIds ?? {}) };
+  const note: string[] = [];
+  const missing = PEOPLE.filter((p) => !ids[p]);
+  if (!missing.length) return { ids, note };
+  const r = await slack<{ members?: { id: string; deleted?: boolean; is_bot?: boolean; real_name?: string; profile?: { first_name?: string; real_name?: string; display_name?: string } }[] }>("users.list", { limit: 500 });
+  if (!r.ok) { note.push(`Slack member list: ${r.error}`); return { ids, note }; }
+  for (const p of missing) {
+    const hits = (r.members ?? []).filter((m) => !m.deleted && !m.is_bot && [m.profile?.first_name, (m.real_name ?? m.profile?.real_name ?? "").split(/\s+/)[0], m.profile?.display_name]
+      .some((n) => (n ?? "").toLowerCase() === p.toLowerCase()));
+    if (hits.length === 1) { ids[p] = hits[0].id; note.push(`${p} → ${hits[0].real_name ?? hits[0].id}`); }
+    else note.push(`${p}: ${hits.length} Slack members match — set slackIds by hand`);
+  }
+  return { ids, note };
+}
+
+export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boolean } = {}) {
   const now = opts.now ?? Date.now();
   const { data } = await svc.from("app_settings").select("value").eq("key", SLACK_KEY).maybeSingle();
-  const cfg = (data?.value ?? { enabled: false, channel: null }) as SlackSettings;
+  const cfg = (data?.value ?? { enabled: false }) as SlackSettings;
   const state = await runDiscCalendarStats(svc, { now, dry: true }); // fresh read, saves nothing
-  const text = buildText(yesterdays(state.unmarked, now), now);
-  if (!text) return { sent: false, text, reason: "nothing unmarked" };
-  if (opts.dry || !cfg.enabled || !cfg.channel) return { sent: false, text, reason: opts.dry ? "dry" : "off" };
-  const tok = process.env.SLACK_BOT_TOKEN;
-  if (!tok) return { sent: false, text, reason: "no Slack token" };
-  const r = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json; charset=utf-8" },
-    body: JSON.stringify({ channel: cfg.channel, text, unfurl_links: false }),
-  });
-  const j = (await r.json()) as { ok?: boolean; error?: string };
-  return j.ok ? { sent: true, text } : { sent: false, text, reason: j.error ?? "slack failed" };
+  const messages = buildMessages(state.unmarked, now);
+  const { ids, note } = process.env.SLACK_BOT_TOKEN ? await slackIdsFor(cfg) : { ids: {}, note: ["no Slack token"] };
+  const sent: string[] = [];
+  if (!opts.dry && cfg.enabled) {
+    for (const m of messages) {
+      const id = ids[m.person];
+      if (!id) { note.push(`${m.person}: no Slack member — not sent`); continue; }
+      const r = await slack("chat.postMessage", { channel: id, text: m.text, unfurl_links: false });
+      if (r.ok) sent.push(m.person); else note.push(`${m.person}: ${r.error}`);
+    }
+  }
+  return { enabled: !!cfg.enabled, dry: !!opts.dry, messages, slackFound: Object.keys(ids), note, sent };
 }

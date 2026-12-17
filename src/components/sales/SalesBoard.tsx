@@ -142,14 +142,14 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
       <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
         <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
-        <Kpi label="Held" value={String(s.held)} sub={`${s.heldMarked} marked · ${s.heldTalk} by call log`} tone="green" hint="Marked Showed, OR not marked but the call log shows a real talk (picked up, 60 s+) around the call time." />
+        <Kpi label="Showed up" value={String(s.held)} sub={`${s.heldMarked} marked · ${s.heldTalk} by call log`} tone="green" hint="Showed up = marked Showed, OR not marked but the call log shows a real talk (picked up, 60 s+) around the call time." />
         <Kpi label="Missed" value={String(s.missed)} sub={`${s.missedPeople} people`} tone={s.missed > 0 ? "red" : "gray"} hint="Marked No-show on the calendar." />
-        <Kpi label="Not marked" value={String(s.notMarked)} sub="mark Showed / No-show" tone={s.notMarked > 0 ? "red" : "gray"} hint="Call time passed, still 'confirmed', and no real talk in the call log. Not counted as held or missed — please mark them on the calendar." />
+        <Kpi label="Not marked" value={String(s.notMarked)} sub="mark Showed / No-show" tone={s.notMarked > 0 ? "red" : "gray"} hint="Call time passed, still 'confirmed', and no real talk in the call log. Not counted as showed up or missed — please mark them on the calendar." />
         <Kpi label="Cancelled" value={String(s.cancelled)} hint="Cancelled (or invalid) on the calendar." />
-        <Kpi label="Show-up rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}%`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="held ÷ (calls booked − cancelled). Not-marked calls count as not held." />
+        <Kpi label="Show-up rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}%`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="showed up ÷ (calls booked − cancelled). Not-marked calls count as not showed up." />
         <Kpi label="Missed → new call" value={String(s.rebooked)} sub={`of ${s.missed} missed`} hint="Missed calls where the person booked another discovery call later (not cancelled)." />
-        <Kpi label="Showed on new call" value={String(s.showedOnNew)} sub={`of ${s.rebooked} rebooked`} tone={s.showedOnNew > 0 ? "green" : "gray"} hint="Of those new calls, how many were held." />
-        <Kpi label="Held → demo" value={String(s.heldToDemo)} sub={`of ${s.held} held`} hint="Held calls followed by a demo booking on the demo calendar." />
+        <Kpi label="Showed on new call" value={String(s.showedOnNew)} sub={`of ${s.rebooked} rebooked`} tone={s.showedOnNew > 0 ? "green" : "gray"} hint="Of those new calls, how many the artist showed up to." />
+        <Kpi label="Showed up → demo" value={String(s.heldToDemo)} sub={`of ${s.held} showed up`} hint="Calls where the artist showed up, followed by a demo booking on the demo calendar." />
       </div>
     </div>
   );

@@ -214,8 +214,12 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
     .sort((a, b) => msOf(b.startTime) - msOf(a.startTime));
   for (const b of unmarkedB) {
     if (names.has(b.contactId)) continue;
-    const t = (b.title ?? "").split(/[–-]/)[0].trim();
-    names.set(b.contactId, t || "(no name)");
+    let n = "";
+    try {
+      const c = await ghl<{ contact?: { firstName?: string; lastName?: string; contactName?: string } }>(token, `/contacts/${b.contactId}`);
+      n = [c.contact?.firstName, c.contact?.lastName].filter(Boolean).join(" ").trim() || (c.contact?.contactName ?? "").trim();
+    } catch { /* fall back to the booking title */ }
+    names.set(b.contactId, n || (b.title ?? "").split(/[–-]/)[0].trim() || "(no name)");
   }
   const unmarked = unmarkedB.map((b) => ({ name: names.get(b.contactId) ?? "(no name)", at: new Date(msOf(b.startTime)).toISOString(), talked: talk(b), who: seatOf(b) }));
 
