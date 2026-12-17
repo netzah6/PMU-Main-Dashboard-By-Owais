@@ -79,7 +79,14 @@ async function slackIdsFor(cfg: SlackSettings): Promise<{ ids: Record<string, st
   return { ids, note };
 }
 
-export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boolean } = {}) {
+export const TEST_PREFIX = "TEST from the dashboard, nothing to do:";
+/** Owner 12/17: one marked test message per person, even when switched off. */
+export function testText(person: string, real: string | undefined): string {
+  return `${TEST_PREFIX}\n${real ?? `Good morning ${person} 👋 You had no unmarked meetings yesterday, so tomorrow you would get no message.`}`;
+}
+
+/** test = send ONE marked test message to each person (owner-asked check), whatever "enabled" says. */
+export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boolean; test?: boolean } = {}) {
   const now = opts.now ?? Date.now();
   const { data } = await svc.from("app_settings").select("value").eq("key", SLACK_KEY).maybeSingle();
   const cfg = (data?.value ?? { enabled: false }) as SlackSettings;
@@ -87,6 +94,16 @@ export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boo
   const messages = buildMessages(state.unmarked, now);
   const { ids, note } = process.env.SLACK_BOT_TOKEN ? await slackIdsFor(cfg) : { ids: {}, note: ["no Slack token"] };
   const sent: string[] = [];
+  if (opts.test && !opts.dry) {
+    const delivered: { person: string; slackId: string; channel?: string; ts?: string }[] = [];
+    for (const p of PEOPLE) {
+      const id = ids[p];
+      if (!id) { note.push(`${p}: no Slack member — test not sent`); continue; }
+      const r = await slack<{ channel?: string; ts?: string }>("chat.postMessage", { channel: id, text: testText(p, messages.find((m) => m.person === p)?.text), unfurl_links: false });
+      if (r.ok) { sent.push(p); delivered.push({ person: p, slackId: id, channel: r.channel, ts: r.ts }); } else note.push(`${p}: ${r.error}`);
+    }
+    return { enabled: !!cfg.enabled, dry: false, test: true, messages, slackFound: Object.keys(ids), note, sent, delivered };
+  }
   if (!opts.dry && cfg.enabled) {
     for (const m of messages) {
       const id = ids[m.person];
