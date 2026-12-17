@@ -13,7 +13,7 @@ describe("laterText", () => {
     );
     assert.equal(
       laterText("think", { first: "Kim", name: "Annie", area: "Lips" }),
-      "Hi Kim, it's Annie! Just checking in. Do you have any questions about your Lips I can help with?",
+      "Hi Kim, it's Annie! Just checking in 😊 Are you still thinking about your Lips, or should I close your request for now?",
     );
     assert.equal(
       laterText("last", { first: "Kim", name: "Annie", area: "" }),

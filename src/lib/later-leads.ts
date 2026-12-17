@@ -52,7 +52,8 @@ export const LATER_SKIP_LOCATIONS = new Set(["dYwyxDQHMeVYzdEkste0", "bfrgIDvy4m
 export type LaterKind = "time" | "think" | "money";
 export const LATER_TEXTS = {
   time: "Hi {first}, it's {name}! You mentioned {when} would be a better time for your {area} 😊 Would you like me to find you a time that works?",
-  think: "Hi {first}, it's {name}! Just checking in. Do you have any questions about your {area} I can help with?",
+  // owner yes 12/17/2026 ("Yes, both"): the old "any questions?" got "No" answers that set off the promo.
+  think: "Hi {first}, it's {name}! Just checking in 😊 Are you still thinking about your {area}, or should I close your request for now?",
   money: "Hi {first}, it's {name}! No pressure at all. Whenever you're ready for your {area}, I'm happy to find a time that fits you. Would sometime next month work?",
   last: "Hi {first}, it's {name}. I'll keep your request for your {area} saved here. Just text me whenever you're ready 💕",
 } as const;
