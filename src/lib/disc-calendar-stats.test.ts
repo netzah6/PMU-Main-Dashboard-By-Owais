@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/disc-calendar-stats.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { realTalk, outcomeOf, computeStats, pickNoAnswer, type Booking, type CallMsg } from "./disc-calendar-stats";
+import { realTalk, outcomeOf, computeStats, pickNoAnswer, isTestName, type Booking, type CallMsg } from "./disc-calendar-stats";
 import { buildText, buildMessages, yesterdays, testText, withTag } from "./disc-unmarked-slack";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
@@ -109,4 +109,11 @@ describe("Slack test message", () => {
 
 it("shared-channel message starts with the person's tag", () => {
   assert.equal(withTag("U0B104T935G", "Good morning"), "<@U0B104T935G> Good morning");
+});
+
+describe("isTestName", () => {
+  it("skips test contacts, keeps real names", () => {
+    for (const n of ["Test", "X Test Ignore", "Tina Test Ignore", "ZZ TEST Same Channel (Claude)", "Testing", "TEST stop check 2 (Chloe)"]) assert.equal(isTestName(n), true, n);
+    for (const n of ["Tessa Brown", "Maria Testa", "Celeste", "Contessa", "Ignacia", "", undefined]) assert.equal(isTestName(n), false, String(n));
+  });
 });
