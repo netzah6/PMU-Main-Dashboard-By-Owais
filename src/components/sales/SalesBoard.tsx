@@ -158,7 +158,7 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
       {(cal.outreach ?? []).map((o) => (
         <div key={o.key} className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
           <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach · {o.name}</div>
-          <div className="text-[10px] text-[#8595a8] mb-1">Everyone with the &ldquo;{o.tag}&rdquo; label, counted from {new Date(o.start).toLocaleDateString("en-US")}. Live from GHL every 30 min.</div>
+          <div className="text-[10px] text-[#8595a8] mb-1">Everyone with the &ldquo;{o.tag}&rdquo; label, counted from {new Date(o.start).toLocaleDateString("en-US", { timeZone: "UTC" })}. Live from GHL every 30 min.</div>
           <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
             <Kpi label="In group" value={String(o.inGroup)} sub={o.takenOut ? `${o.takenOut} taken out before their text` : undefined} hint="People with the group's label, minus the ones we took out before their text (blocked from texts, or pulled out by hand)." />
             <Kpi label="Reached" value={String(o.reached)} tone="green" hint="At least one of our texts since the start shows delivered." />
