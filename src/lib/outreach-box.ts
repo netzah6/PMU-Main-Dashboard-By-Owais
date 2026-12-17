@@ -11,23 +11,25 @@ import { ptLocalMs } from "@/lib/ghl-local-time";
                 Other texts (reminders, AI replies) do not count.
      waiting  — not reached yet and not stopped
      replied  — wrote us (text, email, Facebook, Instagram) since the start
-     booked   — a discovery or demo call created since the start (any status
-                except "invalid"; a booking later cancelled still counts)
+     in group — people with the label, minus the ones taken out before their
+                text (blocked from texts and never reached, or on takenOut)
+     booked   — a discovery or demo call created since the start that is still
+                on (not cancelled / invalid); cancelled ones are shown apart
      showed   — one of those bookings is marked Showed
      stops    — blocked from texts (STOP or set by hand), or wrote a stop
-                line since the start. Counted forever, whatever she wrote later. */
+                line since the start, among the people in the group. */
 
-export type OutreachGroup = { key: string; name: string; tag: string; start: string; firstText: string }; // firstText: words only our first outreach text has
+export type OutreachGroup = { key: string; name: string; tag: string; start: string; firstText: string; takenOut?: string[] }; // takenOut: contact ids we pulled out by hand before their text // firstText: words only our first outreach text has
 
 // Add a line here when a new outreach group starts.
 export const OUTREACH_GROUPS: OutreachGroup[] = [
-  { key: "disc-noshow-1217", name: "Missed discovery call · 2 texts (owner yes 12/17)", tag: "noshow outreach start", start: "2026-12-17T00:00:00Z", firstText: "never got to have our call" },
+  { key: "disc-noshow-1217", name: "Missed discovery call · 2 texts (owner yes 12/17)", tag: "noshow outreach start", start: "2026-12-17T00:00:00Z", firstText: "never got to have our call", takenOut: ["ucRVjlR70bI8HnULzWCv"] }, // 12/17: 1 waiting for our answer; 2 more were text-blocked (found automatically)
 ];
 
 export type OutreachMsg = { direction?: string; messageType?: string; status?: string; dateAdded: string; body?: string };
 export type OutreachBooking = { dateAdded?: string; appointmentStatus?: string; calendarId?: string; deleted?: boolean };
 export type OutreachPerson = { contactId: string; blocked: boolean; msgs: OutreachMsg[]; bookings: OutreachBooking[] };
-export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number };
+export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; takenOut: number; bookedCancelled: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number };
 
 const TEXT = new Set(["TYPE_SMS", "SMS"]);
 const WRITTEN = new Set(["TYPE_SMS", "SMS", "TYPE_EMAIL", "Email", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_WHATSAPP"]);
@@ -40,23 +42,30 @@ export function personOutcome(p: OutreachPerson, startMs: number, calendars: Set
   const inbound = after.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim());
   const reached = after.some((m) => m.direction === "outbound" && TEXT.has(m.messageType ?? "") && (m.body ?? "").toLowerCase().includes(firstText.toLowerCase()) && ["delivered", "read"].includes((m.status ?? "").toLowerCase()));
   const stopped = p.blocked || inbound.some((m) => STOP_LINE.test(m.body ?? ""));
-  const mine = p.bookings.filter((b) => !b.deleted && calendars.has(b.calendarId ?? "") && ptLocalMs(b.dateAdded) >= startMs && (b.appointmentStatus ?? "").toLowerCase() !== "invalid");
+  const made = p.bookings.filter((b) => !b.deleted && calendars.has(b.calendarId ?? "") && ptLocalMs(b.dateAdded) >= startMs);
+  const off = (b: OutreachBooking) => ["cancelled", "invalid"].includes((b.appointmentStatus ?? "").toLowerCase());
+  const mine = made.filter((b) => !off(b));
   return {
     reached,
     stopped,
     replied: inbound.length > 0,
     booked: mine.length > 0,
+    bookedCancelled: mine.length === 0 && made.some((b) => (b.appointmentStatus ?? "").toLowerCase() === "cancelled"),
     showed: mine.some((b) => (b.appointmentStatus ?? "").toLowerCase() === "showed"),
   };
 }
 
 export function outreachRow(g: OutreachGroup, people: OutreachPerson[], calendars: Set<string>): OutreachRow {
   const startMs = Date.parse(g.start);
-  const o = people.map((p) => personOutcome(p, startMs, calendars, g.firstText));
+  const all = people.map((p) => ({ id: p.contactId, ...personOutcome(p, startMs, calendars, g.firstText) }));
+  const out = (x: (typeof all)[number]) => (g.takenOut ?? []).includes(x.id) || (x.stopped && !x.reached && !x.replied);
+  const o = all.filter((x) => !out(x));
   const n = (f: (x: (typeof o)[number]) => boolean) => o.filter(f).length;
   return {
     key: g.key, name: g.name, tag: g.tag, start: g.start,
-    inGroup: people.length,
+    inGroup: o.length,
+    takenOut: all.length - o.length,
+    bookedCancelled: n((x) => x.bookedCancelled),
     reached: n((x) => x.reached),
     waiting: n((x) => !x.reached && !x.stopped),
     replied: n((x) => x.replied),

@@ -160,13 +160,13 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
           <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach · {o.name}</div>
           <div className="text-[10px] text-[#8595a8] mb-1">Everyone with the &ldquo;{o.tag}&rdquo; label, counted from {new Date(o.start).toLocaleDateString("en-US")}. Live from GHL every 30 min.</div>
           <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
-            <Kpi label="In group" value={String(o.inGroup)} hint="People with the group's label (taken-out people still count here and under Stops)." />
+            <Kpi label="In group" value={String(o.inGroup)} sub={o.takenOut ? `${o.takenOut} taken out before their text` : undefined} hint="People with the group's label, minus the ones we took out before their text (blocked from texts, or pulled out by hand)." />
             <Kpi label="Reached" value={String(o.reached)} tone="green" hint="At least one of our texts since the start shows delivered." />
             <Kpi label="Waiting" value={String(o.waiting)} hint="No text delivered yet and not stopped (their first text is still to come, or did not go through)." />
             <Kpi label="Replied" value={String(o.replied)} tone={o.replied > 0 ? "green" : "gray"} hint="Wrote us (text, email, Facebook, Instagram) since the start. Includes stop replies." />
-            <Kpi label="Booked" value={String(o.booked)} tone={o.booked > 0 ? "green" : "gray"} hint="A discovery or demo call created since the start (a booking cancelled later still counts)." />
+            <Kpi label="Booked" value={String(o.booked)} sub={o.bookedCancelled ? `${o.bookedCancelled} booked, then cancelled` : undefined} tone={o.booked > 0 ? "green" : "gray"} hint="A discovery or demo call made since the start that is still on. Booked-then-cancelled is shown below the number, not counted." />
             <Kpi label="Showed up" value={String(o.showed)} tone={o.showed > 0 ? "green" : "gray"} hint="One of those bookings is marked Showed." />
-            <Kpi label="Stops" value={String(o.stops)} tone={o.stops > 0 ? "red" : "gray"} hint="Blocked from texts (STOP or set by hand) or wrote a stop line. Never texted again." />
+            <Kpi label="Stops" value={String(o.stops)} tone={o.stops > 0 ? "red" : "gray"} hint="People in the group who got blocked from texts or wrote a stop line since the start. Never texted again." />
           </div>
         </div>
       ))}
