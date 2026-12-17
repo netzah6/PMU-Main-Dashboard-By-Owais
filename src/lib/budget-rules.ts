@@ -28,3 +28,15 @@ export const BUDGET_EXCLUDED = ["Alluring PMU & Aesthetics", "Permanent Make Up 
 const EXCLUDED_FAMS = new Set(BUDGET_EXCLUDED.map((n) => acctFamily(n)));
 export const isExcluded = (...names: unknown[]): boolean => names.some((n) => { const f = acctFamily(n); return !!f && EXCLUDED_FAMS.has(f); });
 
+
+/* Who may change budgets (owner OK needed, Task 125): ONLY these logins, and
+   only while their role is also allowed (admin / coach / media buyer). Not
+   the robot "AI Agent" admin login, not the unnamed admin login. Add or
+   remove a person here (by login email, lower case). */
+export const BUDGET_PEOPLE = [
+  "nicolas@pmu-bookings.com",    // Nicolas (owner, admin)
+  "stephanie@pmu-bookings.com",  // Stephanie (coach)
+  "viridiana@pmu-bookings.com",  // Viridiana (coach)
+  "anquillanomarie08@gmail.com", // Marie (media buyer)
+];
+export const isBudgetPerson = (email: string | null | undefined): boolean => BUDGET_PEOPLE.includes(String(email ?? "").trim().toLowerCase());

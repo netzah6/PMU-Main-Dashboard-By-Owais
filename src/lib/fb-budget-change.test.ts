@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { changeBudget, type BudgetSettings } from "./fb-budget-change";
-import { budgetRuleError, isExcluded } from "./budget-rules";
+import { budgetRuleError, isBudgetPerson, isExcluded } from "./budget-rules";
 import type { Fetcher } from "./fb-campaign-switch";
 
 const ON: BudgetSettings = { on: true, maxDaily: 100, stepPct: 30 };
@@ -67,6 +67,10 @@ describe("budget rules", () => {
     assert.match(budgetRuleError(40, 45.555, ON)!, /cents/);
     assert.ok(budgetRuleError(40, NaN, ON));
     assert.ok(budgetRuleError(40, 0, ON));
+  });
+  it("only the named people may change budgets", () => {
+    for (const e of ["nicolas@pmu-bookings.com", "Stephanie@pmu-bookings.com", "viridiana@pmu-bookings.com", "anquillanomarie08@gmail.com"]) assert.equal(isBudgetPerson(e), true, e);
+    for (const e of ["aiagent@pmu-bookings.com", "nicolad@pmu-bookings.com", "", null]) assert.equal(isBudgetPerson(e), false, String(e));
   });
   it("protected and 'not connected by choice' studios are excluded", () => {
     for (const n of ["Alluring PMU & Aesthetics.", "Permanent Make Up By Yeni", "Nu U Beauty Studio", "Framed Brow Studio", "faces by design"]) assert.equal(isExcluded(n), true, n);
