@@ -107,3 +107,11 @@ test("not now: does not skip normal replies or old messages", () => {
     assert.equal(saidNotNow([m("inbound", "Please cancel", 5 * 1440)], N), null);
     assert.equal(saidNotNow([m("outbound", "Hi Ana, it's Nicolas. I can call you today at 3 PM", 10)], N), null);
   });
+
+test("not now: misspelled 'leave me a lone' and 'leave me be' stop the texts (12/17)", () => {
+  const N = Date.parse("2026-12-17T20:00:00Z");
+  const m = (direction: string, body: string, minsAgo: number) => ({ direction, body, at: N - minsAgo * 60_000, type: "TYPE_SMS" });
+  assert.match(saidNotNow([m("inbound", "leave me a lone", 60)], N) ?? "", /she said not now/);
+  assert.match(saidNotNow([m("inbound", "please leave me be", 60)], N) ?? "", /she said not now/);
+  assert.equal(saidNotNow([m("inbound", "Friday works, leave me a note", 60)], N), null);
+});
