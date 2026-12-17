@@ -556,6 +556,30 @@
     "#onebox-root .confetti i{position:absolute;top:-14px;width:8px;height:14px;border-radius:2px;opacity:0;animation-name:obfall;animation-timing-function:linear;animation-fill-mode:forwards}" +
     "@keyframes obfall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(72vh) rotate(560deg);opacity:0}}" +
     "@media(prefers-reduced-motion:reduce){#onebox-root .confetti{display:none}#onebox-root .doneburst{animation:none}}" +
+    /* Thank-you step WITH the shared video (owner 12/16/2026: "fit one
+       mobile screen", calendar + Instagram buttons visible without
+       scrolling on his iPhone). Only pages showing the video get the
+       tyv-on class; every other page keeps the layout above. */
+    "#onebox-root.tyv-on .trust{margin-bottom:8px}" +
+    "#onebox-root.tyv-on .trust p{font-size:12.5px}" +
+    "#onebox-root.tyv-on .slide{padding-top:14px;padding-bottom:16px}" +
+    "#onebox-root.tyv-on .donehead{margin-bottom:8px}" +
+    "#onebox-root.tyv-on .donesub{display:none}" +
+    "#onebox-root.tyv-on .tyvid{max-width:250px;margin:0 auto 10px}" +
+    "#onebox-root.tyv-on .tyvid .tyvlbl{font-size:12.5px;margin:0 0 4px}" +
+    "#onebox-root.tyv-on .tyvid video{border-radius:10px}" +
+    "#onebox-root.tyv-on .donecard{padding:11px 14px 10px;margin-bottom:0}" +
+    "#onebox-root.tyv-on .donecard h3{margin-bottom:4px;font-size:15px}" +
+    "#onebox-root.tyv-on .donecard .confwhen{font-size:17px}" +
+    "#onebox-root.tyv-on .donecard .confrel{margin:0 0 4px!important}" +
+    "#onebox-root.tyv-on .donecard p{margin-bottom:4px}" +
+    "#onebox-root.tyv-on .donecard p:last-child{margin-bottom:0;font-size:12px;line-height:1.4}" +
+    "#onebox-root.tyv-on .donecal{margin-top:10px;padding:10px 16px}" +
+    "#onebox-root.tyv-on .donefollow{margin-top:8px;padding:10px 16px;font-size:14px}" +
+    "#onebox-root.tyv-on .donenote{margin-top:10px;font-size:12.5px}" +
+    /* Small phones (iPhone SE: ~560px visible in Safari): drop the
+       "Trusted by" line and shrink the video a little more. */
+    "@media (max-height:620px){#onebox-root.tyv-on .trust{display:none}#onebox-root.tyv-on .tyvid{max-width:220px}}" +
     "#onebox-root .slide{position:relative}" +
     "#onebox-root .studio img{width:100%;display:block;border-radius:10px}" +
     "#onebox-root .vidbox{position:relative;cursor:pointer;margin:0 2px 14px;border-radius:10px;overflow:hidden;background:#000}" +
@@ -1671,6 +1695,7 @@
       : phase === "booking" ? slideBooking()
       : phase === "done" ? slideDone()
       : slideDeposit();
+    root.classList.toggle("tyv-on", phase === "done" && !!slideEl.querySelector(".tyvid"));
     if (phase === "done") {
       fitOneLine();
       // Again once the web fonts are in (they are wider than the fallback).
@@ -1811,7 +1836,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "141";
+  var ENGINE_V = "142";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
