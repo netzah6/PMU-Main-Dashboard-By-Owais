@@ -7,12 +7,16 @@ import { runDiscCalendarStats, type UnmarkedCall } from "@/lib/disc-calendar-sta
    the discovery calendar); nobody with zero calls gets a message.
    Built OFF: sends only when app_settings disc_unmarked_slack.enabled = true.
    The Slack person is found by first name among the workspace members
-   (or set by hand in disc_unmarked_slack.slackIds: { Jennifer: "U…" }). */
+   (or set by hand in disc_unmarked_slack.slackIds: { Jennifer: "U…" }).
+   Owner 12/17 (later): he wants to SEE them too. Each message goes into a small
+   group chat of the app + the owner + that person (Slack "group direct
+   message"). If Slack refuses to open it (the app lacks the right), it falls
+   back to the person's private chat with the app and says why in "note". */
 
 type Svc = SupabaseClient;
 export const SLACK_KEY = "disc_unmarked_slack";
 export const PEOPLE = ["Jennifer", "Diego"];
-export type SlackSettings = { enabled: boolean; slackIds?: Record<string, string> };
+export type SlackSettings = { enabled: boolean; slackIds?: Record<string, string>; ownerId?: string; noOwnerCopy?: boolean };
 const PT = "America/Los_Angeles";
 
 const ptDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: PT });
@@ -79,6 +83,17 @@ async function slackIdsFor(cfg: SlackSettings): Promise<{ ids: Record<string, st
   return { ids, note };
 }
 
+/** Where one person's message goes: the group chat with the owner, else her private chat. */
+async function targetFor(person: string, memberId: string, cfg: SlackSettings, note: string[]): Promise<{ channel: string; where: "group with owner" | "private" }> {
+  const owner = cfg.ownerId || process.env.SLACK_OWNER_USER_ID;
+  if (owner && !cfg.noOwnerCopy && owner !== memberId) {
+    const r = await slack<{ channel?: { id: string } }>("conversations.open", { users: `${owner},${memberId}` });
+    if (r.ok && r.channel?.id) return { channel: r.channel.id, where: "group with owner" };
+    note.push(`${person}: group chat with the owner not opened (${r.error ?? "no channel"}) — sent to the private chat instead`);
+  } else if (!owner) note.push("owner's Slack member id not set — private chats only");
+  return { channel: memberId, where: "private" };
+}
+
 export const TEST_PREFIX = "TEST from the dashboard, nothing to do:";
 /** Owner 12/17: one marked test message per person, even when switched off. */
 export function testText(person: string, real: string | undefined): string {
@@ -95,12 +110,13 @@ export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boo
   const { ids, note } = process.env.SLACK_BOT_TOKEN ? await slackIdsFor(cfg) : { ids: {}, note: ["no Slack token"] };
   const sent: string[] = [];
   if (opts.test && !opts.dry) {
-    const delivered: { person: string; slackId: string; channel?: string; ts?: string }[] = [];
+    const delivered: { person: string; slackId: string; channel?: string; ts?: string; where: string }[] = [];
     for (const p of PEOPLE) {
       const id = ids[p];
       if (!id) { note.push(`${p}: no Slack member — test not sent`); continue; }
-      const r = await slack<{ channel?: string; ts?: string }>("chat.postMessage", { channel: id, text: testText(p, messages.find((m) => m.person === p)?.text), unfurl_links: false });
-      if (r.ok) { sent.push(p); delivered.push({ person: p, slackId: id, channel: r.channel, ts: r.ts }); } else note.push(`${p}: ${r.error}`);
+      const t = await targetFor(p, id, cfg, note);
+      const r = await slack<{ channel?: string; ts?: string }>("chat.postMessage", { channel: t.channel, text: testText(p, messages.find((m) => m.person === p)?.text), unfurl_links: false });
+      if (r.ok) { sent.push(p); delivered.push({ person: p, slackId: id, channel: r.channel, ts: r.ts, where: t.where }); } else note.push(`${p}: ${r.error}`);
     }
     return { enabled: !!cfg.enabled, dry: false, test: true, messages, slackFound: Object.keys(ids), note, sent, delivered };
   }
@@ -108,7 +124,8 @@ export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boo
     for (const m of messages) {
       const id = ids[m.person];
       if (!id) { note.push(`${m.person}: no Slack member — not sent`); continue; }
-      const r = await slack("chat.postMessage", { channel: id, text: m.text, unfurl_links: false });
+      const t = await targetFor(m.person, id, cfg, note);
+      const r = await slack("chat.postMessage", { channel: t.channel, text: m.text, unfurl_links: false });
       if (r.ok) sent.push(m.person); else note.push(`${m.person}: ${r.error}`);
     }
   }
