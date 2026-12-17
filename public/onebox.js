@@ -1599,7 +1599,19 @@
   }
   root.addEventListener("click", function (e) {
     var b = e.target && e.target.closest ? e.target.closest(".donecal") : null;
-    if (!b || PREVIEW_MODE || !state.calUrl) return;
+    if (!b) return;
+    /* Team preview (owner 12/17/2026 tapped it and nothing happened): open
+       the sample calendar page, made-up data only. Real clients never have
+       PREVIEW_MODE, so their button works exactly as before. */
+    if (PREVIEW_MODE) {
+      var su = "/cal/sample";
+      try { su = new URL("/cal/sample", C.submitUrl || location.href).href; } catch (x) {}
+      var sw = null;
+      try { sw = window.open(su, "_blank"); } catch (x) {}
+      if (!sw) location.href = su;
+      return;
+    }
+    if (!state.calUrl) return;
     var url = state.calUrl;
     try { url = new URL(state.calUrl, C.submitUrl || location.href).href; } catch (x) {}
     var w = null;
@@ -1839,7 +1851,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "143";
+  var ENGINE_V = "144";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
