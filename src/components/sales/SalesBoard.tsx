@@ -155,6 +155,21 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
           </ul>
         </div>
       )}
+      {(cal.outreach ?? []).map((o) => (
+        <div key={o.key} className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
+          <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach · {o.name}</div>
+          <div className="text-[10px] text-[#8595a8] mb-1">Everyone with the &ldquo;{o.tag}&rdquo; label, counted from {new Date(o.start).toLocaleDateString("en-US")}. Live from GHL every 30 min.</div>
+          <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
+            <Kpi label="In group" value={String(o.inGroup)} hint="People with the group's label (taken-out people still count here and under Stops)." />
+            <Kpi label="Reached" value={String(o.reached)} tone="green" hint="At least one of our texts since the start shows delivered." />
+            <Kpi label="Waiting" value={String(o.waiting)} hint="No text delivered yet and not stopped (their first text is still to come, or did not go through)." />
+            <Kpi label="Replied" value={String(o.replied)} tone={o.replied > 0 ? "green" : "gray"} hint="Wrote us (text, email, Facebook, Instagram) since the start. Includes stop replies." />
+            <Kpi label="Booked" value={String(o.booked)} tone={o.booked > 0 ? "green" : "gray"} hint="A discovery or demo call created since the start (a booking cancelled later still counts)." />
+            <Kpi label="Showed up" value={String(o.showed)} tone={o.showed > 0 ? "green" : "gray"} hint="One of those bookings is marked Showed." />
+            <Kpi label="Stops" value={String(o.stops)} tone={o.stops > 0 ? "red" : "gray"} hint="Blocked from texts (STOP or set by hand) or wrote a stop line. Never texted again." />
+          </div>
+        </div>
+      ))}
       <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
         <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
