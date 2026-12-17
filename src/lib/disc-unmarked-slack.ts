@@ -11,12 +11,15 @@ import { runDiscCalendarStats, type UnmarkedCall } from "@/lib/disc-calendar-sta
    Owner 12/17 (later): he wants to SEE them too. Each message goes into a small
    group chat of the app + the owner + that person (Slack "group direct
    message"). If Slack refuses to open it (the app lacks the right), it falls
-   back to the person's private chat with the app and says why in "note". */
+   back to the person's private chat with the app and says why in "note".
+   Owner 12/17 (final way): he makes one private channel per person (him +
+   that person) and adds the app; its code goes in disc_unmarked_slack.channels.
+   When a person has a channel, her message goes ONLY there. */
 
 type Svc = SupabaseClient;
 export const SLACK_KEY = "disc_unmarked_slack";
 export const PEOPLE = ["Jennifer", "Diego"];
-export type SlackSettings = { enabled: boolean; slackIds?: Record<string, string>; ownerId?: string; noOwnerCopy?: boolean };
+export type SlackSettings = { enabled: boolean; slackIds?: Record<string, string>; ownerId?: string; noOwnerCopy?: boolean; channels?: Record<string, string> }; // channels: { Jennifer: "C…" } private channel made by the owner
 const PT = "America/Los_Angeles";
 
 const ptDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: PT });
@@ -84,7 +87,9 @@ async function slackIdsFor(cfg: SlackSettings): Promise<{ ids: Record<string, st
 }
 
 /** Where one person's message goes: the group chat with the owner, else her private chat. */
-async function targetFor(person: string, memberId: string, cfg: SlackSettings, note: string[]): Promise<{ channel: string; where: "group with owner" | "private" }> {
+async function targetFor(person: string, memberId: string, cfg: SlackSettings, note: string[]): Promise<{ channel: string; where: "owner's channel" | "group with owner" | "private" }> {
+  const ch = cfg.channels?.[person];
+  if (ch) return { channel: ch, where: "owner's channel" };
   const owner = cfg.ownerId || process.env.SLACK_OWNER_USER_ID;
   if (owner && !cfg.noOwnerCopy && owner !== memberId) {
     const r = await slack<{ channel?: { id: string } }>("conversations.open", { users: `${owner},${memberId}` });
