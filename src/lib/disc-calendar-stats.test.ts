@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { realTalk, outcomeOf, computeStats, pickNoAnswer, type Booking, type CallMsg } from "./disc-calendar-stats";
-import { buildText, buildMessages, yesterdays } from "./disc-unmarked-slack";
+import { buildText, buildMessages, yesterdays, testText } from "./disc-unmarked-slack";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
 const b = (id: string, contactId: string, startTime: string, appointmentStatus: string, calendarId = "sM5ENt37b5MGwKDOSOrl"): Booking => ({ id, contactId, startTime, appointmentStatus, calendarId });
@@ -97,5 +97,12 @@ describe("replied, no answer yet", () => {
       c("old", "hi", 60 * 24 * 20), c("outreach", "Who is this", 90, ["noshow outreach start"]),
     ], new Set(["booked"]), NOW);
     assert.deepEqual(list.map((x) => x.contactId), ["keep", "outreach"]);
+  });
+});
+
+describe("Slack test message", () => {
+  it("is clearly marked and works with no calls", () => {
+    assert.ok(testText("Diego", undefined).startsWith("TEST from the dashboard, nothing to do:\nGood morning Diego"));
+    assert.ok(testText("Jennifer", "Good morning Jennifer 👋 2 …").endsWith("Good morning Jennifer 👋 2 …"));
   });
 });
