@@ -14,7 +14,8 @@ import { runDiscCalendarStats, type UnmarkedCall } from "@/lib/disc-calendar-sta
    back to the person's private chat with the app and says why in "note".
    Owner 12/17 (final way): he makes one private channel per person (him +
    that person) and adds the app; its code goes in disc_unmarked_slack.channels.
-   When a person has a channel, her message goes ONLY there. */
+   When a person has a channel, her message goes ONLY there, and starts by
+   tagging her (<@member id>) so Slack notifies her. */
 
 type Svc = SupabaseClient;
 export const SLACK_KEY = "disc_unmarked_slack";
@@ -99,6 +100,9 @@ async function targetFor(person: string, memberId: string, cfg: SlackSettings, n
   return { channel: memberId, where: "private" };
 }
 
+/** In a shared channel the message starts with the person's tag (Slack notifies her). */
+export const withTag = (memberId: string, text: string) => `<@${memberId}> ${text}`;
+
 export const TEST_PREFIX = "TEST from the dashboard, nothing to do:";
 /** Owner 12/17: one marked test message per person, even when switched off. */
 export function testText(person: string, real: string | undefined): string {
@@ -120,7 +124,8 @@ export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boo
       const id = ids[p];
       if (!id) { note.push(`${p}: no Slack member — test not sent`); continue; }
       const t = await targetFor(p, id, cfg, note);
-      const r = await slack<{ channel?: string; ts?: string }>("chat.postMessage", { channel: t.channel, text: testText(p, messages.find((m) => m.person === p)?.text), unfurl_links: false });
+      const body = testText(p, messages.find((m) => m.person === p)?.text);
+      const r = await slack<{ channel?: string; ts?: string }>("chat.postMessage", { channel: t.channel, text: t.where === "private" ? body : withTag(id, body), unfurl_links: false });
       if (r.ok) { sent.push(p); delivered.push({ person: p, slackId: id, channel: r.channel, ts: r.ts, where: t.where }); } else note.push(`${p}: ${r.error}`);
     }
     return { enabled: !!cfg.enabled, dry: false, test: true, messages, slackFound: Object.keys(ids), note, sent, delivered };
@@ -130,7 +135,7 @@ export async function runUnmarkedSlack(svc: Svc, opts: { now?: number; dry?: boo
       const id = ids[m.person];
       if (!id) { note.push(`${m.person}: no Slack member — not sent`); continue; }
       const t = await targetFor(m.person, id, cfg, note);
-      const r = await slack("chat.postMessage", { channel: t.channel, text: m.text, unfurl_links: false });
+      const r = await slack("chat.postMessage", { channel: t.channel, text: t.where === "private" ? m.text : withTag(id, m.text), unfurl_links: false });
       if (r.ok) sent.push(m.person); else note.push(`${m.person}: ${r.error}`);
     }
   }
