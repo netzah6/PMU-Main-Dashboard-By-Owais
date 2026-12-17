@@ -99,7 +99,11 @@ const HIDDEN_FLAGS = new Set(["customMenuLinkReadOnly", "customMenuLinkWrite", "
    reporting" on, even after the Mac Mini read every switch OFF on the screen.
    They showed a switched-off login as "On". They are not access either. */
 const HIDDEN_FLAGS_EXTRA = new Set(["attributionsReportingEnabled"]);
-const HIDDEN_SCOPE = /^(events-management|restaurants)\//;
+/* 12/17/2026 (Ibrow Tattoo Beauty Lab + all 8 other switched-off clients):
+   GHL now also gives every login "meet.read" / "meet.write" (its video-meeting
+   rooms). Not on the permissions screen, so the Mac Mini can't switch them
+   off; they made every switched-off login read "On". Not access either. */
+const HIDDEN_SCOPE = /^(events-management\/|restaurants\/|meet\.)/;
 export const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
   Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k) && !HIDDEN_FLAGS_EXTRA.has(k)).length
   + (u.scopes ?? []).filter((s) => !HIDDEN_SCOPE.test(s)).length;
