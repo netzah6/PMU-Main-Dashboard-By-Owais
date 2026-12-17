@@ -8,6 +8,7 @@ import { frozenEngineSrc, liveEngineSrc } from "@/lib/onebox-engine";
 import { getPriceHead, priceGroup, PRICE_TEST_INCLUDE } from "@/lib/price-head";
 import { signLogoUrl } from "@/lib/logo-sign";
 import { getTyVideo, tyVideoForPage } from "@/lib/ty-video";
+import { getCalDirectSlugs } from "@/lib/cal-direct";
 
 // Public one-box funnel page: /f/<slug>, served as raw HTML (no React —
 // the hosted engine public/onebox.js owns the DOM; a hydrated page would
@@ -229,6 +230,8 @@ export async function GET(
      A frozen page keeps the page it was frozen on. */
   if (!row.frozen_engine) {
     try { const tv = tyVideoForPage(await getTyVideo(svc), row.slug); if (tv) cfg.tyVideo = tv; } catch { /* page renders without it */ }
+    /* "Add to my calendar" straight to the calendar app (lib/cal-direct, owner 12/17/2026). */
+    try { if ((await getCalDirectSlugs(svc)).includes(row.slug)) cfg.calDirect = "1"; } catch { /* two-button page */ }
   }
   const boot = (
     `window.OB_CONFIG=${JSON.stringify(cfg)};` +

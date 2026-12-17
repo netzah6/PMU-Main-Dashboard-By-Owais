@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { loadCalendarEntryByAppointment } from "@/lib/add-to-calendar";
+import { redirect } from "next/navigation";
+import { calGo } from "@/lib/cal-direct";
+import { googleUrlFor, loadCalendarEntryByAppointment } from "@/lib/add-to-calendar";
 import { loadStudioLogo, loadStudioPin } from "@/lib/cal-page-extras";
 import { readCalToken } from "@/lib/cal-token";
 import { CalendarScreen, isInAppIphone } from "@/components/studio-page/CalendarScreen";
@@ -18,9 +20,15 @@ export const metadata: Metadata = {
   formatDetection: { telephone: false, address: false, email: false },
 };
 
-export default async function AddPaidBookingToCalendar({ params }: { params: { token: string } }) {
+export default async function AddPaidBookingToCalendar({ params, searchParams }: { params: { token: string }; searchParams: { go?: string } }) {
   const t = readCalToken(params.token);
   const e = t ? await loadCalendarEntryByAppointment(t.locationId, t.appointmentId, t.slug).catch(() => null) : null;
+  /* ?go=google / ?go=apple (lib/cal-direct, owner 12/17/2026): straight to
+     the calendar app, no two-button page. Appointment not found → the page
+     below with its "couldn't find" card, as before. */
+  const go = calGo(searchParams?.go);
+  if (e && go === "google") redirect(googleUrlFor(e));
+  if (e && go === "apple") redirect(`/api/cal/a/${encodeURIComponent(params.token)}`);
   const [logo, pin] = e && t
     ? await Promise.all([loadStudioLogo(t.locationId), e.address ? loadStudioPin(e.address) : Promise.resolve(null)])
     : [null, null];
