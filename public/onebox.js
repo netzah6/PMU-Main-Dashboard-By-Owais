@@ -1600,23 +1600,33 @@
   root.addEventListener("click", function (e) {
     var b = e.target && e.target.closest ? e.target.closest(".donecal") : null;
     if (!b) return;
+    /* Straight to the calendar app (owner 12/17/2026, studios on the
+       cal_direct list): iPhone/iPad → Apple Calendar file, everyone else →
+       Google Calendar. Otherwise the two-button calendar page as before. */
+    var go = "";
+    if (C.calDirect === "1") {
+      var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      go = ios ? "apple" : "google";
+    }
+    function openCal(u) {
+      if (go === "apple") { location.href = u; return; } // the calendar sheet opens over this page
+      var w = null;
+      try { w = window.open(u, "_blank"); } catch (x) {}
+      if (!w) location.href = u;
+    }
     /* Team preview (owner 12/17/2026 tapped it and nothing happened): open
        the sample calendar page, made-up data only. Real clients never have
        PREVIEW_MODE, so their button works exactly as before. */
     if (PREVIEW_MODE) {
-      var su = "/cal/sample";
-      try { su = new URL("/cal/sample", C.submitUrl || location.href).href; } catch (x) {}
-      var sw = null;
-      try { sw = window.open(su, "_blank"); } catch (x) {}
-      if (!sw) location.href = su;
+      var su = "/cal/sample" + (go ? "?go=" + go : "");
+      try { su = new URL(su, C.submitUrl || location.href).href; } catch (x) {}
+      openCal(su);
       return;
     }
     if (!state.calUrl) return;
-    var url = state.calUrl;
-    try { url = new URL(state.calUrl, C.submitUrl || location.href).href; } catch (x) {}
-    var w = null;
-    try { w = window.open(url, "_blank"); } catch (x) {}
-    if (!w) location.href = url;
+    var url = state.calUrl + (go ? (state.calUrl.indexOf("?") < 0 ? "?go=" : "&go=") + go : "");
+    try { url = new URL(url, C.submitUrl || location.href).href; } catch (x) {}
+    openCal(url);
   });
   function slideDone() {
     var first = (state.answers.full_name || "").split(/\s+/)[0] || "";
@@ -1851,7 +1861,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "144";
+  var ENGINE_V = "145";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
