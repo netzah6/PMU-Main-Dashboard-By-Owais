@@ -202,3 +202,9 @@ test("never-replied round: any message from her (text, email, call, chat) = repl
   assert.equal(everReplied([m("outbound", "TYPE_SMS"), m("outbound", "TYPE_EMAIL"), m("outbound", "TYPE_CALL")]), false);
   for (const t of ["TYPE_SMS", "TYPE_EMAIL", "TYPE_CALL", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_LIVE_CHAT"]) assert.equal(everReplied([m("outbound", "TYPE_SMS"), m("inbound", t)]), true, t);
 });
+
+test("opt-out: misspelled 'leave me a lone' and 'leave me be' count as stop (12/17)", () => {
+  assert.equal(optOutReason("leave me a lone"), "stop");
+  assert.equal(optOutReason("Please leave me be"), "stop");
+  assert.equal(optOutReason("leave me a review link"), null);
+});

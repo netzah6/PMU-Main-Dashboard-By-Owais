@@ -96,7 +96,7 @@ const TERMS_SHOWN = /\$\s?60\b/;
 // Explicit refusals count anywhere; short brush-offs ("no", "I'm good",
 // "maybe later") only when they ARE the message — "as long as I get 400-450 a
 // client I'm good" is a price, not a no (Wendy Kaaki, 2026-10-20).
-const DECLINE_ANY = /\b(not interested|no thanks?|no thank you|stop texting|don'?t text me|remove me|unsubscribe|leave me alone|no longer (in business|doing)|closed my)\b/i;
+const DECLINE_ANY = /\b(not interested|no thanks?|no thank you|stop texting|don'?t text me|remove me|unsubscribe|leave me alone|leave me a lone|leave me be|no longer (in business|doing)|closed my)\b/i;
 const DECLINE_SHORT = /^\s*(no|nope|nah|pass|stop|i'?m (all )?good( for now)?|maybe later|not (right )?now)\b[.!,]?(\s*(thanks?|thank you|sorry))?[.!]?\s*$/i;
 // "Let me think it over and I'll get back to you", "I'll talk to my husband".
 const THINKING = /\b(think(ing)? (about|it over|it through|on it|over)|let me think|sleep on it|get back to you|consider (it|this)|talk (to|with) my (husband|partner|boyfriend|wife|business partner)|give me (some|a little) time|need (some )?time)\b/i;
