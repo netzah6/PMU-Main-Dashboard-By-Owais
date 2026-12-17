@@ -137,6 +137,29 @@ function statusTone(s: string | null): string {
   return "bg-[#f1f5f9] text-[#64748b] border-[#d7e0ea]";
 }
 
+/* Status chip words (owner 12/17/2026: "Active" + "Paused" side by side was
+   confusing). ONE chip: an ad account problem wins; otherwise whether any of
+   our campaigns is on. Only the words and colors change — filters and alerts
+   still use shortStatus() / campaign_paused as before. */
+const ACCOUNT_PROBLEM_WORDS: Record<string, string> = {
+  UNSETTLED: "Card problem", GRACE: "Payment due soon", DISABLED: "Account blocked",
+  CLOSED: "Account closed", REVIEW: "Facebook review", PENDING: "Facebook pending",
+};
+function statusChip(status: string | null, campaignPaused: boolean | null | undefined): { word: string; tone: string; adsOff: boolean } {
+  const ss = shortStatus(status);
+  if (ss === "—") return { word: "—", tone: statusTone(null), adsOff: false };
+  const problem = ACCOUNT_PROBLEM_WORDS[ss];
+  if (problem) return { word: problem, tone: statusTone(status), adsOff: false };
+  if (ss === "PAUSED" || (ss === "ACTIVE" && campaignPaused)) return { word: "Ads off", tone: "bg-[#f1f5f9] text-[#475569] border-[#cbd5e1]", adsOff: true };
+  if (ss === "ACTIVE") return { word: "Ads running", tone: statusTone(status), adsOff: false };
+  return { word: ss, tone: statusTone(status), adsOff: false };
+}
+const STATUS_HEAD_TIP = [
+  "Ads running: the ad account is fine and at least one of our campaigns is on.",
+  "Ads off: the ad account is fine, but none of our campaigns is on.",
+  "Red or orange words (Card problem, Payment due soon, Account blocked…): Facebook has a problem with the ad account itself.",
+].join("\n");
+
 const NOT_CONNECTED_TIP = "No Facebook data: Facebook's nightly read has no ad account with this client's name (our reader has no access to her ad account, or her ads have been off for over 30 days). The cell is left empty on purpose; the old Google Sheet number is not shown.";
 
 /* Hover text on the Status chip: where the status came from and when. */
@@ -864,6 +887,10 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                           title={worthSort === "desc" ? "Highest first. Click for lowest first." : worthSort === "asc" ? "Lowest first. Click for the normal order." : "Click to sort: highest worth first"}>
                           {h} <span className="text-[11px] leading-none">{worthSort === "desc" ? "▼" : worthSort === "asc" ? "▲" : "⇅"}</span>
                         </button>
+                      ) : h === "Status" ? (
+                        <span className="inline-flex items-center gap-1 cursor-help" title={STATUS_HEAD_TIP}>
+                          {h} <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-white/70 text-[9px] leading-none normal-case">?</span>
+                        </span>
                       ) : h}
                     </th>
                   );
@@ -957,9 +984,17 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                       <div className="flex flex-col items-start gap-0.5">
                       {/* Owner 12/15/2026: the Facebook link sits on the SAME line, right of the status chip, so rows keep their height. */}
                       <div className="flex items-center gap-1">
-                      <span title={r.not_connected ? NOT_CONNECTED_TIP : r.no_sheet && r.status_info?.source !== "facebook" ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : statusTitle(r.status_info, r.no_sheet)} className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", statusTone(r.campaign_status))}>
-                        {r.not_connected || (r.no_sheet && r.status_info?.source !== "facebook") ? "No FB data" : shortStatus(r.campaign_status)}
-                      </span>
+                      {(() => {
+                        const noFb = r.not_connected || (r.no_sheet && r.status_info?.source !== "facebook");
+                        const chip = statusChip(r.campaign_status, r.campaign_paused);
+                        const offTip = r.campaign_paused ? `\n${campTitle(r, "paused")}` : "";
+                        return (
+                          <span title={r.not_connected ? NOT_CONNECTED_TIP : noFb ? `No fresh Facebook status for this ad account. ${NO_SHEET_TIP}` : `${statusTitle(r.status_info, r.no_sheet)}${offTip}`}
+                            className={cn("inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border cursor-default", noFb ? statusTone(null) : chip.tone)}>
+                            {noFb ? "No FB data" : chip.word}
+                          </span>
+                        );
+                      })()}
                       {canWorth && r.status_info?.source === "facebook" && /^\d{5,25}$/.test(r.status_info.accountId ?? "") && (
                         shortStatus(r.campaign_status) === "UNSETTLED" ? (
                           <a href={fbBillingUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
@@ -981,12 +1016,6 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                       {canNudge && shortStatus(r.campaign_status) === "UNSETTLED" && (
                         <AdSpendNudge sheetRow={r.sheet_row} lastAskedAt={nudged[(r.owner_name ?? "").trim().toLowerCase()]}
                           onSent={(at) => setNudged((m) => ({ ...m, [(r.owner_name ?? "").trim().toLowerCase()]: at }))} />
-                      )}
-                      {r.campaign_paused && (
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-[#fff7ec] text-[#d97706] border-[#fcd9a8]"
-                          title={campTitle(r, "paused")}>
-                          Paused
-                        </span>
                       )}
                       </div>
                     </td>
