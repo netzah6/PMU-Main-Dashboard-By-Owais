@@ -266,7 +266,7 @@ export async function decide(tok: string, cal: Calendars, p: { contactId: string
   const tags = lower(c.tags);
   const no = (reason: string) => ({ ...out, reason });
   if (!p.allowTest && /\btest(ing)?\b/i.test(name)) return no("test contact");
-  if (c.dnd === true || c.dndSettings?.SMS?.status === "active" || tags.includes("dnd")) return no("do not text (DND)");
+  if (c.dnd === true || c.dndSettings?.SMS?.status === "active" || tags.includes("dnd") || tags.includes("do-not-contact") || tags.includes("do not contact")) return no("do not text (DND)");
   if (tags.includes("ppa ai on")) return no("label \"ppa ai on\"");
   if (tags.some((t) => t.includes("disqualif"))) return no("disqualified");
   if (!p.allowTest && (tags.includes("closed") || tags.includes("csm"))) return no("client (closed / csm)");
@@ -313,7 +313,7 @@ function stageKind(name: string): Kind | null {
    Looks at the last 3 days: her own words saying not now / cancel / stop /
    reschedule when ready, or our side (AI or a person) telling her to text us
    when she is ready → no first text, no check-in. Read only. */
-const NOT_NOW_HER = /\b(cancel|stop|not now|not right now|not at this time|not interested|no thanks?|when i'?m ready|when i am ready|reschedule (it )?(later|myself|when)|i'?ll (reach out|text|call|let you know|get back)|i will (reach out|text|call|let you know|get back)|(text|call|reach out to) you (later|when)|busy right now|another time|maybe later|leave me alone|remove me|take me off|wrong number)\b/i;
+const NOT_NOW_HER = /\b(cancel|stop|not now|not right now|not at this time|not interested|no thanks?|when i'?m ready|when i am ready|reschedule (it )?(later|myself|when)|i'?ll (reach out|text|call|let you know|get back)|i will (reach out|text|call|let you know|get back)|(text|call|reach out to) you (later|when)|busy right now|another time|maybe later|leave me a ?lone|leave me be|lose my number|remove me|take me off|wrong number)\b/i;
 const NOT_NOW_US = /\b(text|message|call|reach out to|let) (me|us) (know )?(as soon as|when(ever)?|once) you('| a)?re ready\b|\bwhen(ever)? you('| a)?re ready,? (just )?(text|message|reach out|let)/i;
 export function saidNotNow(thread: { direction: string; body: string; at: number; type: string }[], now: number): string | null {
   const recent = thread.filter((m) => Number.isFinite(m.at) && now - m.at <= 3 * 86400_000 && !/CALL|ACTIVITY/i.test(m.type));
