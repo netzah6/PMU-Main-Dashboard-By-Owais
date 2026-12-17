@@ -100,6 +100,12 @@ export function computeStats(inWin: Booking[], all: Booking[], demos: Booking[],
   };
 }
 
+/* Test bookings (owner tests, "Test Ignore" fakes) must not count on the Sales
+   tab or in the morning Slack list (Max 12/17/2026). Whole words only, so a
+   real "Tessa" or "Testa" is never skipped. */
+const TEST_NAME = /\b(test|testing|ignore)\b/i;
+export const isTestName = (name: string | undefined | null) => TEST_NAME.test(name ?? "");
+
 export type UnmarkedCall = { name: string; at: string; talked: boolean; who: string; kind?: "discovery" | "demo" };
 export type NoAnswer = { contactId: string; name: string; at: string; text: string };
 
@@ -136,6 +142,7 @@ export type DiscCalendarState = {
   unmarked: UnmarkedCall[]; // every past booking still "confirmed" (≤ 14 d), newest first
   noAnswer?: NoAnswer[]; // no-show artists whose last message is theirs, unanswered
   outreach?: OutreachRow[]; // one row per outreach group we started (see outreach-box.ts)
+  testCache?: Record<string, boolean>; // contactId → name looks like a test contact (names rarely change)
   talkCache: Record<string, boolean>; // bookingId → real talk (frozen once the call is 2+ days old)
   error?: string | null;
 };
@@ -196,6 +203,19 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
   for (const c of DISC_CALENDARS) all.push(...await calendarBookings(token, c, from, to));
   const demos: Booking[] = [];
   for (const c of DEMO_CALENDARS) demos.push(...await calendarBookings(token, c, from, to));
+
+  // Skip test contacts: the booking title often has only the first name, so
+  // read each contact's full name once and keep the answer.
+  const testCache: Record<string, boolean> = {};
+  for (const cid of new Set([...all, ...demos].map((b) => b.contactId))) {
+    if (prev?.testCache && cid in prev.testCache) { testCache[cid] = prev.testCache[cid]; continue; }
+    try {
+      const c = await ghl<{ contact?: { firstName?: string; lastName?: string; contactName?: string } }>(token, `/contacts/${cid}`);
+      testCache[cid] = isTestName([c.contact?.firstName, c.contact?.lastName, c.contact?.contactName].filter(Boolean).join(" "));
+    } catch { /* unread now → counted as real, tried again next run */ }
+  }
+  const real = (b: Booking) => !testCache[b.contactId] && !isTestName(b.title);
+  for (const list of [all, demos]) { const keep = list.filter(real); list.length = 0; list.push(...keep); }
 
   const users = new Map<string, string>();
   try {
@@ -281,7 +301,7 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
   try { outreach = await buildOutreachRows(token, LOC, BASE, ghl, new Set([...DISC_CALENDARS, ...DEMO_CALENDARS])); }
   catch { outreach = prev?.outreach; }
 
-  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, talkCache, error: null };
+  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, testCache, talkCache, error: null };
   if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
   return state;
 }
@@ -290,7 +310,7 @@ export async function loadDiscCalendarStats(svc: Svc): Promise<Omit<DiscCalendar
   const { data } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
   const v = (data?.value ?? null) as DiscCalendarState | null;
   if (!v) return null;
-  const { talkCache: _drop, ...rest } = v; // never ship the cache to the page
-  void _drop;
+  const { talkCache: _drop, testCache: _drop2, ...rest } = v; // never ship the caches to the page
+  void _drop; void _drop2;
   return rest;
 }
