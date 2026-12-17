@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { realTalk, outcomeOf, computeStats, type Booking, type CallMsg } from "./disc-calendar-stats";
-import { buildText, yesterdays } from "./disc-unmarked-slack";
+import { buildText, buildMessages, yesterdays } from "./disc-unmarked-slack";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
 const b = (id: string, contactId: string, startTime: string, appointmentStatus: string, calendarId = "sM5ENt37b5MGwKDOSOrl"): Booking => ({ id, contactId, startTime, appointmentStatus, calendarId });
@@ -44,17 +44,19 @@ describe("computeStats", () => {
 });
 
 describe("morning Slack text", () => {
-  it("lists only yesterday (Pacific) and nothing when empty", () => {
+  it("one message per person, own calls only, nobody with none", () => {
     const list = [
       { name: "Ana", at: "2026-12-16T18:00:00Z", talked: true, who: "Jennifer" },
       { name: "Bea", at: "2026-12-16T22:30:00Z", talked: false, who: "Jennifer" },
+      { name: "Cy", at: "2026-12-16T20:00:00Z", talked: false, who: "Nicolas" },
       { name: "Old", at: "2026-12-14T18:00:00Z", talked: false, who: "Jennifer" },
     ];
-    const y = yesterdays(list, NOW);
-    assert.deepEqual(y.map((u) => u.name), ["Ana", "Bea"]);
-    const t = buildText(y, NOW)!;
-    assert.ok(t.includes("2 discovery calls"));
-    assert.ok(t.includes("Ana – 10:00 AM PT – the call log shows a talk"));
-    assert.equal(buildText([], NOW), null);
+    assert.deepEqual(yesterdays(list, NOW).map((u) => u.name), ["Ana", "Cy", "Bea"]);
+    const ms = buildMessages(list, NOW);
+    assert.deepEqual(ms.map((m) => [m.person, m.calls]), [["Jennifer", 2]]);
+    assert.ok(ms[0].text.startsWith("Good morning Jennifer 👋 2 of your discovery calls"));
+    assert.ok(ms[0].text.includes("Ana – 10:00 AM PT – the call log shows a talk"));
+    assert.ok(!ms[0].text.includes("Cy"));
+    assert.equal(buildText("Diego", [], NOW), null);
   });
 });
