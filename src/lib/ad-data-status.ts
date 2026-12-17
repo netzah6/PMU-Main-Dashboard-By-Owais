@@ -12,8 +12,15 @@ import { NAMES_KEY } from "@/lib/ad-breakdown";
                 we don't own);
    - waiting:   her ads were not tried yet (the nightly read does at most
                 80 new ads a night);
-   - none:      no lead from an ad link in the last 30 days. */
-export type AdDataState = "ok" | "no_access" | "waiting" | "none";
+   - none:      no lead from an ad link in the last 30 days;
+   - by_choice: the owner decided not to connect her ad account (owner
+                12/17/2026, Nu U Beauty Studio: "no connection"). Shown
+                grey, not red: a known choice, not a problem to fix. */
+export type AdDataState = "ok" | "no_access" | "waiting" | "none" | "by_choice";
+
+/* Funnels whose ad account the owner chose NOT to connect. Remove a slug
+   here if her account is connected later. */
+export const AD_DATA_NOT_CONNECTED = new Set<string>(["nu-u-beauty-studio"]);
 export type AdDataInfo = { state: AdDataState; account?: string | null; ads: number };
 
 type Entry = { n?: string; a?: string; miss?: string };
@@ -44,6 +51,7 @@ export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, 
   const out: Record<string, AdDataInfo> = {};
   for (const { slug } of clients ?? []) {
     const ads = [...(adsBySlug.get(slug) ?? [])];
+    if (AD_DATA_NOT_CONNECTED.has(slug)) { out[slug] = { state: "by_choice", ads: ads.length }; continue; }
     if (!ads.length) { out[slug] = { state: "none", ads: 0 }; continue; }
     const read = ads.map((id) => names[id]?.a).find((a) => a && a !== "?" && acct.get(a)?.fresh);
     if (read) { out[slug] = { state: "ok", account: acct.get(read)?.name ?? null, ads: ads.length }; continue; }
