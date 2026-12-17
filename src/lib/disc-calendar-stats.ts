@@ -118,7 +118,7 @@ async function ghl<T>(tok: string, path: string, version = "2021-07-28"): Promis
       last = `${r.status}`;
       if (r.status === 401 || r.status === 403 || r.status === 404) break;
     } catch (e) { last = e instanceof Error ? e.message : "fetch failed"; }
-    await new Promise((res) => setTimeout(res, 600 * (i + 1)));
+    await new Promise((res) => setTimeout(res, (last === "429" ? 3000 : 600) * (i + 1)));
   }
   throw new Error(`GHL ${path.split("?")[0]} failed (${last})`);
 }
@@ -182,11 +182,21 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
     if (prev?.talkCache && b.id in prev.talkCache && msOf(b.startTime) < now - 2 * DAY) { talkCache[b.id] = prev.talkCache[b.id]; continue; }
     byContact.set(b.contactId, [...(byContact.get(b.contactId) ?? []), b]);
   }
+  // One lead GHL can't read right now (busy limit) must not stop the count:
+  // keep the last known answer for it (or "no talk" on the very first run)
+  // and try again on the next run. Too many misses = the run fails.
+  let misses = 0;
   for (const [cid, bs] of byContact) {
     const since = Math.min(...bs.map((b) => msOf(b.startTime))) - TALK_FROM_MIN * 60_000;
-    const calls = await callsSince(token, cid, since);
-    for (const b of bs) talkCache[b.id] = realTalk(calls, msOf(b.startTime));
+    try {
+      const calls = await callsSince(token, cid, since);
+      for (const b of bs) talkCache[b.id] = realTalk(calls, msOf(b.startTime));
+    } catch {
+      misses++;
+      for (const b of bs) if (prev?.talkCache && b.id in prev.talkCache) talkCache[b.id] = prev.talkCache[b.id];
+    }
   }
+  if (misses > Math.max(5, byContact.size * 0.2)) throw new Error(`GHL busy: ${misses} of ${byContact.size} call logs unread`);
   const talk = (b: Booking) => talkCache[b.id] === true;
 
   const inWin = (b: Booking, w: Win) => { const t = msOf(b.startTime); return t <= now && now - t <= w * DAY; };
