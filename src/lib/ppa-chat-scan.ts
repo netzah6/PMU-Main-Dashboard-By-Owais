@@ -147,21 +147,41 @@ export async function scanChats(deadlineMs = 240_000): Promise<ChatScanSummary> 
   // Scan state: skip conversations already scanned with no new messages, and
   // anything already billed or dismissed.
   const flagBy = new Map<string, { last_message_at: string | null; billed: boolean; dismissed: boolean }>();
-  const { data: flags } = await svc.from("ppa_chat_flags").select("conversation_id, last_message_at, billed, dismissed");
-  for (const f of (flags ?? []) as Array<{ conversation_id: string; last_message_at: string | null; billed: boolean; dismissed: boolean }>)
+  // Paged: the table is past 1,000 rows, and a cut-off list re-scanned (and
+  // re-paid AI for) chats already done.
+  const flags: unknown[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await svc.from("ppa_chat_flags")
+      .select("conversation_id, owner_key, last_message_at, scanned_at, billed, dismissed")
+      .order("conversation_id").range(from, from + 999);
+    flags.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  // Latest scan per client: a run stops at its time limit, so the next run
+  // starts with the clients scanned longest ago (never scanned = first).
+  const lastScanByOwner = new Map<string, string>();
+  for (const f of flags as Array<{ conversation_id: string; owner_key: string | null; last_message_at: string | null; scanned_at: string | null; billed: boolean; dismissed: boolean }>) {
     flagBy.set(f.conversation_id, f);
+    if (f.owner_key && f.scanned_at && f.scanned_at > (lastScanByOwner.get(f.owner_key) ?? "")) lastScanByOwner.set(f.owner_key, f.scanned_at);
+  }
 
   // One location per client (all a client's leads live in her sub-account).
+  // Look each client up on her own: one shared query stopped at 1,000 rows,
+  // all from a few big clients, so the scan reached only 4 of 56 (checked 12/17/2026).
   const locByOwner = new Map<string, string>();
-  const { data: locs } = await svc
-    .from("ghl_opportunities").select("owner_key, location_id").in("owner_key", ownerKeys).not("location_id", "is", null).limit(1000);
-  for (const r of (locs ?? []) as Array<{ owner_key: string; location_id: string }>)
-    if (!locByOwner.has(r.owner_key)) locByOwner.set(r.owner_key, r.location_id);
+  await Promise.all(ownerKeys.map(async (key) => {
+    const { data } = await svc
+      .from("ghl_opportunities").select("location_id").eq("owner_key", key).not("location_id", "is", null).limit(1);
+    const loc = (data as Array<{ location_id: string }> | null)?.[0]?.location_id;
+    if (loc) locByOwner.set(key, loc);
+  }));
 
   const cutoff = Date.now() - LOOKBACK_DAYS * 24 * 3600 * 1000;
   const summary: ChatScanSummary = { clients: 0, conversations: 0, scanned: 0, flagged: 0, skippedKnownBillable: 0, partial: false, errors: [] };
 
-  for (const client of roster) {
+  const order = [...roster].sort((x, y) =>
+    (lastScanByOwner.get(x.ownerKey) ?? "").localeCompare(lastScanByOwner.get(y.ownerKey) ?? ""));
+  for (const client of order) {
     if (Date.now() - started > deadlineMs) { summary.partial = true; break; }
     const locationId = locByOwner.get(client.ownerKey);
     if (!locationId) continue;
