@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { realTalk, outcomeOf, computeStats, pickNoAnswer, type Booking, type CallMsg } from "./disc-calendar-stats";
-import { buildText, buildMessages, yesterdays, testText } from "./disc-unmarked-slack";
+import { buildText, buildMessages, yesterdays, testText, withTag } from "./disc-unmarked-slack";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
 const b = (id: string, contactId: string, startTime: string, appointmentStatus: string, calendarId = "sM5ENt37b5MGwKDOSOrl"): Booking => ({ id, contactId, startTime, appointmentStatus, calendarId });
@@ -105,4 +105,8 @@ describe("Slack test message", () => {
     assert.ok(testText("Diego", undefined).startsWith("TEST from the dashboard, nothing to do:\nGood morning Diego"));
     assert.ok(testText("Jennifer", "Good morning Jennifer 👋 2 …").endsWith("Good morning Jennifer 👋 2 …"));
   });
+});
+
+it("shared-channel message starts with the person's tag", () => {
+  assert.equal(withTag("U0B104T935G", "Good morning"), "<@U0B104T935G> Good morning");
 });
