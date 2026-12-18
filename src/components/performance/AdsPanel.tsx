@@ -164,8 +164,10 @@ function CampaignPanelSwitch({ campaignId, accountId, status, sheetRow, client, 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <button onClick={go} disabled={busy} title={status === "ACTIVE" ? "Turn the WHOLE campaign OFF on Facebook (all its ads stop)" : "Turn the WHOLE campaign ON on Facebook"}
+        aria-label={status === "ACTIVE" ? "Turn off campaign" : "Turn on campaign"}
         className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${status === "ACTIVE" ? "border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee]" : "border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5]"} ${busy ? "opacity-60" : ""}`}>
-        {busy ? "Working…" : status === "ACTIVE" ? "Turn off campaign" : "Turn on campaign"}
+        {/* Short label + emoji (owner 12/18/2026); full words stay in the hover text and aria-label. */}
+        {busy ? "Working…" : status === "ACTIVE" ? "⛔ Off" : "▶️ On"}
       </button>
       {msg && <span className={`text-[10px] ${msg.ok ? "text-[#0e8f88]" : "text-[#be123c]"}`}>{msg.text}</span>}
     </span>

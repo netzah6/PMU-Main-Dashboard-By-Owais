@@ -38,7 +38,8 @@ export function BudgetEdit({ campaignId, accountId, sheetRow, client, campaign, 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <button onClick={() => { setOpen((o) => !o); setMsg(null); }} title={`Change this campaign's daily budget on Facebook (max ${limits.stepPct}% per change, top ${usd(limits.maxDaily)}/day, one change per hour)`}
-        className="px-1 py-0.5 rounded border border-[#dbe4ee] text-[10px] text-[#3b4a5e] hover:bg-[#f1f5f9]">✎</button>
+        aria-label="Edit budget"
+        className="px-1 py-0.5 rounded border border-[#dbe4ee] text-[10px] text-[#3b4a5e] hover:bg-[#f1f5f9]">✏️ Budget</button>
       {open && (
         <span className="inline-flex flex-wrap items-center gap-1 rounded border border-[#dbe4ee] bg-[#f8fafc] px-1.5 py-1 text-[10px]">
           <span>New $/day</span>

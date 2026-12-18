@@ -59,8 +59,8 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
           )}
         </>
       ) : fbOff ? null : (
-        <button onClick={() => setOpen(true)} title="Turn this campaign off on one day and back on by itself on another day"
-          className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white hover:bg-[#0b7a74] text-[10px] font-semibold">⏸ Pause dates…</button>
+        <button onClick={() => setOpen(true)} title="Pause dates: turn this campaign off on one day and back on by itself on another day" aria-label="Pause dates"
+          className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white hover:bg-[#0b7a74] text-[10px] font-semibold">📅 Pause</button>
       )}
       {msg && <span className={cn("text-[10px] whitespace-normal", msg.ok ? "text-[#0e8f88]" : "text-[#be123c]")}>{msg.text}</span>}
       {open && <PauseSheet fb={fb} campName={campName} client={client} sheetRow={sheetRow} pause={pause} onClose={() => setOpen(false)} onSaved={(t) => { setOpen(false); setMsg({ ok: true, text: t }); onChanged(); }} />}
