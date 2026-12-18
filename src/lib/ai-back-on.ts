@@ -424,6 +424,8 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   if (!h) return { kind: "error", why: "messages unreadable" };
   const msgs = h.msgs;
   if (!msgs.length) return { kind: "skip", why: "no messages" };
+  // The model already said no to this exact thread → stop here, before the stage / booking / model reads.
+  if (ctx.modelNo.get(contactId) === msgs[0].id) return { kind: "skip", why: "model: no (thread unchanged)", lastMessageId: msgs[0].id };
   // The phone's own missed-call text is the newest "person" text → it is what switched the AI off.
   const newestPerson = msgs.find(byPerson);
   if (ctx.missed && newestPerson && isMissedAuto(newestPerson)) {
@@ -527,9 +529,10 @@ async function sendSms(tok: string, contactId: string, message: string): Promise
   }
 }
 
-/* Live list of "ai off" leads in one studio, updated since `sinceIso` (newest first, up to 500). Null = unreadable. */
-async function aiOffLeads(tok: string, locationId: string, sinceIso: string): Promise<string[] | null> {
-  const ids: string[] = [];
+/* Live list of "ai off" leads in one studio, updated since `sinceIso` (newest first, up to 500), with her
+   last activity (a text she sent moves it). Null = unreadable. */
+async function aiOffLeads(tok: string, locationId: string, sinceIso: string): Promise<{ id: string; activity: number }[] | null> {
+  const ids: { id: string; activity: number }[] = [];
   for (let page = 1; page <= 5; page++) {
     let r: Response | null = null;
     for (let i = 0; i < 4; i++) {
@@ -547,11 +550,29 @@ async function aiOffLeads(tok: string, locationId: string, sinceIso: string): Pr
       await sleep(2_000 * (i + 1) + Math.floor(Math.random() * 1_000));
     }
     if (!r || !r.ok) return null;
-    const cs = (((await r.json().catch(() => ({}))) as { contacts?: { id?: string }[] }).contacts ?? []);
-    for (const c of cs) if (c.id) ids.push(String(c.id));
+    const cs = (((await r.json().catch(() => ({}))) as { contacts?: { id?: string; lastActivity?: string; dateUpdated?: string }[] }).contacts ?? []);
+    for (const c of cs) if (c.id) ids.push({ id: String(c.id), activity: Date.parse(String(c.lastActivity ?? c.dateUpdated ?? "")) || 0 });
     if (cs.length < 100) break;
   }
   return ids;
+}
+
+/* Each real run's short summary (12/18/2026, Max): how many leads it reached and skipped, so a run that
+   runs out of time is visible. app_settings "ai_back_on_runs": { last, history (newest first, 48) }. */
+export const RUNS_KEY = "ai_back_on_runs";
+export function runSummary(res: AiBackOnRun, at: string) {
+  return {
+    at, ms: res.ms ?? null, studios: res.studios, candidates: res.candidates, checked: res.checked, unchecked: res.unchecked,
+    partial: res.partial, recentFirst: res.recentFirst ?? 0, sent: res.sent, restored: res.restored, alerts: res.alerts,
+    skipped: res.skipped, later: res.later, errors: res.errors.length, firstErrors: res.errors.slice(0, 3), locked: !!res.locked,
+  };
+}
+async function saveRunSummary(svc: Svc, res: AiBackOnRun) {
+  const at = new Date().toISOString();
+  const { data } = await svc.from("app_settings").select("value").eq("key", RUNS_KEY).maybeSingle();
+  const prev = ((data?.value ?? {}) as { history?: unknown[] }).history ?? [];
+  const last = runSummary(res, at);
+  await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { last, history: [last, ...prev].slice(0, 48) }, updated_at: at }, { onConflict: "key" });
 }
 
 /* One run at a time: a lease row in app_settings, taken with a conditional
@@ -578,6 +599,8 @@ export type AiBackOnRun = {
   studios: number; studiosNoCloseBot: number; candidates: number; checked: number; unchecked: number;
   sent: number; aiRestored: Record<string, number>; alerts: number;
   restored: number; // missed-call path: AI switched back on, no text
+  recentFirst?: number; // leads active in the last 48 h, checked first
+  ms?: number;
   wouldRestore?: AiBackOnRestore[]; restoredList?: AiBackOnRestore[];
   skipped: Record<string, number>; later: Record<string, number>;
   errors: string[]; partial: boolean;
@@ -637,7 +660,9 @@ export async function runAiBackOn(svc: Svc, opts: {
   try {
     await runInner();
   } finally {
+    res.ms = Date.now() - started;
     if (lock) await dropLock(svc, lock).catch(() => undefined);
+    if (!dryRun && !opts.only) await saveRunSummary(svc, res).catch(() => undefined);
   }
   return res;
 
@@ -674,7 +699,7 @@ export async function runAiBackOn(svc: Svc, opts: {
     };
 
     // Candidates, live from GHL.
-    let cands: { locationId: string; contactId: string }[] = [];
+    let cands: { locationId: string; contactId: string; activity?: number }[] = [];
     if (opts.only) {
       cands = opts.only.filter((c) => studios.has(c.locationId));
     } else {
@@ -689,14 +714,21 @@ export async function runAiBackOn(svc: Svc, opts: {
             if (!st.tok) { res.errors.push(`${studios.get(loc)}: no token`); continue; }
             const ids = await aiOffLeads(st.tok, loc, since);
             if (!ids) { res.errors.push(`${studios.get(loc)}: lead search failed`); continue; }
-            for (const id of ids) cands.push({ locationId: loc, contactId: id });
+            for (const x of ids) cands.push({ locationId: loc, contactId: x.id, activity: x.activity });
           } catch (e) {
             res.errors.push(`${studios.get(loc)}: ${e instanceof Error ? e.message : String(e)}`);
           }
         }
       }));
     }
-    cands = shuffle([...new Map(cands.map((c) => [c.contactId, c])).values()]);
+    // A real run has ~2.5 min to check leads (the rest is kept for switching AIs back on), so it may not
+    // reach everyone (Kaliyah, Sally Nails, 12/18: 3 daytime runs, never checked). Leads active in the last
+    // 48 h go first, newest first — that is where the 4-hour "sorry for the wait" leads are; the rest shuffled.
+    const uniq = [...new Map(cands.map((c) => [c.contactId, c])).values()];
+    const recentCut = now - QUIET_MS;
+    const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
+    cands = [...recent, ...shuffle(uniq.filter((c) => (c.activity ?? 0) < recentCut))];
+    res.recentFirst = recent.length;
 
     // Memory: everyone ever checked in; the model's "no" while the thread is unchanged; failed sends.
     const done = new Set<string>();
