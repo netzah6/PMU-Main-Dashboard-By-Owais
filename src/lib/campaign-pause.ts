@@ -52,7 +52,17 @@ export const ZONES: { tz: string; label: string }[] = [
   { tz: "Pacific/Honolulu", label: "Hawaii" },
   { tz: "America/Halifax", label: "Atlantic" },
 ];
-export const zoneLabel = (tz: string) => ZONES.find((z) => z.tz === tz)?.label ?? tz;
+/* Studios' saved zones also use other names for the same clock
+   (US/Eastern, America/Detroit, US/Arizona…, 26 of 141 live studios on
+   12/18/2026): say them in plain words ("Eastern Time"), never the raw name. */
+export const zoneLabel = (tz: string) => {
+  const hit = ZONES.find((z) => z.tz === tz)?.label;
+  if (hit) return hit;
+  try {
+    const n = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value;
+    return n || tz;
+  } catch { return tz; }
+};
 export const validTz = (tz: unknown): tz is string => {
   if (typeof tz !== "string" || !tz) return false;
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
