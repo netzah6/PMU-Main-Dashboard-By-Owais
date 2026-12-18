@@ -80,6 +80,18 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
       th.set("x-ob-pay", "1");
       return NextResponse.rewrite(url, { request: { headers: th } });
     }
+    /* "Ask for a Google review" text (task #94, 12/18/2026):
+       /<slug>/<code>/review notes the open, then opens Google's review window. */
+    const rv = request.nextUrl.pathname.match(/^\/([a-z0-9-]+)\/([a-f0-9]{12})\/review\/?$/);
+    if (rv && !RESERVED.has(rv[1].toLowerCase())) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/api/client-app/review-open";
+      url.search = "";
+      const rh = new Headers(request.headers);
+      rh.set("x-ob-slug", rv[1]);
+      rh.set("x-ob-code", rv[2]);
+      return NextResponse.rewrite(url, { request: { headers: rh } });
+    }
     const pm = request.nextUrl.pathname.match(/^\/([a-z0-9-]+)\/(confirm|last-step)\/?$/i);
     if (pm && !RESERVED.has(pm[1].toLowerCase())) {
       const url = request.nextUrl.clone();
