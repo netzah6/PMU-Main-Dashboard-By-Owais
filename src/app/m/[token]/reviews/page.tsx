@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Lock, Star } from "lucide-react";
+import { ChevronRight, Lock, Star } from "lucide-react";
 import { loadApp } from "@/lib/client-app";
 import { AskReviewsButton } from "@/components/client-app/AskReviewsButton";
 
@@ -18,6 +18,17 @@ export default async function ClientAppReviews({ params }: { params: { token: st
   if (!app) return null;
   const r = app.reviews;
   const back = <Link href={`/m/${params.token}`} className="inline-block rounded-full border border-[#e4ebf2] bg-white px-3 py-1 text-sm font-semibold text-[#0e8f88]">‹ Home</Link>;
+  /* "Ask for a Google review" (task #94): one tap to her finished visits. */
+  const ask = (
+    <Link href={`/m/${params.token}/reviews/ask`} className="flex items-center gap-3 rounded-2xl bg-[#0e8f88] p-4 text-white shadow-[0_2px_0_#0a6b66] active:translate-y-[1px]">
+      <Star size={20} className="shrink-0 fill-[#ffd54a] text-[#ffd54a]" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-extrabold">Ask for a Google review</span>
+        <span className="block text-xs text-white/85">After each session, one tap sends your client the review link.</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0" />
+    </Link>
+  );
 
   if (!r.on) {
     return (
@@ -47,6 +58,7 @@ export default async function ClientAppReviews({ params }: { params: { token: st
           <p className="text-lg font-extrabold text-[#1c2b3a]">Google Reviews</p>
           <p className="mt-1 text-sm text-[#52627a]">We&apos;re connecting your Google listing. Your reviews will show here soon.</p>
         </section>
+        {ask}
       </div>
     );
   }
@@ -54,6 +66,7 @@ export default async function ClientAppReviews({ params }: { params: { token: st
   return (
     <div className="space-y-3">
       {back}
+      {ask}
       <section className="grid grid-cols-3 gap-2">
         <div className="rounded-2xl border border-[#f3e3b3] bg-white px-3 py-3 text-center">
           <p className="text-2xl font-extrabold text-[#1c2b3a]">★ {r.rating != null ? r.rating.toFixed(1) : "—"}</p>

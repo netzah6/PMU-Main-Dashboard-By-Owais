@@ -57,8 +57,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     // the auto-charge use (view ppa_refunded_deposits: business + email +
     // deposit date), so this list and those numbers always agree.
     svc.from("ppa_refunded_deposits").select("appt_id, refunded_at"),
-    svc.from("ppa_selfbooked").select("appt_id, contact_name, email, stage_name, done_at").eq("owner_key", ownerKey),
-    svc.from("ppa_calendar_booked").select("appt_id, contact_name, email, status, title, start_time").eq("owner_key", ownerKey),
+    svc.from("ppa_selfbooked").select("appt_id, contact_id, contact_name, email, stage_name, done_at").eq("owner_key", ownerKey),
+    svc.from("ppa_calendar_booked").select("appt_id, contact_id, contact_name, email, status, title, start_time").eq("owner_key", ownerKey),
   ]);
 
   // Owner 11/09/2026: a refunded deposit means the client didn't do the
@@ -103,6 +103,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     if (!charged && !excluded && !refunded && (chargeStatus === "served" || chargeStatus === "past_due")) summary.readyToCharge++;
     return {
       apptId: d.appt_id,
+      // GHL contact id when the source row carries one (self-booked, calendar); deposits have only the email.
+      contactId: null as string | null,
       contactName: d.contact_name,
       email: d.email,
       depositDate: depositDateIso(d.deposit_date),
@@ -128,7 +130,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
   // Self-booked shows: leads we sent that the artist booked on her end — no
   // deposit, but the show fee still applies. Same charge/void controls; the
   // view's Aug 1 cutoff keeps retainer-era history out.
-  for (const s of (sbRes.data ?? []) as Array<{ appt_id: string; contact_name: string | null; email: string | null; stage_name: string | null; done_at: string | null }>) {
+  for (const s of (sbRes.data ?? []) as Array<{ appt_id: string; contact_id: string | null; contact_name: string | null; email: string | null; stage_name: string | null; done_at: string | null }>) {
     const c = chgBy.get(s.appt_id);
     const charged = c?.charged ?? false;
     const excluded = c?.excluded ?? false;
@@ -139,6 +141,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     if (!charged && !excluded) summary.readyToCharge++;
     appointments.push({
       apptId: s.appt_id,
+      contactId: s.contact_id,
       contactName: s.contact_name,
       email: s.email,
       depositDate: null,
@@ -176,6 +179,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     else summary.readyToCharge++;
     appointments.push({
       apptId: c.appt_id,
+      contactId: null,
       contactName: name,
       email: null,
       depositDate: null,
@@ -205,7 +209,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
   // leads, so nothing is ever double-billed across paths.
   const nowMs = Date.now();
   const calRaw = await calendarStartRaw(svc, ((calRes.data ?? []) as Array<{ appt_id: string }>).map((x) => x.appt_id));
-  for (const s of (calRes.data ?? []) as Array<{ appt_id: string; contact_name: string | null; email: string | null; status: string | null; title: string | null; start_time: string | null }>) {
+  for (const s of (calRes.data ?? []) as Array<{ appt_id: string; contact_id: string | null; contact_name: string | null; email: string | null; status: string | null; title: string | null; start_time: string | null }>) {
     const c = chgBy.get(s.appt_id);
     const charged = c?.charged ?? false;
     const excluded = c?.excluded ?? false;
@@ -219,6 +223,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     if (past && !charged && !excluded) summary.readyToCharge++;
     appointments.push({
       apptId: s.appt_id,
+      contactId: s.contact_id,
       contactName: s.contact_name,
       email: s.email,
       depositDate: null,
