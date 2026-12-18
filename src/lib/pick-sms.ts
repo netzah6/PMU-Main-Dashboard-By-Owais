@@ -210,7 +210,7 @@ export function pickSmsTagStop(tags: string[]): string | null {
   if (tags.includes("stop nurturing")) return "stop_nurturing";
   return closedByTag(tags);
 }
-async function editTags(tok: string, contactId: string, method: "POST" | "DELETE", tags: string[]): Promise<string | null> {
+export async function editTags(tok: string, contactId: string, method: "POST" | "DELETE", tags: string[]): Promise<string | null> {
   try {
     const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tags`, {
       method, headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" },
