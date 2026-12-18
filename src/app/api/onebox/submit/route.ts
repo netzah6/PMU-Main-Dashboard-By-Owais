@@ -1,3 +1,4 @@
+import { clickFrom, partialSwitch } from "@/lib/partial-leads";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -264,6 +265,24 @@ export async function POST(req: NextRequest) {
   });
   const contactId = push.contactId;
   const ghlStatus = contactId ? "created" : "failed";
+  /* Phone-step lead (owner 12/18/2026, Task 135): keep a copy so a lead who
+     leaves before the email step (and maybe pays later in the AI chat) still
+     reaches the dashboard. Only while the "save" switch is on; best effort —
+     it must never cost the lead. src/lib/partial-leads.ts */
+  if (partial && !isB2B) {
+    try {
+      const sw = await partialSwitch(svc);
+      if (sw.save) {
+        const pageUrl = String(body.pageUrl ?? "");
+        const click = clickFrom(pageUrl, pickFbc(String(body.fbc ?? ""), "", pageUrl).fbc ?? "", String(body.fbp ?? "").trim(), fbclidOf(pageUrl) ?? "", req.headers.get("user-agent") ?? "");
+        const r = await svc.from("onebox_partial_leads").insert({
+          slug, location_id: locationId, full_name: fullName, phone,
+          answers: { ...answers, ...(disqualified ? { disqualified: true } : {}) }, click, ghl_contact_id: contactId ?? null,
+        });
+        if (r.error) console.error("[onebox/submit] partial save failed:", r.error.message);
+      }
+    } catch (e) { console.error("[onebox/submit] partial save failed:", e instanceof Error ? e.message : e); }
+  }
   /* Second studio on the same account (extras.leadTag): its own tag, so GHL
      puts these leads in their own pipeline stage. Added on top, never instead
      of the survey tag: every follow-up still runs as for the first studio. */
