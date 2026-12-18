@@ -1,3 +1,4 @@
+import { onlyUnfinished, partialSwitch } from "@/lib/partial-leads";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /* Per-ad leads and deposits for one client (owner 12/01/2026: "which ad
@@ -116,6 +117,17 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     .filter((d) => bizKeys.has(norm(d["Business Name"])))
     .map(depRow);
 
+  /* Phone-step leads with no finished form (Task 135), only while the owner's
+     "count" switch is on: their lead and a later deposit (matched by name)
+     land on the right ad. */
+  const sw = await partialSwitch(svc).catch(() => ({ save: false, count: false }));
+  if (sw.count) {
+    const partials = await allRows<Omit<Lead, "paid_at">>((a, b) => svc.from("onebox_partial_leads")
+      .select("id, slug, phone, created_at, full_name, answers, click")
+      .eq("slug", slug).gte("created_at", since).order("id").range(a, b)).catch(() => [] as Omit<Lead, "paid_at">[]);
+    const finishedAll = await allRows<{ phone: string | null }>((a, b) => svc.from("onebox_leads").select("phone").eq("slug", slug).order("id").range(a, b)).catch(() => leads);
+    for (const p of onlyUnfinished(partials, finishedAll)) leads.push({ ...p, id: -p.id, paid_at: null });
+  }
   const people = onePerPerson(leads);
 
   const byAd = new Map<string, AdLine>();
