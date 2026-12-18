@@ -91,6 +91,7 @@ export const ALERT_NORMAL_CHECKS = {
   fb_no_access: {
     normal: [
       "no send to her dataset in 21 days = no answer from Facebook → open box closes (12/11, Revive MED INK)",
+      "dataset in the client's own Facebook business (Task 19 closed by owner 12/18: 32 numbers in lib/fb-client-own-datasets) → no box; a later OK or a new number counts again",
       "refusal logged while fewer tokens existed → ignored",
       "client not live → box closes",
       "paused client → board holds it off",

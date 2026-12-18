@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fbTrackingBySlug } from "@/lib/fb-tracking";
+import { isClientOwnDataset } from "@/lib/fb-client-own-datasets";
 
 /* One "fb_no_access" alert per LIVE client whose Facebook dataset refuses
    our server copy of Lead + Purchase (owner, 12/06/2026: "make sure to let
@@ -17,10 +18,15 @@ const TYPE = "fb_no_access";
 export async function scanFbNoAccess(svc: SupabaseClient): Promise<{ noAccess: number; filed: number; resolved: number }> {
   const [{ bySlug }, { data: clients, error }] = await Promise.all([
     fbTrackingBySlug(svc, { names: false }),
-    svc.from("onebox_clients").select("slug, client_name, status"),
+    svc.from("onebox_clients").select("slug, client_name, status, config, extras"),
   ]);
   if (error) throw new Error(error.message);
   const live = new Map((clients ?? []).filter((c) => c.status === "live").map((c) => [String(c.slug), String(c.client_name ?? c.slug)]));
+  /* The studio's dataset number, same read as lib/fb-tracking. */
+  const pxBySlug = new Map((clients ?? []).map((c) => {
+    const cfg = (c.config ?? {}) as { metaPixelId?: string }; const ex = (c.extras ?? {}) as { metaPixelId?: string };
+    return [String(c.slug), String(cfg.metaPixelId || ex.metaPixelId || "").replace(/\D/g, "")];
+  }));
 
   const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", TYPE).eq("status", "open");
   const openByKey = new Map((open ?? []).map((o) => [String(o.source_key), String(o.id)]));
@@ -44,6 +50,16 @@ export async function scanFbNoAccess(svc: SupabaseClient): Promise<{ noAccess: n
     if (state !== "no_access") {
       if (id) {
         const { error: e } = await svc.from("alerts").update({ status: "resolved", resolved_by: `system (${state === "no_pixel" ? "no pixel — see the pixel alert" : "no answer from Facebook in 21 days"})`, resolved_at: new Date().toISOString() }).eq("id", id);
+        if (!e) resolved++;
+      }
+      continue;
+    }
+    /* Task 19 closed by the owner (12/18/2026): her dataset sits in her own
+       Facebook business, we do not ask her to share it → no red box. A
+       later OK, or a new dataset number, is handled as for everyone. */
+    if (isClientOwnDataset(pxBySlug.get(slug))) {
+      if (id) {
+        const { error: e } = await svc.from("alerts").update({ status: "resolved", resolved_by: "system (dataset in the client's own Facebook business — owner closed Task 19 on 12/18/2026; her page still reports to Facebook)", resolved_at: new Date().toISOString() }).eq("id", id);
         if (!e) resolved++;
       }
       continue;
