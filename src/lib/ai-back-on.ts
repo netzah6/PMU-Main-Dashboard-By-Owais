@@ -115,6 +115,22 @@ export const AI_BACK_ON_TEXT_NO_SERVICE = "Hi {first}, still thinking about it? 
 const AREA_FIELD_KEY = "contact.which_areas_would_you_like_treated";
 const CHECK_IN_SENT = /still thinking about (your .{1,60}|it)\? Happy to answer any questions/i;
 
+/* THE SECOND TEXT — approved by the owner 12/18/2026 (Task 131, "Let's go with
+   the 4 hours"): for a lead who wrote after the artist's hand text and got no
+   answer for 4 hours (her daytime). Proven on the Demo 12/18/2026: turning
+   the AI back on alone does NOT make CloseBot answer her old message — it only
+   answers a NEW text from her. So this one short text goes first; her reply
+   goes to the AI, which reads the whole thread (her earlier question too). */
+export const AI_BACK_ON_ANSWER_TEXT = "Hi {first}, sorry for the wait! Let me help you with that 😊";
+const ANSWER_SENT = /sorry for the wait! Let me help you with that/i;
+export const ANSWER_WAIT_MS = 4 * 3600_000; // owner 12/18/2026: 4 hours unanswered, then the AI comes back
+/* Her last text needs no answer: only ok / thanks / an emoji / a reaction. */
+export const NO_ANSWER_NEEDED = /^\s*(?:(?:ok(?:ay)?|k+|kk|thanks?|thank\s*you|thx|ty|no\s*worries|sounds\s*good|perfect|great|cool|got\s*it|will\s*do|alright|yes\s*thank\s*you|you\s*too|np|👍|🙏|❤️|😊|🙂|💕|💜|😍|🥰)[\s.!,❤️💕💜😊🙂🙏👍]*)+$|^(?:Liked|Loved|Laughed at|Emphasized|Reacted)\b/i;
+
+export function answerText(first: string): string {
+  return AI_BACK_ON_ANSWER_TEXT.replace("{first}", first || "there");
+}
+
 export function checkInText(first: string, service: string): string {
   const t = service ? AI_BACK_ON_TEXT : AI_BACK_ON_TEXT_NO_SERVICE;
   return t.replace("{first}", first || "there").replace("{service}", service);
@@ -132,8 +148,12 @@ export function areaWords(v: unknown): string {
 }
 
 // ─── Switch ─────────────────────────────────────────────────────────────────
-export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null };
-const DEFAULTS: AiBackOnSettings = { enabled: false, startAt: null };
+/* answerEnabled: the second path (owner 12/18/2026, Task 131 — "Let's go with
+   the 4 hours"): she wrote AFTER the artist's hand text and nobody answered her
+   for 4 hours → one "sorry for the wait" text, AI back on. Its own switch, OFF
+   by default; it only runs while the job itself (enabled) is on too. */
+export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null };
+const DEFAULTS: AiBackOnSettings = { enabled: false, startAt: null, answerEnabled: false, answerStartAt: null };
 
 export async function getAiBackOnSettings(svc: Svc): Promise<AiBackOnSettings> {
   const { data } = await svc.from("app_settings").select("value").eq("key", AI_BACK_ON_KEY).maybeSingle();
@@ -295,6 +315,21 @@ When unsure → send=false.
 Also say whether the LEAD writes in English ("english": false when her own messages are mostly in another language, e.g. Spanish) — the check-in is English only.
 Reply with JSON only: {"send": true|false, "english": true|false, "why": "<at most 12 plain words>"}`;
 
+const SYSTEM_ANSWER = `You read a text-message thread between a permanent-makeup (PMU) studio and a lead. The studio side has three kinds of senders, labeled: AI (the studio's AI assistant), ARTIST (the studio owner typing by hand or calling), AUTO (automated messages).
+The artist took the conversation over from the AI by hand. AFTER that, the lead wrote, and nobody has answered her for 4+ hours. We are about to send her ONE text from the studio: "Hi <name>, sorry for the wait! Let me help you with that 😊". Her next reply then goes to the AI, which answers from the whole thread.
+Decide if that text makes sense now. Answer send=false if there is ANY sign that:
+- her last message(s) need no answer (only ok, thanks, an emoji, a reaction, "talk soon", a goodbye);
+- she booked, scheduled or agreed on a date/time (in any form, even outside the system), or paid / sent a deposit;
+- she said no, not interested, stop, wrong number, too expensive and closed it, or was rude / complained / threatened;
+- the artist promised to call her, text her back herself, or check something and come back to her, and that may still happen; or the artist gave her a price, a time or a promise she is now answering (a person should finish that);
+- the artist moved the conversation elsewhere (phone call, Instagram/Facebook DM, in person);
+- she is an existing client (aftercare, touch-up after a session, a past appointment);
+- the thread is confusing, or the text would sound strange after the last messages.
+Answer send=true only when she is a prospective client, she asked or said something that needs a reply (a question, a photo, a time, "yes"), and nobody answered her.
+When unsure → send=false.
+Also say whether the LEAD writes in English ("english": false when her own messages are mostly in another language, e.g. Spanish) — the text is English only.
+Reply with JSON only: {"send": true|false, "english": true|false, "why": "<at most 12 plain words>"}`;
+
 function threadText(msgs: Msg[]): string {
   return [...msgs].reverse().slice(-40).map((m) => {
     const when = new Date(m.at).toISOString().slice(5, 16).replace("T", " ");
@@ -311,13 +346,13 @@ function threadText(msgs: Msg[]): string {
    every other sign in the texts still is. */
 const PHONE_TALK_NOTE = `NOTE: the artist's last touch was a phone call where they talked. We cannot hear the call. The call by itself is NOT a reason for send=false — ignore the rule about moving the conversation to a phone call for THIS call. Still answer send=false for any other sign above in the texts (booked, a date agreed, paid, said no, asked to wait, existing client, the artist said she will follow up herself).`;
 
-async function modelSays(client: Anthropic, msgs: Msg[], phoneTalk = false): Promise<{ send: boolean; why: string; english?: boolean } | null> {
+async function modelSays(client: Anthropic, msgs: Msg[], phoneTalk = false, answer = false): Promise<{ send: boolean; why: string; english?: boolean } | null> {
   try {
     const res = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 1500,
-      system: SYSTEM,
-      messages: [{ role: "user", content: `Thread (oldest first):\n${threadText(msgs)}\n\n${phoneTalk ? `${PHONE_TALK_NOTE}\n\n` : ""}Should we send the check-in now? JSON only.` }],
+      system: answer ? SYSTEM_ANSWER : SYSTEM,
+      messages: [{ role: "user", content: `Thread (oldest first):\n${threadText(msgs)}\n\n${phoneTalk && !answer ? `${PHONE_TALK_NOTE}\n\n` : ""}Should we send the ${answer ? "\"sorry for the wait\" text" : "check-in"} now? JSON only.` }],
       betas: ["server-side-fallback-2026-07-01"],
       ...({ fallbacks: "default", output_config: { effort: "low" } } as Record<string, unknown>),
     });
@@ -336,13 +371,14 @@ async function modelSays(client: Anthropic, msgs: Msg[], phoneTalk = false): Pro
 
 // ─── Deciding one lead ──────────────────────────────────────────────────────
 export type Decision =
-  | { kind: "send"; text: string; first: string; service: string; touchAt: number; touchBy: "text" | "call"; tz: string; lastMessageId: string; segments: number }
+  | { kind: "send"; mode: "checkin" | "answer"; text: string; first: string; service: string; touchAt: number; touchBy: "text" | "call"; tz: string; lastMessageId: string; segments: number }
   | { kind: "skip"; why: string; lastMessageId?: string; modelNo?: boolean }
   | { kind: "later"; why: string; at?: string }
   | { kind: "error"; why: string };
 
-type Judge = (msgs: Msg[], info?: { phoneTalk: boolean }) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
-type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean; phoneTalkSince?: number };
+type Judge = (msgs: Msg[], info?: { phoneTalk: boolean; answer?: boolean }) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
+/* answer: the 4-hour path is on (Task 131). answerWaitMs: test runs only stand in for the 4 hours. */
+type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean; phoneTalkSince?: number; answer?: boolean; answerWaitMs?: number };
 
 export async function decide(ctx: Ctx, locationId: string, contactId: string): Promise<Decision> {
   const { tok, now } = ctx;
@@ -376,17 +412,33 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   const lastPerson = msgs.find(byPerson);
   if (!lastPerson) return { kind: "skip", why: "no artist text or call" };
   const touchAge = now - lastPerson.at;
-  if (touchAge < ctx.quietMs) return { kind: "later", why: "artist touch under 48 h ago" };
   if (touchAge > ctx.maxAgeMs) return { kind: "skip", why: "artist touch over 7 days ago" };
   const phoneTalk = isCall(lastPerson) && lastPerson.callSecs >= TALK_SECONDS;
-  // A phone talk from before the rule went live stays skipped (no backlog — owner 12/16/2026).
-  if (phoneTalk && lastPerson.at < (ctx.phoneTalkSince ?? PHONE_TALK_SINCE)) return { kind: "skip", why: "the artist talked with her by phone (before the rule went live)" };
-  if (msgs.some((m) => m.dir === "inbound" && m.at > lastPerson.at)) return { kind: "skip", why: "she replied after the artist" };
-  // Belt and braces next to the table: our check-in anywhere in her thread → never a second one.
-  if (msgs.some((m) => m.dir === "outbound" && m.at >= (ctx.guardSince ?? 0) && CHECK_IN_SENT.test(m.body))) return { kind: "skip", why: "already checked in (thread)" };
-  // Nobody texted or called her in the last 48 hours (emails don't count — nurture emails run on their own).
-  const lastOut = msgs.find((m) => m.dir === "outbound" && !isEmail(m));
-  if (lastOut && now - lastOut.at < ctx.quietMs) return { kind: "later", why: "texted in the last 48 h" };
+  // Belt and braces next to the table: our check-in (either text) anywhere in her thread → never a second one.
+  if (msgs.some((m) => m.dir === "outbound" && m.at >= (ctx.guardSince ?? 0) && (CHECK_IN_SENT.test(m.body) || ANSWER_SENT.test(m.body)))) return { kind: "skip", why: "already checked in (thread)" };
+  // She wrote after the artist's hand text (newest first: her latest text after the artist).
+  const lastIn = msgs.find((m) => m.dir === "inbound" && m.at > lastPerson.at);
+  const mode: "checkin" | "answer" = lastIn ? "answer" : "checkin";
+  if (lastIn) {
+    // Before 12/18/2026 she waited for the artist, maybe forever. Now (owner, Task 131): after 4 unanswered hours the AI comes back — only while that path is switched on.
+    if (!ctx.answer) return { kind: "skip", why: "she replied after the artist" };
+    if (isCall(lastPerson)) return { kind: "skip", why: "she replied after the artist's call (a person should answer)" };
+    // Somebody (artist, AI or an automation) texted or called her after her last text → she is not waiting on nobody.
+    if (msgs.some((m) => m.dir === "outbound" && !isEmail(m) && m.at > lastIn.at)) return { kind: "skip", why: "someone answered her" };
+    const waited = now - lastIn.at;
+    if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
+    if (waited > ctx.quietMs) return { kind: "skip", why: "her text unanswered over 48 h (no backlog)" };
+    // Every text she sent after the artist needs no answer (ok / thanks / emoji) → nothing to answer.
+    const hers = msgs.filter((m) => m.dir === "inbound" && m.at > lastPerson.at && !isCall(m));
+    if (hers.length && hers.every((m) => m.body.trim() && NO_ANSWER_NEEDED.test(m.body.trim()))) return { kind: "skip", why: "her text needs no answer (ok / thanks)" };
+  } else {
+    if (touchAge < ctx.quietMs) return { kind: "later", why: "artist touch under 48 h ago" };
+    // A phone talk from before the rule went live stays skipped (no backlog — owner 12/16/2026).
+    if (phoneTalk && lastPerson.at < (ctx.phoneTalkSince ?? PHONE_TALK_SINCE)) return { kind: "skip", why: "the artist talked with her by phone (before the rule went live)" };
+    // Nobody texted or called her in the last 48 hours (emails don't count — nurture emails run on their own).
+    const lastOut = msgs.find((m) => m.dir === "outbound" && !isEmail(m));
+    if (lastOut && now - lastOut.at < ctx.quietMs) return { kind: "later", why: "texted in the last 48 h" };
+  }
   // The AI was talking to her before the artist took over, and has been silent since.
   const lastCb = msgs.find(byCloseBot);
   if (!lastCb) return { kind: "skip", why: h.complete ? "the AI never talked to her" : "history too long to find the AI" };
@@ -411,7 +463,7 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   // 5. The model reads the thread (cached "no" while the thread is unchanged).
   if (ctx.modelNo.get(contactId) === lastMessageId) return { kind: "skip", why: "model: no (thread unchanged)", lastMessageId };
   if (!ctx.judge && !ctx.client) return { kind: "error", why: "no model key" };
-  const v = ctx.judge ? await ctx.judge(msgs, { phoneTalk }) : await modelSays(ctx.client!, msgs, phoneTalk);
+  const v = ctx.judge ? await ctx.judge(msgs, mode === "answer" ? { phoneTalk, answer: true } : { phoneTalk }) : await modelSays(ctx.client!, msgs, phoneTalk, mode === "answer");
   if (!v) return { kind: "error", why: "model gave no answer" };
   if (v.english === false) return { kind: "skip", why: "she writes in another language (check-in is English only)", lastMessageId, modelNo: true };
   if (!v.send) return { kind: "skip", why: `model: ${v.why || "no"}`, lastMessageId, modelNo: true };
@@ -420,8 +472,8 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
   const raw = fieldId ? ((c.customFields as { id: string; value?: unknown }[] | undefined) ?? []).find((f) => f.id === fieldId)?.value : undefined;
   const service = areaWords(raw);
   const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? c.name ?? ""));
-  const text = checkInText(first, service);
-  return { kind: "send", text, first, service, touchAt: lastPerson.at, touchBy: isCall(lastPerson) ? "call" : "text", tz, lastMessageId, segments: smsSegments(text).segments };
+  const text = mode === "answer" ? answerText(first) : checkInText(first, service);
+  return { kind: "send", mode, text, first, service, touchAt: lastPerson.at, touchBy: isCall(lastPerson) ? "call" : "text", tz, lastMessageId, segments: smsSegments(text).segments };
 }
 
 // ─── Sending ────────────────────────────────────────────────────────────────
@@ -489,7 +541,7 @@ async function dropLock(svc: Svc, run: string) {
 }
 
 // ─── The run ────────────────────────────────────────────────────────────────
-export type AiBackOnPreview = { locationId: string; studio: string; contactId: string; name: string; touchAt: string; touchBy: string; text: string };
+export type AiBackOnPreview = { locationId: string; studio: string; contactId: string; name: string; touchAt: string; touchBy: string; text: string; mode: "checkin" | "answer" };
 export type AiBackOnRun = {
   enabled: boolean; dryRun: boolean; tableMissing?: boolean; locked?: boolean;
   studios: number; studiosNoCloseBot: number; candidates: number; checked: number; unchecked: number;
@@ -513,6 +565,8 @@ const shuffle = <T,>(a: T[]): T[] => { for (let i = a.length - 1; i > 0; i--) { 
 export async function runAiBackOn(svc: Svc, opts: {
   dryRun?: boolean; now?: Date; budgetMs?: number; limit?: number; listSkips?: boolean;
   only?: { locationId: string; contactId: string }[]; quietMs?: number; extraStudios?: { locationId: string; name: string }[];
+  answer?: boolean;        // test runs and dry runs only: force the 4-hour path on/off (the cron follows the switch)
+  answerWaitMs?: number;   // test runs only: stands in for the 4 hours
   judge?: Judge;
   testGuardSince?: number; // test runs only: the Demo thread keeps earlier test check-ins; ignore those older than this
   testAnyHour?: boolean;    // test runs only: skip the daytime gate (tested on real leads in the fleet dry run)
@@ -527,6 +581,9 @@ export async function runAiBackOn(svc: Svc, opts: {
   const limit = opts.limit ?? MAX_PER_RUN;
   const quietMs = opts.only ? (opts.quietMs ?? QUIET_MS) : QUIET_MS;
   let settings = await getAiBackOnSettings(svc);
+  // The 4-hour path (Task 131): its own switch; a dry run shows it only while it is on. Test runs may force it.
+  // A dry run may preview it while it is still off (?dry=1&answer=1) — nothing is sent in a dry run.
+  const answerOn = (opts.only || dryRun) && opts.answer !== undefined ? opts.answer : settings.answerEnabled === true;
   let settingsAt = Date.now();
   const res: AiBackOnRun = {
     enabled: settings.enabled, dryRun, studios: 0, studiosNoCloseBot: 0, candidates: 0, checked: 0, unchecked: 0, sent: 0, aiRestored: {}, alerts: 0,
@@ -648,6 +705,10 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (Date.now() - settingsAt > 20_000) { settings = await getAiBackOnSettings(svc); settingsAt = Date.now(); }
       return settings.enabled;
     };
+    const answerStillOn = async () => {
+      if (dryRun || opts.only) return true;
+      return (await stillOn()) && settings.answerEnabled === true;
+    };
 
     async function one(c: { locationId: string; contactId: string }) {
       const studio = studios.get(c.locationId) ?? c.locationId;
@@ -655,7 +716,7 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (!st.tok) { bump(res.skipped, "no studio token"); return; }
       let d: Decision;
       try {
-        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo }, c.locationId, c.contactId);
+        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined }, c.locationId, c.contactId);
       } catch (e) {
         d = { kind: "error", why: e instanceof Error ? e.message : String(e) };
       }
@@ -669,12 +730,13 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (d.kind === "later") { bump(res.later, d.why); return; }
       if (d.kind === "error") { bump(res.skipped, "error"); res.errors.push(`${studio}: ${d.why}`); return; }
 
-      const preview: AiBackOnPreview = { locationId: c.locationId, studio, contactId: c.contactId, name: d.first, touchAt: new Date(d.touchAt).toISOString(), touchBy: d.touchBy, text: d.text };
+      const preview: AiBackOnPreview = { locationId: c.locationId, studio, contactId: c.contactId, name: d.first, touchAt: new Date(d.touchAt).toISOString(), touchBy: d.touchBy, text: d.text, mode: d.mode };
       if (dryRun) { res.wouldSend!.push(preview); return; }
 
       // Last gates right before the text (no await between the checks and the counters).
       if (elapsed() > SEND_DEADLINE_MS) { bump(res.later, "out of time this run"); return; }
       if (!(await stillOn())) { stopped = true; bump(res.later, "switched off during the run"); return; }
+      if (d.mode === "answer" && !(await answerStillOn())) { bump(res.later, "4-hour path switched off during the run"); return; }
       if (res.sent + sending >= limit) { bump(res.later, "run limit"); return; }
       if ((sentToday.get(c.locationId) ?? 0) >= PER_STUDIO_DAY) { bump(res.later, "studio daily cap"); return; }
       sentToday.set(c.locationId, (sentToday.get(c.locationId) ?? 0) + 1);
@@ -710,8 +772,8 @@ export async function runAiBackOn(svc: Svc, opts: {
             type: "ai_back_on", severity: "high",
             // She replied while the AI was coming back: the AI usually answers her a minute later — wait and look again (lib/reply-wait).
             ...(ai.result === "replied_during_restore" ? { status: "waiting" as const } : {}),
-            title: `${studio}: ${d.first} got the AI check-in, but ${ai.result === "failed" ? "the AI did not switch back on" : "she replied while the AI was switching back on"} — please answer her`,
-            detail: `Check-in sent: "${d.text}". The artist's last text or call was ${preview.touchAt.slice(0, 10)}. ${ai.error ?? ""}`.trim(),
+            title: `${studio}: ${d.first} got the AI ${d.mode === "answer" ? "\"sorry for the wait\" text" : "check-in"}, but ${ai.result === "failed" ? "the AI did not switch back on" : "she replied while the AI was switching back on"} — please answer her`,
+            detail: `${d.mode === "answer" ? "Sent after 4 unanswered hours" : "Check-in sent"}: "${d.text}". The artist's last text or call was ${preview.touchAt.slice(0, 10)}. ${ai.error ?? ""}`.trim(),
             source_key: `ai_back_on:${c.contactId}`,
             meta: { link: `https://app.gohighlevel.com/v2/location/${c.locationId}/contacts/detail/${c.contactId}`, contact_name: d.first, location_id: c.locationId, contact_id: c.contactId, result: ai.result },
           }).catch(() => false);
