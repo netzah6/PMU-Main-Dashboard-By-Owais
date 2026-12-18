@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { ptLocalMs } from "@/lib/ghl-local-time";
-import { buildOutreachRows, type OutreachRow } from "@/lib/outreach-box";
+import { buildOutreachRows, buildPoolRows, type OutreachRow, type PoolRow } from "@/lib/outreach-box";
 
 /* Sales tab discovery numbers from the DISCOVERY CALENDARS (owner 12/17/2026:
    "I want the Sales tab right … a better source than the Google Sheet").
@@ -142,6 +142,7 @@ export type DiscCalendarState = {
   unmarked: UnmarkedCall[]; // every past booking still "confirmed" (≤ 14 d), newest first
   noAnswer?: NoAnswer[]; // no-show artists whose last message is theirs, unanswered
   outreach?: OutreachRow[]; // one row per outreach group we started (see outreach-box.ts)
+  pools?: PoolRow[]; // artists still to reach, per group not started yet (Task 132)
   testCache?: Record<string, boolean>; // contactId → name looks like a test contact (names rarely change)
   talkCache: Record<string, boolean>; // bookingId → real talk (frozen once the call is 2+ days old)
   error?: string | null;
@@ -300,8 +301,11 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
   let outreach: OutreachRow[] | undefined;
   try { outreach = await buildOutreachRows(token, LOC, BASE, ghl, new Set([...DISC_CALENDARS, ...DEMO_CALENDARS])); }
   catch { outreach = prev?.outreach; }
+  let pools: PoolRow[] | undefined;
+  try { pools = await buildPoolRows(token, LOC, BASE); }
+  catch { pools = prev?.pools; }
 
-  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, testCache, talkCache, error: null };
+  const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, pools, testCache, talkCache, error: null };
   if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: state, updated_at: new Date().toISOString() });
   return state;
 }

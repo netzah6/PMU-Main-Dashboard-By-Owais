@@ -42,3 +42,45 @@ test("text block from STOP (permanent) counts as blocked", () => {
   assert.equal(isBlocked({ id: "a", dndSettings: { SMS: { status: "inactive" } } }), false);
   assert.equal(isBlocked({ id: "a", dnd: true }), true);
 });
+
+test("plan: counts the timer's next texts per Pacific day; stopped, replied, booked or stop-labelled people get none", async () => {
+  const { planDays } = await import("./outreach-box");
+  const g: OutreachGroup = { ...G, schedule: [4, 11], stopTags: ["noshow hold"] };
+  const first = Date.parse("2026-12-17T18:00:00Z"); // Thu 10 AM PT
+  const now = Date.parse("2026-12-18T20:00:00Z");
+  const base = { contactId: "x", blocked: false, msgs: [], bookings: [], firstAt: first, stopped: false, replied: false, booked: false };
+  const plan = planDays(g, [
+    { ...base },
+    { ...base, tags: ["noshow hold"] },
+    { ...base, replied: true },
+    { ...base, booked: true },
+    { ...base, stopped: true },
+    { ...base, firstAt: null },
+  ], now, 14);
+  const n = (day: string) => plan.find((x) => x.day === day)?.n;
+  assert.equal(n("12/21"), 1); // day 4 = Mon 12/21
+  assert.equal(n("12/28"), 1); // day 11 = Mon 12/28
+  assert.equal(plan.reduce((a, x) => a + x.n, 0), 2);
+});
+
+test("plan: a send on Sunday moves to Monday", async () => {
+  const { planDays } = await import("./outreach-box");
+  const g: OutreachGroup = { ...G, schedule: [3] };
+  const first = Date.parse("2026-12-17T18:00:00Z"); // + 3 days = Sun 12/20
+  const plan = planDays(g, [{ contactId: "x", blocked: false, msgs: [], bookings: [], firstAt: first, stopped: false, replied: false, booked: false }], Date.parse("2026-12-18T20:00:00Z"));
+  assert.equal(plan.find((x) => x.day === "12/20")?.n, 0);
+  assert.equal(plan.find((x) => x.day === "12/21")?.n, 1);
+});
+
+test("pool: one count per person, +1 numbers only, skip labels out", async () => {
+  const { poolLeft, PLAN_POOLS } = await import("./outreach-box");
+  const def = PLAN_POOLS[0];
+  assert.equal(poolLeft(def, [
+    { contactId: "a", contact: { phone: "+15551234567", tags: [] } },
+    { contactId: "a", contact: { phone: "+15551234567", tags: [] } }, // same person twice
+    { contactId: "b", contact: { phone: "+447700900123", tags: [] } }, // UK
+    { contactId: "c", contact: { phone: "+15551234568", tags: ["client match"] } },
+    { contactId: "d", contact: { phone: "+15551234569", tags: ["noshow outreach start"] } }, // already in the follow-up
+    { contactId: "e", contact: { phone: null, tags: [] } },
+  ]), 1);
+});
