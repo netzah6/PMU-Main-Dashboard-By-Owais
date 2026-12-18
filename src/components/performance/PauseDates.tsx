@@ -13,6 +13,12 @@ type Zone = { tz: string; label: string };
 
 const mmdd = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
 const usDay = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
+/* Full US date beside each date field: the browser draws the field itself in
+   the computer's own format (dd/mm/yyyy on the owner's), so the label shows
+   MM/DD/YYYY (owner rule). */
+const usLong = (d: string) => `${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} ${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
+const validZone = (tz: string) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } };
+const zoneName = (tz: string) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value || tz; } catch { return tz; } };
 const dayIn = (tz: string, plus = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + plus * 86400_000));
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
 
@@ -78,14 +84,17 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   const [backOn, setBackOn] = useState(pause?.back_on ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(!!pause);
   const offDone = pause?.status === "paused";
 
   useEffect(() => {
     fetch(`/api/performance/campaign-pause?sheetRow=${sheetRow}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j) return;
-      setZones(j.zones ?? []);
+      setZones(j.zones ?? []); setLoaded(true);
       if (!pause) {
-        const t = j.tz && (j.zones ?? []).some((z: Zone) => z.tz === j.tz) ? j.tz : "";
+        /* Any real zone saved on her studio counts (US/Eastern, America/Detroit…),
+           not only the 8 in the picker (owner 12/18/2026: no picker). */
+        const t = j.tz && validZone(j.tz) ? j.tz : "";
         setTz(t); setTzFrom(t ? j.from : null);
         if (t) { setOffOn((v) => v || dayIn(t, 2)); setBackOn((v) => v || dayIn(t, 12)); }
       }
@@ -95,11 +104,13 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   const n = offOn && backOn ? days(offOn, backOn) : 0;
   /* Off day = today and it is past 8 AM her time → the timer turns it off at its next run. */
   const soon = !offDone && !!tz && offOn === dayIn(tz) && Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date())) >= 8;
-  const label = zones.find((z) => z.tz === tz)?.label ?? tz;
+  const label = zones.find((z) => z.tz === tz)?.label ?? zoneName(tz);
+  /* The picker only for a studio with no saved zone (17 of 141 live, 12/18/2026). */
+  const needZone = loaded && !offDone && !tzFrom;
 
   async function save() {
     if (busy) return;
-    if (!tz) return setErr("Pick the client's time zone.");
+    if (!tz) return setErr("No time zone saved for her studio — pick one.");
     if (!offOn || !backOn) return setErr("Pick both dates.");
     if (backOn <= offOn) return setErr("The back-on day must be after the off day.");
     setBusy(true); setErr(null);
@@ -117,7 +128,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[rgba(15,23,42,0.35)] whitespace-normal" onClick={onClose}>
       <div className="w-full sm:max-w-sm bg-white rounded-t-2xl sm:rounded-2xl p-4 shadow-xl max-h-[92vh] overflow-y-auto text-left" onClick={(e) => e.stopPropagation()}>
         <div className="text-base font-bold text-[#1f2a37]">Pause &quot;{campName}&quot;</div>
-        <div className="text-xs text-[#5b6b80] mt-0.5">{client} · all ads in this campaign stop, then start again by themselves.</div>
+        <div className="text-xs text-[#5b6b80] mt-0.5">{client} · all its ads stop, then start again by themselves.</div>
 
         {!fb.active && !offDone && (
           <div className="mt-3 text-xs rounded-lg border border-[#f3d27a] bg-[#fff4d6] text-[#8a5a00] p-2">
@@ -125,27 +136,27 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
           </div>
         )}
 
-        <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn OFF on</label>
+        <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn OFF on{offOn && !offDone ? <span className="font-normal"> · {usLong(offOn)}</span> : null}</label>
         {offDone
           ? <div className="text-sm text-[#1f2a37]">{usDay(offOn)} (done)</div>
           : <input type="date" value={offOn} min={tz ? dayIn(tz) : undefined} onChange={(e) => setOffOn(e.target.value)} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm" />}
-        <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn back ON on</label>
+        <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn back ON on{backOn ? <span className="font-normal"> · {usLong(backOn)}</span> : null}</label>
         <input type="date" value={backOn} min={offOn || undefined} onChange={(e) => setBackOn(e.target.value)} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm" />
 
-        <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Her time zone</label>
-        <select value={tz} disabled={offDone} onChange={(e) => { setTz(e.target.value); setTzFrom(null); }} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm bg-white">
-          <option value="">Pick…</option>
-          {zones.map((z) => <option key={z.tz} value={z.tz}>{z.label}</option>)}
-        </select>
-        {tzFrom && <div className="text-[10px] text-[#94a3b8] mt-0.5">From {tzFrom}.</div>}
+        {needZone && (
+          <>
+            <label className="block text-[11px] font-bold text-[#be123c] mt-3 mb-1">No time zone saved for her studio — pick one</label>
+            <select value={tz} onChange={(e) => setTz(e.target.value)} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm bg-white">
+              <option value="">Pick…</option>
+              {zones.map((z) => <option key={z.tz} value={z.tz}>{z.label}</option>)}
+            </select>
+          </>
+        )}
 
-        <div className="text-xs text-[#5b6b80] mt-3 leading-relaxed">
-          {offOn && backOn && n > 0 && <><b>Off {usDay(offOn)} → back on {usDay(backOn)}</b> ({n} day{n === 1 ? "" : "s"}).<br /></>}
-          Both happen at <b>8:00 AM her time</b>{tz ? ` (${label})` : ""}.<br />
-          {soon && <><b>It is already past 8:00 AM there today, so it turns off within 30 minutes of saving.</b><br /></>}
-          You get a text when it turns off, when it comes back on, and a red alert if Facebook says no.
-          If someone turns it back on during the pause, we leave it on and tell you.
-        </div>
+        {/* Owner 12/18/2026 (Task 130): no long text here — the texts to him, the
+            red alert and the "someone turned it back on" rule work exactly as before. */}
+        {offOn && backOn && n > 0 && <div className="text-xs text-[#5b6b80] mt-3">Off {usDay(offOn)} → back on {usDay(backOn)} ({n} day{n === 1 ? "" : "s"}){tz ? `, 8:00 AM ${label}` : ""}.</div>}
+        {soon && <div className="text-xs font-semibold text-[#8a5a00] mt-1">Already past 8:00 AM there today: it turns off within 30 minutes.</div>}
         {n >= 7 && (
           /* Meta Business Help Center, "About significant edits and the learning phase" (read 12/16/2026):
              "An ad set paused for 7 days or longer (the ad set reenters the learning phase once you unpause it)". */
@@ -156,7 +167,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
         {err && <div className="text-xs text-[#be123c] mt-2">{err}</div>}
         <div className="flex gap-2 mt-4">
           <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-[#cfd7e2] text-sm font-semibold text-[#5b6b80]">Close</button>
-          <button onClick={save} disabled={busy} className={cn("flex-[2] py-2.5 rounded-xl bg-[#0e8f88] text-white text-sm font-bold", busy && "opacity-60")}>{busy ? "Saving…" : pause ? "Save change" : "Set pause"}</button>
+          <button onClick={save} disabled={busy} className={cn("flex-[2] py-2.5 rounded-xl bg-[#0e8f88] text-white text-sm font-bold", busy && "opacity-60")}>{busy ? "Saving…" : `${pause ? "Save change" : "Set pause"} · starts 8:00 AM her time`}</button>
         </div>
       </div>
     </div>
