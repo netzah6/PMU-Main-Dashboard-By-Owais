@@ -111,12 +111,18 @@ describe("AI back on after the phone's own missed-call text", () => {
     assert.deepEqual(d, { kind: "skip", why: "missed-call text over 48 h ago" });
   });
 
-  it("she wrote after the auto text → not a silent restore (the 4-hour path takes her)", async () => {
+  it("she wrote after the auto text → skip (no silent AI-on)", async () => {
     fakeGhl(afterMissed(6, [{ at: NOW - 5 * H, dir: "inbound", body: "Yes please, I promise I will pay for the 9th" }]));
-    seen.length = 0;
     const d = await decide(ctx(), "loc1", "c1");
-    assert.equal(d.kind, "send");
-    if (d.kind === "send") assert.equal(d.mode, "answer");
+    assert.deepEqual(d, { kind: "skip", why: "missed-call text: she wrote after the AI (no silent AI-on)" });
+  });
+
+  it("she wrote BEFORE the auto text but after the AI (Henreene) → skip", async () => {
+    const lead = afterMissed(1);
+    lead.msgs.splice(3, 0, { at: NOW - 1 * H - 60_000, dir: "inbound", body: "Have a question call when you can" });
+    fakeGhl(lead);
+    const d = await decide(ctx(), "loc1", "c1");
+    assert.deepEqual(d, { kind: "skip", why: "missed-call text: she wrote after the AI (no silent AI-on)" });
   });
 
   it("paid / goodbye tags still win → skip", async () => {

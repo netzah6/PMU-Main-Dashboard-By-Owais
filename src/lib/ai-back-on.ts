@@ -432,11 +432,12 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
     if (!lastAi) return { kind: "skip", why: "missed-call text: the AI never talked to her" };
     if (realPerson && realPerson.at > lastAi.at) return { kind: "skip", why: "missed-call text: the artist took over before it" };
     if (now - newestPerson.at > MISSED_WINDOW_MS) return { kind: "skip", why: "missed-call text over 48 h ago" };
-    // She wrote after it: the AI never answers an old text by itself — the 4-hour path takes her (sorry text + AI on).
-    if (!msgs.some((m) => m.dir === "inbound" && !isCall(m) && m.at > newestPerson.at)) {
-      const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? c.name ?? ""));
-      return { kind: "restore", first, missedAt: newestPerson.at, lastMessageId: msgs[0].id };
-    }
+    // She wrote anything after the AI's last text (before or after the auto text): a silent AI-on would leave
+    // her text unanswered (the AI never answers an old text by itself — Henreene, Beauty in the Brows, 12/18
+    // asked "call when you can" between two auto texts). Skip; the other paths / a person handle her.
+    if (msgs.some((m) => m.dir === "inbound" && !isCall(m) && m.at > lastAi.at)) return { kind: "skip", why: "missed-call text: she wrote after the AI (no silent AI-on)" };
+    const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? c.name ?? ""));
+    return { kind: "restore", first, missedAt: newestPerson.at, lastMessageId: msgs[0].id };
   }
   const lastPerson = msgs.find(byPerson);
   if (!lastPerson) return { kind: "skip", why: "no artist text or call" };
