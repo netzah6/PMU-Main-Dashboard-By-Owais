@@ -133,3 +133,19 @@ describe("AI back on after the phone's own missed-call text", () => {
     }
   });
 });
+
+describe("faster run: the model's cached no stops before the slow reads", () => {
+  it("thread unchanged since the model said no → skip with no stage / booking / model reads", async () => {
+    fakeGhl(afterMissed(1));
+    const inner = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => { urls.push(String(input instanceof Request ? input.url : input)); return inner(input, init); }) as typeof fetch;
+    seen.length = 0;
+    const c = { ...ctx(), missed: false, modelNo: new Map([["c1", "m3"]]) };
+    const d = await decide(c, "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    if (d.kind === "skip") assert.equal(d.why, "model: no (thread unchanged)");
+    assert.equal(urls.filter((u) => /opportunities|appointments/.test(u)).length, 0);
+    assert.equal(seen.length, 0);
+  });
+});
