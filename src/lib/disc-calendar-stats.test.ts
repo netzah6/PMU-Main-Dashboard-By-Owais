@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { realTalk, outcomeOf, computeStats, pickNoAnswer, isTestName, type Booking, type CallMsg } from "./disc-calendar-stats";
-import { buildText, buildMessages, yesterdays, testText, withTag } from "./disc-unmarked-slack";
+import { buildText, buildMessages, yesterdays, testText, withTag, properName } from "./disc-unmarked-slack";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
 const b = (id: string, contactId: string, startTime: string, appointmentStatus: string, calendarId = "sM5ENt37b5MGwKDOSOrl"): Booking => ({ id, contactId, startTime, appointmentStatus, calendarId });
@@ -54,8 +54,7 @@ describe("morning Slack text", () => {
     assert.deepEqual(yesterdays(list, NOW).map((u) => u.name), ["Ana", "Cy", "Bea"]);
     const ms = buildMessages(list, NOW);
     assert.deepEqual(ms.map((m) => [m.person, m.calls]), [["Jennifer", 2]]);
-    assert.ok(ms[0].text.startsWith("Good morning Jennifer 👋 2 discovery calls of yours"));
-    assert.ok(ms[0].text.includes("Ana – 10:00 AM PT – the call log shows a talk"));
+    assert.equal(ms[0].text, "Good morning 👋\nPlease mark these 2 calls from Wed 12/16:\n\n• Ana · 10:00 AM → ✅ Showed\n• Bea · 2:30 PM → Showed or No-show?\n\nThank you!");
     assert.ok(!ms[0].text.includes("Cy"));
     assert.equal(buildText("Diego", [], NOW), null);
   });
@@ -67,10 +66,14 @@ describe("morning Slack text", () => {
     ];
     const ms = buildMessages(list, NOW);
     assert.deepEqual(ms.map((m) => [m.person, m.calls]), [["Jennifer", 2], ["Diego", 1]]);
-    assert.ok(ms[0].text.includes("1 discovery call and 1 demo of yours"));
-    assert.ok(ms[0].text.includes("Demos:\n• Dee – 11:00 AM PT → mark Showed or No-show"));
-    assert.ok(ms[1].text.startsWith("Good morning Diego 👋 1 demo of yours"));
-    assert.ok(!ms[1].text.includes("Discovery calls:"));
+    assert.ok(ms[0].text.includes("• Dee · 11:00 AM → Showed or No-show?"));
+    assert.ok(ms[1].text.startsWith("Good morning 👋\nPlease mark this call from Wed 12/16:\n\n• Eve · 1:00 PM → Showed or No-show?"));
+    assert.ok(!/PT|Sales tab/.test(ms[0].text + ms[1].text));
+  });
+  it("names in proper case; mixed case kept", () => {
+    assert.equal(properName("samaher saad"), "Samaher Saad");
+    assert.equal(properName("MARY-ANN O'NEIL"), "Mary-Ann O'Neil");
+    assert.equal(properName("DeShawn McKay"), "DeShawn McKay");
   });
 });
 

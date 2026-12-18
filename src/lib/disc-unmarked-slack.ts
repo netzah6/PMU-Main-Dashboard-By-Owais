@@ -32,24 +32,30 @@ export function yesterdays(list: UnmarkedCall[], now: number): UnmarkedCall[] {
   return list.filter((u) => ptDay(Date.parse(u.at)) === y).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-const callLine = (c: UnmarkedCall) => `• ${c.name} – ${ptTime(c.at)} PT – ${c.talked ? "the call log shows a talk → mark Showed" : "no call found → mark No-show (or Showed if you talked another way)"}`;
-const demoLine = (c: UnmarkedCall) => `• ${c.name} – ${ptTime(c.at)} PT → mark Showed or No-show`;
-const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+/** Owner 12/18 (Task 138): names in proper case. A name typed all small or all
+    capital letters gets a capital first letter per word; mixed case is kept. */
+export function properName(n: string): string {
+  const t = n.trim().replace(/\s+/g, " ");
+  if (t !== t.toLowerCase() && t !== t.toUpperCase()) return t;
+  return t.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
 
-/** Demo bookings have kind "demo"; anything else (older saved rows) is a discovery call. */
-export function buildText(person: string, calls: UnmarkedCall[], now: number): string | null {
+/* Owner 12/18 (Task 138), exact look:
+     Good morning 👋                      (the Slack tag "@Name" goes in front)
+     Please mark this call from Thu 12/17:  ("these 2 calls" when several)
+
+     • Samaher Saad · 12:00 PM → ✅ Showed   (call log shows a talk)
+     • Ann Lee · 2:30 PM → Showed or No-show?
+
+     Thank you!
+   No "PT", no explanation lines. Discovery calls and demos share one list, by time. */
+const line = (c: UnmarkedCall) => `• ${properName(c.name)} · ${ptTime(c.at)} → ${c.kind !== "demo" && c.talked ? "✅ Showed" : "Showed or No-show?"}`;
+
+export function buildText(_person: string, calls: UnmarkedCall[], now: number): string | null {
   if (!calls.length) return null;
-  const day = new Date(now - 86400_000).toLocaleDateString("en-US", { timeZone: PT, weekday: "long", month: "2-digit", day: "2-digit" });
-  const disc = calls.filter((c) => c.kind !== "demo");
-  const demo = calls.filter((c) => c.kind === "demo");
-  const what = [disc.length ? plural(disc.length, "discovery call", "discovery calls") : "", demo.length ? plural(demo.length, "demo", "demos") : ""].filter(Boolean).join(" and ");
-  const out = [`Good morning ${person} 👋 ${what} of yours from ${day} ${calls.length === 1 ? "is" : "are"} not marked yet on the calendar:`];
-  if (disc.length && demo.length) out.push("Discovery calls:");
-  out.push(...disc.map(callLine));
-  if (disc.length && demo.length) out.push("Demos:");
-  out.push(...demo.map(demoLine));
-  out.push("Please mark each one Showed or No-show today, so the Sales tab numbers are right. Thank you!");
-  return out.join("\n");
+  const day = new Date(now - 86400_000).toLocaleDateString("en-US", { timeZone: PT, weekday: "short", month: "2-digit", day: "2-digit" }).replace(",", "");
+  const what = calls.length === 1 ? "this call" : `these ${calls.length} calls`;
+  return ["Good morning 👋", `Please mark ${what} from ${day}:`, "", ...calls.map(line), "", "Thank you!"].join("\n");
 }
 
 /** One message per person, only their own calls; people with none are left out. */
