@@ -629,3 +629,34 @@ describe("start on (one date, OFF campaign)", () => {
     assert.match(JSON.stringify(await set(svc, deps(fb, NOW, texts))), /start date set/);
   });
 });
+
+/* Task 142: Facebook refuses → ONE task to the person who set it (built OFF), and plain words. */
+describe("refused: task to who set it + plain words", () => {
+  it("off by default: no task, no error", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("ACTIVE", { refuse: "PAUSED" }); const texts: string[] = [];
+    await set(svc, deps(fb, NOW, texts));
+    const res = await runPauses(svc, deps(fb, OFF, texts));
+    assert.deepEqual(res.errors, []);
+    assert.ok(!pause(tables).history.some((h) => /task/.test(h.what)));
+  });
+  it("on: ONE task on the first refusal (not every 30 minutes), written in the history", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("ACTIVE", { refuse: "PAUSED" }); const texts: string[] = [];
+    const sent: string[] = [];
+    const setterTask = async (_s: unknown, p: PauseRow, title: string, body: string) => { sent.push(`${p.set_by}|${title}|${body}`); return "task sent to owner"; };
+    await set(svc, deps(fb, NOW, texts));
+    await runPauses(svc, { ...deps(fb, OFF, texts), setterTask });
+    await runPauses(svc, { ...deps(fb, OFF + 30 * MIN, texts), setterTask });
+    assert.equal(sent.length, 1, sent.join("\n"));
+    assert.match(sent[0], /Not paused/);
+    assert.match(sent[0], /still ON/);
+    assert.ok(pause(tables).history.some((h) => h.what === "task sent to owner"));
+  });
+  it("plain words", async () => {
+    const { failWords } = await import("./pause-words");
+    assert.equal(failWords("Facebook refused: our switch key does not have the right to change this ad account's campaigns."), "Facebook refused, no rights on this ad account");
+    assert.equal(failWords("client check: no client row matches"), "could not check if she is Live");
+    assert.equal(failWords("weird"), "Facebook refused");
+  });
+});
