@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
   const member = cfg.slackIds?.[person];
   if (!channel) problems.push(`no Slack channel for ${person}`);
   else {
-    const text = `${isTest ? "TEST from the dashboard, nothing to do: " : ""}${member ? `<@${member}> ` : ""}*${name}* – ${LINE}\nHer reply: ${link}`;
+    const text = `${isTest ? "TEST from the dashboard, nothing to do: " : ""}${member && !isTest ? `<@${member}> ` : ""}*${name}* – ${LINE}\nHer reply: ${link}`;
     const e = await slackPost(channel, text);
     if (e) problems.push(e);
   }
