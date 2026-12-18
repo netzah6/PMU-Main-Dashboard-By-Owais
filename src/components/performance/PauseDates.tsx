@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 /* "Pause dates…" next to the campaign on/off switch on the Performance tab
@@ -13,14 +14,44 @@ type Zone = { tz: string; label: string };
 
 const mmdd = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
 const usDay = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
-/* Full US date beside each date field: the browser draws the field itself in
-   the computer's own format (dd/mm/yyyy on the owner's), so the label shows
-   MM/DD/YYYY (owner rule). */
+/* Full US date beside each date field, MM/DD/YYYY (owner rule). */
 const usLong = (d: string) => `${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} ${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
 const validZone = (tz: string) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; } };
 const zoneName = (tz: string) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value || tz; } catch { return tz; } };
 const dayIn = (tz: string, plus = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + plus * 86400_000));
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
+
+/* Our own US date field (owner 12/18/2026, Task 139): the browser's date box
+   draws dd/mm/yyyy on a computer set to another language, so month / day /
+   year are three plain lists, always in US order. Value stays YYYY-MM-DD. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+function UsDate({ value, onChange, min, label }: { value: string; onChange: (v: string) => void; min?: string; label: string }) {
+  const y0 = Number((min || new Date().toISOString()).slice(0, 4));
+  const [y, m, d] = value ? [Number(value.slice(0, 4)), Number(value.slice(5, 7)), Number(value.slice(8, 10))] : [y0, 0, 0];
+  const dim = m ? new Date(Date.UTC(y, m, 0)).getUTCDate() : 31;
+  const set = (ny: number, nm: number, nd: number) => {
+    if (!nm || !nd) return onChange("");
+    const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+    onChange(`${ny}-${pad(nm)}-${pad(Math.min(nd, last))}`);
+  };
+  const cls = "border border-[#cfd7e2] rounded-lg px-2 py-2 text-sm bg-white";
+  return (
+    <div className="flex gap-1.5" role="group" aria-label={label}>
+      <select aria-label={`${label}: month`} value={m || ""} onChange={(e) => set(y, Number(e.target.value), d || 1)} className={cn(cls, "flex-[2]")}>
+        <option value="">Month</option>
+        {MONTHS.map((mn, i) => <option key={mn} value={i + 1}>{pad(i + 1)} · {mn}</option>)}
+      </select>
+      <select aria-label={`${label}: day`} value={d || ""} onChange={(e) => set(y, m || 1, Number(e.target.value))} className={cn(cls, "flex-1")}>
+        <option value="">Day</option>
+        {Array.from({ length: dim }, (_, i) => <option key={i} value={i + 1}>{pad(i + 1)}</option>)}
+      </select>
+      <select aria-label={`${label}: year`} value={y} onChange={(e) => set(Number(e.target.value), m, d)} className={cn(cls, "flex-1")}>
+        {[y0, y0 + 1].map((yy) => <option key={yy} value={yy}>{yy}</option>)}
+      </select>
+    </div>
+  );
+}
 
 /* fbOff: no Facebook key right now → only the open pause and "Cancel and leave it off" (nothing on Facebook changes). */
 export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, fbOff = false }: {
@@ -113,6 +144,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
     if (!tz) return setErr("No time zone saved for her studio — pick one.");
     if (!offOn || !backOn) return setErr("Pick both dates.");
     if (backOn <= offOn) return setErr("The back-on day must be after the off day.");
+    if (!offDone && tz && offOn < dayIn(tz)) return setErr("The off day can't be in the past.");
     setBusy(true); setErr(null);
     try {
       const r = await fetch("/api/performance/campaign-pause", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -124,8 +156,11 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
     setBusy(false);
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[rgba(15,23,42,0.35)] whitespace-normal" onClick={onClose}>
+  /* On top of everything (owner 12/18/2026, Task 139): drawn straight into the
+     page body, so a greyed (OFF) row or the table's colored cells can never
+     cover or dim it. */
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-[rgba(15,23,42,0.35)] whitespace-normal" onClick={onClose}>
       <div className="w-full sm:max-w-sm bg-white rounded-t-2xl sm:rounded-2xl p-4 shadow-xl max-h-[92vh] overflow-y-auto text-left" onClick={(e) => e.stopPropagation()}>
         <div className="text-base font-bold text-[#1f2a37]">Pause &quot;{campName}&quot;</div>
         <div className="text-xs text-[#5b6b80] mt-0.5">{client} · all its ads stop, then start again by themselves.</div>
@@ -139,9 +174,9 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
         <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn OFF on{offOn && !offDone ? <span className="font-normal"> · {usLong(offOn)}</span> : null}</label>
         {offDone
           ? <div className="text-sm text-[#1f2a37]">{usDay(offOn)} (done)</div>
-          : <input type="date" value={offOn} min={tz ? dayIn(tz) : undefined} onChange={(e) => setOffOn(e.target.value)} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm" />}
+          : <UsDate label="Turn OFF on" value={offOn} min={tz ? dayIn(tz) : undefined} onChange={setOffOn} />}
         <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn back ON on{backOn ? <span className="font-normal"> · {usLong(backOn)}</span> : null}</label>
-        <input type="date" value={backOn} min={offOn || undefined} onChange={(e) => setBackOn(e.target.value)} className="w-full border border-[#cfd7e2] rounded-lg px-3 py-2 text-sm" />
+        <UsDate label="Turn back ON on" value={backOn} min={offOn || (tz ? dayIn(tz) : undefined)} onChange={setBackOn} />
 
         {needZone && (
           <>
@@ -170,6 +205,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
           <button onClick={save} disabled={busy} className={cn("flex-[2] py-2.5 rounded-xl bg-[#0e8f88] text-white text-sm font-bold", busy && "opacity-60")}>{busy ? "Saving…" : `${pause ? "Save change" : "Set pause"} · starts 8:00 AM her time`}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
