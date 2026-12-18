@@ -30,7 +30,7 @@ async function post(url: string, body: Record<string, unknown>) {
 const Stars = ({ rating, count }: { rating: number | null; count: number | null }) => (
   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#52627a]">
     <Star size={12} className="fill-[#f5b301] text-[#f5b301]" />
-    {rating != null ? rating.toFixed(1) : "No rating"}{count != null ? ` · ${count} reviews` : ""}
+    {rating != null ? rating.toFixed(1) : "No rating"}{count != null ? ` · ${count} ${count === 1 ? "review" : "reviews"}` : ""}
   </span>
 );
 
@@ -168,7 +168,7 @@ function Sheet({ token, v, studio, sending, onClose, onDone }: { token: string; 
   };
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true" aria-label={`Ask ${v.name} for a Google review`}>
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-4 pb-6">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate text-base font-extrabold text-[#1c2b3a]">Ask {v.name} for a review</p>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1 text-[#7b8a9c]"><X size={18} /></button>
