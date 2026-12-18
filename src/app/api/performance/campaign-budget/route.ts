@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { switchOn } from "@/lib/fb-campaign-switch";
-import { changeBudget, getBudgetSettings, usd } from "@/lib/fb-budget-change";
+import { changeBudget, getBudgetSettings } from "@/lib/fb-budget-change";
 import { isBudgetPerson } from "@/lib/budget-rules";
-import { canSwitch, roleLabel } from "@/lib/switch-roles";
+import { canSwitch } from "@/lib/switch-roles";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 60;
@@ -31,15 +31,7 @@ export async function POST(req: NextRequest) {
     campaignId: String(body.campaignId ?? ""), accountId: String(body.accountId ?? ""), sheetRow: Number(body.sheetRow),
     newDaily: Number(body.newDaily), confirm: String(body.confirm ?? ""), shownDaily: Number(body.shownDaily), who, role: auth.role,
   }, { settings });
-  /* Owner's text on EVERY budget change (owner rule 12/17). Never blocks the answer. */
-  if (r.ok) {
-    try {
-      const { data } = await svc.from("user_roles").select("team_name, sales_name").eq("user_id", auth.userId).maybeSingle();
-      const name = (data?.team_name || data?.sales_name || who) as string;
-      const { getCheckSettings, textTheOwner } = await import("@/lib/discovery-call-check");
-      await textTheOwner((await getCheckSettings(svc)).phone,
-        `💲 ${name} (${roleLabel(auth.role)}) changed a Facebook budget on the Performance tab — ${r.client.slice(0, 80)}, "${r.campaign.slice(0, 60)}": ${usd(r.from)} → ${usd(r.now)}/day (Facebook confirmed).`);
-    } catch { /* the change is done and logged; the text is extra */ }
-  }
+  /* No owner text on budget changes any more (owner 12/18/2026, Task 137: only discovery call
+     alerts). Every change is still in the budget log (the switch history on the Performance tab). */
   return NextResponse.json(r, { status: r.ok ? 200 : 409 });
 }

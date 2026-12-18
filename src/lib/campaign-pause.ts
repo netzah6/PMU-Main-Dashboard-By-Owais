@@ -111,12 +111,11 @@ export type Deps = {
 };
 const sw = (d: Deps) => d.switcher ?? ((svc: Svc, inp: SwitchInput) => switchCampaign(svc, inp));
 const rd = (d: Deps) => d.readStatus ?? ((id: string) => readCampaignStatus(id));
-async function defaultNotify(svc: Svc, message: string): Promise<string | null> {
-  const { getCheckSettings, textTheOwner } = await import("@/lib/discovery-call-check");
-  const s = await getCheckSettings(svc);
-  return textTheOwner(s.phone, message);
-}
-const nt = (d: Deps) => d.notify ?? defaultNotify;
+/* No owner texts about pauses any more (owner 12/18/2026, Task 137: "Don't send me those
+   notifications about the ads of the clients, I only care about the discovery call alerts").
+   Every step is still written to the pause's history on the Performance tab. A test or a
+   caller may still pass its own notify. */
+const nt = (d: Deps) => d.notify ?? null;
 
 const hist = (row: Pick<PauseRow, "history">, item: Omit<HistoryItem, "at">, now: number): HistoryItem[] =>
   [...(Array.isArray(row.history) ? row.history : []), { at: new Date(now).toISOString(), ...item }].slice(-100);
@@ -320,7 +319,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
   const res: RunResult = { checked: 0, off: 0, on: 0, endedByHand: 0, skipped: 0, failed: 0, gaveUp: 0, headsUp: 0, busy: 0, texts: 0, errors: [] };
   const { data, error } = await svc.from(TABLE).select("id").in("status", OPEN).order("id");
   if (error) { res.errors.push(`read: ${error.message}`); return res; }
-  const text = async (m: string) => { const e = await nt(deps)(svc, m); if (e) res.errors.push(`text: ${e}`); else res.texts++; };
+  const text = async (m: string) => { const n = nt(deps); if (!n) return; const e = await n(svc, m); if (e) res.errors.push(`text: ${e}`); else res.texts++; };
   const resolved = async (id: number, by: string, steps?: Step[]) => { const e = await resolveAlerts(svc, id, by, steps); if (e) res.errors.push(e); };
 
   for (const { id } of (data ?? []) as { id: number }[]) {
