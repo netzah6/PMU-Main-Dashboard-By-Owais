@@ -155,21 +155,7 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
           </ul>
         </div>
       )}
-      {(cal.outreach ?? []).map((o) => (
-        <div key={o.key} className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
-          <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach · {o.name}</div>
-          <div className="text-[10px] text-[#8595a8] mb-1">Everyone with the &ldquo;{o.tag}&rdquo; label, counted from {new Date(o.start).toLocaleDateString("en-US", { timeZone: "UTC" })}. Live from GHL every 30 min.</div>
-          <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
-            <Kpi label="In group" value={String(o.inGroup)} sub={o.takenOut ? `${o.takenOut} taken out before their text` : undefined} hint="People with the group's label, minus the ones we took out before their text (blocked from texts, or pulled out by hand)." />
-            <Kpi label="Reached" value={String(o.reached)} tone="green" hint="At least one of our texts since the start shows delivered." />
-            <Kpi label="Waiting" value={String(o.waiting)} hint="No text delivered yet and not stopped (their first text is still to come, or did not go through)." />
-            <Kpi label="Replied" value={String(o.replied)} tone={o.replied > 0 ? "green" : "gray"} hint="Wrote us (text, email, Facebook, Instagram) since the start. Includes stop replies." />
-            <Kpi label="Booked" value={String(o.booked)} sub={o.bookedCancelled ? `${o.bookedCancelled} booked, then cancelled` : undefined} tone={o.booked > 0 ? "green" : "gray"} hint="A discovery or demo call made since the start that is still on. Booked-then-cancelled is shown below the number, not counted." />
-            <Kpi label="Showed up" value={String(o.showed)} tone={o.showed > 0 ? "green" : "gray"} hint="One of those bookings is marked Showed." />
-            <Kpi label="Stops" value={String(o.stops)} tone={o.stops > 0 ? "red" : "gray"} hint="People in the group who got blocked from texts or wrote a stop line since the start. Never texted again." />
-          </div>
-        </div>
-      ))}
+      <OutreachPlan cal={cal} />
       <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
         <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
@@ -182,6 +168,52 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
         <Kpi label="Showed on new call" value={String(s.showedOnNew)} sub={`of ${s.rebooked} rebooked`} tone={s.showedOnNew > 0 ? "green" : "gray"} hint="Of those new calls, how many the artist showed up to." />
         <Kpi label="Showed up → demo" value={String(s.heldToDemo)} sub={`of ${s.held} showed up`} hint="Calls where the artist showed up, followed by a demo booking on the demo calendar." />
       </div>
+    </div>
+  );
+}
+
+/* Outreach plan (Task 132, owner "Yes, build it" 12/18): ONE line per artist group —
+   who is left to reach, texts the timers will send in the next 7 days, and what came
+   back. A click on a line opens its rule in plain words and the day-by-day plan.
+   Read only: nothing here sends. Live from GHL every 30 min. */
+function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
+  const groups = cal.outreach ?? [];
+  const pools = cal.pools ?? [];
+  if (!groups.length && !pools.length) return null;
+  const d = (n: number | undefined) => (n == null ? "—" : String(n));
+  const week = (o: (typeof groups)[number]) => (o.plan ? String(o.plan.slice(0, 7).reduce((a, x) => a + x.n, 0)) : "no batch");
+  const head = "grid grid-cols-[minmax(0,2.2fr)_repeat(7,minmax(0,1fr))] gap-1 items-center";
+  return (
+    <div className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
+      <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach plan · all artist groups</div>
+      <div className="text-[10px] text-[#8595a8] mb-1">Live from GHL every 30 min. Click a line for its rule and the day plan. Nothing here sends.</div>
+      <div className={`${head} text-[9px] font-bold uppercase text-[#697a91] border-b border-[#dbe4ef] pb-0.5`}>
+        <span>Group</span><span title="Not reached yet and not stopped">Left</span><span title="Texts the timer will send in the next 7 days">Next 7 d</span><span>Reached</span><span>Replied</span><span>Booked</span><span>Showed</span><span>Stops</span>
+      </div>
+      {groups.map((o) => (
+        <details key={o.key} className="border-b border-[#eef2f7]">
+          <summary className={`${head} cursor-pointer text-[11px] text-[#1f3559] py-0.5 list-none`}>
+            <span className="truncate font-semibold">{o.name}</span><span>{o.waiting}</span><span>{week(o)}</span><span className="text-[#15803d]">{o.reached}</span><span>{o.replied}</span><span>{o.booked}</span><span>{o.showed}</span><span className={o.stops ? "text-[#be123c]" : ""}>{o.stops}</span>
+          </summary>
+          <div className="text-[10px] text-[#495a72] pl-2 pb-1 space-y-0.5">
+            {o.rule && <div>{o.rule}</div>}
+            <div>In group {o.inGroup}{o.takenOut ? ` (${o.takenOut} taken out before their text)` : ""} · label &ldquo;{o.tag}&rdquo; from {new Date(o.start).toLocaleDateString("en-US", { timeZone: "UTC" })}{o.bookedCancelled ? ` · ${o.bookedCancelled} booked, then cancelled (not counted)` : ""}</div>
+            {o.plan ? (
+              <div>Planned texts (about, Pacific days): {o.plan.filter((x) => x.n > 0).map((x) => `${x.day}: ${x.n}`).join(" · ") || "none in the next 14 days"}</div>
+            ) : (
+              <div>{o.planNote ?? "No batch planned."}</div>
+            )}
+          </div>
+        </details>
+      ))}
+      {pools.map((o) => (
+        <details key={o.key} className="border-b border-[#eef2f7]">
+          <summary className={`${head} cursor-pointer text-[11px] text-[#1f3559] py-0.5 list-none`}>
+            <span className="truncate font-semibold">{o.name}</span><span>{o.left}</span><span>no batch</span><span>{d(undefined)}</span><span>—</span><span>—</span><span>—</span><span>—</span>
+          </summary>
+          <div className="text-[10px] text-[#495a72] pl-2 pb-1 space-y-0.5"><div>{o.rule}</div><div>{o.planNote} Not reached yet, so there is nothing to count back.</div></div>
+        </details>
+      ))}
     </div>
   );
 }
