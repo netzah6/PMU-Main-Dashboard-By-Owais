@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { acctFamily } from "@/lib/ad-account-status";
+import { failWords } from "@/lib/pause-words";
 import { readCampaignStatus, switchCampaign, type SwitchInput, type SwitchResult } from "@/lib/fb-campaign-switch";
 
 /* Pause dates for one Facebook campaign (owner yes 12/16/2026, task #96):
@@ -108,6 +109,8 @@ export type Deps = {
   switcher?: (svc: Svc, inp: SwitchInput) => Promise<SwitchResult>;
   readStatus?: (campaignId: string) => Promise<{ ok: true; status: string } | { ok: false; error: string }>;
   notify?: (svc: Svc, message: string) => Promise<string | null>;
+  /* Task 142: a GHL task to the person who SET the pause (not the owner) when Facebook refuses. Tests pass their own. */
+  setterTask?: (svc: Svc, p: PauseRow, title: string, body: string) => Promise<string>;
 };
 const sw = (d: Deps) => d.switcher ?? ((svc: Svc, inp: SwitchInput) => switchCampaign(svc, inp));
 const rd = (d: Deps) => d.readStatus ?? ((id: string) => readCampaignStatus(id));
@@ -116,6 +119,35 @@ const rd = (d: Deps) => d.readStatus ?? ((id: string) => readCampaignStatus(id))
    Every step is still written to the pause's history on the Performance tab. A test or a
    caller may still pass its own notify. */
 const nt = (d: Deps) => d.notify ?? null;
+
+/* Task 142 (Max 12/18/2026): when Facebook refuses, ONE GHL task to the person who set the pause,
+   on the client's contact in our agency account. Built OFF: app_settings "pause_fail_task" {"on": true}
+   only after the owner's yes (it is a note to a team member). Returns a history line. */
+export const SETTER_TASK_KEY = "pause_fail_task";
+async function setterTaskOn(svc: Svc): Promise<boolean> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", SETTER_TASK_KEY).maybeSingle();
+  return (data?.value as { on?: boolean } | null)?.on === true;
+}
+async function ghlSetterTask(svc: Svc, p: PauseRow, title: string, body: string): Promise<string> {
+  const email = p.set_by.split(" (")[0].trim();
+  if (!/@/.test(email)) return "no task: no email for who set it";
+  const { getPmuTasksAccount, ghlUserIdForEmail, GHL_BASE, GHL_VERSION } = await import("@/lib/ghl-tasks");
+  const acct = await getPmuTasksAccount().catch(() => null);
+  if (!acct) return "no task: no access to our GHL account";
+  const user = await ghlUserIdForEmail(acct, email).catch(() => null);
+  if (!user) return `no task: ${email} is not a user in our GHL account`;
+  const norm = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const { data: cm } = await svc.from("clients_master").select("data");
+  const row = (cm ?? []).map((r) => r.data as Record<string, unknown>).find((d) => norm(d["Business Name"]) && norm(d["Business Name"]) === norm(p.client));
+  const cid = String(row?.["Contact ID"] ?? "").trim();
+  if (!cid) return "no task: client contact not found";
+  const r = await fetch(`${GHL_BASE}/contacts/${cid}/tasks`, {
+    method: "POST", signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${acct.token}`, Version: GHL_VERSION, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ title: title.slice(0, 200), body, dueDate: new Date(Date.now() + 3600_000).toISOString(), completed: false, assignedTo: user }),
+  }).catch(() => null);
+  return r?.ok ? `task sent to ${email}` : `no task: GHL said ${r?.status ?? "no answer"}`;
+}
 
 const hist = (row: Pick<PauseRow, "history">, item: Omit<HistoryItem, "at">, now: number): HistoryItem[] =>
   [...(Array.isArray(row.history) ? row.history : []), { at: new Date(now).toISOString(), ...item }].slice(-100);
@@ -523,6 +555,17 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
     }
     await raise(svc, p, which, r.error, res.errors);
     if (firstAlert) {
+      try {
+        const send = deps.setterTask ?? ((await setterTaskOn(svc)) ? ghlSetterTask : null);
+        if (send) {
+          const words = failWords(r.error);
+          const title = which === "off" ? `⚠ Not paused: ${camp(p)} — ${who_(p)}` : `⚠ Not back on: ${camp(p)} — ${who_(p)}`;
+          const body = `${words}. ${which === "off" ? "The campaign is still ON." : "The campaign is still OFF."} We try again every 30 minutes. Fix the rights or cancel the pause on the Performance tab.`;
+          const line = await send(svc, p, title, body);
+          const cur = await fresh(svc, p.id);
+          if (cur) await guarded(svc, cur, { history: hist(cur, { what: line }, now()) }, now());
+        }
+      } catch (e) { res.errors.push(`setter task: ${e instanceof Error ? e.message : "failed"}`); }
       await text(which === "on"
         ? `🔴 ${who_(p)}: could NOT turn ${camp(p)} back on. ${r.error} Please turn it on by hand. We try again every 30 min.`
         : `🔴 ${who_(p)}: could NOT turn ${camp(p)} off for the pause. ${r.error} We try again every 30 min.`);

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { failWords } from "@/lib/pause-words";
 
 /* "Pause dates…" next to the campaign on/off switch on the Performance tab
    (owner yes 12/16/2026, task #96). Server: /api/performance/campaign-pause,
@@ -88,7 +89,7 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
         <>
           <span title={pause.last_error ? `Last try failed: ${pause.last_error}` : `8:00 AM her time (${pause.tz})`}
             className={cn("px-1.5 py-0.5 rounded border text-[10px] font-bold", pause.last_error ? "bg-[#fde8ee] border-[#f5c2cf] text-[#be123c]" : "bg-[#fff4d6] border-[#f3d27a] text-[#8a5a00]")}>
-            {isStart(pause) ? `▶ Starts ${mmdd(pause.back_on)}` : <>⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}</>}
+            {pause.last_error ? `⚠ ${pause.status === "scheduled" ? "Not paused" : isStart(pause) ? "Not started" : "Not back on"}: ${failWords(pause.last_error)}` : isStart(pause) ? `▶ Starts ${mmdd(pause.back_on)}` : <>⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}</>}
           </span>
           {!fbOff && <button onClick={() => setOpen(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5] text-[10px] font-semibold">Change</button>}
           {!choosing && <button onClick={() => (pause.status === "paused" && !isStart(pause) ? setChoosing(true) : cancel(false))} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : isStart(pause) ? "Cancel start" : "Cancel pause"}</button>}
