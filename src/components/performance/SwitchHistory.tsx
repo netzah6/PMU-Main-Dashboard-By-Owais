@@ -23,7 +23,7 @@ export function SwitchHistory() {
   }
   return (
     <>
-      <button onClick={show} className="px-2.5 py-1 rounded-lg border border-[#d5dde8] bg-white text-xs font-semibold text-[#34568a] hover:bg-[#f1f5f9]">🔌 Switch history</button>
+      <button onClick={show} className="shrink-0 whitespace-nowrap px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg border border-[#d5dde8] bg-white text-[11px] sm:text-xs font-semibold text-[#34568a] hover:bg-[#f1f5f9]">🔌<span className="sm:hidden"> History</span><span className="hidden sm:inline"> Switch history</span></button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.35)] p-3" onClick={() => setOpen(false)}>
           <div className="w-full max-w-3xl bg-white rounded-2xl p-4 shadow-xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>

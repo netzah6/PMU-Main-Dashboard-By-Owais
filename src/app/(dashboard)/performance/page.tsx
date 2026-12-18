@@ -780,12 +780,16 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
   return (
     <div className="p-3 md:p-4 space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="min-w-0 w-full sm:w-auto">
+          {/* Phone (owner 12/18/2026, Task 142): the green chips + Switch history + Low deposits sit in ONE
+              line with short words, side scroll if needed; the title gets its own line. */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 sm:flex-wrap">
             <h1 className="text-lg font-semibold text-[#1f3559]">Performance</h1>
-            <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} noSheet={noSheet} />
-            {canWorth && <SwitchHistory />}
-            {canWorth && <Link href="/low-deposits" className="px-2.5 py-1 rounded-lg border border-[#f0c98f] bg-[#fff4e5] text-xs font-semibold text-[#8a4b00] hover:bg-[#ffe9cc]">📉 Low deposits</Link>}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap -mx-3 px-3 sm:mx-0 sm:px-0 pb-0.5 sm:pb-0 max-w-[100vw]">
+              <DataFreshness onRefreshed={() => { void load(); }} fbRead={fbRead} sources={sources} noSheet={noSheet} />
+              {canWorth && <SwitchHistory />}
+              {canWorth && <Link href="/low-deposits" className="shrink-0 whitespace-nowrap px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg border border-[#f0c98f] bg-[#fff4e5] text-[11px] sm:text-xs font-semibold text-[#8a4b00] hover:bg-[#ffe9cc]">📉<span className="sm:hidden"> Low</span><span className="hidden sm:inline"> Low deposits</span></Link>}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">

@@ -24,11 +24,12 @@ import { useUser } from "@/lib/hooks/useUser";
 // Refresh now pulls the Google Sheet backup. The Facebook read runs by
 // itself every night.
 
-const TABS: Array<{ key: string; label: string }> = [
-  { key: "cpl_7days", label: "7 Days CPL" },
-  { key: "cpl_14days", label: "14 Days CPL" },
-  { key: "cpl_30days", label: "30 Days CPL" },
-  { key: "campaign_spent", label: "Spent (All)" },
+/* short = the word on a phone (owner 12/18/2026, Task 142: all chips in ONE line on mobile). */
+const TABS: Array<{ key: string; label: string; short: string }> = [
+  { key: "cpl_7days", label: "7 Days CPL", short: "7d" },
+  { key: "cpl_14days", label: "14 Days CPL", short: "14d" },
+  { key: "cpl_30days", label: "30 Days CPL", short: "30d" },
+  { key: "campaign_spent", label: "Spent (All)", short: "Spent" },
 ];
 
 const TZ = "America/Los_Angeles";
@@ -108,33 +109,33 @@ export function DataFreshness({ onRefreshed, fbRead, sources, noSheet }: { onRef
   const stale = status.filter((s) => !s.fresh);
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5 shrink-0">
       {/* One line only (user, 2026-09-15): a short warning chip when anything
           is stale, then the four pills — each carries its own last-sync time. */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center gap-1.5 flex-nowrap sm:flex-wrap">
         {stale.length > 0 && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"
+          <span className="shrink-0 whitespace-nowrap inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"
             title={stale.map((s) => `${s.label} — ${s.why}${s.at ? ` (last pull ${dateOf(s.at)} ${timeOf(s.at)})` : ""}`).join(" · ")}>
-            ⚠ {stale.some((s) => s.onFb) ? "Facebook numbers not refreshed" : stale.some((s) => s.why.startsWith("Facebook report PAUSED")) ? "Sheet report paused — refresh it in Google Sheets" : stale.some((s) => s.why.startsWith("numbers unchanged")) ? "Sheet numbers not updating" : "Sheet not refreshed"}
+            ⚠ <span className="sm:hidden">Not fresh</span><span className="hidden sm:inline">{stale.some((s) => s.onFb) ? "Facebook numbers not refreshed" : stale.some((s) => s.why.startsWith("Facebook report PAUSED")) ? "Sheet report paused — refresh it in Google Sheets" : stale.some((s) => s.why.startsWith("numbers unchanged")) ? "Sheet numbers not updating" : "Sheet not refreshed"}</span>
           </span>
         )}
         {status.map((s) => (
           <span key={s.key}
             title={s.hover}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
               s.fresh ? "bg-[#e6f7ee] text-[#15803d] border-[#86efac]" : "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${s.fresh ? "bg-[#22c55e]" : "bg-[#e11d48]"}`} />
-            {s.label} · {s.onFb ? "Facebook" : "Sheet"} {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? ` · ${s.sheetN} on sheet` : ""}
+            <span className="sm:hidden">{s.short}{s.onFb ? "" : " sheet"}</span><span className="hidden sm:inline">{s.label} · {s.onFb ? "Facebook" : "Sheet"}</span> {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? <span className="hidden sm:inline">{` · ${s.sheetN} on sheet`}</span> : null}
           </span>
         ))}
         {/* Admins and media buyers — the buyers are the ones waiting on fresh CPL numbers (user, 2026-09-15). */}
         {!noSheet && (role === "admin" || role === "media_buyer") && (
           <button onClick={refresh} disabled={busy} title="Pull the Google Sheet backup right now (about 10 seconds). The Facebook numbers refresh by themselves every night."
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border border-[#d7e0ea] bg-white text-[#34568a] hover:bg-[#f6f9fc] disabled:opacity-60">
-            {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {busy ? "Pulling…" : "Refresh sheet"}
+            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border border-[#d7e0ea] bg-white text-[#34568a] hover:bg-[#f6f9fc] disabled:opacity-60">
+            {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} <span className="hidden sm:inline">{busy ? "Pulling…" : "Refresh sheet"}</span>
           </button>
         )}
-        {msg && <span className="text-[11px] text-[#697a91]">{msg}</span>}
+        {msg && <span className="shrink-0 whitespace-nowrap text-[11px] text-[#697a91]">{msg}</span>}
       </div>
     </div>
   );
