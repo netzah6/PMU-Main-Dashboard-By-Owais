@@ -300,7 +300,7 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                       </div>
                     </div>
                   ) : (
-                    <span className="text-[#8595a8]" title="These leads did not come through an ad link (Instagram bio, old link, shared link, or before 11/10/2026)">No ad info</span>
+                    <span className="text-[#8595a8]" title="These leads did not click an ad: they came from her Facebook or Instagram page, a post, her bio or a shared link (checked 12/18/2026: Facebook's own click code had no ad in it). Rarely, a real ad whose link settings are wrong also lands here.">Not from an ad (Facebook page, post or link)</span>
                   )} />
                 ))}
               </table>
