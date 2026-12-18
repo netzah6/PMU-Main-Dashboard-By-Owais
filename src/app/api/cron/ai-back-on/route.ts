@@ -10,10 +10,13 @@ export const maxDuration = 300;
 /* Hourly: AI back on after the artist's hand text (src/lib/ai-back-on.ts).
    Ships OFF (app_settings "ai_back_on"). ?dry=1 shows who WOULD get the
    check-in now and writes nothing — for the cron secret or an admin;
-   &skips=1 also lists every skipped lead with the reason. */
+   &skips=1 also lists every skipped lead with the reason; &answer=1 also
+   previews the 4-hour path (she wrote after the artist, no answer for 4 h)
+   while its switch is still off. */
 export async function GET(req: NextRequest) {
   const dryRun = req.nextUrl.searchParams.get("dry") === "1";
   const listSkips = req.nextUrl.searchParams.get("skips") === "1";
+  const answer = dryRun && req.nextUrl.searchParams.get("answer") === "1" ? true : undefined;
   const authHeader = req.headers.get("authorization");
   // Texts go to real people, so a real send needs the cron secret — set AND matching.
   const cronOk = !!process.env.CRON_SECRET && authHeader === `Bearer ${process.env.CRON_SECRET}`;
@@ -24,7 +27,7 @@ export async function GET(req: NextRequest) {
     }
   }
   try {
-    const result = await runAiBackOn(createServiceClient(), { dryRun, listSkips });
+    const result = await runAiBackOn(createServiceClient(), { dryRun, listSkips, answer });
     return NextResponse.json({ timestamp: new Date().toISOString(), ...result }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
