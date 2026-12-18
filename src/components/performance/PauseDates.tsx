@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils";
    admins, coaches, media buyers — src/lib/switch-roles.ts); the cell shows it
    only where the switch shows. */
 
-export type OpenPause = { id: number; campaign_id: string; tz: string; off_on: string; back_on: string; status: "scheduled" | "paused"; was_off_already: boolean; last_error: string | null; tries: number };
+export type OpenPause = { id: number; campaign_id: string; tz: string; off_on: string; back_on: string; status: "scheduled" | "paused"; was_off_already: boolean; last_error: string | null; tries: number; off_at?: string | null };
+/* A "Start on" (Task 141): an OFF campaign that turns ON on one date. Saved as an open pause we never turned off. */
+const isStart = (p: OpenPause) => p.status === "paused" && !p.off_at;
 type Zone = { tz: string; label: string };
 
 const mmdd = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
@@ -63,8 +65,11 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
 
   /* During the pause he picks: turn it on now, or leave it off. Before the off day nothing changes on Facebook. */
   const [choosing, setChoosing] = useState(false);
+  /* ONE 📅 button, two modes (owner 12/18/2026, Task 141): ON → Pause (2 dates); OFF → Start on (1 date). */
+  const startMode = pause ? isStart(pause) : !fb.active;
   async function cancel(turnOn: boolean) {
     if (!pause || busy) return;
+    if (isStart(pause) && !window.confirm(`Cancel the start date ${mmdd(pause.back_on)}?\n\nClient: ${client}\nCampaign: ${campName}\n\nIt stays OFF. Nothing changes on Facebook.`)) return;
     if (pause.status !== "paused" && !window.confirm(`Cancel the pause planned for ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}?\n\nClient: ${client}\nCampaign: ${campName}\n\nNothing changes on Facebook.`)) return;
     setBusy(true); setMsg(null); setChoosing(false);
     try {
@@ -83,10 +88,10 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
         <>
           <span title={pause.last_error ? `Last try failed: ${pause.last_error}` : `8:00 AM her time (${pause.tz})`}
             className={cn("px-1.5 py-0.5 rounded border text-[10px] font-bold", pause.last_error ? "bg-[#fde8ee] border-[#f5c2cf] text-[#be123c]" : "bg-[#fff4d6] border-[#f3d27a] text-[#8a5a00]")}>
-            ⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}
+            {isStart(pause) ? `▶ Starts ${mmdd(pause.back_on)}` : <>⏸ {pause.status === "paused" ? `Paused until ${mmdd(pause.back_on)}` : `Pause ${mmdd(pause.off_on)}–${mmdd(pause.back_on)}`}</>}
           </span>
           {!fbOff && <button onClick={() => setOpen(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#a7e3df] text-[#0e8f88] hover:bg-[#e6f7f5] text-[10px] font-semibold">Change</button>}
-          {!choosing && <button onClick={() => (pause.status === "paused" ? setChoosing(true) : cancel(false))} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : "Cancel pause"}</button>}
+          {!choosing && <button onClick={() => (pause.status === "paused" && !isStart(pause) ? setChoosing(true) : cancel(false))} disabled={busy} className={cn("px-1.5 py-0.5 rounded border border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] text-[10px] font-semibold", busy && "opacity-60")}>{busy ? "Working…" : isStart(pause) ? "Cancel start" : "Cancel pause"}</button>}
           {choosing && (
             <>
               {!fbOff && <button onClick={() => cancel(true)} disabled={busy} className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white text-[10px] font-semibold">Cancel and turn on now</button>}
@@ -96,17 +101,17 @@ export function PauseDates({ fb, campName, client, sheetRow, pause, onChanged, f
           )}
         </>
       ) : fbOff ? null : (
-        <button onClick={() => setOpen(true)} title="Pause dates: turn this campaign off on one day and back on by itself on another day" aria-label="Pause dates"
-          className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white hover:bg-[#0b7a74] text-[10px] font-semibold">📅 Pause</button>
+        <button onClick={() => setOpen(true)} title={startMode ? "Start on: this campaign is OFF; turn it ON by itself on one day, 8:00 AM her time" : "Pause dates: turn this campaign off on one day and back on by itself on another day"} aria-label={startMode ? "Start on" : "Pause dates"}
+          className="px-1.5 py-0.5 rounded border border-[#0e8f88] bg-[#0e8f88] text-white hover:bg-[#0b7a74] text-[10px] font-semibold">{startMode ? "📅 Start on" : "📅 Pause"}</button>
       )}
       {msg && <span className={cn("text-[10px] whitespace-normal", msg.ok ? "text-[#0e8f88]" : "text-[#be123c]")}>{msg.text}</span>}
-      {open && <PauseSheet fb={fb} campName={campName} client={client} sheetRow={sheetRow} pause={pause} onClose={() => setOpen(false)} onSaved={(t) => { setOpen(false); setMsg({ ok: true, text: t }); onChanged(); }} />}
+      {open && <PauseSheet startMode={startMode} fb={fb} campName={campName} client={client} sheetRow={sheetRow} pause={pause} onClose={() => setOpen(false)} onSaved={(t) => { setOpen(false); setMsg({ ok: true, text: t }); onChanged(); }} />}
     </span>
   );
 }
 
-function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }: {
-  fb: { id: string; account_id: string; active: boolean }; campName: string; client: string; sheetRow: number; pause: OpenPause | null; onClose: () => void; onSaved: (text: string) => void;
+function PauseSheet({ startMode, fb, campName, client, sheetRow, pause, onClose, onSaved }: {
+  startMode: boolean; fb: { id: string; account_id: string; active: boolean }; campName: string; client: string; sheetRow: number; pause: OpenPause | null; onClose: () => void; onSaved: (text: string) => void;
 }) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [tz, setTz] = useState(pause?.tz ?? "");
@@ -116,7 +121,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(!!pause);
-  const offDone = pause?.status === "paused";
+  const offDone = !startMode && pause?.status === "paused";
 
   useEffect(() => {
     fetch(`/api/performance/campaign-pause?sheetRow=${sheetRow}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
@@ -127,14 +132,14 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
            not only the 8 in the picker (owner 12/18/2026: no picker). */
         const t = j.tz && validZone(j.tz) ? j.tz : "";
         setTz(t); setTzFrom(t ? j.from : null);
-        if (t) { setOffOn((v) => v || dayIn(t, 2)); setBackOn((v) => v || dayIn(t, 12)); }
+        if (t) { setOffOn((v) => v || dayIn(t, 2)); setBackOn((v) => v || dayIn(t, startMode ? 1 : 12)); }
       }
     }).catch(() => {});
-  }, [sheetRow, pause]);
+  }, [sheetRow, pause, startMode]);
 
   const n = offOn && backOn ? days(offOn, backOn) : 0;
   /* Off day = today and it is past 8 AM her time → the timer turns it off at its next run. */
-  const soon = !offDone && !!tz && offOn === dayIn(tz) && Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date())) >= 8;
+  const soon = !startMode && !offDone && !!tz && offOn === dayIn(tz) && Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date())) >= 8;
   const label = zones.find((z) => z.tz === tz)?.label ?? zoneName(tz);
   /* The picker only for a studio with no saved zone (17 of 141 live, 12/18/2026). */
   const needZone = loaded && !offDone && !tzFrom;
@@ -142,6 +147,20 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   async function save() {
     if (busy) return;
     if (!tz) return setErr("No time zone saved for her studio — pick one.");
+    if (startMode) {
+      if (!backOn) return setErr("Pick the start date.");
+      if (backOn <= dayIn(tz)) return setErr("The start date must be tomorrow or later. To start it today, use the On switch.");
+      setBusy(true); setErr(null);
+      try {
+        const r = await fetch("/api/performance/campaign-pause", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "start", campaignId: fb.id, accountId: fb.account_id, sheetRow, startOn: backOn, tz }) });
+        const j = await r.json().catch(() => ({}));
+        if (j.ok) onSaved(`Saved. Turns ON ${mmdd(backOn)}, 8:00 AM her time.`);
+        else setErr(j.error ?? "Failed.");
+      } catch { setErr("Could not reach the dashboard server."); }
+      setBusy(false);
+      return;
+    }
     if (!offOn || !backOn) return setErr("Pick both dates.");
     if (backOn <= offOn) return setErr("The back-on day must be after the off day.");
     if (!offDone && tz && offOn < dayIn(tz)) return setErr("The off day can't be in the past.");
@@ -162,9 +181,16 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
   return createPortal(
     <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-[rgba(15,23,42,0.35)] whitespace-normal" onClick={onClose}>
       <div className="w-full sm:max-w-sm bg-white rounded-t-2xl sm:rounded-2xl p-4 shadow-xl max-h-[92vh] overflow-y-auto text-left" onClick={(e) => e.stopPropagation()}>
-        <div className="text-base font-bold text-[#1f2a37]">Pause &quot;{campName}&quot;</div>
-        <div className="text-xs text-[#5b6b80] mt-0.5">{client} · all its ads stop, then start again by themselves.</div>
+        <div className="text-base font-bold text-[#1f2a37]">{startMode ? "Start" : "Pause"} &quot;{campName}&quot;</div>
+        <div className="text-xs text-[#5b6b80] mt-0.5">{client} · {startMode ? "it is OFF now. It turns ON by itself on the day you pick." : "all its ads stop, then start again by themselves."}</div>
 
+        {startMode ? (
+          <>
+            <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn ON on{backOn ? <span className="font-normal"> · {usLong(backOn)}</span> : null}</label>
+            <UsDate label="Turn ON on" value={backOn} min={tz ? dayIn(tz, 1) : undefined} onChange={setBackOn} />
+            {backOn && tz && <div className="text-xs text-[#5b6b80] mt-3">On {usDay(backOn)}, 8:00 AM {label}. Only if she is still Live then.</div>}
+          </>
+        ) : (<>
         {!fb.active && !offDone && (
           <div className="mt-3 text-xs rounded-lg border border-[#f3d27a] bg-[#fff4d6] text-[#8a5a00] p-2">
             This campaign is OFF now. If it is still off on the off day, we leave it OFF at the end too (we only undo our own change). To have it come on at the end, turn it on first.
@@ -178,6 +204,8 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
         <label className="block text-[11px] font-bold text-[#5b6b80] mt-3 mb-1">Turn back ON on{backOn ? <span className="font-normal"> · {usLong(backOn)}</span> : null}</label>
         <UsDate label="Turn back ON on" value={backOn} min={offOn || (tz ? dayIn(tz) : undefined)} onChange={setBackOn} />
 
+        </>)}
+
         {needZone && (
           <>
             <label className="block text-[11px] font-bold text-[#be123c] mt-3 mb-1">No time zone saved for her studio — pick one</label>
@@ -190,9 +218,9 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
 
         {/* Owner 12/18/2026 (Task 130): no long text here — the texts to him, the
             red alert and the "someone turned it back on" rule work exactly as before. */}
-        {offOn && backOn && n > 0 && <div className="text-xs text-[#5b6b80] mt-3">Off {usDay(offOn)} → back on {usDay(backOn)} ({n} day{n === 1 ? "" : "s"}){tz ? `, 8:00 AM ${label}` : ""}.</div>}
+        {!startMode && offOn && backOn && n > 0 && <div className="text-xs text-[#5b6b80] mt-3">Off {usDay(offOn)} → back on {usDay(backOn)} ({n} day{n === 1 ? "" : "s"}){tz ? `, 8:00 AM ${label}` : ""}.</div>}
         {soon && <div className="text-xs font-semibold text-[#8a5a00] mt-1">Already past 8:00 AM there today: it turns off within 30 minutes.</div>}
-        {n >= 7 && (
+        {!startMode && n >= 7 && (
           /* Meta Business Help Center, "About significant edits and the learning phase" (read 12/16/2026):
              "An ad set paused for 7 days or longer (the ad set reenters the learning phase once you unpause it)". */
           <div className="mt-2 text-[11px] rounded-lg border border-[#e5e9f0] bg-[#f8fafc] text-[#5b6b80] p-2">
@@ -202,7 +230,7 @@ function PauseSheet({ fb, campName, client, sheetRow, pause, onClose, onSaved }:
         {err && <div className="text-xs text-[#be123c] mt-2">{err}</div>}
         <div className="flex gap-2 mt-4">
           <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-[#cfd7e2] text-sm font-semibold text-[#5b6b80]">Close</button>
-          <button onClick={save} disabled={busy} className={cn("flex-[2] py-2.5 rounded-xl bg-[#0e8f88] text-white text-sm font-bold", busy && "opacity-60")}>{busy ? "Saving…" : `${pause ? "Save change" : "Set pause"} · starts 8:00 AM her time`}</button>
+          <button onClick={save} disabled={busy} className={cn("flex-[2] py-2.5 rounded-xl bg-[#0e8f88] text-white text-sm font-bold", busy && "opacity-60")}>{busy ? "Saving…" : startMode ? `${pause ? "Save change" : "Set start date"} · 8:00 AM her time` : `${pause ? "Save change" : "Set pause"} · starts 8:00 AM her time`}</button>
         </div>
       </div>
     </div>,

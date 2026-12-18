@@ -203,6 +203,7 @@ export async function setPause(svc: Svc, inp: SetInput, deps: Deps = {}): Promis
   const cur = (open?.[0] as PauseRow | undefined) ?? null;
   if (cur && locked(cur, now)) return { ok: false, error: "The timer is switching this campaign right now. Try again in a minute." };
 
+  if (cur && isStartOn(cur)) return { ok: false, error: "This campaign has a start date set. Cancel it first." };
   if (cur?.status === "paused") {
     /* Already off for this pause: only the back-on day can change. */
     if (inp.offOn !== cur.off_on) return { ok: false, error: "The campaign is already off for this pause, so only the back-on day can change." };
@@ -235,6 +236,49 @@ export async function setPause(svc: Svc, inp: SetInput, deps: Deps = {}): Promis
   return error || !data ? { ok: false, error: "Could not save the pause." } : { ok: true, pause: data as PauseRow, changed: false };
 }
 
+/* ── "Start on" (owner 12/18/2026, Task 141) ────────────────────────────
+   For a campaign that is OFF now: ONE date, it is turned ON at 8:00 AM her
+   time on that day. Stored as a pause that is already "paused" (off_on =
+   the day it was set, back_on = the start day) with NO off_at — we never
+   turned it off — so the same timer, the same Live check, the same "someone
+   turned it on by hand → stop" rule, the same retries and the same change
+   log do the turn-on. No owner texts (Task 137). */
+export const isStartOn = (p: Pick<PauseRow, "status" | "off_at">) => p.status === "paused" && !p.off_at;
+export type StartInput = { campaignId: string; accountId: string; sheetRow: number; startOn: string; tz: string; who: string };
+export async function setStartOn(svc: Svc, inp: StartInput, deps: Deps = {}): Promise<{ ok: true; pause: PauseRow; changed: boolean } | { ok: false; error: string }> {
+  const now = deps.now ?? Date.now();
+  if (!validTz(inp.tz)) return { ok: false, error: "Pick the client's time zone." };
+  if (!isDay(inp.startOn)) return { ok: false, error: "Pick the start date." };
+  const today = dayIn(inp.tz, now);
+  if (inp.startOn <= today) return { ok: false, error: "The start date must be tomorrow or later. To start it today, use the On switch." };
+  if (daysBetween(today, inp.startOn) > MAX_DAYS) return { ok: false, error: `The start date can be at most ${MAX_DAYS} days ahead.` };
+  const { data: open, error: e0 } = await svc.from(TABLE).select("*").eq("campaign_id", inp.campaignId).in("status", OPEN).limit(1);
+  if (e0) return { ok: false, error: "Could not read the pauses just now. Try again in a minute." };
+  const cur = (open?.[0] as PauseRow | undefined) ?? null;
+  if (cur && locked(cur, now)) return { ok: false, error: "The timer is switching this campaign right now. Try again in a minute." };
+  if (cur && !isStartOn(cur)) return { ok: false, error: "This campaign already has a pause. Cancel it first." };
+  if (cur) {
+    if (inp.startOn <= cur.off_on) return { ok: false, error: "The start date must be tomorrow or later." };
+    const row = await guarded(svc, cur, { back_on: inp.startOn, headsup_sent: false, history: hist(cur, { what: `changed start date ${mmdd(cur.back_on)} → ${mmdd(inp.startOn)}`, by: inp.who }, now) }, now);
+    return row ? { ok: true, pause: row, changed: true } : { ok: false, error: "It changed meanwhile (the timer or someone else). Close and open it again." };
+  }
+  const own = await campaignBelongs(svc, inp.campaignId, inp.accountId, inp.sheetRow);
+  if (!own.ok) return { ok: false, error: own.error };
+  /* Read-only, live: it must really be OFF now (else "Pause" is the right tool). */
+  const st = await rd(deps)(inp.campaignId).catch(() => null);
+  if (!st || !st.ok) return { ok: false, error: "Could not read the campaign on Facebook just now. Try again in a minute." };
+  if (st.status === "ACTIVE") return { ok: false, error: "This campaign is ON now. Use Pause instead." };
+  const iso = new Date(now).toISOString();
+  const row = {
+    campaign_id: inp.campaignId, account_id: inp.accountId, campaign_name: own.name, client: own.client || null, sheet_row: inp.sheetRow,
+    tz: inp.tz, off_on: today, back_on: inp.startOn, status: "paused", was_off_already: false, off_at: null, off_at_set: true, set_by: inp.who,
+    created_at: iso, updated_at: iso,
+    history: [{ at: iso, what: `set: start (turn ON) on ${mmdd(inp.startOn)}, 8:00 AM ${zoneLabel(inp.tz)}; it was OFF`, by: inp.who }],
+  };
+  const { data, error } = await svc.from(TABLE).insert(row).select("*").single();
+  return error || !data ? { ok: false, error: "Could not save the start date." } : { ok: true, pause: data as PauseRow, changed: false };
+}
+
 /* ── Cancel ───────────────────────────────────────────────────────────── */
 export async function cancelPause(svc: Svc, campaignId: string, who: string, opts: { turnOn: boolean }, deps: Deps = {}): Promise<{ ok: true; turnedOn: boolean; note?: string } | { ok: false; error: string; canLeaveOff?: boolean }> {
   const now = deps.now ?? Date.now();
@@ -246,7 +290,9 @@ export async function cancelPause(svc: Svc, campaignId: string, who: string, opt
   let turnedOn = false;
   let note: string | undefined;
   let what = "cancelled before the off day";
-  if (cur.status === "paused") {
+  if (isStartOn(cur)) {
+    what = "start date cancelled: left off";
+  } else if (cur.status === "paused") {
     if (opts.turnOn) {
       const r = await sw(deps)(svc, { campaignId: cur.campaign_id, accountId: cur.account_id, to: "ACTIVE", client: who_(cur), who: `${who} (cancel pause)` });
       if (!r.ok) {
@@ -308,7 +354,8 @@ async function whoTurnedOn(svc: Svc, p: PauseRow): Promise<string> {
   const { data } = await svc.from("fb_campaign_switch_log").select("who, created_at").eq("campaign_id", p.campaign_id).eq("to_status", "ACTIVE").eq("result", "done")
     .order("created_at", { ascending: false }).limit(1);
   const last = data?.[0] as { who: string | null; created_at: string } | undefined;
-  if (last && p.off_at && Date.parse(last.created_at) > Date.parse(p.off_at) && last.who && !last.who.startsWith("pause timer")) return `by ${last.who} on the dashboard`;
+  const since = p.off_at ?? p.created_at; // a "Start on" was never turned off by us
+  if (last && since && Date.parse(last.created_at) > Date.parse(since) && last.who && !last.who.startsWith("pause timer")) return `by ${last.who} on the dashboard`;
   return "outside the dashboard (on Facebook, maybe by the client)";
 }
 
@@ -352,7 +399,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
         /* Heads-up the day before the back-on day (8 AM her time). A 1-day pause: right after it turns off
            (the day before IS the off day); a back-on day moved to less than a day away: at the next run. */
         if (!p.headsup_sent && t >= at8(dayBefore(p.back_on), p.tz)) {
-          const row = await guarded(svc, p, { headsup_sent: true, history: hist(p, { what: "heads-up text: pause ends tomorrow" }, t) }, t);
+          const row = await guarded(svc, p, { headsup_sent: true, history: hist(p, { what: p.off_at ? "heads-up: pause ends tomorrow" : "heads-up: starts tomorrow" }, t) }, t);
           if (row) {
             res.headsUp++;
             const day = daysBetween(dayIn(p.tz, t), p.back_on) <= 0 ? "today" : "tomorrow";
@@ -437,7 +484,7 @@ export async function runPauses(svc: Svc, deps: Deps = {}): Promise<RunResult> {
         ? { status: "paused", was_off_already: already, off_at: new Date(t2).toISOString(), tries: 0, last_error: null, alerted: null, lock_until: null, pending_step: null,
             history: hist(p, { what: already ? "start day: it was already off, left off" : "turned off", detail: `Facebook says ${r.now}` }, t2) }
         : { status: "done", on_at: new Date(t2).toISOString(), last_error: null, lock_until: null, pending_step: null,
-            history: hist(p, { what: already ? "back-on day: it was already on" : "turned back on", detail: `Facebook says ${r.now}` }, t2) };
+            history: hist(p, { what: already ? (p.off_at ? "back-on day: it was already on" : "start date: it was already on") : (p.off_at ? "turned back on" : "turned on (start date)"), detail: `Facebook says ${r.now}` }, t2) };
       const row = await guarded(svc, claimed, patch, t2);
       if (!row) { res.errors.push(`pause ${p.id}: turned ${which} on Facebook, but the save failed; the next run finishes it`); return; }
       await resolved(p.id, `system (turned ${which})`);
