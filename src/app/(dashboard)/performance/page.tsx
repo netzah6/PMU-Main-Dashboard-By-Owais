@@ -996,7 +996,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                           </span>
                         );
                       })()}
-                      {canWorth && r.status_info?.source === "facebook" && /^\d{5,25}$/.test(r.status_info.accountId ?? "") && (
+                      {r.status_info?.source === "facebook" && /^\d{5,25}$/.test(r.status_info.accountId ?? "") && (
                         shortStatus(r.campaign_status) === "UNSETTLED" ? (
                           <a href={fbBillingUrl(r.status_info.accountId!)} target="_blank" rel="noopener noreferrer"
                             title={`Opens the payment page of ad account "${r.status_info.fbName ?? r.status_info.accountId}" on Facebook in a new tab. Only a link: the dashboard pays or changes nothing.`}

@@ -95,10 +95,8 @@ export async function POST(req: NextRequest) {
       const { data } = await s.from("user_roles").select("team_name, sales_name").eq("user_id", userId).maybeSingle();
       return (data?.team_name || data?.sales_name || null) as string | null;
     },
-    tellOwner: async (s, message) => {
-      const { getCheckSettings, textTheOwner } = await import("@/lib/discovery-call-check");
-      return textTheOwner((await getCheckSettings(s)).phone, message);
-    },
+    /* No tellOwner: no owner text about ad/campaign on/off any more (owner 12/18/2026, Task 137:
+       "I only care about the discovery call alerts"). The switch history still records every change. */
   });
   return NextResponse.json(r.body, { status: r.status });
 }

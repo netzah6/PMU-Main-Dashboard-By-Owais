@@ -14,10 +14,11 @@ const RANGES = [7, 14, 30, 90] as const;
 const usd = (n: number) => `$${n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2)}`;
 /* Facebook's status words in plain words (owner 12/06/2026: "are the ads actually running, any issue"). */
 const STATUS: Record<string, { t: string; c: string }> = {
-  ACTIVE: { t: "Running", c: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  PAUSED: { t: "Off", c: "bg-slate-50 text-slate-600 border-slate-200" },
-  ADSET_PAUSED: { t: "Off (ad set)", c: "bg-slate-50 text-slate-600 border-slate-200" },
-  CAMPAIGN_PAUSED: { t: "Off (campaign)", c: "bg-slate-50 text-slate-600 border-slate-200" },
+  /* Owner 12/18/2026 (Task 136): on/off clear at a glance — solid green ON, grey OFF. */
+  ACTIVE: { t: "ON", c: "bg-emerald-600 text-white border-emerald-600 font-bold" },
+  PAUSED: { t: "OFF", c: "bg-slate-200 text-slate-600 border-slate-300 font-bold" },
+  ADSET_PAUSED: { t: "OFF (ad set)", c: "bg-slate-200 text-slate-600 border-slate-300 font-bold" },
+  CAMPAIGN_PAUSED: { t: "OFF (campaign)", c: "bg-slate-200 text-slate-600 border-slate-300 font-bold" },
   DISAPPROVED: { t: "Rejected", c: "bg-red-50 text-red-700 border-red-200" },
   WITH_ISSUES: { t: "Problem", c: "bg-red-50 text-red-700 border-red-200" },
   PENDING_BILLING_INFO: { t: "Payment needed", c: "bg-red-50 text-red-700 border-red-200" },
@@ -29,6 +30,12 @@ function StatusChip({ status, issues }: { status: string | null; issues?: string
   if (!status) return <span className="text-[#8595a8]">—</span>;
   const s = STATUS[status] ?? { t: status.toLowerCase().replace(/_/g, " "), c: "bg-slate-50 text-slate-600 border-slate-200" };
   return <span title={issues ?? undefined} className={cn("inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px]", s.c)}>{s.t}{issues ? " ⓘ" : ""}</span>;
+}
+/* Off = not running for any reason we show as OFF; on ads/campaigns first, off last (owner 12/18/2026, Task 136). */
+const isOff = (s: string | null | undefined) => s === "PAUSED" || s === "ADSET_PAUSED" || s === "CAMPAIGN_PAUSED";
+export const onOffRank = (s: string | null | undefined, hasId = true) => (!hasId ? 3 : s === "ACTIVE" ? 0 : isOff(s) ? 2 : 1);
+export function onFirst<T>(list: T[], status: (x: T) => string | null | undefined, hasId: (x: T) => boolean = () => true): T[] {
+  return list.map((x, i) => ({ x, i, k: onOffRank(status(x), hasId(x)) })).sort((a, b) => a.k - b.k || a.i - b.i).map((e) => e.x);
 }
 const usDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "UTC" });
 
@@ -91,9 +98,9 @@ function NumHead({ first }: { first: string }) {
   );
 }
 /* Four rows (7 / 14 / 30 / 90 days) under one ad or campaign; the name cell spans them. */
-function RangeRows({ label, get }: { label: React.ReactNode; get: (r: Range) => Nums }) {
+function RangeRows({ label, get, off = false }: { label: React.ReactNode; get: (r: Range) => Nums; off?: boolean }) {
   return (
-    <tbody className="border-b border-[#e3eaf2] last:border-0">
+    <tbody className={cn("border-b border-[#e3eaf2] last:border-0", off && "opacity-60 bg-slate-50")}>
       {RANGES.map((r, i) => (
         <tr key={r} className={cn(r === 30 && "bg-[#f4fbfa]")}>
           {i === 0 && <td rowSpan={RANGES.length} className="py-1 pr-2 align-top text-[#1f3559]">{label}</td>}
@@ -231,8 +238,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
               <table className="w-full min-w-[640px] table-fixed text-xs">
                 <Cols />
                 <thead><NumHead first="Campaign" /></thead>
-                {all.campaigns.map((c) => (
-                  <RangeRows key={c.campaignId} get={(r) => campNums(r, c.campaignId)} label={
+                {onFirst(all.campaigns, (c) => c.status).map((c) => (
+                  <RangeRows key={c.campaignId} off={isOff(campStatus[c.campaignId] ?? c.status)} get={(r) => campNums(r, c.campaignId)} label={
                     <div className="space-y-0.5">
                       <div className="font-semibold">{c.name ?? `Campaign …${c.campaignId.slice(-6)}`}</div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -269,8 +276,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
               <table className="w-full min-w-[640px] table-fixed text-xs">
                 <Cols />
                 <thead><NumHead first="Ad" /></thead>
-                {all.ads.map((a) => (
-                  <RangeRows key={a.adId ?? "none"} get={(r) => adNums(r, a.adId)} label={a.adId ? (
+                {onFirst(all.ads, (a) => a.status, (a) => !!a.adId).map((a) => (
+                  <RangeRows key={a.adId ?? "none"} off={!!a.adId && isOff(adStatus[a.adId] ?? a.status)} get={(r) => adNums(r, a.adId)} label={a.adId ? (
                     <div className="flex items-start gap-2" title={`Ad number ${a.adId}${a.adsetId ? ` · ad set ${a.adsetId}` : ""}${a.campaignId ? ` · campaign ${a.campaignId}` : ""}`}>
                       {a.picture && (
                         <a href={a.picture} target="_blank" rel="noreferrer" className="shrink-0">
