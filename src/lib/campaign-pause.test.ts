@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { at8, cancelPause, checkDates, dayIn, MAX_TRIES, runPauses, setPause, type Deps, type PauseRow } from "./campaign-pause";
+import { at8, cancelPause, checkDates, dayIn, MAX_TRIES, runPauses, setPause, setStartOn, type Deps, type PauseRow } from "./campaign-pause";
 import type { SwitchInput, SwitchResult } from "./fb-campaign-switch";
 
 /* Tiny in-memory Supabase: select / eq / in / order / limit / single / maybeSingle / insert / update.
@@ -555,5 +555,77 @@ describe("pause dates — safety (SHOULD 2–7)", () => {
     await runPauses(svc, deps(fb, ON, texts));
     assert.equal(JSON.stringify({ p: tables.performance_overview, a: tables.meta_ad_accounts, s: tables.meta_ad_status }), before);
     assert.deepEqual(Object.keys(tables).sort(), ["alerts", "campaign_pauses", "fb_campaign_switch_log", "meta_ad_accounts", "meta_ad_status", "performance_overview"]);
+  });
+});
+
+/* Task 141 (owner 12/18/2026): "Start on" — an OFF campaign turns ON on one date. */
+describe("start on (one date, OFF campaign)", () => {
+  const start = (svc: never, d: Deps, startOn = "2027-01-01") =>
+    setStartOn(svc, { campaignId: "12345678", accountId: "99999", sheetRow: 7, startOn, tz: TZ, who: "owner (Owner)" }, d);
+  it("OFF campaign: nothing before 8 AM on the day, turned ON at 8 AM, saved in the history, no texts", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("PAUSED"); const texts: string[] = [];
+    const r = await start(svc, deps(fb, NOW, texts));
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(fb.state.sends.length, 0, "setting it changes nothing on Facebook");
+    const JAN1 = at8("2027-01-01", TZ);
+    await runPauses(svc, deps(fb, at8("2026-12-25", TZ), texts));
+    await runPauses(svc, { ...deps(fb, JAN1 - MIN, texts), notify: undefined });
+    assert.equal(fb.state.status, "PAUSED", "7:59 AM: not yet");
+    await runPauses(svc, { ...deps(fb, JAN1, texts), notify: undefined });
+    assert.equal(fb.state.status, "ACTIVE");
+    assert.equal(fb.state.sends.length, 1);
+    assert.equal(pause(tables).status, "done");
+    assert.ok(pause(tables).history.some((h) => /turned on \(start date\)/.test(h.what)));
+    assert.ok(pause(tables).history[0].by === "owner (Owner)");
+  });
+  it("no owner texts by default (Task 137)", async () => {
+    const { svc } = fakeDb(SEED);
+    const fb = fakeFb("PAUSED");
+    await start(svc, { now: NOW, switcher: fb.switcher as Deps["switcher"], readStatus: fb.readStatus });
+    const res = await runPauses(svc, { now: at8("2027-01-01", TZ), switcher: fb.switcher as Deps["switcher"], readStatus: fb.readStatus });
+    assert.equal(res.on, 1); assert.equal(res.texts, 0);
+  });
+  it("refuses an ON campaign, a past/today date, and when Facebook can't be read", async () => {
+    const { svc } = fakeDb(SEED); const texts: string[] = [];
+    assert.match(JSON.stringify(await start(svc, deps(fakeFb("ACTIVE"), NOW, texts))), /ON now. Use Pause/);
+    assert.match(JSON.stringify(await start(svc, deps(fakeFb("PAUSED"), NOW, texts), "2026-12-16")), /tomorrow or later/);
+    const bad = { now: NOW, readStatus: async () => ({ ok: false as const, error: "x" }) };
+    assert.match(JSON.stringify(await start(svc, bad)), /Could not read the campaign/);
+  });
+  it("change the date; cancel leaves it OFF and never calls Facebook", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("PAUSED"); const texts: string[] = [];
+    await start(svc, deps(fb, NOW, texts));
+    const r2 = await start(svc, deps(fb, NOW, texts), "2027-01-05");
+    assert.ok(r2.ok && r2.changed);
+    assert.equal(pause(tables).back_on, "2027-01-05");
+    const c = await cancelPause(svc, "12345678", "owner", { turnOn: true }, deps(fb, NOW, texts));
+    assert.ok(c.ok && !c.turnedOn);
+    assert.equal(fb.state.sends.length, 0);
+    assert.equal(pause(tables).status, "cancelled");
+  });
+  it("someone turns it on by hand before the date: we stop", async () => {
+    const { svc, tables } = fakeDb(SEED);
+    const fb = fakeFb("PAUSED"); const texts: string[] = [];
+    await start(svc, deps(fb, NOW, texts));
+    fb.state.status = "ACTIVE";
+    await runPauses(svc, deps(fb, NOW + 30 * MIN, texts));
+    assert.equal(pause(tables).status, "ended_by_hand");
+  });
+  it("not Live on the start date: left OFF", async () => {
+    const seed = structuredClone(SEED); seed.performance_overview[0].client_status = "Paused";
+    const { svc, tables } = fakeDb(seed);
+    const fb = fakeFb("PAUSED"); const texts: string[] = [];
+    await start(svc, deps(fb, NOW, texts));
+    await runPauses(svc, deps(fb, at8("2027-01-01", TZ), texts));
+    assert.equal(fb.state.status, "PAUSED");
+    assert.equal(pause(tables).status, "skipped");
+  });
+  it("a normal pause and a start date can't be mixed on one campaign", async () => {
+    const { svc } = fakeDb(SEED);
+    const fb = fakeFb("PAUSED"); const texts: string[] = [];
+    await start(svc, deps(fb, NOW, texts));
+    assert.match(JSON.stringify(await set(svc, deps(fb, NOW, texts))), /start date set/);
   });
 });
