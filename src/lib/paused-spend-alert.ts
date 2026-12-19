@@ -146,6 +146,7 @@ export async function syncPausedSpendAlerts(svc: Svc, opts: { dry?: boolean } = 
       `Client list says: ${f.status}${f.owner ? ` (${f.owner})` : ""}`,
       "",
       "What to do: ask her coach if she should be Live. If not, turn our campaign off. This box closes by itself when the spend stops or she is Live again.",
+      "Grace clients are never shown: if she is on Grace, write Grace as her pay status on the money sheet (or as her status on the client list) and this box closes on the next check.",
     ].join("\n");
     const meta = { account_id: f.accountId, account_name: f.accountName, client: f.client, since: f.since, per_day: f.perDay, total: f.total, leads: f.leads, paid: f.paid, campaigns: f.campaigns };
     if (opts.dry) continue;
