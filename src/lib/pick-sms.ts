@@ -52,7 +52,7 @@ const CB_FRESH_MS = 3 * 86400_000;        // the daily CloseBot check must be th
 export const PICK_SMS_TEXT =
   "Hi {first}! You picked {day} at {time} for your {service}. Finish your booking here to lock it in: {link}";
 
-export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; replyLabelSlugs?: string[]; replyLabelSkipSlugs?: string[] };
+export type PickSmsSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; replyLabelSlugs?: string[]; replyLabelSkipSlugs?: string[]; allAt?: string | null };
 const DEFAULTS: PickSmsSettings = { enabled: false, startAt: null };
 
 /* "She answered the pay text" fix (owner, 12/09/2026). Today a lead who answers
@@ -163,6 +163,27 @@ export function smsSegments(text: string): { chars: number; unicode: boolean; se
   }
   const n = chars.reduce((s, ch) => s + (GSM_EXT.includes(ch) ? 2 : 1), 0);
   return { chars: n, unicode, segments: n <= 160 ? 1 : Math.ceil(n / 153) };
+}
+
+/* Text for everyone (owner, 12/11/2026: "Yes, turn it on for everyone").
+   The 50/50 ended with the text side ahead (11/399 paid vs 4/394). From
+   app_settings "pick_sms".allAt on, every new picker is on the text side —
+   same AI studios, same checks, same text. Alluring and Yeni take no fleet
+   changes, so they keep the old coin exactly as before. The test readout
+   counts only picks before allAt, so the ended test's numbers stay frozen.
+   Undo: remove allAt (back to 50/50 for new picks). */
+export const ALL_SMS_NEVER = REPLY_LABEL_NEVER;
+export function pickSmsArmAt(phone: string, slug: string | null | undefined, pickedAt: string | Date, allAt: string | null | undefined): "sms" | "hold" {
+  const allMs = allAt ? Date.parse(allAt) : NaN;
+  const pickMs = typeof pickedAt === "string" ? Date.parse(pickedAt) : pickedAt.getTime();
+  const s = String(slug ?? "").trim().toLowerCase();
+  if (Number.isFinite(allMs) && Number.isFinite(pickMs) && pickMs >= allMs && s && !ALL_SMS_NEVER.includes(s)) return "sms";
+  return pickSmsArm(phone);
+}
+/** True when this pick belongs to the ended 50/50 (before the switch to "text for everyone"). */
+export function inPickTest(pickedAt: string, allAt: string | null | undefined): boolean {
+  const allMs = allAt ? Date.parse(allAt) : NaN;
+  return !Number.isFinite(allMs) || Date.parse(pickedAt) < allMs;
 }
 
 /** Same side for every row and re-pick of one person; unrelated to the email's coin and the last-digit split. */
@@ -490,7 +511,7 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
     if (known.has(contactId) || (only && !only.has(contactId))) continue;
     const latest = newestRow(rows);
     const pickedAt = pickMoment(rows, startAt);
-    const arm = pickSmsArm(latest.phone ?? "");
+    const arm = pickSmsArmAt(latest.phone ?? "", latest.slug, pickedAt, settings.allAt);
     const person: SmsPerson = {
       contact_id: contactId, location_id: latest.location_id, slug: latest.slug, lead_id: latest.id ?? null, phone: latest.phone, arm,
       picked_at: pickedAt.toISOString(), slot_at: asTs(latest.slot_iso), status: "pending", attempts: 0, decided_at: null,
@@ -786,6 +807,8 @@ export type PickSmsSummary = {
   firstMatureOn: string | null; errors: number; lastError: string | null;
   // After each text: was the AI put back on? (null = still running / never finished)
   aiRestore: Record<string, number>;
+  // Since "text for everyone" (allAt): picks after the test, all studios but Alluring/Yeni on the text side.
+  sinceAll: { at: string; enrolled: number; sent: number } | null;
 };
 
 export async function pickSmsSummary(svc: Svc): Promise<PickSmsSummary> {
@@ -800,6 +823,9 @@ export async function pickSmsSummary(svc: Svc): Promise<PickSmsSummary> {
     people.push(...((data ?? []) as Row[]));
     if (!data || data.length < 1000) break;
   }
+  // Since "text for everyone": the readout is the ended 50/50 only; later picks are counted apart.
+  const after = people.filter((p) => !inPickTest(p.picked_at, settings.allAt));
+  people.splice(0, people.length, ...people.filter((p) => inPickTest(p.picked_at, settings.allAt)));
   const decided = people.filter((p) => p.decided_at);
   const { paidAt, paidBefore } = await paidByPick(svc, decided);
   const nowMs = Date.now();
@@ -851,5 +877,6 @@ export async function pickSmsSummary(svc: Svc): Promise<PickSmsSummary> {
       const k = p.ai_restore ?? (Date.now() - Date.parse(p.sent_at as string) > 5 * 60_000 ? "never_finished" : "running");
       acc[k] = (acc[k] ?? 0) + 1; return acc;
     }, {}),
+    sinceAll: settings.allAt ? { at: settings.allAt, enrolled: after.length, sent: after.filter((p) => p.sent_at).length } : null,
   };
 }
