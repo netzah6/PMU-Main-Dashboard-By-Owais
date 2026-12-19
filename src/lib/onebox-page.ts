@@ -4,6 +4,7 @@ import { offerOnly } from "@/lib/offer-text";
 import { signLogoUrl } from "@/lib/logo-sign";
 import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
 import type { GReviews } from "@/lib/g-reviews";
+import { trustFacts } from "@/lib/trust-box";
 import { tyExtraForPage, type TyExtra } from "@/lib/ty-extra";
 
 // What a one-box funnel page is made of: the config the engine reads, the FAQs,
@@ -223,6 +224,9 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
       artist: row.extras.tyArtist.artist || null, galleries: row.extras.tyArtist.galleries || [],
     }) : "",
     pay: isPay ? "1" : "",
+    /* Trust box test (lib/trust-box): what side b would show. Read only by
+       the deposit step, and only on side b or a team preview. */
+    trust: JSON.stringify(trustFacts({ client_name: row.client_name, config: row.config, extras: row.extras as Parameters<typeof trustFacts>[0]["extras"] })),
   };
   /* Same URL the engine will render (its fastImg proxies media-library
      files) so the preload warms the right resource, never a second one. */

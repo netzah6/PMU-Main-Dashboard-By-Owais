@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { waitUntil } from "@vercel/functions";
+import { getTrustBox, trustTestOn } from "@/lib/trust-box";
 import { createServiceClient } from "@/lib/supabase/server";
 import { refreshOneboxConfig, SYNC_TTL_MS } from "@/lib/onebox";
 import { fetchProgramRows, findClientProgram } from "@/lib/client-program";
@@ -230,6 +231,8 @@ export async function GET(
      A frozen page keeps the page it was frozen on. */
   if (!row.frozen_engine) {
     try { const tv = tyVideoForPage(await getTyVideo(svc), row.slug); if (tv) cfg.tyVideo = tv; } catch { /* page renders without it */ }
+    /* Pay page trust box test (lib/trust-box, owner 12/19/2026): ships OFF. */
+    try { if (trustTestOn(await getTrustBox(svc), row.slug)) cfg.trustTest = "1"; } catch { /* page renders without the test */ }
     /* "Add to my calendar" straight to the calendar app (lib/cal-direct, owner 12/17/2026). */
     try { if ((await getCalDirectSlugs(svc)).includes(row.slug)) cfg.calDirect = "1"; } catch { /* two-button page */ }
   }

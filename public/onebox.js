@@ -241,6 +241,36 @@
       } catch (e) { return ""; }
     })();
 
+  /* A/B #7 — "Trust box on the pay page" (owner, 12/19/2026; see
+     src/lib/trust-box.ts). Side b adds a small box right above the card
+     box (studio photo, name, real Google rating, address, and a refund
+     line only when the studio's own rule is on file) and turns the top
+     bar's ticking clock into a calm "held for you · N min". The side is
+     per LEAD (her phone), so the deposit step after her pick and every
+     later pay link agree; saved as answers.trust. Runs only while the
+     server says so (C.trustTest). Out: FLOW_V1, free booking, video
+     consultations, the keep-out list (C.noSoon). Team ?preview= links
+     never count: &trust=b shows side b, anything else today's page. */
+  var TRUST = null;
+  try { TRUST = C.trust ? JSON.parse(C.trust) : null; } catch (e) { TRUST = null; }
+  var TRUST_ON = String(C.trustTest || "") === "1" && !!TRUST && !FLOW_V1 && !FREE && !VIDEO && !C.noSoon;
+  /* Same sum as trustArm() in src/lib/trust-box.ts — keep the two equal. */
+  function trustArm(phone) {
+    var d = String(phone || "").replace(/\D/g, "").slice(-10);
+    if (d.length < 10) return "";
+    var s = "trust-v1:" + d, h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h & 1 ? "b" : "a";
+  }
+  /* A pay link shows the side saved on her lead (null = not a pay link). */
+  var TRUST_PAY_V = null;
+  function trustSide() {
+    if (PREVIEW_MODE) return TRUST && /[?&]trust=b/.test(location.search) ? "b" : "";
+    if (!TRUST_ON) return "";
+    if (TRUST_PAY_V !== null) return TRUST_PAY_V;
+    return trustArm(state.answers.phone);
+  }
+
   /* Fonts: real Google Fonts on GHL (no CSP here). */
   var fl = document.createElement("link");
   fl.rel = "stylesheet";
@@ -397,6 +427,17 @@
     "#ob-v2bar span{white-space:nowrap}" +
     "#ob-v2bar.on{display:flex}" +
     "#ob-v2bar .v2hold b{font-variant-numeric:tabular-nums;background:rgba(255,255,255,.45);border-radius:6px;padding:2px 7px;margin-left:4px}" +
+    "#ob-v2bar .v2hold.soft b{font-weight:600;background:none;padding:0;margin-left:2px}" +
+    /* Short on purpose (owner 12/19/2026): one row, so the card box still
+       shows without scrolling on a 390 px phone. */
+    "#onebox-root .trustbox{margin:8px 0 10px;border:1px solid var(--line);border-radius:12px;background:#fafbfb;padding:7px 10px;font-family:var(--form);text-align:left}" +
+    "#onebox-root .trustbox .trow{display:flex;align-items:center;gap:10px}" +
+    "#onebox-root .trustbox .tpic{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;background:#fff;border:1px solid var(--line)}" +
+    "#onebox-root .trustbox .tmid{min-width:0;flex:1}" +
+    "#onebox-root .trustbox .tname{font-weight:600;font-size:14px;color:var(--ink);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#onebox-root .trustbox .tstars b{color:#f5a623;font-weight:400}" +
+    "#onebox-root .trustbox .tstars,#onebox-root .trustbox .taddr,#onebox-root .trustbox .tref{margin:1px 0 0;font-size:12px;line-height:1.35;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#onebox-root .trustbox .tref{color:var(--mint-ink);white-space:normal}" +
     "#onebox-root h2.phead.v2dephead{margin-bottom:8px;font-size:clamp(19px,5.6vw,26px);line-height:1.25;overflow-wrap:break-word;white-space:normal}" +
     "#onebox-root .v2deprow{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 10px;padding:9px 12px;border:1px solid #cdeae4;border-radius:10px;background:#f2fbf8;font-size:13px;color:#116b52;font-weight:600;text-align:center}" +
     "#onebox-root .v2deprow.depb{border-color:#9ed9b5;background:#e2f6e9;color:#0d6b3f;box-shadow:0 1px 2px rgba(13,107,63,.08)}" +
@@ -726,6 +767,7 @@
       igw: IGW_V,
       price: PRICE_V === "a" || PRICE_V === "p" ? PRICE_V : "",
       priceGrp: PRICE_V === "a" || PRICE_V === "p" ? PRICE_GRP : "",
+      trust: TRUST_ON && !PREVIEW_MODE ? trustArm(a.phone) : "",
       source: "onebox"
     };
     /* Genuinely new custom-survey questions ride along too — anything in
@@ -1478,6 +1520,20 @@
         ". <b>Not sure?</b> Full " + esc(DEPOSIT) + " refund.</li>" +
       "</ol></div>";
   }
+  function trustBox() {
+    if (trustSide() !== "b" || !TRUST) return "";
+    var t = TRUST, img = t.pic || t.logo;
+    var pic = img ? '<img class="tpic" src="' + esc(fastImg(img, 160)) + '" alt=""' +
+      (t.pic && t.logo ? ' onerror="this.onerror=null;this.src=\'' + esc(fastImg(t.logo, 160)) + '\'"' : ' onerror="this.style.display=\'none\'"') + ">" : "";
+    var stars = t.rating && t.count ? '<p class="tstars"><b>&#9733;</b> ' + esc(String(t.rating)) + " &middot; " + esc(String(t.count)) + " Google reviews</p>" : "";
+    var name = t.name || BIZ;
+    return '<div class="trustbox"><div class="trow">' + pic + '<div class="tmid">' +
+      '<div class="tname">' + esc(name) + "</div>" + stars +
+      (t.addr && !VIDEO ? '<p class="taddr">&#128205; ' + esc(t.addr) + "</p>" : "") +
+      (t.refund ? '<p class="tref">&#10003; ' + esc(t.refund) + "</p>" : "") +
+      "</div></div>" +
+      "</div>";
+  }
   function slideDeposit() {
     /* V2: everything above the checkout compresses into two short rows —
        the payment box lands (nearly) above the fold, the countdown moves
@@ -1496,7 +1552,7 @@
                 ? "<b>&#63743;&nbsp;Pay</b> &amp; <b>Cash&nbsp;App</b>"
                 : "<b>G&nbsp;Pay</b> &amp; <b>Cash&nbsp;App</b>") +
               " accepted &mdash; tap &ldquo;More&rdquo;") + "</span>" +
-        "</div>" + whnBox();
+        "</div>" + whnBox() + trustBox();
     }
     return '<h2 class="phead dephead">' + (C.depositHead ? esc(C.depositHead)
       : esc(DEPOSIT) + " Refundable Reservation Fee") + "</h2>" +
@@ -1505,7 +1561,7 @@
       '<div class="depsafe">' +
         '<strong>&#10004; 100% Guaranteed &mdash; Fully Refundable</strong>' +
         "<p>After your free consultation, we&rsquo;ll apply your fee to your service &mdash; or refund it in full. Either way, you&rsquo;re 100% covered.</p>" +
-      "</div>" + whnBox() +
+      "</div>" + whnBox() + trustBox() +
       '<p class="vlabel">&#9203; Your spot is held for:</p>' +
       '<div class="chips" id="ob-clock"></div>';
   }
@@ -1708,7 +1764,10 @@
     var c = document.getElementById("ob-clock");
     if (c) c.innerHTML = chips;
     var mini = document.getElementById("ob-clock-mini");
-    if (mini) mini.textContent = (hh ? two(hh) + ":" : "") + two(mm) + ":" + two(ss);
+    /* Trust box side b: no ticking seconds, just the minutes left. */
+    if (mini) mini.textContent = trustSide() === "b"
+      ? "held for you \u00b7 " + Math.max(1, Math.ceil(holdLeft / 60)) + " min"
+      : (hh ? two(hh) + ":" : "") + two(mm) + ":" + two(ss);
   }
   function ensureHold(reset) {
     if (reset || holdLeft <= 0) holdLeft = 600;
@@ -1788,7 +1847,7 @@
         }
         bar.innerHTML = '<span class="v2when">&#128197; ' +
           (state.slotIso ? esc(fmtWhenShort(state.slotIso)) : "Your " + APPT) + "</span>" +
-          '<span class="v2hold">&#9203; <b id="ob-clock-mini"></b></span>';
+          '<span class="v2hold' + (trustSide() === "b" ? " soft" : "") + '">&#9203; <b id="ob-clock-mini"></b></span>';
         bar.classList.add("on");
         paintHold();
       } else if (bar) {
@@ -1883,7 +1942,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "146";
+  var ENGINE_V = "147";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
@@ -2347,6 +2406,8 @@
         /* Price test: the side her lead is counted under ("" = today's page). */
         if (!PREVIEW_MODE) {
           PRICE_V = PRICE_ON && (j.price === "a" || j.price === "p") ? j.price : "";
+          /* Trust box test: only a lead saved in the test sees a side. */
+          TRUST_PAY_V = TRUST_ON && (j.trust === "a" || j.trust === "b") ? j.trust : "";
           if (j.area && !state.answers.area) state.answers.area = j.area;
           if (j.hadPmu && !state.answers.had_pmu) state.answers.had_pmu = j.hadPmu;
         }

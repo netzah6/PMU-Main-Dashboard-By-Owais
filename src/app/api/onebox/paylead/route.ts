@@ -121,7 +121,9 @@ export async function GET(req: NextRequest) {
   /* "Price on the booking page" test (lib/price-head): same rule — the side
      saved on her lead, plus her survey area and "had PMU" so side p shows
      the price for the area she asked about. */
-  const ans = (lead?.answers ?? {}) as { price?: string; area?: string; had_pmu?: string };
+  const ans = (lead?.answers ?? {}) as { price?: string; area?: string; had_pmu?: string; trust?: string };
+  /* Trust box test (lib/trust-box): the side saved on her lead. */
+  const trust = ans.trust === "a" || ans.trust === "b" ? ans.trust : "";
   const price = ans.price === "a" || ans.price === "p" ? ans.price : "";
   const area = price ? String(ans.area ?? "") : "";
   const hadPmu = price ? String(ans.had_pmu ?? "") : "";
@@ -147,7 +149,7 @@ export async function GET(req: NextRequest) {
     xid = externalIdHash((fbcRow ?? rows.find((r) => r.visitor_id))?.visitor_id);
   } catch { /* the page works without them */ }
   return NextResponse.json(
-    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon, price, area, hadPmu },
+    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon, price, area, hadPmu, trust },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

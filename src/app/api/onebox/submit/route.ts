@@ -1,5 +1,6 @@
 import { clickFrom, firstAdFrom, partialSwitch } from "@/lib/partial-leads";
 import { NextRequest, NextResponse } from "next/server";
+import { trustArm } from "@/lib/trust-box";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { capiTokens, sendCapiWithTokens, recordCapi, pickFbc, fbclidOf } from "@/lib/meta-capi";
@@ -232,6 +233,11 @@ export async function POST(req: NextRequest) {
        keys, so "priceGrp" was dropped and the Funnels readout showed 0. */
     const pg = String((body as Record<string, unknown>).priceGrp ?? "");
     if (/^[ABC]$/.test(pg) && (answers.price === "a" || answers.price === "p")) answers.priceGrp = pg;
+    /* Trust box test (lib/trust-box): kept on its own so the 10-extra cap
+       above can never drop it, and only when it matches her phone. */
+    delete answers.trust;
+    const tr = String((body as Record<string, unknown>).trust ?? "");
+    if ((tr === "a" || tr === "b") && tr === trustArm(phone)) answers.trust = tr;
   }
   const disqualified = !isB2B && (answers.commutable === "No" || answers.seriousness === "0-2");
   const surveyTag = isB2B ? (extras.b2b?.tag || "b2b-onebox-survey") : "onebox-survey";
