@@ -428,14 +428,16 @@
     "#ob-v2bar.on{display:flex}" +
     "#ob-v2bar .v2hold b{font-variant-numeric:tabular-nums;background:rgba(255,255,255,.45);border-radius:6px;padding:2px 7px;margin-left:4px}" +
     "#ob-v2bar .v2hold.soft b{font-weight:600;background:none;padding:0;margin-left:2px}" +
-    "#onebox-root .trustbox{margin:12px 0 16px;border:1px solid var(--line);border-radius:14px;background:#fafbfb;padding:12px 14px;font-family:var(--form);text-align:left}" +
-    "#onebox-root .trustbox .trow{display:flex;align-items:center;gap:12px}" +
-    "#onebox-root .trustbox .tpic{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:none;background:#fff;border:1px solid var(--line)}" +
-    "#onebox-root .trustbox .tname{font-weight:600;font-size:15px;color:var(--ink);line-height:1.25}" +
-    "#onebox-root .trustbox .tstars{font-size:13px;color:var(--ink-soft);margin-top:2px}" +
-    "#onebox-root .trustbox .tstars i{font-style:normal;color:#f5a623;letter-spacing:1px}" +
-    "#onebox-root .trustbox .taddr,#onebox-root .trustbox .tref{margin:9px 0 0;font-size:13px;line-height:1.4;color:var(--ink-soft)}" +
-    "#onebox-root .trustbox .tref{color:var(--mint-ink)}" +
+    /* Short on purpose (owner 12/19/2026): one row, so the card box still
+       shows without scrolling on a 390 px phone. */
+    "#onebox-root .trustbox{margin:8px 0 10px;border:1px solid var(--line);border-radius:12px;background:#fafbfb;padding:7px 10px;font-family:var(--form);text-align:left}" +
+    "#onebox-root .trustbox .trow{display:flex;align-items:center;gap:10px}" +
+    "#onebox-root .trustbox .tpic{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;background:#fff;border:1px solid var(--line)}" +
+    "#onebox-root .trustbox .tmid{min-width:0;flex:1}" +
+    "#onebox-root .trustbox .tname{font-weight:600;font-size:14px;color:var(--ink);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#onebox-root .trustbox .tstars b{color:#f5a623;font-weight:400}" +
+    "#onebox-root .trustbox .tstars,#onebox-root .trustbox .taddr,#onebox-root .trustbox .tref{margin:1px 0 0;font-size:12px;line-height:1.35;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#onebox-root .trustbox .tref{color:var(--mint-ink);white-space:normal}" +
     "#onebox-root h2.phead.v2dephead{margin-bottom:8px;font-size:clamp(19px,5.6vw,26px);line-height:1.25;overflow-wrap:break-word;white-space:normal}" +
     "#onebox-root .v2deprow{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 10px;padding:9px 12px;border:1px solid #cdeae4;border-radius:10px;background:#f2fbf8;font-size:13px;color:#116b52;font-weight:600;text-align:center}" +
     "#onebox-root .v2deprow.depb{border-color:#9ed9b5;background:#e2f6e9;color:#0d6b3f;box-shadow:0 1px 2px rgba(13,107,63,.08)}" +
@@ -1523,13 +1525,13 @@
     var t = TRUST, img = t.pic || t.logo;
     var pic = img ? '<img class="tpic" src="' + esc(fastImg(img, 160)) + '" alt=""' +
       (t.pic && t.logo ? ' onerror="this.onerror=null;this.src=\'' + esc(fastImg(t.logo, 160)) + '\'"' : ' onerror="this.style.display=\'none\'"') + ">" : "";
-    var stars = t.rating && t.count ? '<div class="tstars"><i>&#9733;</i> <b>' + esc(String(t.rating)) + "</b> &middot; " +
-      esc(String(t.count)) + " Google reviews</div>" : "";
+    var stars = t.rating && t.count ? '<p class="tstars"><b>&#9733;</b> ' + esc(String(t.rating)) + " &middot; " + esc(String(t.count)) + " Google reviews</p>" : "";
     var name = t.name || BIZ;
-    return '<div class="trustbox">' +
-      '<div class="trow">' + pic + '<div><div class="tname">' + esc(name) + "</div>" + stars + "</div></div>" +
+    return '<div class="trustbox"><div class="trow">' + pic + '<div class="tmid">' +
+      '<div class="tname">' + esc(name) + "</div>" + stars +
       (t.addr && !VIDEO ? '<p class="taddr">&#128205; ' + esc(t.addr) + "</p>" : "") +
       (t.refund ? '<p class="tref">&#10003; ' + esc(t.refund) + "</p>" : "") +
+      "</div></div>" +
       "</div>";
   }
   function slideDeposit() {
