@@ -1,4 +1,4 @@
-import { clickFrom, partialSwitch } from "@/lib/partial-leads";
+import { clickFrom, firstAdFrom, partialSwitch } from "@/lib/partial-leads";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
        arrive as extra slug-keyed body fields; keep up to 10 so their
        answers land in the stored lead and the contact note instead of
        vanishing. */
-    const RESERVED = new Set(["stage", "slug", "experimentId", "variantKey", "eventId", "fbp", "fbc", "pageUrl", "surveyId", "locationId", "full_name", "phone", "email", "area", "had_pmu", "age", "commutable", "seriousness", "aftercare_kit", "source", "slotIso"]);
+    const RESERVED = new Set(["firstAdUrl", "firstAdAt", "stage", "slug", "experimentId", "variantKey", "eventId", "fbp", "fbc", "pageUrl", "surveyId", "locationId", "full_name", "phone", "email", "area", "had_pmu", "age", "commutable", "seriousness", "aftercare_kit", "source", "slotIso"]);
     let extra = 0;
     for (const [bk, bv] of Object.entries(body as Record<string, unknown>)) {
       if (extra >= 10) break;
@@ -275,6 +275,7 @@ export async function POST(req: NextRequest) {
       if (sw.save) {
         const pageUrl = String(body.pageUrl ?? "");
         const click = clickFrom(pageUrl, pickFbc(String(body.fbc ?? ""), "", pageUrl).fbc ?? "", String(body.fbp ?? "").trim(), fbclidOf(pageUrl) ?? "", req.headers.get("user-agent") ?? "");
+        if (!/^\d{6,}$/.test(click.utm_content ?? "")) Object.assign(click, firstAdFrom(body.firstAdUrl, body.firstAdAt));
         const r = await svc.from("onebox_partial_leads").insert({
           slug, location_id: locationId, full_name: fullName, phone,
           answers: { ...answers, ...(disqualified ? { disqualified: true } : {}) }, click, ghl_contact_id: contactId ?? null,
@@ -331,6 +332,8 @@ export async function POST(req: NextRequest) {
     /* The browser's user agent (a server-only website event needs one);
        no IP kept — Meta gets the IP of the request that sends the event. */
     if (clickUa) click.ua = clickUa;
+    /* Came back through a non-ad link: keep her first ad click too (Task 135b). */
+    if (!/^\d{6,}$/.test(click.utm_content ?? "")) Object.assign(click, firstAdFrom(body.firstAdUrl, body.firstAdAt));
     click.at = new Date().toISOString();
     await svc.from("onebox_leads").update({ click }).eq("id", leadRow.id).then(
       (r) => { if (r.error) console.error("[onebox/submit] click save failed:", r.error.message); },
