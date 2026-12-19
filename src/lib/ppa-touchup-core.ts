@@ -87,3 +87,21 @@ export function cleanReason(v: unknown): string | null {
   if (s.length < 3) return null;
   return s.slice(0, 500);
 }
+
+/**
+ * Does an EARLIER deposit count as a real session with the artist?
+ * Mirror of SQL public.ppa_earlier_visit_is_session (keep the two in step).
+ * Only proof that belongs to THAT visit counts: it was charged (not voided,
+ * not refunded). The client's lead stage (Session Done / 5-star) and the
+ * appointment status are shared by every deposit of the client, so they are
+ * NOT proof on their own (owner rule 12/19/2026). A "showed" appointment
+ * before the new deposit, an earlier billed visit, or a team mark are checked
+ * separately in the database.
+ */
+export function earlierVisitIsSession(v: {
+  charged: boolean | null; excluded: boolean | null; refunded: boolean | null;
+  // Present on purpose so callers see they are ignored:
+  clientStageSessionDone?: boolean; clientStageFiveStar?: boolean;
+}): boolean {
+  return !!v.charged && !v.excluded && !v.refunded;
+}

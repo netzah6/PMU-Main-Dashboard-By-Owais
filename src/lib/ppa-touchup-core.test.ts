@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/ppa-touchup-core.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTouchupLists, cleanReason } from "./ppa-touchup-core";
+import { buildTouchupLists, cleanReason, earlierVisitIsSession } from "./ppa-touchup-core";
 
 const names = new Map([["leila", "Leila"], ["lissette", "Lissette"], ["valeria", "Valeria"]]);
 const base = {
@@ -78,4 +78,17 @@ test("reason must be real text", () => {
   assert.equal(cleanReason("  "), null);
   assert.equal(cleanReason("ok"), null);
   assert.equal(cleanReason("  She said  you did my brows "), "She said you did my brows");
+});
+
+test("paid twice, came only the second time = NOT held", () => {
+  // First deposit: never billed (she did not come). The client's stage says
+  // Session Done only because of the SECOND visit — that is not proof.
+  assert.equal(earlierVisitIsSession({ charged: null, excluded: null, refunded: false, clientStageSessionDone: true }), false);
+  assert.equal(earlierVisitIsSession({ charged: false, excluded: false, refunded: false, clientStageFiveStar: true }), false);
+});
+
+test("earlier visit that was billed counts; voided or refunded does not", () => {
+  assert.equal(earlierVisitIsSession({ charged: true, excluded: false, refunded: false }), true);
+  assert.equal(earlierVisitIsSession({ charged: true, excluded: true, refunded: false }), false);
+  assert.equal(earlierVisitIsSession({ charged: true, excluded: false, refunded: true }), false);
 });
