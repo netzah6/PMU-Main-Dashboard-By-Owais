@@ -42,7 +42,10 @@ const usDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { mont
 type Ranges = Record<Range, AdBreakdown>;
 type Range = (typeof RANGES)[number];
 /* leads / deposits null = client has no one-box funnel: shown as "—". */
-type Nums = { spend: number | null; leads: number | null; deposits: number | null };
+/* fbLeads / fbDeposits: Facebook's OWN count for the same ad and days (Task 135b, owner 12/19/2026), shown small under ours. */
+type Nums = { spend: number | null; leads: number | null; deposits: number | null; fbLeads?: number | null; fbDeposits?: number | null };
+const FB_TIP = "FB = Facebook's own count: it credits the ad when she clicked it in the last 7 days or saw it in the last day, even if she came back later through the studio's page or a post. Our number = the woman's own ad click (her first one counts too).";
+const Fb = ({ v }: { v?: number | null }) => (v == null ? null : <div className="text-[9px] font-normal text-[#8595a8]" title={FB_TIP}>FB {Math.round(v)}</div>);
 const ZERO: Nums = { spend: null, leads: 0, deposits: 0 };
 
 /* Same colors and limits as the Performance and Cost/Deposit tables
@@ -66,9 +69,9 @@ function NumCells({ n }: { n: Nums }) {
   return (
     <>
       <td className={td}>{n.spend != null ? usd(n.spend) : "—"}</td>
-      <td className={td}>{n.leads ?? "—"}</td>
+      <td className={td}>{n.leads ?? "—"}<Fb v={n.fbLeads} /></td>
       <td className={cn(td, cpl != null && "font-semibold")} style={paint(cplTone(cpl))}>{cpl != null ? usd(cpl) : "—"}</td>
-      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits ?? "—"}</td>
+      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits ?? "—"}<Fb v={n.fbDeposits} /></td>
       <td className={cn(td, cpd != null && "font-semibold")} style={paint(cpdTone(cpd))}>{cpd != null ? usd(cpd) : "—"}</td>
       <td className={cn("py-0.5 px-2 text-right", paid != null && "font-semibold")} style={paint(paidTone(paid))}>{paid != null ? `${Math.round(paid)}%` : n.leads == null ? "—" : "0%"}</td>
     </>
@@ -215,12 +218,12 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   const adNums = (r: Range, key: string | null): Nums => {
     const a = data?.[r].ads.find((x) => x.adId === key);
     if (all?.spendOnly) return { spend: a?.spend ?? (a ? 0 : null), leads: null, deposits: null };
-    return a ? { spend: a.spend ?? null, leads: a.leads, deposits: a.deposits } : ZERO;
+    return a ? { spend: a.spend ?? null, leads: a.leads, deposits: a.deposits, fbLeads: a.fbLeads, fbDeposits: a.fbDeposits } : ZERO;
   };
   const campNums = (r: Range, id: string): Nums => {
     const c = data?.[r].campaigns.find((x) => x.campaignId === id);
     if (all?.spendOnly) return { spend: c?.spend ?? 0, leads: null, deposits: null };
-    return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits } : { ...ZERO, spend: 0 };
+    return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits, fbLeads: c.fbLeads, fbDeposits: c.fbDeposits } : { ...ZERO, spend: 0 };
   };
 
   return (
@@ -316,7 +319,7 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
             <div className="mt-2 text-[10px] text-[#94a3b8]">On/off switch per ad: waiting for Facebook&apos;s permission.</div>
           )}
           {all.spendUpdatedAt && (
-            <div className="mt-2 text-[10px] text-[#8595a8]">Spend and status from Facebook, last read {usDate(all.spendUpdatedAt)}.{all.spendOnly ? "" : " Leads and deposits are our own count."}</div>
+            <div className="mt-2 text-[10px] text-[#8595a8]">Spend and status from Facebook, last read {usDate(all.spendUpdatedAt)}.{all.spendOnly ? "" : " Leads and deposits are our own count; the small \"FB\" number under them is Facebook's own count for the same days."}</div>
           )}
           {all.ads.some((a) => a.adId && !a.name) && (
             <div className="mt-2 text-[10px] text-[#8595a8]">New ad names and pictures are added once a night. Until then, hover an ad to see its number.</div>

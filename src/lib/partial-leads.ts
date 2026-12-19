@@ -48,3 +48,21 @@ export function onlyUnfinished<T extends { phone: string | null }>(partials: T[]
   const have = new Set(finished.map((f) => d10(f.phone)).filter(Boolean));
   return partials.filter((p) => d10(p.phone) && !have.has(d10(p.phone)));
 }
+
+/* Her FIRST ad click (Task 135b, owner yes 12/19/2026): the page remembers the first visit that came from
+   an ad (in her browser, per studio, 28 days) and sends it with the form when the visit she fills it on
+   did NOT come from an ad. Only the ad numbers are kept, as first_utm_*. */
+export function firstAdFrom(firstAdUrl: unknown, firstAt?: unknown): Record<string, string> {
+  try {
+    const u = new URL(String(firstAdUrl ?? ""));
+    const g = (k: string) => (u.searchParams.get(k) ?? "").trim();
+    if (!/^\d{6,25}$/.test(g("utm_content"))) return {};
+    const out: Record<string, string> = { first_utm_content: g("utm_content") };
+    if (/^\d{6,25}$/.test(g("utm_term"))) out.first_utm_term = g("utm_term");
+    if (/^\d{6,25}$/.test(g("utm_campaign"))) out.first_utm_campaign = g("utm_campaign");
+    if (g("utm_source")) out.first_utm_source = g("utm_source").slice(0, 40);
+    const t = Number(firstAt);
+    if (Number.isFinite(t) && t > 0) out.first_at = new Date(t).toISOString();
+    return out;
+  } catch { return {}; }
+}

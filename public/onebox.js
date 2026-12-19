@@ -706,6 +706,8 @@
       fbp: cookie("_fbp"),
       fbc: cookie("_fbc"),
       pageUrl: location.href,
+      firstAdUrl: firstAd.u,
+      firstAdAt: firstAd.t,
       surveyId: C.surveyId || "",
       locationId: C.locationId || "",
       full_name: a.full_name || "",
@@ -2240,6 +2242,20 @@
      created and no visit is counted. ?preview=booking opens the booking
      step (calendar + Instagram grid) the same way. */
   var PREVIEW = new URLSearchParams(location.search).get("preview") || "";
+
+  /* First ad click (owner yes 12/19/2026, Task 135b): a woman who clicks an ad, leaves, and comes back
+     days later through the studio's page or a post still credits that ad. The first visit from an ad
+     (its link carries the ad number) is remembered in her browser for this studio for 28 days and sent
+     with the form only when the current visit did NOT come from an ad. Nothing else is stored. */
+  var firstAd = { u: "", t: 0 };
+  if (!PREVIEW) try {
+    var faKey = "ob_firstad_" + (C.slug || "");
+    var nowAd = /^\d{6,}$/.test(new URLSearchParams(location.search).get("utm_content") || "");
+    var faOld = JSON.parse(localStorage.getItem(faKey) || "null");
+    if (faOld && !(Date.now() - faOld.t < 28 * 86400000)) { faOld = null; localStorage.removeItem(faKey); }
+    if (nowAd && !faOld) localStorage.setItem(faKey, JSON.stringify({ u: location.href.slice(0, 1500), t: Date.now() }));
+    if (!nowAd && faOld && faOld.u) firstAd = { u: String(faOld.u), t: Number(faOld.t) || 0 };
+  } catch (e) {}
 
   /* Visit beacon: one report per visitor per day (the page itself is
      CDN-cached, so the server can't count views). localStorage id keeps

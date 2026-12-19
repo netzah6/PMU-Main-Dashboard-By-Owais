@@ -28,10 +28,16 @@ export type AdLine = {
   leads: number; deposits: number;
   /* From the nightly Facebook read (src/lib/ad-stats.ts); null = not read yet. */
   spend?: number | null; status?: string | null; issues?: string | null;
+  /* Facebook's OWN count for this ad (Task 135b): website leads and purchases it credits to the ad
+     (she clicked it in the last 7 days or saw it in the last day). null = not read yet. */
+  fbLeads?: number | null; fbDeposits?: number | null;
+  /* Of our leads on this ad: how many came back later through a non-ad link (credited by their FIRST ad click). */
+  returned?: number;
 };
 export type CampaignLine = {
   campaignId: string; accountId?: string | null; name: string | null; status: string | null;
   dailyBudget: number | null; lifetimeBudget: number | null; spend: number; leads: number; deposits: number;
+  fbLeads?: number | null; fbDeposits?: number | null;
   /* true = the daily budget sits on the campaign itself (only then it can be changed on the Performance tab, Task 125). */
   budgetOnCampaign?: boolean;
 };
@@ -96,6 +102,16 @@ export function leadPaid(l: PaidLead, deps: DepRow[], freeBooking: boolean): boo
   return (!freeBooking && !!l.paid_at) || deps.some((d) => (d.day == null || d.day >= leadDay) && ((em && d.email === em) || (nm && d.name === nm)));
 }
 
+const isAd = (v: unknown): v is string => /^\d{6,}$/.test(String(v ?? ""));
+/* The click that credits an ad: her own if it carries an ad; else her first ad click
+   (an earlier row with her phone, or the first ad visit the page remembered). */
+export function adClick(own: Record<string, string>, earlier?: Record<string, string>): Record<string, string> {
+  if (isAd(own.utm_content)) return own;
+  if (earlier && isAd(earlier.utm_content)) return earlier;
+  if (isAd(own.first_utm_content)) return { utm_content: own.first_utm_content, utm_term: own.first_utm_term ?? "", utm_campaign: own.first_utm_campaign ?? "" };
+  return own;
+}
+
 export async function adBreakdown(svc: SupabaseClient, slug: string, days: number, extraBiz: string[] = []): Promise<AdBreakdown> {
   const since = new Date(Math.max(Date.now() - days * 86400_000, Date.parse(AD_TRACKING_SINCE))).toISOString();
 
@@ -128,13 +144,24 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     const finishedAll = await allRows<{ phone: string | null }>((a, b) => svc.from("onebox_leads").select("phone").eq("slug", slug).order("id").range(a, b)).catch(() => leads);
     for (const p of onlyUnfinished(partials, finishedAll)) leads.push({ ...p, id: -p.id, paid_at: null });
   }
+  /* FIRST ad click per woman (Task 135b): a woman who clicked an ad, left, and came back days later
+     through her page or a post still credits the ad. From (a) her own earlier rows with an ad mark
+     (same phone), (b) the first ad click the page remembered in her browser (click.first_*). */
+  const firstAd = new Map<string, Record<string, string>>();
+  const phoneKey = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-10);
+  for (const l of [...leads].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const k = phoneKey(l.phone);
+    if (k && !firstAd.has(k) && isAd(l.click?.utm_content)) firstAd.set(k, l.click!);
+  }
   const people = onePerPerson(leads);
 
   const byAd = new Map<string, AdLine>();
   let paidTotal = 0;
   for (const l of people) {
-    const c = l.click ?? {};
-    const adId = /^\d{6,}$/.test(c.utm_content ?? "") ? c.utm_content : null;
+    const own = l.click ?? {};
+    const c = adClick(own, firstAd.get(phoneKey(l.phone)));
+    const returned = c !== own;
+    const adId = isAd(c.utm_content) ? c.utm_content : null;
     const key = adId ?? "none";
     let line = byAd.get(key);
     if (!line) {
@@ -146,6 +173,7 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
       byAd.set(key, line);
     }
     line.leads++;
+    if (returned && adId) line.returned = (line.returned ?? 0) + 1;
     if (leadPaid(l, deps, freeBooking)) { line.deposits++; paidTotal++; }
   }
 
@@ -187,14 +215,18 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
   const sinceDay = since.slice(0, 10);
   const [{ data: st }, daily] = await Promise.all([
     svc.from("meta_ad_status").select("*").in("campaign_id", campIds),
-    allRows<{ ad_id: string; campaign_id: string | null; adset_id: string | null; spend: number }>((a, b) => svc.from("meta_ad_daily")
-      .select("ad_id, campaign_id, adset_id, spend").in("campaign_id", campIds).gte("day", sinceDay).order("ad_id").order("day").range(a, b)),
+    allRows<{ ad_id: string; campaign_id: string | null; adset_id: string | null; spend: number; leads: number | null; purchases: number | null }>((a, b) => svc.from("meta_ad_daily")
+      .select("ad_id, campaign_id, adset_id, spend, leads, purchases").in("campaign_id", campIds).gte("day", sinceDay).order("ad_id").order("day").range(a, b)),
   ]);
   const status = new Map(((st ?? []) as StatusRow[]).map((r) => [r.ad_id, r]));
   const spendByAd = new Map<string, number>();
+  const fbByAd = new Map<string, { l: number; p: number }>();
   const adCamp = new Map<string, { c: string | null; s: string | null }>();
   for (const d of daily) {
     spendByAd.set(d.ad_id, (spendByAd.get(d.ad_id) ?? 0) + Number(d.spend ?? 0));
+    const f = fbByAd.get(d.ad_id) ?? { l: 0, p: 0 };
+    f.l += Number(d.leads ?? 0); f.p += Number(d.purchases ?? 0);
+    fbByAd.set(d.ad_id, f);
     adCamp.set(d.ad_id, { c: d.campaign_id, s: d.adset_id });
   }
   const spendFound = status.size > 0 || daily.length > 0;
@@ -211,6 +243,9 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
     if (!a.adId) continue;
     const r = status.get(a.adId);
     a.spend = spendByAd.get(a.adId) ?? (r ? 0 : null);
+    const f = fbByAd.get(a.adId);
+    a.fbLeads = f ? f.l : r ? 0 : null;
+    a.fbDeposits = f ? f.p : r ? 0 : null;
     a.status = r?.status ?? null;
     a.issues = r?.issues ?? null;
     if (r) { a.name ??= r.ad_name; a.adsetName ??= r.adset_name; a.campaignName ??= r.campaign_name; }
@@ -230,6 +265,8 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
       budgetOnCampaign: r0?.campaign_daily_budget != null && Number(r0.campaign_daily_budget) > 0 && !(r0?.campaign_lifetime_budget != null && Number(r0.campaign_lifetime_budget) > 0),
       spend: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.spend ?? 0), 0),
       leads: mine.reduce((p, a) => p + a.leads, 0), deposits: mine.reduce((p, a) => p + a.deposits, 0),
+      fbLeads: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.leads ?? 0), 0),
+      fbDeposits: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.purchases ?? 0), 0),
     };
   }).sort((a, b) => b.spend - a.spend || b.leads - a.leads);
   const spendUpdatedAt = [...status.values()].map((r) => r.updated_at).sort().pop() ?? null;
