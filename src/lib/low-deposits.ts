@@ -32,8 +32,10 @@ export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinB
 /* 📉 Big drop (owner 12/19/2026, Task 143): studios that were good and fell sharply.
    "now" = leads 3–17 days old (3 days so the newest women had time to pay; 9 in 10 pay within a week),
    "before" = the 28 days before that. Joins when now ≤ half of before, before ≥ 8 per 100,
-   20+ leads in each, and the studio had leads 6+ weeks ago (no new studios). A studio whose ads were off
-   ($0 a day) at any time in the two periods is left out: that is a pause, not a drop. Paused, Grace and
+   20+ leads in each, and the studio had leads 6+ weeks ago (no new studios).
+   Only LIVE days count (owner 12/19/2026: "If a permanent makeup artist is just paused, I don't consider
+   that as a drop. I'm only talking about the time that they have been live."): leads that came while her
+   ads were off (sheet budget "$0", or a dashboard pause) are left out of BOTH periods. Paused, Grace and
    not-Live studios are already left out (Live V3 only). A studio on the Low now list shows there only. */
 export const DROP_RULE = { lagDays: 3, nowDays: 14, beforeDays: 28, minBefore: 8, maxShare: 0.5, minLeads: 20, liveDays: 42 } as const;
 export type DropRow = { slug: string; name: string; before: Count; now: Count };
@@ -121,8 +123,24 @@ export function seedNote(slug: string): LowDepNote | null {
   return s ? { status: "waiting", ...s, seeded: true } : null;
 }
 
-function count(leads: (PaidLead & { slug: string })[], deps: DepRow[], st: Studio, from: number, to: number): Count {
-  const mine = onePerPerson(leads.filter((l) => l.slug === st.slug && Date.parse(l.created_at) >= from && Date.parse(l.created_at) < to));
+export type OffRange = [number, number];
+/* Times a studio's ads were off, from her budget changes in order (oldest first): "$0" = off.
+   A first change FROM "$0" means she was off before it. Still off at the end = off until `end`. */
+export function offRanges(changes: { at: number; from: string; to: string }[], end: number): OffRange[] {
+  const zero = (v: string) => /^\$0\b/.test(v.trim());
+  const out: OffRange[] = [];
+  let offSince: number | null = changes.length && zero(changes[0].from) ? -Infinity : null;
+  for (const c of changes) {
+    if (zero(c.to) && offSince == null) offSince = c.at;
+    else if (!zero(c.to) && offSince != null) { out.push([offSince, c.at]); offSince = null; }
+  }
+  if (offSince != null) out.push([offSince, end]);
+  return out;
+}
+export const isOff = (t: number, ranges: OffRange[] | undefined) => !!ranges?.some(([a, b]) => t >= a && t < b);
+
+function count(leads: (PaidLead & { slug: string })[], deps: DepRow[], st: Studio, from: number, to: number, off?: OffRange[]): Count {
+  const mine = onePerPerson(leads.filter((l) => { const t = Date.parse(l.created_at); return l.slug === st.slug && t >= from && t < to && !isOff(t, off); }));
   const paid = mine.filter((l) => leadPaid(l, deps, st.freeBooking)).length;
   return { leads: mine.length, paid, per100: per100(paid, mine.length) };
 }
@@ -151,19 +169,30 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
   const low: LowDepRow[] = [];
   const fixed: LowDepRow[] = [];
   const dropAll: DropRow[] = [];
-  /* Ads off ($0 a day) at any time in the two periods = a pause, not a drop (Naples 12/02–12/12, Task 143 check). */
-  const { data: budgetRows } = await svc.from("funnel_versions").select("slug, changes").in("slug", slugs)
-    .gte("saved_at", new Date(dropBefore).toISOString()).lt("saved_at", new Date(dropTo).toISOString());
-  const adsOff = new Set(((budgetRows ?? []) as { slug: string; changes: unknown }[])
-    .filter((v) => Array.isArray(v.changes) && v.changes.some((c: { key?: string; to?: string; from?: string }) => c?.key === "budget" && (/^\$0\b/.test(c.to ?? "") || /^\$0\b/.test(c.from ?? ""))))
-    .map((v) => v.slug));
+  /* Days her ads were off (owner 12/19: only live days count). Source 1: the sheet's daily budget
+     history (page history keeps every change; "$0 (ads off)" = paused). Source 2: dashboard pauses. */
+  const offBy = new Map<string, OffRange[]>();
+  const budgetRows = await allRows<{ slug: string; saved_at: string; changes: unknown }>((a, b) => svc.from("funnel_versions")
+    .select("slug, saved_at, changes").in("slug", slugs).lt("saved_at", new Date(dropTo).toISOString()).order("id").range(a, b));
+  const bySlug = new Map<string, { at: number; from: string; to: string }[]>();
+  for (const v of budgetRows) for (const c of (Array.isArray(v.changes) ? v.changes : []) as { key?: string; from?: string; to?: string }[]) {
+    if (c?.key !== "budget") continue;
+    const arr = bySlug.get(v.slug) ?? []; arr.push({ at: Date.parse(v.saved_at), from: String(c.from ?? ""), to: String(c.to ?? "") }); bySlug.set(v.slug, arr);
+  }
+  for (const [slug, arr] of bySlug) offBy.set(slug, offRanges(arr.sort((a, b) => a.at - b.at), now));
+  const { data: pauses } = await svc.from("campaign_pauses").select("client, off_at, on_at").not("off_at", "is", null).gte("created_at", new Date(dropBefore - 30 * DAY).toISOString());
+  for (const p of (pauses ?? []) as { client: string | null; off_at: string; on_at: string | null }[]) {
+    const st = studios.find((x) => x.keys.has(bizKey(p.client)));
+    if (st) offBy.set(st.slug, [...(offBy.get(st.slug) ?? []), [Date.parse(p.off_at), p.on_at ? Date.parse(p.on_at) : now]]);
+  }
   const firstLead = new Map<string, number>();
   for (const l of leads) { const t = Date.parse(l.created_at); if (t < (firstLead.get(l.slug) ?? Infinity)) firstLead.set(l.slug, t); }
   for (const st of studios) {
     const deps = depAll.filter((d) => st.keys.has(bizKey(d["Business Name"]))).map(depRow);
     const c = count(leads, deps, st, from, to);
-    if ((firstLead.get(st.slug) ?? Infinity) <= liveBy && !adsOff.has(st.slug)) {
-      const before = count(leads, deps, st, dropBefore, dropFrom), nowC = count(leads, deps, st, dropFrom, dropTo);
+    if ((firstLead.get(st.slug) ?? Infinity) <= liveBy) {
+      const off = offBy.get(st.slug);
+      const before = count(leads, deps, st, dropBefore, dropFrom, off), nowC = count(leads, deps, st, dropFrom, dropTo, off);
       if (isBigDrop(before, nowC)) dropAll.push({ slug: st.slug, name: st.name, before, now: nowC });
     }
     if (c.leads >= R.minLeads) { fleet.leads += c.leads; fleet.paid += c.paid; }

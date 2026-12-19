@@ -12,3 +12,27 @@ describe("big drop rule", () => {
   it("too few leads now: out", () => assert.equal(isBigDrop(c(10, 58), c(0, 19)), false));
   it("too few leads before: out", () => assert.equal(isBigDrop(c(5, 19), c(0, 40)), false));
 });
+
+import { offRanges, isOff } from "./low-deposits";
+describe("only live days count (owner 12/19)", () => {
+  const d = (s: string) => Date.parse(`2026-${s}T12:00:00Z`);
+  const end = d("12-19");
+  it("ads off 12/02, back on 12/12 = one off time", () => {
+    const r = offRanges([{ at: d("12-02"), from: "$20", to: "$0 (ads off)" }, { at: d("12-12"), from: "$0 (ads off)", to: "$20" }], end);
+    assert.deepEqual(r, [[d("12-02"), d("12-12")]]);
+    assert.equal(isOff(d("12-05"), r), true);
+    assert.equal(isOff(d("12-13"), r), false);
+  });
+  it("first change is FROM $0: she was off before it", () => {
+    const r = offRanges([{ at: d("11-20"), from: "$0 (ads off)", to: "$15" }], end);
+    assert.equal(isOff(d("11-10"), r), true);
+    assert.equal(isOff(d("11-21"), r), false);
+  });
+  it("still off now: off until the end", () => {
+    const r = offRanges([{ at: d("12-10"), from: "$20", to: "$0 (ads off)" }], end);
+    assert.equal(isOff(d("12-18"), r), true);
+  });
+  it("only budget moves, never $0: no off time", () => {
+    assert.deepEqual(offRanges([{ at: d("11-26"), from: "$10", to: "$15" }], end), []);
+  });
+});
