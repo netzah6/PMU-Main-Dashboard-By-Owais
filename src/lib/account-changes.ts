@@ -194,9 +194,9 @@ export async function loadStudioTimeline(svc: Svc, slug: string, weeksBack = 12)
     marks: inRange.map((m) => ({ ...m, after: m.kind === "site" ? null : changeWindows(days, pacificDay(new Date(m.at)), today) })),
     recording: [
       { what: "Booking page", since: vs[0]?.saved_at ?? null },
-      { what: "Ads switch + budget (dashboard)", since: "2026-12-15T00:00:00Z" },
-      { what: "Pause dates", since: "2026-12-16T00:00:00Z" },
-      { what: "Who saved the page", since: "2026-12-19T00:00:00Z" },
+      { what: "Ads switch + budget (dashboard)", since: "2026-12-15T20:00:00Z" },
+      { what: "Pause dates", since: "2026-12-16T20:00:00Z" },
+      { what: "Who saved the page", since: "2026-12-19T20:00:00Z" },
       { what: "AI", since: snapsSince("ai") },
       { what: "Calendar", since: snapsSince("calendar") },
       { what: "Automations", since: snapsSince("automation") },

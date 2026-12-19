@@ -24,9 +24,15 @@ const when = (m: M) => {
 const wkLabel = (w: string) => new Date(`${w}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const pct = (d: number, l: number) => (l ? `${Math.round((1000 * d) / l) / 10}%` : "—");
 
-function Chart({ data, marks, onPick }: { data: Data; marks: Array<M & { n: number }>; onPick: (m: M) => void }) {
-  const W = 760, H = 260, L = 38, R = 12, T = 26, B = 30;
-  const weeks = data.weeks;
+function Chart({ data, marks, onPick, width }: { data: Data; marks: Array<M & { n: number }>; onPick: (m: M) => void; width: number }) {
+  /* Drawn at the real screen width, so text and marks stay readable on a phone. */
+  const W = Math.max(320, Math.min(760, Math.round(width || 760))), H = W < 500 ? 280 : 260, L = 34, R = 12, T = 26, B = 30;
+  /* Weeks before anything was recorded and with no leads are cut off (they are empty space). */
+  const firstRec = Math.min(...data.recording.map((r) => (r.since ? Date.parse(r.since) : Infinity)));
+  const firstLead = data.weeks.findIndex((w) => w.l > 0);
+  const cut = data.weeks.findIndex((w) => Date.parse(`${w.week}T00:00:00-08:00`) + 7 * 86_400_000 > firstRec);
+  const startAt = Math.max(0, Math.min(cut < 0 ? 0 : cut, firstLead < 0 ? data.weeks.length - 1 : firstLead));
+  const weeks = data.weeks.slice(Math.min(startAt, Math.max(0, data.weeks.length - 4)));
   const start = Date.parse(`${weeks[0]?.week ?? data.total.since}T00:00:00-08:00`);
   const end = Date.parse(`${weeks[weeks.length - 1]?.week ?? data.total.since}T00:00:00-08:00`) + 7 * 86_400_000;
   const x = (ms: number) => L + ((W - L - R) * (ms - start)) / Math.max(1, end - start);
@@ -41,9 +47,9 @@ function Chart({ data, marks, onPick }: { data: Data; marks: Array<M & { n: numb
   const shade = firstPage && Date.parse(firstPage) > start ? x(Date.parse(firstPage)) : null;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto select-none" role="img" aria-label={`${data.business}: deposit rate by week with ${marks.length} changes`}>
-      {shade && <><rect x={L} y={T} width={shade - L} height={H - T - B} fill="#f1f5f9" /><text x={L + 4} y={H - B - 6} fontSize="10" fill="#94a3b8">page not recorded yet</text></>}
+      {shade && <><rect x={L} y={T} width={shade - L} height={H - T - B} fill="#f1f5f9" />{shade - L > 110 && <text x={L + 4} y={H - B - 6} fontSize="10" fill="#94a3b8">page not recorded yet</text>}</>}
       {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#eef3f8" /><text x={L - 6} y={y(v) + 3.5} fontSize="11" textAnchor="end" fill="#94a3b8">{v}%</text></g>)}
-      {marks.map((m) => <line key={`l${m.id}`} x1={x(Date.parse(m.at))} x2={x(Date.parse(m.at))} y1={T} y2={H - B} stroke={COLOR[m.kind]} strokeDasharray="3 3" opacity="0.6" />)}
+      {marks.filter((m) => Date.parse(m.at) >= start).map((m) => <line key={`l${m.id}`} x1={x(Date.parse(m.at))} x2={x(Date.parse(m.at))} y1={T} y2={H - B} stroke={COLOR[m.kind]} strokeDasharray="3 3" opacity="0.6" />)}
       <polyline points={line} fill="none" stroke="#0e9c9c" strokeWidth="2.5" />
       {pts.map((p) => p.cy != null && (
         <g key={p.w.week}>
@@ -51,8 +57,8 @@ function Chart({ data, marks, onPick }: { data: Data; marks: Array<M & { n: numb
           {p.w.d > 0 && <text x={p.cx} y={p.cy - 11} fontSize="10.5" textAnchor="middle" fill="#0b7a7a" fontWeight="700">{p.w.d}/{p.w.l}</text>}
         </g>
       ))}
-      {pts.map((p, i) => (weeks.length <= 14 || i % 2 === 0) && <text key={`t${p.w.week}`} x={p.cx} y={H - B + 16} fontSize="11" textAnchor="middle" fill="#697a91">{wkLabel(p.w.week)}</text>)}
-      {marks.map((m) => {
+      {pts.map((p, i) => (weeks.length * 56 <= W || i % 2 === (weeks.length - 1) % 2) && <text key={`t${p.w.week}`} x={p.cx} y={H - B + 16} fontSize="11" textAnchor="middle" fill="#697a91">{wkLabel(p.w.week)}</text>)}
+      {marks.filter((m) => Date.parse(m.at) >= start).map((m) => {
         let bx = x(Date.parse(m.at));
         while (placed.some((u) => Math.abs(u - bx) < 18)) bx += 18;
         placed.push(bx);
@@ -116,6 +122,14 @@ export function StudioTimeline() {
   const [showSite, setShowSite] = useState(false);
   const [pick, setPick] = useState<M | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const chartBox = useRef<HTMLDivElement>(null);
+  const [chartW, setChartW] = useState(760);
+  useEffect(() => {
+    const el = chartBox.current; if (!el) return;
+    const ro = new ResizeObserver(() => setChartW(el.clientWidth));
+    ro.observe(el); setChartW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [data]);
 
   useEffect(() => { fetch("/api/onebox/studio-timeline?list=1").then((r) => r.json()).then((j) => setStudios(j.studios ?? [])).catch(() => {}); }, []);
   useEffect(() => {
@@ -179,7 +193,7 @@ export function StudioTimeline() {
                 ))}
               </div>
             </div>
-            <div className="mt-2"><Chart data={data} marks={marks} onPick={setPick} /></div>
+            <div ref={chartBox} className="mt-2"><Chart data={data} marks={marks} onPick={setPick} width={chartW} /></div>
             <p className="text-[11px] text-[#697a91]">Dot = one week (bigger = more leads; label = deposits/leads). Numbered circles = a change on her account — tap one.</p>
           </section>
 
