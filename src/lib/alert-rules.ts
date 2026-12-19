@@ -224,6 +224,31 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["not shown on the Alerts tab (owner: phone text only)", "lead cancelled / rebooked"],
     live: "agency calendar + call log",
   },
+  ppa_facts_gap: {
+    normal: [
+      "today's newest deposits wait up to 3 hours for the next copy → only yesterday and the day before count",
+      "deposit of a business not on the client list → not counted (it was never billable)",
+      "one failed run followed by a good one → no box (only the LAST run counts)",
+    ],
+    live: "billing view vs paid deposit list (database) + the copy step's own result",
+  },
+  pps_billing_gap: {
+    normal: [
+      "Onboarding / Offboarded client: matched, hidden from the billing tab on purpose → no box",
+      "name in brackets on the money sheet (\"Ah Ra Cho (Estee Cho)\") or a nickname on the client list counts as a match",
+      "Live with no start date saved is normal (the tab bills from June) → not a box",
+    ],
+    live: "money sheet (synced every 15 min) + client list",
+  },
+  paused_spend: {
+    normal: [
+      "spend from the client's OWN campaigns (not named Ad Shark) is never counted (Snow Belles 12/19)",
+      "Grace client (client list or month pay status) → skipped",
+      "returning client with an old Paused row and a new Live row → skipped (any Live / Onboarding row wins)",
+      "ads just turned off: Facebook's last day still shows spend → closes by itself the next day",
+    ],
+    live: "Facebook spend by campaign (nightly copy) + client list status",
+  },
   ad_problem: {
     normal: ["not shown on the owner's list (coaches' Performance tab)", "ad paused on purpose"],
     live: "Facebook ad account status",
