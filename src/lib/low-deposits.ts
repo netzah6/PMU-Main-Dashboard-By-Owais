@@ -32,7 +32,8 @@ export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinB
 /* 📉 Big drop (owner 12/19/2026, Task 143): studios that were good and fell sharply.
    "now" = leads 3–17 days old (3 days so the newest women had time to pay; 9 in 10 pay within a week),
    "before" = the 28 days before that. Joins when now ≤ half of before, before ≥ 8 per 100,
-   20+ leads in each, and the studio had leads 6+ weeks ago (no new studios). Paused, Grace and
+   20+ leads in each, and the studio had leads 6+ weeks ago (no new studios). A studio whose ads were off
+   ($0 a day) at any time in the two periods is left out: that is a pause, not a drop. Paused, Grace and
    not-Live studios are already left out (Live V3 only). A studio on the Low now list shows there only. */
 export const DROP_RULE = { lagDays: 3, nowDays: 14, beforeDays: 28, minBefore: 8, maxShare: 0.5, minLeads: 20, liveDays: 42 } as const;
 export type DropRow = { slug: string; name: string; before: Count; now: Count };
@@ -150,12 +151,18 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
   const low: LowDepRow[] = [];
   const fixed: LowDepRow[] = [];
   const dropAll: DropRow[] = [];
+  /* Ads off ($0 a day) at any time in the two periods = a pause, not a drop (Naples 12/02–12/12, Task 143 check). */
+  const { data: budgetRows } = await svc.from("funnel_versions").select("slug, changes").in("slug", slugs)
+    .gte("saved_at", new Date(dropBefore).toISOString()).lt("saved_at", new Date(dropTo).toISOString());
+  const adsOff = new Set(((budgetRows ?? []) as { slug: string; changes: unknown }[])
+    .filter((v) => Array.isArray(v.changes) && v.changes.some((c: { key?: string; to?: string; from?: string }) => c?.key === "budget" && (/^\$0\b/.test(c.to ?? "") || /^\$0\b/.test(c.from ?? ""))))
+    .map((v) => v.slug));
   const firstLead = new Map<string, number>();
   for (const l of leads) { const t = Date.parse(l.created_at); if (t < (firstLead.get(l.slug) ?? Infinity)) firstLead.set(l.slug, t); }
   for (const st of studios) {
     const deps = depAll.filter((d) => st.keys.has(bizKey(d["Business Name"]))).map(depRow);
     const c = count(leads, deps, st, from, to);
-    if ((firstLead.get(st.slug) ?? Infinity) <= liveBy) {
+    if ((firstLead.get(st.slug) ?? Infinity) <= liveBy && !adsOff.has(st.slug)) {
       const before = count(leads, deps, st, dropBefore, dropFrom), nowC = count(leads, deps, st, dropFrom, dropTo);
       if (isBigDrop(before, nowC)) dropAll.push({ slug: st.slug, name: st.name, before, now: nowC });
     }
