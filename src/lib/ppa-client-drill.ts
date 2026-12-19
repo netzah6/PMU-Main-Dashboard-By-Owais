@@ -48,7 +48,7 @@ type BillingRow = {
 
 export async function buildClientDrill(svc: Svc, client: RosterClient) {
   const ownerKey = client.ownerKey;
-  const [depRes, chgRes, billRes, cfgRes, refRes, sbRes, calRes] = await Promise.all([
+  const [depRes, chgRes, billRes, cfgRes, refRes, sbRes, calRes, holdRes, tuRes] = await Promise.all([
     svc.from("ppa_deposit_rows").select("*").eq("biz_norm", client.bizNorm),
     svc.from("ppa_charges").select("*").eq("owner_key", ownerKey),
     svc.from("ppa_deposit_billing").select("*").eq("owner_key", ownerKey),
@@ -59,7 +59,16 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     svc.from("ppa_refunded_deposits").select("appt_id, refunded_at"),
     svc.from("ppa_selfbooked").select("appt_id, contact_id, contact_name, email, stage_name, done_at").eq("owner_key", ownerKey),
     svc.from("ppa_calendar_booked").select("appt_id, contact_id, contact_name, email, status, title, start_time").eq("owner_key", ownerKey),
+    // Touch-up check (owner 12/19/2026): why a visit is held, and visits only
+    // CALLED a touch-up. Best-effort: a read error only hides the notes — the
+    // hold itself lives in charge_status from the billing view.
+    svc.from("ppa_touchup_holds").select("appt_id, proof, source").eq("owner_key", ownerKey),
+    svc.from("ppa_touchup_auto").select("appt_id, touchup_word").eq("owner_key", ownerKey),
   ]);
+  const holdProof = new Map<string, string | null>();
+  for (const h of (holdRes.data ?? []) as Array<{ appt_id: string; proof: string | null }>) holdProof.set(h.appt_id, h.proof);
+  const touchupWord = new Set<string>();
+  for (const t of (tuRes.data ?? []) as Array<{ appt_id: string; touchup_word: boolean }>) if (t.touchup_word) touchupWord.add(t.appt_id);
 
   // Owner 11/09/2026: a refunded deposit means the client didn't do the
   // appointment, so it is never billed. Fail loudly if the refund check can't
@@ -76,7 +85,7 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
   // showedCount / noShowCount are the review decisions that measure show rate:
   // a charged appointment = the client showed; an exclude with reason "no_show"
   // = they didn't. Other exclude reasons void the row without affecting the rate.
-  const summary = { deposits: 0, served: 0, pastDue: 0, upcoming: 0, noshow: 0, noAppt: 0, selfBooked: 0, readyToCharge: 0, excluded: 0, refunded: 0, duplicate: 0, showed: 0, noShowMarked: 0, showRate: null as number | null };
+  const summary = { deposits: 0, served: 0, pastDue: 0, upcoming: 0, noshow: 0, noAppt: 0, selfBooked: 0, readyToCharge: 0, excluded: 0, refunded: 0, duplicate: 0, touchup: 0, showed: 0, noShowMarked: 0, showRate: null as number | null };
   const appointments = ((depRes.data ?? []) as DepRow[]).map((d) => {
     const c = chgBy.get(d.appt_id);
     const b = billBy.get(d.appt_id);
@@ -94,6 +103,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
     else if (chargeStatus === "noshow") summary.noshow++;
     // A second deposit for a visit another deposit already bills (owner 11/11/2026: one visit = one fee).
     else if (chargeStatus === "duplicate") summary.duplicate++;
+    // Same client already had a session with this artist (owner 12/19/2026: bill once per client per artist).
+    else if (chargeStatus === "touchup") summary.touchup++;
     else if (!refunded) summary.noAppt++; // refunded has its own count below
     if (excluded) summary.excluded++;
     if (refunded) summary.refunded++;
@@ -125,6 +136,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
       chargedAt: c?.charged_at ?? null,
       chargedBy: c?.charged_by ?? null,
       chargeNote: c?.note ?? null,
+      touchupProof: chargeStatus === "touchup" ? (holdProof.get(d.appt_id) ?? null) : null,
+      touchupWord: touchupWord.has(d.appt_id),
     };
   });
   // Self-booked shows: leads we sent that the artist booked on her end — no
@@ -162,6 +175,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
       chargedAt: c?.charged_at ?? null,
       chargedBy: c?.charged_by ?? null,
       chargeNote: c?.note ?? null,
+      touchupProof: null,
+      touchupWord: false,
     });
   }
   // Chat-billed bookings ("Bill $X" on the Booked-in-chat panel). A row with
@@ -200,6 +215,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
       chargedAt: c.charged_at,
       chargedBy: c.charged_by,
       chargeNote: c.note,
+      touchupProof: null,
+      touchupWord: false,
     });
   }
 
@@ -244,6 +261,8 @@ export async function buildClientDrill(svc: Svc, client: RosterClient) {
       chargedAt: c?.charged_at ?? null,
       chargedBy: c?.charged_by ?? null,
       chargeNote: c?.note ?? null,
+      touchupProof: null,
+      touchupWord: false,
     });
   }
   const reviewed = summary.showed + summary.noShowMarked;
