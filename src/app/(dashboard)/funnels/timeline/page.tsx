@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { versionStyle } from "@/lib/version-style";
 import { MIN_LEADS, bookingRate, changeText, goBackWhy, rate, type DayCounts, type TimelineBoard, type TimelineDetail, type TimelineRow, type TimelineVersion } from "@/lib/funnel-timeline-view";
 import { ChevronDown, ExternalLink, Loader2, Search } from "lucide-react";
+import { StudioTimeline } from "@/components/funnels/StudioTimeline";
 
 /* Every funnel's saved pages next to its booking and deposit rates, with one click
    to go back to a saved page (owner, 11/04/2026). See src/lib/funnel-timeline.ts. */
@@ -237,7 +238,10 @@ export default function TimelinePage() {
       setBoard(b);
     })
     .catch(() => setError("Couldn't load"));
-  useEffect(() => { if (role === "admin") void load(); }, [role]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* The old list (saved pages + go back) loads only when opened: the studio
+     chart above is the main view now (Task 133, owner 12/18/2026). */
+  const [showOld, setShowOld] = useState(false);
+  useEffect(() => { if (role === "admin" && showOld && !board) void load(); }, [role, showOld]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setShown(PAGE), [q, filter]);
   /* The Freeze screen links here with a client's name: ?q=… fills the search. */
   useEffect(() => {
@@ -307,6 +311,16 @@ export default function TimelinePage() {
       <div className="flex flex-wrap items-center gap-2 mb-1">
         <Link href="/funnels" className="text-sm text-[#0e9c9c] hover:underline">← Funnels</Link>
         <h1 className="text-base sm:text-lg font-semibold text-[#1c2b3a]">🕒 Funnel timeline</h1>
+      </div>
+      <StudioTimeline />
+
+      <div className="mt-6 border-t border-[#e4ebf2] pt-3">
+        <button type="button" onClick={() => setShowOld((v) => !v)} className="inline-flex items-center gap-1 text-sm font-semibold text-[#34568a]">
+          <ChevronDown className={cn("w-4 h-4 transition-transform", showOld ? "" : "-rotate-90")} /> Saved pages and go back (all funnels)
+        </button>
+      </div>
+      {showOld && <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2 mb-1">
         <button type="button" disabled={saving} onClick={() => void saveNow()} className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-[#cbd5e1] bg-white text-[#34568a] px-2.5 py-1 hover:bg-[#f1f5f9] disabled:opacity-60">
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{saving ? "Saving…" : "Save now"}
         </button>
@@ -395,6 +409,7 @@ export default function TimelinePage() {
           </button>
         </div>
       )}
+      </div>}
     </div>
   );
 }

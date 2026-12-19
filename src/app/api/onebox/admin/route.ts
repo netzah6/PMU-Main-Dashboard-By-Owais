@@ -1,4 +1,5 @@
 import { surveyWithAreas } from "@/lib/treated-area";
+import { recordPageEdit } from "@/lib/account-changes";
 import { offerOnly } from "@/lib/offer-text";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -455,6 +456,7 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     }
     // Going live with pictures or reviews still missing: fetch now instead of waiting for the hourly / daily job.
     const mediaNote = status === "live" ? await startFunnelFill(svc, slug, reqStart) : undefined;
+    await recordPageEdit(svc, { slug, locationId: (row.location_id as string | null) ?? null, who: auth.email ?? auth.role ?? "team", title: status === "live" ? "Page set Live" : "Page paused", items: [{ label: "Page", to: status }] });
     return NextResponse.json({ ok: true, status, depositUrlNote, mediaNote });
   }
 
@@ -491,6 +493,7 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     const { error } = await svc.from("onebox_clients").update({ extras, updated_at: new Date().toISOString() }).eq("slug", slug);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     warmFunnel(slug);
+    await recordPageEdit(svc, { slug, locationId: (row.location_id as string | null) ?? null, who: auth.email ?? auth.role ?? "team", title: "Thank-you step changed" });
     return NextResponse.json({ ok: true, tyExtra: extras.tyExtra ?? null });
   }
 
@@ -564,6 +567,8 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     }
     await svc.from("onebox_clients").update({ extras, updated_at: new Date().toISOString() }).eq("slug", slug);
     warmFunnel(slug);
+    await recordPageEdit(svc, { slug, locationId: (row.location_id as string | null) ?? null, who: auth.email ?? auth.role ?? "team", title: "Page settings saved",
+      items: Object.keys(body).filter((k) => k !== "action" && k !== "slug").slice(0, 20).map((k) => ({ label: k })) });
     return NextResponse.json({ ok: true, elfsightId: extras.elfsightId ?? "" });
   }
 
@@ -642,6 +647,12 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     const held = row.frozen_engine != null ? frozenDrift({ ...row, config: cfg } as OneboxRow) : [];
     // An Instagram or Google link saved just now is fetched now (lib/onebox-fill.ts).
     const mediaNote = await startFunnelFill(svc, slug, reqStart);
+    {
+      const before = (row.config ?? {}) as Record<string, string>;
+      const typed = Object.keys(ONEBOX_EDITABLE_CVS).filter((k) => entries.some((e) => e.name === ONEBOX_EDITABLE_CVS[k] && writtenNames.has(e.name)) && (!edited || edited.includes(k)));
+      await recordPageEdit(svc, { slug, locationId: (row.location_id as string | null) ?? null, who: auth.email ?? auth.role ?? "team", title: "Page values saved",
+        items: typed.slice(0, 30).map((k) => ({ label: k, from: String(before[k] ?? "").slice(0, 80), to: String((cfg as Record<string, string>)[k] ?? "").slice(0, 80) })) });
+    }
     return NextResponse.json({
       ok: true, written: res.written.length, failed, config: cfg, mediaNote,
       frozenNote: held.length

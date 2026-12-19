@@ -13,6 +13,10 @@
       "schedule": "20 * * * *"
     },
     {
+      "path": "/api/cron/account-snapshots",
+      "schedule": "40 12 * * *"
+    },
+    {
       "path": "/api/cron/campaign-pauses",
       "schedule": "0,30 * * * *"
     },
