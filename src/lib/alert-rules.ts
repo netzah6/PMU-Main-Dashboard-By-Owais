@@ -224,6 +224,15 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["not shown on the Alerts tab (owner: phone text only)", "lead cancelled / rebooked"],
     live: "agency calendar + call log",
   },
+  paused_spend: {
+    normal: [
+      "spend from the client's OWN campaigns (not named Ad Shark) is never counted (Snow Belles 12/19)",
+      "Grace client (client list or month pay status) → skipped",
+      "returning client with an old Paused row and a new Live row → skipped (any Live / Onboarding row wins)",
+      "ads just turned off: Facebook's last day still shows spend → closes by itself the next day",
+    ],
+    live: "Facebook spend by campaign (nightly copy) + client list status",
+  },
   ad_problem: {
     normal: ["not shown on the owner's list (coaches' Performance tab)", "ad paused on purpose"],
     live: "Facebook ad account status",
