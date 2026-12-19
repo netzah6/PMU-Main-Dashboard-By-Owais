@@ -224,6 +224,14 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["not shown on the Alerts tab (owner: phone text only)", "lead cancelled / rebooked"],
     live: "agency calendar + call log",
   },
+  pps_billing_gap: {
+    normal: [
+      "Onboarding / Offboarded client: matched, hidden from the billing tab on purpose → no box",
+      "name in brackets on the money sheet (\"Ah Ra Cho (Estee Cho)\") or a nickname on the client list counts as a match",
+      "Live with no start date saved is normal (the tab bills from June) → not a box",
+    ],
+    live: "money sheet (synced every 15 min) + client list",
+  },
   paused_spend: {
     normal: [
       "spend from the client's OWN campaigns (not named Ad Shark) is never counted (Snow Belles 12/19)",

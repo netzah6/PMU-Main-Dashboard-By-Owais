@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { syncPausedSpendAlerts } from "@/lib/paused-spend-alert";
+import { syncPpsBillingGapAlerts } from "@/lib/pps-billing-gap-alert";
 
 export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
-/* Alerts tab box "Our ads spend for a paused client" (owner 12/19/2026).
+/* Alerts tab boxes (owner 12/19/2026): "Our ads spend for a paused client" and
+   "Pay-per-appointment client missing from billing".
    After the nightly Facebook spend copy, and twice more a day so a box closes
    soon after the client is set Live. Database only. ?dry=1 = list, change nothing. */
 export async function GET(req: NextRequest) {
@@ -14,8 +16,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const r = await syncPausedSpendAlerts(createServiceClient(), { dry: req.nextUrl.searchParams.get("dry") === "1" });
-    return NextResponse.json({ timestamp: new Date().toISOString(), ...r });
+    const svc = createServiceClient(); const dry = req.nextUrl.searchParams.get("dry") === "1";
+    /* Same run: the PPS billing gap box (Task 145). One failing never stops the other. */
+    const [spend, billing] = await Promise.allSettled([syncPausedSpendAlerts(svc, { dry }), syncPpsBillingGapAlerts(svc, { dry })]);
+    const out = (p: PromiseSettledResult<unknown>) => (p.status === "fulfilled" ? p.value : { error: p.reason instanceof Error ? p.reason.message : String(p.reason) });
+    return NextResponse.json({ timestamp: new Date().toISOString(), pausedSpend: out(spend), ppsBillingGap: out(billing) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }
