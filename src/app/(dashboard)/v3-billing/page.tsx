@@ -34,6 +34,8 @@ interface Appt {
   chargedBy: string | null; chargeNote: string | null;
   excluded: boolean; excludeReason: string | null;
   refunded?: boolean; refundedAt?: string | null;
+  /** Touch-up check (owner 12/19/2026): why the visit is held, and whether it is only CALLED a touch-up. */
+  touchupProof?: string | null; touchupWord?: boolean;
 }
 interface PaymentGroup {
   paymentId: string | null; chargedAt: string | null; chargedBy: string | null;
@@ -52,7 +54,7 @@ interface Drill {
   ledger?: LedgerEvent[];
   creditLeft?: number;
   client: { ownerKey: string; ownerName: string; business: string; isPpa: boolean; fee: number; note: string | null };
-  summary: { deposits: number; served: number; pastDue: number; upcoming: number; noshow: number; noAppt: number; selfBooked?: number; readyToCharge: number; excluded: number; refunded?: number; duplicate?: number; showed: number; noShowMarked: number; showRate: number | null };
+  summary: { deposits: number; served: number; pastDue: number; upcoming: number; noshow: number; noAppt: number; selfBooked?: number; readyToCharge: number; excluded: number; refunded?: number; duplicate?: number; touchup?: number; showed: number; noShowMarked: number; showRate: number | null };
   appointments: Appt[];
 }
 
@@ -95,6 +97,10 @@ const CS: Record<string, { label: string; cls: string }> = {
   // A second deposit from the same lead for the same visit — the visit bills
   // once, through the other deposit (owner 11/11/2026). Never charged.
   duplicate: { label: "Same visit", cls: "bg-[#f1f5f9] text-[#64748b] border-[#e2e8f0]" },
+  // Owner 12/19/2026: bill ONCE per client per artist. The same client already
+  // had a session with this artist, so this visit is held out of Ready and
+  // waits in the "Touch-up? check" box. Never charged automatically.
+  touchup: { label: "Touch-up · held", cls: "bg-[#fef9c3] text-[#a16207] border-[#fde68a]" },
 };
 const isReady = (a: Appt) => !a.charged && !a.excluded && !a.refunded &&
   (a.chargeStatus === "served" || a.chargeStatus === "past_due" || a.chargeStatus === "self_booked" || a.chargeStatus === "calendar_booked" || a.chargeStatus === "chat_booked");
@@ -498,7 +504,15 @@ function AppointmentList({ client, onCharged }: { client: ClientRow; onCharged: 
                       {a.currentStage ? <span className="text-[#697a91]">{a.currentStage}</span> : <span className="text-[10px] text-[#b9c3d0]">no lead match</span>}
                     </td>
                     <td className="px-2.5 py-1.5">
-                      <span className={cn("px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap", cs.cls)}>{cs.label}</span>
+                      <span title={a.touchupProof ?? undefined} className={cn("px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap", cs.cls)}>{cs.label}</span>
+                      {a.chargeStatus === "touchup" && a.touchupProof && (
+                        <div className="mt-0.5 text-[10px] text-[#a16207] max-w-[220px]">{a.touchupProof}</div>
+                      )}
+                      {a.chargeStatus !== "touchup" && a.touchupWord && !a.charged && !a.excluded && !a.refunded && (
+                        <div className="mt-0.5 text-[10px] text-[#8595a8] max-w-[220px]" title="The appointment is called a touch-up, but no earlier session with this artist was found — it stays billable (first visit with her).">
+                          touch-up word, no earlier session found
+                        </div>
+                      )}
                     </td>
                     <td className="px-2.5 py-1.5">
                       {a.excluded ? (
@@ -895,6 +909,105 @@ function ChatFlagsPanel({ feeByOwner, nameByOwner, onBilled, onSummary }: {
   );
 }
 
+// ── Touch-up? check (owner 12/19/2026) ──────────────────────────────────────
+// Bill ONCE per client per artist. "Held" = the same client already had a
+// session with this artist (earlier deposit, showed appointment, earlier billed
+// visit, or a team mark) — out of Ready, never auto-charged. "Note" = only
+// CALLED a touch-up, no earlier session found — stays billable.
+interface TouchupItem {
+  apptId: string; ownerKey: string; ownerName: string; contactName: string | null;
+  apptDate: string | null; depositDate: string | null; title: string | null;
+  proof: string | null; source: "team" | "auto" | null; markedBy: string | null;
+}
+function TouchupPanel({ onChanged, onSummary }: {
+  onChanged: () => void; onSummary?: (c: { held: number; wordOnly: number }) => void;
+}) {
+  const [held, setHeld] = useState<TouchupItem[]>([]);
+  const [wordOnly, setWordOnly] = useState<TouchupItem[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ppa/touchups");
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Could not load the touch-up check");
+      setHeld(j.held ?? []); setWordOnly(j.wordOnly ?? []);
+    } catch (e) { setMsg(`${e}`.replace("Error: ", "")); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { onSummary?.({ held: held.length, wordOnly: wordOnly.length }); }, [held.length, wordOnly.length, onSummary]);
+
+  const post = async (t: TouchupItem, body: Record<string, unknown>) => {
+    setBusy(t.apptId); setMsg(null);
+    try {
+      const res = await fetch("/api/ppa/touchups", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appt_id: t.apptId, owner_key: t.ownerKey, ...body }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Save failed");
+      await load(); onChanged();
+    } catch (e) { setMsg(`${e}`.replace("Error: ", "")); }
+    finally { setBusy(null); }
+  };
+  const mark = (t: TouchupItem) => {
+    const reason = window.prompt(`Earlier session with ${t.ownerName} confirmed for ${t.contactName ?? "this client"}?\nWrite the proof (e.g. her words in the chat):`);
+    if (reason && reason.trim()) post(t, { reason });
+  };
+  const unmark = (t: TouchupItem) => {
+    if (window.confirm(`Remove the team mark? ${t.contactName ?? "This visit"} goes back to Ready to charge.`)) post(t, { action: "remove" });
+  };
+
+  const Row = ({ t, children }: { t: TouchupItem; children: React.ReactNode }) => (
+    <div className="rounded-lg border border-[#e4ebf2] bg-white px-2.5 py-1.5 flex items-start gap-2 flex-wrap">
+      <div className="min-w-[160px]">
+        <div className="text-[12px] font-bold text-[#1f3559]">{t.ownerName}</div>
+        <div className="text-[11px] text-[#697a91]">{t.contactName ?? "—"} · {fmtDate(t.apptDate)}</div>
+        {t.title && <div className="text-[10px] text-[#8595a8]">{t.title}</div>}
+      </div>
+      {children}
+    </div>
+  );
+
+  return (
+    <div className="rounded-xl border border-[#fde68a] bg-[#fffdf2] p-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h2 className="text-sm font-bold text-[#1f3559]">✂️ Touch-up? check</h2>
+        <span className="text-xs text-[#a16207]">Bill once per client per artist. Held visits are not in To charge.</span>
+      </div>
+      {msg && <div className="mt-1.5 text-[11px] font-semibold text-[#be123c]">{msg}</div>}
+      <div className="mt-2 text-[11px] font-bold uppercase tracking-wider text-[#a16207]">Held — earlier session with the same artist ({held.length})</div>
+      <div className="mt-1 space-y-1.5">
+        {held.length === 0 && <div className="text-[11px] text-[#8595a8]">None.</div>}
+        {held.map((t) => (
+          <Row key={t.apptId} t={t}>
+            <div className="flex-1 min-w-[200px] text-[11px] text-[#64748b]">{t.proof}{t.source === "team" && t.markedBy ? ` — marked by ${t.markedBy}` : ""}</div>
+            {t.source === "team" && (
+              <button onClick={() => unmark(t)} disabled={busy === t.apptId}
+                className="shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-white text-[#94a3b8] border-[#e4ebf2] hover:border-[#94a3b8]">
+                {busy === t.apptId ? <Loader2 size={11} className="animate-spin" /> : "Remove mark"}
+              </button>
+            )}
+          </Row>
+        ))}
+      </div>
+      <div className="mt-3 text-[11px] font-bold uppercase tracking-wider text-[#64748b]">Called a touch-up, no earlier session found — still billable ({wordOnly.length})</div>
+      <div className="mt-1 space-y-1.5">
+        {wordOnly.length === 0 && <div className="text-[11px] text-[#8595a8]">None.</div>}
+        {wordOnly.map((t) => (
+          <Row key={t.apptId} t={t}>
+            <div className="flex-1 min-w-[200px] text-[11px] text-[#8595a8]">touch-up word, no earlier session found</div>
+            <button onClick={() => mark(t)} disabled={busy === t.apptId}
+              className="shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-white text-[#a16207] border-[#fde68a] hover:bg-[#fef9c3]">
+              {busy === t.apptId ? <Loader2 size={11} className="animate-spin" /> : "Earlier session confirmed"}
+            </button>
+          </Row>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Latest Monday auto-charge run, one line + expandable detail.
 interface AutoLogRow { owner_key: string; owner_name: string | null; status: string; amount: number | null; shows: number | null; square_payment_id: string | null; detail: string | null }
 
@@ -1009,7 +1122,7 @@ function RunLine({ r, what, next, children }: { r: AutoLogRow; what: string; nex
 }
 
 // The boxes that used to stack above the client table; one opens at a time.
-type PanelKey = "auto" | "billing" | "credit" | "chat" | "missing" | "charge";
+type PanelKey = "auto" | "billing" | "credit" | "chat" | "missing" | "charge" | "touchup";
 
 type PanelItem = { k: PanelKey; label: string; icon: string; badge?: string; alert?: boolean };
 
@@ -1135,6 +1248,7 @@ function AdminBilling() {
   const [autoRun, setAutoRun] = useState<{ failed: number; charged: number; runAt: string } | null>(null);
   const [creditSummary, setCreditSummary] = useState<{ unused: number; pending: number }>({ unused: 0, pending: 0 });
   const [chatToReview, setChatToReview] = useState(0);
+  const [touchupCounts, setTouchupCounts] = useState<{ held: number; wordOnly: number }>({ held: 0, wordOnly: 0 });
   // Which coach's book to show. "" = the whole roster.
   const [coach, setCoach] = useState("");
   // Bumped whenever money moves, so the Recent-billing panel re-pulls.
@@ -1267,6 +1381,8 @@ function AdminBilling() {
             alert: creditSummary.pending > 0,
             badge: creditSummary.pending > 0 ? `${creditSummary.pending} to approve` : money(creditSummary.unused) }] : []),
           ...(chatToReview > 0 ? [{ k: "chat" as const, label: "Booked in chat", icon: "💬", badge: `${chatToReview} to review` }] : []),
+          ...(touchupCounts.held + touchupCounts.wordOnly > 0 ? [{ k: "touchup" as const, label: "Touch-up? check", icon: "✂️",
+            badge: `${touchupCounts.held} held${touchupCounts.wordOnly ? ` · ${touchupCounts.wordOnly} note${touchupCounts.wordOnly === 1 ? "" : "s"}` : ""}` }] : []),
           ...(missing.length > 0 ? [{ k: "missing" as const, label: "No GHL account found", icon: "⚠️", alert: true, badge: String(missing.length) }] : []),
         ]} />
         <button onClick={() => { load(true); loadVerify(); }} disabled={loading} title="Refresh" aria-label="Refresh"
@@ -1292,6 +1408,9 @@ function AdminBilling() {
           open={isOpen("credit")} onOpenChange={(o) => setPanelOpen("credit", o)}
           onSummary={setCreditSummary}
         />
+      </div>
+      <div className={cn(!isOpen("touchup") && "hidden")}>
+        <TouchupPanel onChanged={() => { load(); loadVerify(); }} onSummary={setTouchupCounts} />
       </div>
       <div className={cn(!isOpen("chat") && "hidden")}>
         <ChatFlagsPanel feeByOwner={feeByOwner} nameByOwner={nameByOwner}
