@@ -29,6 +29,14 @@ import { bizKey, depRow, leadPaid, onePerPerson, type DepRow, type PaidLead } fr
 
 export const LOWDEP_PREFIX = "lowdep:";
 export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinBelow: 3, leaveAt: 4, afterMinLeads: 20 } as const;
+/* 📉 Big drop (owner 12/19/2026, Task 143): studios that were good and fell sharply.
+   "now" = leads 3–17 days old (3 days so the newest women had time to pay; 9 in 10 pay within a week),
+   "before" = the 28 days before that. Joins when now ≤ half of before, before ≥ 8 per 100,
+   20+ leads in each, and the studio had leads 6+ weeks ago (no new studios). A studio whose ads were off
+   ($0 a day) at any time in the two periods is left out: that is a pause, not a drop. Paused, Grace and
+   not-Live studios are already left out (Live V3 only). A studio on the Low now list shows there only. */
+export const DROP_RULE = { lagDays: 3, nowDays: 14, beforeDays: 28, minBefore: 8, maxShare: 0.5, minLeads: 20, liveDays: 42 } as const;
+export type DropRow = { slug: string; name: string; before: Count; now: Count };
 export const LOWDEP_STATUSES = ["open", "waiting", "done"] as const;
 export type LowDepStatus = (typeof LOWDEP_STATUSES)[number];
 
@@ -47,7 +55,7 @@ export type LowDepNote = {
 
 export type Count = { leads: number; paid: number; per100: number | null };
 export type LowDepRow = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: LowDepNote | null };
-export type LowDepList = { rule: typeof LOWDEP_RULE; fleet: Count; studios: number; low: LowDepRow[]; fixed: LowDepRow[]; countedAt: string; window: { from: string; to: string } };
+export type LowDepList = { rule: typeof LOWDEP_RULE; fleet: Count; studios: number; low: LowDepRow[]; fixed: LowDepRow[]; drop: DropRow[]; dropRule: typeof DROP_RULE; dropWindow: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
 
 const PROTECTED = /alluring|\byeni\b/i;
 const DAY = 86400_000;
@@ -126,12 +134,15 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
   const from = now - R.maxAgeDays * DAY;
   // A done fix may be older than 45 days: read leads from its day on too.
   const fixDays = [...notes.values()].filter((n) => n.status === "done" && n.fixedAt).map((n) => Date.parse(`${n.fixedAt}T00:00:00Z`)).filter(Number.isFinite);
-  const readFrom = Math.min(from, ...fixDays);
+  const D = DROP_RULE;
+  const dropTo = now - D.lagDays * DAY, dropFrom = dropTo - D.nowDays * DAY, dropBefore = dropFrom - D.beforeDays * DAY;
+  const liveBy = now - D.liveDays * DAY;
+  const readFrom = Math.min(from, dropBefore, ...fixDays);
   const slugs = studios.map((s) => s.slug);
 
   const leads = slugs.length ? await allRows<PaidLead & { slug: string }>((a, b) => svc.from("onebox_leads")
     .select("id, slug, phone, created_at, full_name, answers, paid_at")
-    .in("slug", slugs).gte("created_at", new Date(readFrom).toISOString()).lt("created_at", new Date(to).toISOString())
+    .in("slug", slugs).gte("created_at", new Date(readFrom).toISOString()).lt("created_at", new Date(Math.max(to, dropTo)).toISOString())
     .order("id").range(a, b)) : [];
   const depAll = (await allRows<{ data: Record<string, unknown> }>((a, b) => svc.from("deposits")
     .select("data").gte("synced_at", new Date(readFrom - DAY).toISOString()).order("id").range(a, b))).map((r) => r.data ?? {});
@@ -139,9 +150,22 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
   const fleet = { leads: 0, paid: 0 };
   const low: LowDepRow[] = [];
   const fixed: LowDepRow[] = [];
+  const dropAll: DropRow[] = [];
+  /* Ads off ($0 a day) at any time in the two periods = a pause, not a drop (Naples 12/02–12/12, Task 143 check). */
+  const { data: budgetRows } = await svc.from("funnel_versions").select("slug, changes").in("slug", slugs)
+    .gte("saved_at", new Date(dropBefore).toISOString()).lt("saved_at", new Date(dropTo).toISOString());
+  const adsOff = new Set(((budgetRows ?? []) as { slug: string; changes: unknown }[])
+    .filter((v) => Array.isArray(v.changes) && v.changes.some((c: { key?: string; to?: string; from?: string }) => c?.key === "budget" && (/^\$0\b/.test(c.to ?? "") || /^\$0\b/.test(c.from ?? ""))))
+    .map((v) => v.slug));
+  const firstLead = new Map<string, number>();
+  for (const l of leads) { const t = Date.parse(l.created_at); if (t < (firstLead.get(l.slug) ?? Infinity)) firstLead.set(l.slug, t); }
   for (const st of studios) {
     const deps = depAll.filter((d) => st.keys.has(bizKey(d["Business Name"]))).map(depRow);
     const c = count(leads, deps, st, from, to);
+    if ((firstLead.get(st.slug) ?? Infinity) <= liveBy && !adsOff.has(st.slug)) {
+      const before = count(leads, deps, st, dropBefore, dropFrom), nowC = count(leads, deps, st, dropFrom, dropTo);
+      if (isBigDrop(before, nowC)) dropAll.push({ slug: st.slug, name: st.name, before, now: nowC });
+    }
     if (c.leads >= R.minLeads) { fleet.leads += c.leads; fleet.paid += c.paid; }
     const saved = notes.get(st.slug) ?? null;
     if (saved?.status === "done") {
@@ -153,13 +177,22 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
     const isLow = c.leads >= R.minLeads && c.per100 != null && (c.per100 < R.joinBelow || (!!saved && c.per100 < R.leaveAt));
     if (isLow) low.push({ slug: st.slug, name: st.name, now: c, after: null, note: saved ?? seedNote(st.slug) });
   }
+  const onLow = new Set(low.map((r) => r.slug));
+  const drop = dropAll.filter((r) => !onLow.has(r.slug)).sort((a, b) => ((b.before.per100 ?? 0) - (b.now.per100 ?? 0)) - ((a.before.per100 ?? 0) - (a.now.per100 ?? 0)));
   low.sort((a, b) => (a.now.per100 ?? 0) - (b.now.per100 ?? 0) || b.now.leads - a.now.leads);
   fixed.sort((a, b) => String(b.note?.fixedAt ?? "").localeCompare(String(a.note?.fixedAt ?? "")));
   return {
-    rule: R, studios: studios.length, low, fixed, countedAt: new Date(now).toISOString(),
+    rule: R, studios: studios.length, low, fixed, drop, dropRule: D,
+    dropWindow: { before: ymd(dropBefore), from: ymd(dropFrom), to: ymd(dropTo) }, countedAt: new Date(now).toISOString(),
     fleet: { ...fleet, per100: per100(fleet.paid, fleet.leads) },
     window: { from: new Date(from).toISOString().slice(0, 10), to: new Date(to).toISOString().slice(0, 10) },
   };
+}
+
+const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+export function isBigDrop(before: Count, now: Count, D = DROP_RULE): boolean {
+  return before.leads >= D.minLeads && now.leads >= D.minLeads && before.per100 != null && now.per100 != null
+    && before.per100 >= D.minBefore && now.per100 <= before.per100 * D.maxShare;
 }
 
 export async function saveNote(svc: SupabaseClient, slug: string, note: LowDepNote, by: string): Promise<void> {
