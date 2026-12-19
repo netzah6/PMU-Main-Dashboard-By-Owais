@@ -91,6 +91,9 @@ export async function loadCoachIndex(svc: Svc): Promise<(a: AlertLike) => { coac
    by themselves once the Clients sheet says the client is active again.
    The "getting leads but status is PAUSED" alert (type "status") is the
    one that must reach us while paused, so it always shows. */
+/** Alert types whose whole point is a paused / off client: never held back. */
+export const ABOUT_PAUSED = new Set(["paused_spend"]);
+
 export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boolean> {
   const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
   const rows = (data ?? []) as ProgramRow[];
@@ -101,6 +104,9 @@ export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boole
   }
   return (a) => {
     if (a.type === "status") return false;
+    /* Boxes ABOUT a paused client must show while she is paused (owner,
+       12/19/2026: "You should bring it to my alerts main menu tab"). */
+    if (ABOUT_PAUSED.has(a.type)) return false;
     const m = (a.meta ?? {}) as Record<string, unknown>;
     const prefix = /^([^:]{2,70}):/.exec(str(a.title))?.[1]?.trim() ?? "";
     for (const n of [str(m.business), str(m.client_name), prefix.replace(/\s*\([^)]*\)\s*$/, ""), prefix]) {
