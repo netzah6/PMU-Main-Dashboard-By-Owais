@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth, getPpaRoster, warmStageMap, ingestAppointments } from "@/lib/ppa";
 import { buildPpaClients } from "@/lib/ppa-overview";
+import { refreshPpaFacts } from "@/lib/ppa-facts-alert";
 
 export const maxDuration = 300;
 
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
   const { data: locs } = await svc.from("ppa_stage_counts").select("owner_key, location_id").in("owner_key", ownerKeys);
   const locations = ((locs ?? []) as LocRow[]).map((r) => r.location_id).filter(Boolean) as string[];
   await warmStageMap(locations, refresh);
-  if (refresh) { await ingestAppointments(); await svc.rpc("refresh_ppa_facts"); }
+  if (refresh) { await ingestAppointments(); await refreshPpaFacts(svc, "billing tab refresh"); }
 
   const clients = await buildPpaClients(roster);
 

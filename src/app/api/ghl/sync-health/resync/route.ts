@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getV3Accounts, ingestAccount } from "@/lib/ghl-ingest";
+import { refreshPpaFacts } from "@/lib/ppa-facts-alert";
 
 export const maxDuration = 300;
 
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
   // Refresh the derived views so the recovered leads show across the dashboard.
   const svc = createServiceClient();
   await svc.rpc("refresh_booking_stats").then(() => {}, () => {});
-  await svc.rpc("refresh_ppa_facts").then(() => {}, () => {});
+  await refreshPpaFacts(svc, "sync-health resync").catch(() => null);
 
   return NextResponse.json({ stat });
 }

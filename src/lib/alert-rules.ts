@@ -224,6 +224,14 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["not shown on the Alerts tab (owner: phone text only)", "lead cancelled / rebooked"],
     live: "agency calendar + call log",
   },
+  ppa_facts_gap: {
+    normal: [
+      "today's newest deposits wait up to 3 hours for the next copy → only yesterday and the day before count",
+      "deposit of a business not on the client list → not counted (it was never billable)",
+      "one failed run followed by a good one → no box (only the LAST run counts)",
+    ],
+    live: "billing view vs paid deposit list (database) + the copy step's own result",
+  },
   pps_billing_gap: {
     normal: [
       "Onboarding / Offboarded client: matched, hidden from the billing tab on purpose → no box",

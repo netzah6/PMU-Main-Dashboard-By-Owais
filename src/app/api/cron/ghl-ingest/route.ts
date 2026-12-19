@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getV3Accounts, ingestAccount, ingestAllV3 } from "@/lib/ghl-ingest";
 import { createServiceClient } from "@/lib/supabase/server";
 import { noticeAddressChanges } from "@/lib/address-check";
+import { refreshPpaFacts } from "@/lib/ppa-facts-alert";
 
 export const maxDuration = 300;
 
@@ -12,7 +13,7 @@ async function refreshBookingStats(): Promise<string | null> {
     const svc = createServiceClient();
     const { error } = await svc.rpc("refresh_booking_stats");
     // Fresh opportunities/stages also feed the V3 billing materialized view.
-    await svc.rpc("refresh_ppa_facts");
+    await refreshPpaFacts(svc, "ghl-ingest");
     return error ? error.message : null;
   } catch (e) {
     return e instanceof Error ? e.message : "refresh failed";
