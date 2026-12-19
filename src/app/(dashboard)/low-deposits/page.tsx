@@ -14,7 +14,26 @@ type Status = "open" | "waiting" | "done";
 type Note = { short: string; cause: string; fix: string; who: string; status: Status; fixedAt?: string | null; before?: number | null; seeded?: boolean; updated_by?: string; updated_at?: string };
 type Count = { leads: number; paid: number; per100: number | null };
 type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null };
-type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; countedAt: string; window: { from: string; to: string } };
+type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; drop?: Drop[]; dropRule?: { lagDays: number; nowDays: number; beforeDays: number; minBefore: number; maxShare: number; minLeads: number; liveDays: number }; dropWindow?: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
+
+type Drop = { slug: string; name: string; before: Count; now: Count };
+
+/* 📉 Big drop row (Task 143): was good, fell sharply. Tap = that studio's page history on Funnels › Timeline. */
+function DropRow({ row }: { row: Drop }) {
+  return (
+    <Link href={`/funnels/timeline?q=${encodeURIComponent(row.name)}`} className="flex items-center gap-2 px-3 py-2 min-h-[52px] border-b border-[#eef1f5] last:border-0 hover:bg-[#fbfcfd]">
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-semibold text-[#1e2a3a] truncate">{row.name}</div>
+        <div className="text-[11px] text-[#556274]">{row.before.paid} of {row.before.leads} → {row.now.paid} of {row.now.leads} · page history ›</div>
+      </div>
+      <div className="shrink-0 text-right whitespace-nowrap">
+        <span className="text-sm font-semibold text-[#1d6b40]">{num(row.before.per100)}</span>
+        <span className="text-[#697a91]"> → </span>
+        <span className="text-base font-bold text-[#b42318]">{num(row.now.per100)}</span>
+      </div>
+    </Link>
+  );
+}
 
 type CheckColor = "red" | "orange" | "green" | "grey";
 type Check = { key: string; label: string; color: CheckColor; value: string; how: string; group?: "lead" | "page" };
@@ -237,10 +256,21 @@ export default function LowDepositsPage() {
             <div className="flex-1 rounded-xl bg-[#e8f5ee] px-3 py-2"><div className="text-xl font-bold text-[#1d6b40]">{list.fixed.length}</div><div className="text-[11px] text-[#2f5c44]">fixed</div></div>
           </div>
 
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#556274] pt-1">Low now</div>
           <div className="rounded-xl border border-[#e3e7ee] bg-white overflow-hidden">
             {list.low.length === 0 && <div className="px-3 py-4 text-sm text-[#556274]">No studio is low right now.</div>}
             {list.low.map((r) => <StudioRow key={r.slug} row={r} minAfter={list.rule.afterMinLeads} onSaved={() => void load()} checks={checksFor(r.slug)} />)}
           </div>
+
+          {list.drop && (
+            <>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#556274] pt-1">Big drop: was good, fell fast (before → now)</div>
+              <div className="rounded-xl border border-[#e3e7ee] bg-white overflow-hidden">
+                {list.drop.length === 0 && <div className="px-3 py-4 text-sm text-[#556274]">No studio fell sharply.</div>}
+                {list.drop.map((r) => <DropRow key={r.slug} row={r} />)}
+              </div>
+            </>
+          )}
 
           {list.fixed.length > 0 && (
             <>
@@ -261,7 +291,7 @@ export default function LowDepositsPage() {
             <b>What red means on the page row</b> (fixed lines, from all V3 studios on 12/16/2026 — red is about the worst 1 in 10, orange the worst 1 in 4): visitors fill the form under 7% (orange under 8%) · leads pick a time under 48% (orange under 55%) · form turns away 20%+ (orange 15%+). Needs 200 visitors / 30 leads in 14 days, else grey.
           </p>
           <p className="text-[11px] leading-4 text-[#556274]">
-            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
+            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. {list.dropRule && list.dropWindow && <> <b>Big drop:</b> now = leads {usDay(list.dropWindow.from)}–{usDay(list.dropWindow.to)} ({list.dropRule.lagDays}+ days old, so they had time to pay), before = the {list.dropRule.beforeDays} days before. Joins when now is half of before or less, before was {list.dropRule.minBefore}+ per 100, {list.dropRule.minLeads}+ leads in each, and her page has had leads {Math.round(list.dropRule.liveDays / 7)}+ weeks. A studio on Low now shows only there.</>} Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
           </p>
         </>
       )}
