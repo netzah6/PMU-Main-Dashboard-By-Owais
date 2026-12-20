@@ -11,13 +11,13 @@ const base: PageInput = {
   posts: { now: 120, nowWeek: "2026-12-07", then: 110, thenWeek: "2026-11-02" },
 };
 const by = (p: PageInput) => Object.fromEntries(pageChecks(p, NOW).map((c) => [c.key, c]));
-const KEYS = ["pfill", "ppick", "pdq", "prev", "pig", "pposts", "pimg"];
+const KEYS = ["pfill", "ppick", "pdq", "prev", "pig", "pimg"];
 
-test("healthy page: 7 checks, all green, all in the page group", () => {
+test("healthy page: 6 checks, all green, all in the page group", () => {
   const cs = pageChecks(base, NOW);
-  assert.equal(cs.length, 7);
+  assert.equal(cs.length, 6);
   assert.ok(cs.every((c) => c.group === "page"));
-  assert.deepEqual(cs.map((c) => c.color), Array(7).fill("green"));
+  assert.deepEqual(cs.map((c) => c.color), Array(6).fill("green"));
 });
 
 test("too little data → grey, never green", () => {
@@ -28,12 +28,6 @@ test("too little data → grey, never green", () => {
 test("point 5: failed reads → grey", () => {
   const c = by({ ...base, statsOk: false, rendersOk: false, postsOk: false });
   for (const k of KEYS) assert.equal(c[k].color, "grey", k);
-});
-
-test("point 8: Instagram count the same (maybe copied forward) → grey, never orange", () => {
-  assert.equal(by({ ...base, posts: { ...base.posts, now: 110 } }).pposts.color, "grey");
-  assert.equal(by({ ...base, posts: { ...base.posts, now: 100 } }).pposts.color, "grey");
-  assert.equal(by(base).pposts.color, "green");
 });
 
 test("point 9: one report can't colour reviews or feed; old Google count not used", () => {

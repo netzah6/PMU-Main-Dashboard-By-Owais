@@ -1,3 +1,4 @@
+import { budgetWords } from "@/lib/funnel-timeline-view";
 import { createHash } from "crypto";
 
 /* Task 133 (owner 12/18/2026) — the pure rules of the studio timeline: what a
@@ -115,7 +116,7 @@ export function pageMark(v: { id: number; saved_at: string; changes: PageChange[
   return {
     id: `p${v.id}`, kind: hidden ? "site" : "page", at: v.saved_at, from: prevAt,
     title: hidden ? (real.some((c) => c.key === "engine") ? "Site update (all pages)" : "Automatic refresh") : pageTitle(ours),
-    items: shown.map((c) => ({ label: c.key === "engine" ? "Booking page code" : c.label, from: c.from ?? undefined, to: c.to ?? undefined })),
+    items: shown.map((c) => c.key === "budget" ? { label: "Ads", to: budgetWords(c.from, c.to) } : ({ label: c.key === "engine" ? "Booking page code" : c.label, from: c.from ?? undefined, to: c.to ?? undefined })),
     who: null, hidden,
   };
 }
@@ -126,7 +127,7 @@ export function pageTitle(cs: PageChange[]): string {
     if (PRICE.test(c.key) || c.key === "touchupPrice") add("prices");
     else if (/Photos$/.test(c.key)) add("photos");
     else if (c.key === "label") add(`program ${c.from || "?"} → ${c.to || "?"}`);
-    else if (c.key === "budget") add(`ads budget ${c.from || "?"} → ${c.to || "?"}`);
+    else if (c.key === "budget") add(budgetWords(c.from, c.to).replace(/^Ads/, "ads"));
     else if (c.key === "offer") add("offer");
     else if (c.key === "logo") add("logo");
     else if (c.key === "status") add(`page ${c.to || "?"}`);
