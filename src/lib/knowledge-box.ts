@@ -110,6 +110,46 @@ export function botKindOf(flowName: string): BotKind | null {
   return null;
 }
 
+/** Accounts that are not a client's any more: in the clean pool and not
+ *  handed out, wiped by the cleanup, or whose owner is Offboarded on the
+ *  client list (every row). Paused clients stay in. Map: account → why. */
+export async function notClientAccounts(svc: Svc, locs: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!locs.length) return out;
+  const [pool, clean, sync] = await Promise.all([
+    svc.from("pool_accounts").select("location_id, pool_name, status, used_as").in("location_id", locs),
+    svc.from("cleanup_log").select("location_id, pool_name, cleaned_at").in("location_id", locs),
+    svc.from("ghl_sync_status").select("location_id, owner_key").in("location_id", locs),
+  ]);
+  const used = new Set<string>();
+  for (const p of (pool.data ?? []) as Array<{ location_id: string; pool_name: string | null; status: string | null; used_as: string | null }>) {
+    if (p.used_as || p.status === "used") { used.add(p.location_id); continue; }
+    out.set(p.location_id, `in the clean pool (${p.pool_name ?? "pool"})`);
+  }
+  for (const c of (clean.data ?? []) as Array<{ location_id: string; pool_name: string | null; cleaned_at: string | null }>) {
+    if (!out.has(c.location_id) && !used.has(c.location_id)) out.set(c.location_id, `account cleaned${c.cleaned_at ? ` ${c.cleaned_at.slice(0, 10)}` : ""}`);
+  }
+  const owners = new Map<string, string[]>();
+  for (const r of (sync.data ?? []) as Array<{ location_id: string; owner_key: string | null }>) if (r.owner_key) owners.set(r.location_id, [...(owners.get(r.location_id) ?? []), r.owner_key]);
+  const keys = [...new Set([...owners.values()].flat())];
+  if (keys.length) {
+    const { data: cm } = await svc.from("clients_master").select("owner:data->>\"Owner Full Name\", status:data->>col_1");
+    const st = new Map<string, string[]>();
+    for (const r of (cm ?? []) as Array<{ owner: string | null; status: string | null }>) {
+      const k = String(r.owner ?? "").trim().toLowerCase();
+      if (k) st.set(k, [...(st.get(k) ?? []), String(r.status ?? "").trim().toLowerCase()]);
+    }
+    for (const [loc, ks] of owners) {
+      if (out.has(loc) || used.has(loc)) continue;
+      const all = ks.flatMap((k) => st.get(k) ?? []);
+      if (!all.length || all.some((x) => x === "live" || x === "onboarding")) continue;
+      // Paused stays IN: her AI is still on and still gets leads, so her box must stay current.
+      if (all.every((x) => x === "offboarded")) out.set(loc, "client is Offboarded on the client list");
+    }
+  }
+  return out;
+}
+
 export type KbScopeStudio = { locationId: string; name: string; bot: BotKind; flows: string[] };
 export type KbLeftOut = { locationId: string; name: string; why: string };
 
@@ -345,8 +385,17 @@ export async function runKnowledgeBoxSync(svc: Svc, opts: {
   if (ageH > 72) res.warnings.push(`the CloseBot list is ${Number.isFinite(ageH) ? Math.round(ageH / 24) + " days" : "of unknown age"} old — a studio connected since then is not in it yet`);
 
   const scope = kbScope(snap, new Set(keepOut.map(String)), new Set(settings.skip));
-  let studios = scope.studios;
-  res.leftOut = scope.leftOut;
+  /* Not a client any more (owner 12/20/2026: 6 false "box not written" alerts
+     on accounts wiped into the clean pool the hour before). The CloseBot list
+     still names them until its next daily check, so they are taken out here. */
+  const notClient = await notClientAccounts(svc, scope.studios.map((s) => s.locationId));
+  let studios = scope.studios.filter((s) => !notClient.has(s.locationId));
+  res.leftOut = [...scope.leftOut, ...scope.studios.filter((s) => notClient.has(s.locationId)).map((s) => ({ locationId: s.locationId, name: s.name, why: notClient.get(s.locationId)! }))];
+  if (!opts.dryRun && notClient.size) {
+    // Their old "box not written" alerts are not true any more: close them.
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (account cleaned / in pool / not a client)", resolved_at: new Date().toISOString() })
+      .eq("type", "knowledge_box").eq("status", "open").in("source_key", [...notClient.keys()].map((l) => `knowledge_box:${l}`));
+  }
   if (opts.only?.length) {
     const want = new Set(opts.only);
     studios = studios.filter((s) => want.has(s.locationId));
