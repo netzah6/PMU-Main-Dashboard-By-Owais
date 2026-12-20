@@ -266,7 +266,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
   const cleanOnce = async (
     locationId: string,
     confirmName: string
-  ): Promise<{ timedOut: boolean; error?: string; steps?: Record<string, StepResult> }> => {
+  ): Promise<{ timedOut: boolean; error?: string; steps?: Record<string, StepResult>; autoFinish?: string | null }> => {
     try {
       const r = await fetch("/api/cleanup", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -275,7 +275,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
       const text = await r.text();
       try {
         const j = JSON.parse(text);
-        return { timedOut: false, error: j.error, steps: j.steps };
+        return { timedOut: false, error: j.error, steps: j.steps, autoFinish: j.autoFinish ?? null };
       } catch {
         return { timedOut: true };
       }
@@ -289,20 +289,31 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
 
   // Keep passing over an account until the API-deletable side is empty or a
   // pass stops making progress.
+  // Owner 12/20/2026: leftovers the API can't delete go to the Mac Mini by
+  // itself (lib/pool-leftovers); say what happened in plain words.
+  const autoFinishNote = (a?: string | null): string | undefined =>
+    !a ? undefined
+      : a === "sent to the AI Agent" || a === "already with the AI Agent"
+        ? "→ the AI Agent deletes these on the GHL screen and adds the account to the pool by itself (problems go to the Alerts tab)"
+        : a === "nothing left" || a === "wipe not finished yet" ? undefined
+          : `not sent to the AI Agent: ${a}`;
+
   const cleanUntilDone = async (
     locationId: string,
     confirmName: string,
     onPass?: (pass: number, left: number) => void
-  ): Promise<{ counts: Counts; steps?: Record<string, StepResult>; error?: string }> => {
+  ): Promise<{ counts: Counts; steps?: Record<string, StepResult>; error?: string; autoFinish?: string | null }> => {
     const countsNow = async () =>
       (await fetch(`/api/cleanup?locationId=${locationId}`).then((r) => r.json())).inspect.counts as Counts;
     let last = Infinity;
     let counts: Counts | null = null;
     let steps: Record<string, StepResult> | undefined;
+    let autoFinish: string | null = null;
     for (let pass = 1; pass <= 8; pass++) {
       const res = await cleanOnce(locationId, confirmName);
       if (res.error) return { counts: counts ?? (await countsNow()), steps, error: res.error };
       if (res.steps) steps = res.steps;
+      if (res.autoFinish !== undefined) autoFinish = res.autoFinish;
       counts = await countsNow();
       const left = apiWipeLeft(counts);
       onPass?.(pass, left);
@@ -310,7 +321,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
       if (left >= last) break; // a pass that changed nothing won't be helped by another
       last = left;
     }
-    return { counts: counts!, steps };
+    return { counts: counts!, steps, autoFinish };
   };
   // Everything that must reach zero before an account may join the pool.
   // Automations count: GHL exposes no delete for them (workflows.readonly is
@@ -370,13 +381,13 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
       if (row.state !== "ready" || !row.id) continue;
       setBulkRows((prev) => prev!.map((r, idx) => (idx === i ? { ...r, state: "cleaning", note: undefined } : r)));
       try {
-        const { counts, error } = await cleanUntilDone(row.id, row.name!, (pass, left) =>
+        const { counts, error, autoFinish } = await cleanUntilDone(row.id, row.name!, (pass, left) =>
           setBulkRows((prev) =>
             prev!.map((r, idx) => (idx === i ? { ...r, note: left > 0 ? `pass ${pass} — ${left} left, resuming…` : undefined } : r))
           )
         );
         if (error) throw new Error(error);
-        setBulkRows((prev) => prev!.map((r, idx) => (idx === i ? { ...r, state: "cleaned", counts, note: undefined } : r)));
+        setBulkRows((prev) => prev!.map((r, idx) => (idx === i ? { ...r, state: "cleaned", counts, note: autoFinishNote(autoFinish) } : r)));
       } catch (e) {
         setBulkRows((prev) => prev!.map((r, idx) => (idx === i ? { ...r, state: "error", note: e instanceof Error ? e.message : "clean failed" } : r)));
       }
@@ -435,11 +446,11 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
     if (!inspect) return;
     setCleaning(true); setError(null); setCleanNote(null);
     try {
-      const { counts, steps: s, error: err } = await cleanUntilDone(inspect.id, confirmName, (pass, left) =>
+      const { counts, steps: s, error: err, autoFinish } = await cleanUntilDone(inspect.id, confirmName, (pass, left) =>
         setCleanNote(left > 0 ? `Pass ${pass} done — ${left} records left, resuming…` : null)
       );
       if (err) throw new Error(err);
-      setCleanNote(null);
+      setCleanNote(autoFinishNote(autoFinish) ?? null);
       setSteps(s ?? null);
       setInspect({ ...inspect, counts });
     } catch (e) { setError(e instanceof Error ? e.message : "clean failed"); }
@@ -680,6 +691,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
                       {r.state === "done" && <span className="text-xs text-[#15803d]">→ {r.poolName} ✓</span>}
                       {r.state === "skip" && <span className="text-xs text-[#9aa8bc]">skipped — {r.note}</span>}
                       {r.state === "error" && <span className="text-xs text-[#e11d48]">{r.note}</span>}
+                      {r.state === "cleaned" && r.note && <span className="w-full text-[11px] text-[#697a91]">{r.note}</span>}
                       {r.state === "done" && r.note && <span className="w-full text-[11px] text-[#697a91]">{r.note}</span>}
                     </div>
                   );
@@ -840,7 +852,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
               </div>
               {cleanNote && (
                 <p className="text-xs text-[#697a91] flex items-center gap-1.5">
-                  <Loader2 size={12} className="animate-spin" /> {cleanNote}
+                  {cleaning && <Loader2 size={12} className="animate-spin" />} {cleanNote}
                 </p>
               )}
             </div>
