@@ -142,11 +142,19 @@ export function textingCheck(who: Who, loc: string, doc: StatusDoc | null | unde
   return { key: "texting", label: L, color: "green", value: "OK", how: `Daily check ${usDay(doc!.at!)}: texts went out, none refused.` };
 }
 
-export function adsCheck(mine: Array<{ account_id: string | number; checked_at: string | null }>, boxes: AlertRow[], readOk: boolean, now: number): Check {
+/* Our own saved ad data for her account(s) (never Ads Manager): money spent in the
+   last 3 days, and money the ads Facebook flags spent in the last 30 days. */
+export type AdSpend = { acctSpent3: number; flaggedSpent30: number; flagged: string[] };
+
+export function adsCheck(mine: Array<{ account_id: string | number; checked_at: string | null }>, boxes: AlertRow[], readOk: boolean, now: number, spend?: AdSpend | null): Check {
   const L = "Ads running right";
   if (!readOk) return grey("ads", L, "Her ad data could not be read just now.");
   const hers = boxes.filter((a) => a.type === "ad_problem" && mine.some((m) => a.source_key === `adprob:${m.account_id}`)).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const open = hers.find((a) => a.status === "open" && !a.muted);
+  /* Owner 12/20/2026 (Luscious Mane): a flag on an ad that spent nothing, while her other
+     ads keep spending, is not why leads stop, so don't send the team to fix the ads. */
+  if (open && spend && spend.flagged.length && spend.flaggedSpent30 === 0 && spend.acctSpent3 > 0)
+    return { key: "ads", label: L, color: "green", value: "OK", how: `Facebook flags an ad that spent $0 in 30 days (${spend.flagged.slice(0, 2).join("; ")}). Her running ads spent $${Math.round(spend.acctSpent3)} in the last 3 days.` };
   if (open) return { key: "ads", label: L, color: "red", value: "Problem", how: open.title };
   const muted = hers.find((a) => a.muted && a.status !== "resolved");
   if (muted) return grey("ads", L, `An ad problem box for her is muted, so this is not known: ${muted.title}`);
@@ -252,6 +260,31 @@ export async function lowDepositChecks(
   const alerts = alertsR.data;
   const page = await pagePromise;
 
+  /* Ad accounts per studio, then our saved ad rows for just those accounts. */
+  const mineOf = (st: { slug: string; name: string }) => {
+    const c = clients.get(st.slug);
+    const wants = new Set([acctNorm(st.name), acctNorm(c?.client_name), acctNorm(c?.config?.biz), acctNorm(adNameByBiz.get(acctNorm(st.name)) ?? adNameByBiz.get(acctNorm(c?.config?.biz)))].filter(Boolean));
+    return acctR.data.filter((a) => wants.has(acctNorm(a.name)));
+  };
+  const acctIds = [...new Set(studios.flatMap((st) => mineOf(st).map((a) => String(a.account_id))))];
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const [flagR, dailyR] = acctIds.length ? await Promise.all([
+    readAll<{ ad_id: string; account_id: string; ad_name: string | null; issues: string | null }>((a, b) => svc.from("meta_ad_status").select("ad_id, account_id, ad_name, issues").in("account_id", acctIds).not("issues", "is", null).order("ad_id").range(a, b)),
+    readAll<{ ad_id: string; account_id: string; day: string; spend: number | string | null }>((a, b) => svc.from("meta_ad_daily").select("ad_id, account_id, day, spend").in("account_id", acctIds).gte("day", day(now - 30 * 86400_000)).order("ad_id").order("day").range(a, b)),
+  ]) : [null, null];
+  const spendOf = (ids: string[]): AdSpend | null => {
+    if (!flagR?.ok || !dailyR?.ok || !ids.length) return null;
+    const flags = flagR.data.filter((f) => ids.includes(String(f.account_id)));
+    const flagIds = new Set(flags.map((f) => f.ad_id));
+    const rows = dailyR.data.filter((d) => ids.includes(String(d.account_id)));
+    const from3 = day(now - 3 * 86400_000);
+    return {
+      acctSpent3: rows.filter((d) => d.day >= from3).reduce((t, d) => t + Number(d.spend ?? 0), 0),
+      flaggedSpent30: rows.filter((d) => flagIds.has(d.ad_id)).reduce((t, d) => t + Number(d.spend ?? 0), 0),
+      flagged: flags.map((f) => `${f.ad_name ?? "ad"}: ${f.issues}`),
+    };
+  };
+
   return studios.map((st) => {
     const c = clients.get(st.slug);
     const loc = c?.location_id ?? "";
@@ -264,7 +297,7 @@ export async function lowDepositChecks(
       payLinkCheck(who, pay, alerts.find((a) => a.type === "pay_link" && a.status === "open" && !a.muted && a.source_key === `paylink:${loc}`), statusR.ok && alertsR.ok && allR.ok, now),
       silentLeadsCheck(who, sweep?.updated_at ?? null, unchecked.filter((u) => u.slug === st.slug).length, alerts, statusR.ok && alertsR.ok, now),
       textingCheck(who, loc, txt, alerts.find((a) => a.type === "texting_blocked" && a.status === "open" && !a.muted && a.source_key === `texting:${loc}`), statusR.ok && alertsR.ok && allR.ok, now),
-      adsCheck(mine, alerts, acctR.ok && alertsR.ok && cmR.ok && clientsR.ok, now),
+      adsCheck(mine, alerts, acctR.ok && alertsR.ok && cmR.ok && clientsR.ok, now, spendOf(mine.map((a) => String(a.account_id)))),
     ];
     for (const ch of checks) ch.group = "lead";
     /* Page checks: if they could not be read, one grey line says so (never a guess). */
