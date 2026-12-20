@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { arrangeFeed, gridView, type FeedPost, type IgFeed } from "@/lib/ig-arrange";
 import { isFrameOf, needsJudge } from "@/lib/ig-reels";
+import { dropWokenPins } from "@/lib/ig-fetch";
 
 const post = (n: number, extra: Partial<FeedPost> = {}): FeedPost => ({ img: `https://x/onebox-ig/s/${n}.jpg`, url: `https://www.instagram.com/p/P${n}/`, kind: "after_closeup", q: 4, ...extra });
 const feed = (n: number): IgFeed => ({ imgs: [], posts: Array.from({ length: n }, (_, i) => post(i + 1)), profile: { username: "s", name: "S", pic: "", followers: 1, posts: 1 }, at: "2026-12-07" });
@@ -59,5 +60,16 @@ describe("reel covers", () => {
   it("a cover the owner chose is never re-judged", () => {
     assert.equal(needsJudge({ img: "", url: "u", video: "v" }), true);
     assert.equal(needsJudge({ img: "", url: "u", video: "v", cover: true }), false);
+  });
+});
+
+describe("old pins", () => {
+  it("a pull never brings old pins back to life", () => {
+    const picks = { hidden: ["h"], pinned: ["old1", "keep", "old2"] };
+    assert.deepEqual(dropWokenPins(picks, ["old1", "old2", "new"]), { hidden: ["h"], pinned: ["keep"] });
+  });
+  it("no change when no pin matches", () => {
+    assert.equal(dropWokenPins({ pinned: ["a"] }, ["b"]), null);
+    assert.equal(dropWokenPins(null, ["b"]), null);
   });
 });
