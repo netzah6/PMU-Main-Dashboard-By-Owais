@@ -6,7 +6,7 @@ import { createHash } from "crypto";
    between two snapshots, and how recorded changes become marks on her chart.
    No guessed marks: only rows we really recorded. */
 
-export type Item = { label: string; from?: string; to?: string };
+export type Item = { label: string; from?: string; to?: string; img?: string };
 export const hashOf = (state: unknown) => createHash("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 20);
 const str = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
 const short = (s: string, n = 90) => { const c = Array.from(s); return c.length > n ? `${c.slice(0, n - 1).join("")}…` : s; };
