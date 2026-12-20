@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { bestWindow, currentWindow, dropSignal, elfsightProfile, weeklySeries } from "@/lib/ig-feed-watch";
-import { gridView, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
+import { gridView, type IgFeed, type IgOlder, type IgPicks } from "@/lib/ig-arrange";
 
 export const fetchCache = "force-no-store";
 
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
   if (!client) return NextResponse.json({ error: "Client not found" }, { status: 404 });
 
   const cfg = (client.config ?? {}) as Record<string, unknown>;
-  const extras = (client.extras ?? {}) as { igFrozen?: boolean; igSnapshot?: { imgs?: string[]; at?: string }; elfsightId?: string; igFeed?: IgFeed; igPicks?: IgPicks };
+  const extras = (client.extras ?? {}) as { igFrozen?: boolean; igSnapshot?: { imgs?: string[]; at?: string }; elfsightId?: string; igFeed?: IgFeed; igPicks?: IgPicks; igOlder?: IgOlder };
   // Same lookup order as the funnel engine (src/app/f/[slug]/route.ts).
   const widget = String(cfg.igWidget ?? cfg.elfsightId ?? extras.elfsightId ?? "").trim();
   const hasWidget = !!widget;
@@ -108,6 +108,6 @@ export async function GET(req: NextRequest) {
     bestSnapshotId,
     latestSnapshotId,
     /* The in-house grid the funnel shows (owner, 10/26/2026) + the owner's picks. */
-    grid: extras.igFeed?.imgs?.length ? gridView(extras.igFeed, extras.igPicks) : null,
+    grid: extras.igFeed?.imgs?.length ? gridView(extras.igFeed, extras.igPicks, extras.igOlder) : null,
   });
 }

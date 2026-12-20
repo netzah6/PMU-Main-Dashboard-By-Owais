@@ -84,7 +84,7 @@ const igPct = (rate: number) => `${(rate * 100).toFixed(1)}%`;
 // Windows are keyed by their Mondays; the last day of a window is its Sunday.
 const igSunday = (monday: string) => new Date(Date.parse(monday) + 6 * 864e5).toISOString().slice(0, 10);
 
-type PickAction = "hide" | "unhide" | "pin" | "unpin" | "reset" | "refresh";
+type PickAction = "hide" | "unhide" | "pin" | "unpin" | "reset" | "refresh" | "older";
 const KIND_TONE: Record<string, string> = {
   split_ba: "bg-[#e6f3ea] text-[#2e7d4f]", after_closeup: "bg-[#e6f3ea] text-[#2e7d4f]", during: "bg-[#fef3c7] text-[#92400e]",
   person: "bg-[#f9e8e5] text-[#b23a2d]", flyer_text: "bg-[#f9e8e5] text-[#b23a2d]", other: "bg-[#eef2f7] text-[#56678a]",
@@ -95,9 +95,29 @@ const usDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-");
    page, the ones waiting behind them, the hidden ones. Every picture is
    labeled by what it shows (looked at by the classifier) and can be put
    first or hidden; picks stick through re-fetches. */
-function IgGridBody({ grid, busy, onPick, frozen, widgetOff }: { grid: GridView; busy: string | null; onPick: (action: PickAction, postUrl?: string) => void; frozen: boolean; widgetOff: boolean }) {
+function IgGridBody({ grid, busy, onPick, frozen, widgetOff, slug, onGrid }: { grid: GridView; busy: string | null; onPick: (action: PickAction, postUrl?: string) => void; frozen: boolean; widgetOff: boolean; slug: string; onGrid: (g: GridView) => void }) {
   const btn = "rounded-full border border-[#cbd5e1] bg-white px-1.5 py-px text-[9px] font-semibold text-[#34568a] disabled:opacity-50";
-  const tile = (p: GridPost, where: "shown" | "pool" | "hidden") => (
+  /* Cover chooser (owner, 12/20/2026): a reel's tile = one frame from inside
+     it; the owner can pick a different frame (e.g. the finished brows). */
+  const [cover, setCover] = useState<{ url: string; frames: Array<{ n: number; t: number; img: string }> | null; busy: boolean } | null>(null);
+  const call = async (body: Record<string, unknown>) => {
+    const r = await fetch("/api/onebox/ig-widget", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, ...body }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error || "Failed");
+    return j;
+  };
+  const openCover = async (url: string) => {
+    setCover({ url, frames: null, busy: true });
+    try { const j = await call({ action: "frames", postUrl: url }); setCover({ url, frames: j.frames ?? [], busy: false }); }
+    catch (e) { window.alert(e instanceof Error ? e.message : "Failed"); setCover(null); }
+  };
+  const chooseCover = async (img: string) => {
+    if (!cover) return;
+    setCover({ ...cover, busy: true });
+    try { const j = await call({ action: "cover", postUrl: cover.url, frame: img }); if (j.grid) onGrid(j.grid); setCover(null); }
+    catch (e) { window.alert(e instanceof Error ? e.message : "Failed"); setCover({ ...cover, busy: false }); }
+  };
+  const tile = (p: GridPost, where: "shown" | "pool" | "hidden" | "older") => (
     <div key={where + p.url} className="w-[92px]">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -117,6 +137,7 @@ function IgGridBody({ grid, busy, onPick, frozen, widgetOff }: { grid: GridView;
           : <button type="button" disabled={!!busy} onClick={() => onPick("pin", p.url)} className={btn}>Put first</button>)}
         {p.url && where !== "hidden" && <button type="button" disabled={!!busy} onClick={() => onPick("hide", p.url)} className={btn}>Hide</button>}
         {p.url && where === "hidden" && <button type="button" disabled={!!busy} onClick={() => onPick("unhide", p.url)} className={btn}>Restore</button>}
+        {p.url && p.video && where !== "hidden" && <button type="button" disabled={!!busy || !!cover?.busy} onClick={() => openCover(p.url)} className={btn} title="Choose which moment of the video shows on the tile">🖼 Cover</button>}
       </div>
     </div>
   );
@@ -145,6 +166,32 @@ function IgGridBody({ grid, busy, onPick, frozen, widgetOff }: { grid: GridView;
           <div className="mt-1 flex flex-wrap gap-1.5">{grid.pool.map((p) => tile(p, "pool"))}</div>
         </div>
       )}
+      {cover && (
+        <div className="rounded border border-[#93c5fd] bg-[#eff6ff] p-2">
+          <div className="flex items-center gap-2 text-[10px] font-semibold text-[#1d4ed8]">
+            {cover.busy && <Loader2 size={10} className="animate-spin" />}
+            {cover.frames ? "Click the moment to show on the tile" : "Reading the video…"}
+            <button type="button" onClick={() => setCover(null)} className={cn(btn, "ml-auto")}>Close</button>
+          </div>
+          {cover.frames && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {cover.frames.map((f) => (
+                <button key={f.n} type="button" disabled={cover.busy} onClick={() => chooseCover(f.img)} className="w-[92px] text-left disabled:opacity-50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={f.img} alt="" loading="lazy" className="h-[92px] w-[92px] rounded border border-[#e4ebf2] bg-[#f1f5f9] object-cover hover:border-[#1d4ed8]" />
+                  <div className="text-[9px] text-[#56678a]">at {f.t}s</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {grid.older?.length > 0 && (
+        <div>
+          <div className="text-[10px] font-semibold text-[#56678a]">Older posts{grid.olderAt ? ` (loaded ${usDate(grid.olderAt)})` : ""} — not on the funnel until you Put one first</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">{grid.older.map((p) => tile(p, "older"))}</div>
+        </div>
+      )}
       {grid.hidden.length > 0 && (
         <div>
           <div className="text-[10px] font-semibold text-[#56678a]">Hidden by you</div>
@@ -155,6 +202,11 @@ function IgGridBody({ grid, busy, onPick, frozen, widgetOff }: { grid: GridView;
         <button type="button" disabled={!!busy} onClick={() => onPick("refresh")} className="inline-flex items-center gap-1 rounded-full border border-[#cbd5e1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#34568a] disabled:opacity-50">
           {busy === "refresh" && <Loader2 size={9} className="animate-spin" />}
           Refresh from Instagram now
+        </button>
+        <button type="button" disabled={!!busy} onClick={() => onPick("older")} title="Pulls up to 100 of this studio's posts (about $0.15 on the Instagram reader). They show below; none goes on the funnel until you Put it first."
+          className="inline-flex items-center gap-1 rounded-full border border-[#cbd5e1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#34568a] disabled:opacity-50">
+          {busy === "older" && <Loader2 size={9} className="animate-spin" />}
+          {busy === "older" ? "Loading older posts (up to 2 min)…" : "Load older posts"}
         </button>
         {edited > 0 && (
           <button type="button" disabled={!!busy} onClick={() => onPick("reset")} className="inline-flex items-center gap-1 rounded-full border border-[#cbd5e1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#34568a] disabled:opacity-50">
@@ -466,6 +518,7 @@ export function LeadBreakdown({ ownerKey }: { ownerKey: string }) {
       if (!r.ok) { window.alert(j?.error || "Failed"); return; }
       if (action === "refresh") setIgFeedTick((t) => t + 1);
       else setIgFeed((f) => f ? { ...f, grid: j.grid ?? f.grid } : f);
+      if (action === "older" && j.older) window.alert(`Instagram returned ${j.older.fetched} posts; ${j.older.added} new older ones added (${j.older.reels} videos). ${j.older.total} older posts are now in the list below.`);
     } catch { window.alert("Network error — nothing changed."); }
     finally { setIgBusy(null); }
   };
@@ -916,7 +969,8 @@ export function LeadBreakdown({ ownerKey }: { ownerKey: string }) {
                       ) : igFeedError ? (
                         <div className="text-[11px] text-[#b91c1c]">{igFeedError}</div>
                       ) : igFeed?.grid ? (
-                        <IgGridBody grid={igFeed.grid} busy={igBusy} onPick={igPick} frozen={!!funnelReview.igState.frozen} widgetOff={!!funnelReview.igState.widgetOff} />
+                        <IgGridBody grid={igFeed.grid} busy={igBusy} onPick={igPick} frozen={!!funnelReview.igState.frozen} widgetOff={!!funnelReview.igState.widgetOff}
+                          slug={funnelReview.slug ?? ""} onGrid={(g) => setIgFeed((f) => f ? { ...f, grid: g } : f)} />
                       ) : igFeed ? (
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#697a91]">
                           No Instagram pictures fetched for this funnel yet.

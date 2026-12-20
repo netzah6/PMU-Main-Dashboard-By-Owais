@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fileApifyLimitAlert, isApifyLimit, resolveApifyLimitAlert } from "@/lib/apify-limit-alert";
 import { queueIgPostsCheck } from "@/lib/ig-posts-check";
 import { classifyImages } from "@/lib/ig-classify";
-import { feedPosts, rankPosts, type FeedPost, type IgFeed, type IgProfile } from "@/lib/ig-arrange";
+import { feedPosts, rankPosts, type FeedPost, type IgFeed, type IgOlder, type IgProfile } from "@/lib/ig-arrange";
 import { MAX_REEL_SECONDS, postCode, storeReelVideo } from "@/lib/ig-reels";
 import { NO_HASH, imageHash, videoHash } from "@/lib/img-hash";
 export type { FeedPost, IgFeed, IgProfile } from "@/lib/ig-arrange";
@@ -163,13 +163,13 @@ export type ApifyProfile = {
 };
 
 /* One synchronous Apify run; returns the dataset items. */
-async function runActor<T>(actor: string, input: Record<string, unknown>): Promise<T[]> {
+async function runActor<T>(actor: string, input: Record<string, unknown>, timeoutS = APIFY_RUN_TIMEOUT_S): Promise<T[]> {
   const token = process.env.APIFY_TOKEN;
   if (!token) throw new Error("no APIFY_TOKEN");
-  const r = await fetch(`https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=${APIFY_RUN_TIMEOUT_S}&memory=1024&format=json`, {
+  const r = await fetch(`https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=${timeoutS}&memory=1024&format=json`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
-    signal: AbortSignal.timeout((APIFY_RUN_TIMEOUT_S + 20) * 1000),
+    signal: AbortSignal.timeout((timeoutS + 20) * 1000),
   });
   if (!r.ok) throw new Error(`apify ${actor} ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const items = (await r.json()) as T[];
@@ -288,6 +288,7 @@ export async function snapshotFunnel(
       }
       if (c.vh) p.vh = c.vh;
       if (c.jt) p.jt = c.jt;
+      if (c.cover) p.cover = true;
       p.cap = c.cap ?? p.cap;
     }
   }
@@ -531,4 +532,82 @@ export async function unclassifiedFunnels(svc: SupabaseClient, limit: number): P
     .sort((a, b) => b.n - a.n || a.slug.localeCompare(b.slug))
     .slice(0, limit)
     .map((c) => c.slug);
+}
+
+/* "Load older posts" (owner, 12/20/2026: "I want to make sure we have no
+   limits here"). The ~12 posts seen on a signed-out Instagram page were
+   never our limit: the fetch above takes the newest 24 on purpose (cost).
+   This pulls up to OLDER_POSTS of ONE studio's posts on demand (a button in
+   the grid picker) and keeps the ones the feed doesn't have in
+   extras.igOlder — apart from igFeed, so the two-week refresh never drops
+   them and the automatic order never uses them: an older post reaches the
+   funnel only when the owner puts it first. Cost: the post scraper bills
+   per post returned — about $0.0015 each on our plan, so ~$0.15 a pull. */
+export const OLDER_POSTS = 100;
+const OLDER_RUN_TIMEOUT_S = 240;
+export type OlderResult = { ok: true; fetched: number; added: number; total: number; reels: number } | { ok: false; why: string };
+
+export async function loadOlderPosts(svc: SupabaseClient, slug: string, opts: { deadline?: number } = {}): Promise<OlderResult> {
+  const deadline = opts.deadline ?? Date.now() + 270_000;
+  const { data: row } = await svc.from("onebox_clients").select("config, extras").eq("slug", slug).maybeSingle();
+  if (!row) return { ok: false, why: "client not found" };
+  const username = usernameFromLink(String((row.config as Record<string, string> | null)?.igLink ?? ""));
+  if (!username) return { ok: false, why: "no Instagram handle on this funnel" };
+  let posts: ApifyPost[];
+  try {
+    posts = (await runActor<ApifyPost>(POST_ACTOR, { username: [username], resultsLimit: OLDER_POSTS }, OLDER_RUN_TIMEOUT_S))
+      .filter((p) => postImage(p) && p.url);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    if (isApifyLimit(why)) await fileApifyLimitAlert(svc, why, [slug]).catch(() => {});
+    return { ok: false, why };
+  }
+  await resolveApifyLimitAlert(svc).catch(() => {});
+  if (!posts.length) return { ok: false, why: "no posts returned (private, renamed, or blocked)" };
+  const extras = (row.extras ?? {}) as { igFeed?: IgFeed; igOlder?: IgOlder };
+  const have = new Set([...(extras.igFeed ? feedPosts(extras.igFeed) : []), ...(extras.igOlder?.posts ?? [])].map((p) => p.url).filter(Boolean));
+  const fresh = posts.filter((p) => !have.has(p.url!));
+  /* Copy pictures (and reels, so they play and their frames can be chosen)
+     now: Instagram's links expire. Six at a time, until the deadline —
+     whatever is left is simply not added this time. */
+  const added: FeedPost[] = [];
+  const queue = [...fresh];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let p = queue.shift(); p; p = queue.shift()) {
+      if (Date.now() > deadline - 20_000) break;
+      const code = postCode(p.url) || `o${added.length + 1}`;
+      const body = await download(postImage(p));
+      if (!body) continue;
+      const path = `${slug}/older/${code}.jpg`;
+      const [{ error }, dh] = await Promise.all([
+        svc.storage.from(BUCKET).upload(path, body, { upsert: true, contentType: "image/jpeg" }),
+        imageHash(body),
+      ]);
+      if (error) continue;
+      const img = svc.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+      const video = p.videoUrl && (p.videoDuration ?? 0) <= MAX_REEL_SECONDS && Date.now() < deadline - 60_000
+        ? await storeReelVideo(svc, slug, code, p.videoUrl) : "";
+      added.push({
+        img, url: p.url!, older: true, result: isResultPost(p), ...(dh ? { dh, dhFor: img } : {}),
+        ...(video ? { video, reel: true, cap: clip(String(p.caption ?? ""), 400) } : {}),
+      });
+    }
+  }));
+  /* What each picture shows (same classifier as the feed), if time allows. */
+  if (added.length && Date.now() < deadline - 30_000) {
+    /* At most 40 per pull keeps the button inside its time; the rest show "Not sorted yet". */
+    const cls = await classifyImages(added.slice(0, 40).map((p) => p.img)).catch(() => new Map());
+    for (const p of added) { const c = cls.get(p.img); if (c) { p.kind = c.kind; p.pmu = c.pmu; p.q = c.q; } }
+  }
+  /* Newest first, the way Instagram lists them; merged onto what is stored
+     NOW (a pick or another pull may have landed meanwhile). */
+  const order = new Map(posts.map((p, i) => [p.url!, i]));
+  const { data: cur } = await svc.from("onebox_clients").select("extras").eq("slug", slug).maybeSingle();
+  const prevOlder = ((cur?.extras ?? {}) as { igOlder?: IgOlder }).igOlder?.posts ?? [];
+  const merged = [...prevOlder, ...added.filter((a) => !prevOlder.some((o) => o.url === a.url))]
+    .sort((a, b) => (order.get(a.url) ?? 1e9) - (order.get(b.url) ?? 1e9));
+  const igOlder: IgOlder = { at: new Date().toISOString(), fetched: posts.length, posts: merged };
+  const err = await patchExtras(svc, slug, { igOlder });
+  if (err) return { ok: false, why: `extras: ${err}` };
+  return { ok: true, fetched: posts.length, added: added.length, total: merged.length, reels: added.filter((p) => p.video).length };
 }

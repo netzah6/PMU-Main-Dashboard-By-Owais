@@ -158,8 +158,38 @@ export async function judgeReel(
   }
 }
 
-/* A reel waiting for its frame-by-frame look. */
-export const needsJudge = (p: FeedPost) => !!p.video && (p.useful === undefined || (p.jv ?? 1) < JUDGE_VERSION) && (p.jt ?? 0) < JUDGE_TRIES;
+/* The grid picker's cover chooser (owner, 12/20/2026: brow videos whose
+   tile shows lips): the same 10 evenly spaced frames the judge looks at,
+   saved under the judge's names (reels/<code>-f<n>.jpg) so a refresh keeps
+   whichever one is chosen. Returns them in time order. */
+export async function reelFrames(svc: SupabaseClient, slug: string, code: string, videoUrl: string): Promise<Array<{ n: number; t: number; img: string }>> {
+  const ff = await ffmpegPath();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reel-"));
+  try {
+    const r = await fetch(videoUrl, { signal: AbortSignal.timeout(45_000) });
+    if (!r.ok) throw new Error(`video ${r.status}`);
+    const video = path.join(dir, "v.mp4");
+    await fs.writeFile(video, Buffer.from(await r.arrayBuffer()));
+    const { frames } = await extractFrames(ff, video, dir);
+    const out = await Promise.all(frames.map(async (f) => {
+      const p = `${slug}/reels/${code}-f${f.n}.jpg`;
+      const { error } = await svc.storage.from(BUCKET).upload(p, await fs.readFile(f.tile), { upsert: true, contentType: "image/jpeg", cacheControl: "31536000" });
+      return error ? null : { n: f.n, t: Math.round(f.t * 10) / 10, img: svc.storage.from(BUCKET).getPublicUrl(p).data.publicUrl };
+    }));
+    return out.filter((x): x is { n: number; t: number; img: string } => !!x);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/* A frame URL the chooser made for this reel (never any other picture). */
+export function isFrameOf(img: string, slug: string, code: string): number {
+  const m = img.match(/\/onebox-ig\/([^/]+)\/reels\/([A-Za-z0-9_-]+)-f(\d+)\.jpg$/);
+  return m && m[1] === slug && m[2] === code ? Number(m[3]) : 0;
+}
+
+/* A reel waiting for its frame-by-frame look (a cover the owner chose is final). */
+export const needsJudge = (p: FeedPost) => !!p.video && !p.cover && (p.useful === undefined || (p.jv ?? 1) < JUDGE_VERSION) && (p.jt ?? 0) < JUDGE_TRIES;
 
 /* Live funnels with reels waiting, most waiting first. */
 export async function pendingReelFunnels(svc: SupabaseClient, limit: number): Promise<Array<{ slug: string; n: number }>> {
