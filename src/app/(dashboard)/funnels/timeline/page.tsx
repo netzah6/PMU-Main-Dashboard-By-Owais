@@ -374,13 +374,17 @@ export default function TimelinePage() {
           const lowNote = f.find((x): x is Extract<FailReason, { kind: "low" }> => x.kind === "low")?.note;
           return (
             <div key={r.slug} className={cn("rounded-xl border bg-white", f.length ? "border-[#f0c48a]" : "border-[#e4ebf2]")}>
-              <button type="button" onClick={() => setOpen(isOpen ? null : r.slug)} className="flex w-full items-start gap-2 p-3 text-left">
+              {/* A div, not a button: her page links sit inside it (owner 12/20/2026) and must not open or close the box. */}
+              <div role="button" tabIndex={0} onClick={() => setOpen(isOpen ? null : r.slug)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(isOpen ? null : r.slug); } }} className="flex w-full cursor-pointer items-start gap-2 p-3 text-left">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-semibold text-[#1c2b3a] truncate">{r.business}</span>
                     {r.version && (() => { const vs = versionStyle(r.version); return <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-bold" style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>{r.version.replace(/[()]/g, "")}</span>; })()}
+                    {/* Her live pages, team view (?preview=): no visit, no lead, no pixel, no test split. */}
+                    <a href={`${BASE}/f/${r.slug}?preview=survey`} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} title="Opens her live page. Not counted as a visit or a lead." className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-semibold rounded-md border border-[#0e9c9c] text-[#0b7a7a] px-1.5 py-px hover:bg-[#e8f7f6]">Survey <ExternalLink className="w-2.5 h-2.5" /></a>
+                    {r.version !== "(V1)" && <a href={`${BASE}/f/${r.slug}?preview=booking`} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} title="Opens her live page. Not counted as a visit or a lead." className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-semibold rounded-md border border-[#0e9c9c] text-[#0b7a7a] px-1.5 py-px hover:bg-[#e8f7f6]">Booking <ExternalLink className="w-2.5 h-2.5" /></a>}
                   </div>
-                  <div className="text-[11px] text-[#697a91] tabular-nums">Last 14 days: {r.last14.d} of {r.last14.l} leads paid ({pct(rate(r.last14.d, r.last14.l))}){r.last90 ? <> · Last 90 days: {r.last90.d} of {r.last90.l} ({pct(rate(r.last90.d, r.last90.l))})</> : null}{r.clientStatus && r.clientStatus !== "live" ? ` · ${r.clientStatus}` : ""}</div>
+                  <div className="text-[11px] text-[#697a91] tabular-nums" title="Leads who paid a deposit, by period">{([["14d", r.last14], ["30d", r.last30], ["60d", r.last60], ["90d", r.last90]] as const).filter(([, c]) => c).map(([k, c]) => <span key={k} title={`${c!.d} of ${c!.l} leads paid`}>{k !== "14d" && " · "}{k} {pct(rate(c!.d, c!.l))}</span>)}{r.clientStatus && r.clientStatus !== "live" ? ` · ${r.clientStatus}` : ""}</div>
                   {(f.length > 0 || r.lockedAt) && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {f.map((x) => <span key={x.kind} className={cn("rounded-full border px-2 py-px text-[11px] font-bold", BADGE[x.kind])}>{x.text}</span>)}
@@ -392,11 +396,6 @@ export default function TimelinePage() {
                   {f.length > 0 && <div className="mt-1 text-xs font-semibold text-[#0b7a7a]">Next: {nextStep(f, Array.isArray(checksFor(r.slug)) ? checksFor(r.slug) as Check[] : null)}</div>}
                 </div>
                 <ChevronDown className={cn("w-4 h-4 mt-1 shrink-0 text-[#697a91] transition-transform", isOpen && "rotate-180")} />
-              </button>
-              {/* Her live pages on the closed box (owner 12/20/2026), outside the open/close button. Team view (?preview=): no visit, no lead, no pixel, no test split. */}
-              <div className="-mt-1 px-3 pb-3 flex flex-wrap items-center gap-2">
-                <a href={`${BASE}/f/${r.slug}?preview=survey`} target="_blank" rel="noopener" title="Opens her live page. Not counted as a visit or a lead." className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#0e9c9c] text-[#0b7a7a] px-2.5 py-1 hover:bg-[#e8f7f6]">Survey page <ExternalLink className="w-3 h-3" /></a>
-                {r.version !== "(V1)" && <a href={`${BASE}/f/${r.slug}?preview=booking`} target="_blank" rel="noopener" title="Opens her live page. Not counted as a visit or a lead." className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#0e9c9c] text-[#0b7a7a] px-2.5 py-1 hover:bg-[#e8f7f6]">Booking page <ExternalLink className="w-3 h-3" /></a>}
               </div>
               {isOpen && (
                 <div className="border-t border-[#e4ebf2] p-3">

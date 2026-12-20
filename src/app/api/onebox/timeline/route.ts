@@ -85,6 +85,8 @@ export async function GET(req: NextRequest) {
     .filter((d) => d.template !== "b2b" && !INTERNAL_FUNNELS.has(d.slug) && (d.status === "live" || d.frozen_engine != null))
     .map((d) => {
       const last14 = sumDays(d.days, addDays(today, -13), today);
+      const last30 = sumDays(d.days, addDays(today, -29), today);
+      const last60 = sumDays(d.days, addDays(today, -59), today);
       const last90 = sumDays(d.days, addDays(today, -89), today);
       const prev14 = sumDays(d.days, addDays(today, -27), addDays(today, -14));
       const last28 = sumDays(d.days, addDays(today, -27), today);
@@ -99,6 +101,8 @@ export async function GET(req: NextRequest) {
         clientStatus: d.client_status ?? "",
         freeBooking: d.free_booking,
         last14,
+        last30,
+        last60,
         last90,
         prev14,
         fall: flagFall(last14, prev14, last28, prev28, version === "(V1)"),
