@@ -28,7 +28,9 @@ import { bizKey, depRow, leadPaid, onePerPerson, type DepRow, type PaidLead } fr
    leads that came AFTER the fix day (and are 10+ days old). */
 
 export const LOWDEP_PREFIX = "lowdep:";
-export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinBelow: 3, leaveAt: 4, afterMinLeads: 20 } as const;
+/* zeroMinLeads (Max 12/20/2026): also low when 0 paid of 30+ leads in the Big drop's "now" 14 days
+   (3–17 days old, live days only) — e.g. Luscious Mane, 0 of 65, while her 10–45-day rate looked fine. */
+export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinBelow: 3, leaveAt: 4, afterMinLeads: 20, zeroMinLeads: 30 } as const;
 /* 📉 Big drop (owner 12/19/2026, Task 143): studios that were good and fell sharply.
    "now" = leads 3–17 days old (3 days so the newest women had time to pay; 9 in 10 pay within a week),
    "before" = the 28 days before that. Joins when now ≤ half of before, before ≥ 8 per 100,
@@ -56,7 +58,7 @@ export type LowDepNote = {
 };
 
 export type Count = { leads: number; paid: number; per100: number | null };
-export type LowDepRow = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: LowDepNote | null };
+export type LowDepRow = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: LowDepNote | null; zero14?: Count | null };
 export type LowDepList = { rule: typeof LOWDEP_RULE; fleet: Count; studios: number; low: LowDepRow[]; fixed: LowDepRow[]; drop: DropRow[]; dropRule: typeof DROP_RULE; dropWindow: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
 
 const PROTECTED = /alluring|\byeni\b/i;
@@ -190,11 +192,15 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
   for (const st of studios) {
     const deps = depAll.filter((d) => st.keys.has(bizKey(d["Business Name"]))).map(depRow);
     const c = count(leads, deps, st, from, to);
+    const off = offBy.get(st.slug);
+    const nowC = count(leads, deps, st, dropFrom, dropTo, off);
     if ((firstLead.get(st.slug) ?? Infinity) <= liveBy) {
-      const off = offBy.get(st.slug);
-      const before = count(leads, deps, st, dropBefore, dropFrom, off), nowC = count(leads, deps, st, dropFrom, dropTo, off);
+      const before = count(leads, deps, st, dropBefore, dropFrom, off);
       if (isBigDrop(before, nowC)) dropAll.push({ slug: st.slug, name: st.name, before, now: nowC });
     }
+    // Her page must cover the whole 14 days: a new page (Brow Boutique by Quynh, first lead 12/12) had
+    // deposits on the sheet from before her page, so its 0 is not real yet.
+    const zero = (firstLead.get(st.slug) ?? Infinity) <= dropFrom && isZero14(nowC, R) ? nowC : null;
     if (c.leads >= R.minLeads) { fleet.leads += c.leads; fleet.paid += c.paid; }
     const saved = notes.get(st.slug) ?? null;
     if (saved?.status === "done") {
@@ -203,8 +209,8 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
       fixed.push({ slug: st.slug, name: st.name, now: c, after, note: saved });
       continue;
     }
-    const isLow = c.leads >= R.minLeads && c.per100 != null && (c.per100 < R.joinBelow || (!!saved && c.per100 < R.leaveAt));
-    if (isLow) low.push({ slug: st.slug, name: st.name, now: c, after: null, note: saved ?? seedNote(st.slug) });
+    const isLow = !!zero || (c.leads >= R.minLeads && c.per100 != null && (c.per100 < R.joinBelow || (!!saved && c.per100 < R.leaveAt)));
+    if (isLow) low.push({ slug: st.slug, name: st.name, now: c, after: null, note: saved ?? seedNote(st.slug), zero14: zero });
   }
   const onLow = new Set(low.map((r) => r.slug));
   const drop = dropAll.filter((r) => !onLow.has(r.slug)).sort((a, b) => ((b.before.per100 ?? 0) - (b.now.per100 ?? 0)) - ((a.before.per100 ?? 0) - (a.now.per100 ?? 0)));
@@ -219,6 +225,7 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
 }
 
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+export const isZero14 = (c: Count, R: { zeroMinLeads: number } = LOWDEP_RULE) => c.paid === 0 && c.leads >= R.zeroMinLeads;
 export function isBigDrop(before: Count, now: Count, D = DROP_RULE): boolean {
   return before.leads >= D.minLeads && now.leads >= D.minLeads && before.per100 != null && now.per100 != null
     && before.per100 >= D.minBefore && now.per100 <= before.per100 * D.maxShare;

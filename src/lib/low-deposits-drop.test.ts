@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isBigDrop } from "./low-deposits";
+import { isBigDrop, isZero14 } from "./low-deposits";
 
 const c = (paid: number, leads: number) => ({ leads, paid, per100: leads ? Math.round((paid * 1000) / leads) / 10 : null });
 /* Task 143 (owner 12/19/2026): Big drop = was good, fell to half or less. */
@@ -35,4 +35,10 @@ describe("only live days count (owner 12/19)", () => {
   it("only budget moves, never $0: no off time", () => {
     assert.deepEqual(offRanges([{ at: d("11-26"), from: "$10", to: "$15" }], end), []);
   });
+});
+
+it("0 paid of 30+ leads in the last 14 days is low (Max 12/20)", () => {
+  assert.equal(isZero14({ leads: 65, paid: 0, per100: 0 }), true);
+  assert.equal(isZero14({ leads: 29, paid: 0, per100: 0 }), false);
+  assert.equal(isZero14({ leads: 65, paid: 1, per100: 1.5 }), false);
 });

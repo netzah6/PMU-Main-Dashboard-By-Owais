@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils";
 type Status = "open" | "waiting" | "done";
 type Note = { short: string; cause: string; fix: string; who: string; status: Status; fixedAt?: string | null; before?: number | null; seeded?: boolean; updated_by?: string; updated_at?: string };
 type Count = { leads: number; paid: number; per100: number | null };
-type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null };
-type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; drop?: Drop[]; dropRule?: { lagDays: number; nowDays: number; beforeDays: number; minBefore: number; maxShare: number; minLeads: number; liveDays: number }; dropWindow?: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
+type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null; zero14?: Count | null };
+type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number; zeroMinLeads?: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; drop?: Drop[]; dropRule?: { lagDays: number; nowDays: number; beforeDays: number; minBefore: number; maxShare: number; minLeads: number; liveDays: number }; dropWindow?: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
 
 type Drop = { slug: string; name: string; before: Count; now: Count };
 
@@ -164,6 +164,7 @@ function StudioRow({ row, minAfter, onSaved, checks }: { row: Row; minAfter: num
           {done
             ? <div className="text-sm font-bold whitespace-nowrap"><span className="text-[#b42318]">{num(n?.before)}</span> → <span className={afterReady ? "text-[#1d6b40]" : "text-[#556274]"}>{afterReady ? num(row.after!.per100) : "…"}</span></div>
             : <div className="text-[15px] font-bold text-[#b42318]">{num(row.now.per100)}</div>}
+          {!done && row.zero14 && <div className="text-[11px] font-semibold text-[#b42318] whitespace-nowrap">0 of {row.zero14.leads} in 14 days</div>}
           {st && <div className={cn("inline-block mt-0.5 rounded px-1.5 text-[11px] font-semibold", st.cls)}>{st.label}</div>}
         </div>
         <ChevronDown size={14} className={cn("shrink-0 text-[#697a91] transition-transform", open && "rotate-180")} />
@@ -291,7 +292,7 @@ export default function LowDepositsPage() {
             <b>What red means on the page row</b> (fixed lines, from all V3 studios on 12/16/2026 — red is about the worst 1 in 10, orange the worst 1 in 4): visitors fill the form under 7% (orange under 8%) · leads pick a time under 48% (orange under 55%) · form turns away 20%+ (orange 15%+). Needs 200 visitors / 30 leads in 14 days, else grey.
           </p>
           <p className="text-[11px] leading-4 text-[#556274]">
-            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. {list.dropRule && list.dropWindow && <> <b>Big drop:</b> now = leads {usDay(list.dropWindow.from)}–{usDay(list.dropWindow.to)} ({list.dropRule.lagDays}+ days old, so they had time to pay), before = the {list.dropRule.beforeDays} days before. Joins when now is half of before or less, before was {list.dropRule.minBefore}+ per 100, {list.dropRule.minLeads}+ leads in each, and her page has had leads {Math.round(list.dropRule.liveDays / 7)}+ weeks. Only her live days count: leads from days her ads were off (paused) are left out of both. A studio on Low now shows only there.</>} Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
+            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Also on it: 0 paid of {list.rule.zeroMinLeads ?? 30}+ leads in the last 14 days (same days as Big drop). Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. {list.dropRule && list.dropWindow && <> <b>Big drop:</b> now = leads {usDay(list.dropWindow.from)}–{usDay(list.dropWindow.to)} ({list.dropRule.lagDays}+ days old, so they had time to pay), before = the {list.dropRule.beforeDays} days before. Joins when now is half of before or less, before was {list.dropRule.minBefore}+ per 100, {list.dropRule.minLeads}+ leads in each, and her page has had leads {Math.round(list.dropRule.liveDays / 7)}+ weeks. Only her live days count: leads from days her ads were off (paused) are left out of both. A studio on Low now shows only there.</>} Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
           </p>
         </>
       )}

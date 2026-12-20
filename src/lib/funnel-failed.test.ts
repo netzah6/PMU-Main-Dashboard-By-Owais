@@ -11,6 +11,11 @@ test("low now and big drop come from the low-deposit list", () => {
   assert.equal(m.get("b")?.[0].text, "Big drop: 11 of 61 paid → 1 of 26 paid");
 });
 
+test("0 paid in the last 14 days shows that reason", () => {
+  const m = failMap([], { low: [{ slug: "l", name: "L", now: c(6, 139), after: null, note: null, zero14: c(0, 65) }], drop: [] });
+  assert.equal(m.get("l")?.[0].text, "Low now: 0 of 65 in 14 days");
+});
+
 test("the page's own deposit fall no longer counts (one counting)", () => {
   assert.equal(failMap([row("x", "(V3)", "deposit")], { low: [], drop: [] }).size, 0);
 });
