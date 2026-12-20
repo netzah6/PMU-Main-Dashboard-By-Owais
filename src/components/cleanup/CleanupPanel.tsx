@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useUser } from "@/lib/hooks/useUser";
-import { Loader2, Search, Trash2, Sparkles, AlertTriangle, Check, X } from "lucide-react";
+import { Loader2, Search, Trash2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { poolReadiness, poolBlocker, textingReady, READINESS_LABEL, type PoolReadiness } from "@/lib/pool-readiness";
 
@@ -12,8 +12,6 @@ import { poolReadiness, poolBlocker, textingReady, READINESS_LABEL, type PoolRea
 
 type Candidate = { id: string; name: string };
 type Counts = { contacts: number; customValues: number; customFields: number; calendars: number; users: number; workflows: number; conversations: number; pipelines: number; funnels: number };
-type Inspect = { id: string; name: string; counts: Counts; protected: boolean; isPool: boolean };
-type SheetClient = { business: string; owner: string; status: string; rowNumber: number } | null;
 type StepResult = { found: number; deleted: number; failed: number; error?: string };
 type LogRow = { location_id: string; old_name: string; pool_name: string | null; client_business: string | null; sheet_status_change: string | null; cleaned_at: string; cleaned_by: string | null };
 type PoolRow = {
@@ -76,28 +74,6 @@ type BulkRow = {
   poolName?: string;
 };
 
-const COUNT_LABELS: Array<{ key: keyof Counts; label: string }> = [
-  { key: "contacts", label: "Contacts" },
-  { key: "customValues", label: "Custom values" },
-  { key: "customFields", label: "Custom fields" },
-  { key: "calendars", label: "Calendars" },
-  { key: "users", label: "Users (this account only)" },
-  { key: "conversations", label: "Conversations" },
-  { key: "pipelines", label: "Pipelines" },
-  { key: "funnels", label: "Funnels" },
-  { key: "workflows", label: "Automations" },
-];
-
-const STEP_LABELS: Record<string, string> = {
-  contacts: "Contacts",
-  customValues: "Custom values",
-  customFields: "Custom fields",
-  calendars: "Calendars",
-  users: "Users",
-  pipelines: "Pipelines",
-  conversations: "Conversations",
-};
-
 // Lives INSIDE the Onboarding tab since 2026-09-29 (owner: one place for
 // the clean-account pool — the team sees what is available, only the admin
 // can wipe accounts into it). `onPoolChanged` tells the Onboarding panel to
@@ -105,17 +81,6 @@ const STEP_LABELS: Record<string, string> = {
 // route enforces admin on the server; this guard only hides the tools.
 export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) {
   const { role, loading: roleLoading } = useUser();
-  const [q, setQ] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
-  const [inspect, setInspect] = useState<Inspect | null>(null);
-  const [client, setClient] = useState<SheetClient>(null);
-  const [inspecting, setInspecting] = useState(false);
-  const [confirmName, setConfirmName] = useState("");
-  const [cleaning, setCleaning] = useState(false);
-  const [cleanNote, setCleanNote] = useState<string | null>(null);
-  const [steps, setSteps] = useState<Record<string, StepResult> | null>(null);
-  const [finalizing, setFinalizing] = useState(false);
   const [finalized, setFinalized] = useState<{ oldName: string; poolName: string; sheetChange: string; readyNote?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<LogRow[]>([]);
@@ -124,7 +89,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
   const [a2pSaving, setA2pSaving] = useState<string | null>(null);
   const [recheck, setRecheck] = useState<{ done: number; total: number } | null>(null);
   // Bulk mode — paste a list of sub-account names, wipe them one after another.
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(true);
   const [bulkText, setBulkText] = useState("");
   const [bulkRows, setBulkRows] = useState<BulkRow[] | null>(null);
   const [bulkBusy, setBulkBusy] = useState<string | null>(null);
@@ -133,7 +98,7 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
   useEffect(() => {
     if (role !== "admin") return;
     fetch("/api/cleanup?history=1").then((r) => r.json()).then((j) => setHistory(j.history ?? [])).catch(() => {});
-  }, [role, finalized, steps]);
+  }, [role, finalized]);
 
   // Pool inventory — re-synced on load and after each finalize, so a clean
   // account claimed for a setup drops out of "available" on its own.
@@ -152,7 +117,6 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
     if (finalized) onPoolChanged?.();
   }, [finalized, onPoolChanged]);
 
-  const poolReadyCount = pool?.available.filter((p) => readinessOf(p) === "ready").length ?? 0;
   const snapshotCount = pool?.available.filter((p) => readinessOf(p) === "snapshot").length ?? 0;
   const partialCount = pool?.available.filter((p) => readinessOf(p) === "partial").length ?? 0;
   const dirtyCount = pool?.available.filter((p) => readinessOf(p) === "dirty").length ?? 0;
@@ -422,59 +386,6 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
 
   if (roleLoading || role !== "admin") return null;
 
-  const search = async () => {
-    setSearching(true); setError(null); setCandidates(null); setInspect(null); setClient(null); setSteps(null); setFinalized(null); setConfirmName("");
-    try {
-      const j = await fetch(`/api/cleanup?q=${encodeURIComponent(q)}`).then((r) => r.json());
-      if (j.error) throw new Error(j.error);
-      setCandidates(j.candidates ?? []);
-    } catch (e) { setError(e instanceof Error ? e.message : "search failed"); }
-    setSearching(false);
-  };
-
-  const doInspect = async (id: string) => {
-    setInspecting(true); setError(null); setInspect(null); setClient(null); setSteps(null); setFinalized(null); setConfirmName("");
-    try {
-      const j = await fetch(`/api/cleanup?locationId=${id}`).then((r) => r.json());
-      if (j.error) throw new Error(j.error);
-      setInspect(j.inspect); setClient(j.client ?? null);
-    } catch (e) { setError(e instanceof Error ? e.message : "inspect failed"); }
-    setInspecting(false);
-  };
-
-  const doClean = async () => {
-    if (!inspect) return;
-    setCleaning(true); setError(null); setCleanNote(null);
-    try {
-      const { counts, steps: s, error: err, autoFinish } = await cleanUntilDone(inspect.id, confirmName, (pass, left) =>
-        setCleanNote(left > 0 ? `Pass ${pass} done — ${left} records left, resuming…` : null)
-      );
-      if (err) throw new Error(err);
-      setCleanNote(autoFinishNote(autoFinish) ?? null);
-      setSteps(s ?? null);
-      setInspect({ ...inspect, counts });
-    } catch (e) { setError(e instanceof Error ? e.message : "clean failed"); }
-    setCleaning(false);
-  };
-
-  const doFinalize = async () => {
-    if (!inspect) return;
-    setFinalizing(true); setError(null);
-    try {
-      const j = await fetch("/api/cleanup", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "finalize", locationId: inspect.id }),
-      }).then((r) => r.json());
-      if (j.error) throw new Error(j.error);
-      setFinalized(j);
-    } catch (e) { setError(e instanceof Error ? e.message : "finalize failed"); }
-    setFinalizing(false);
-  };
-
-  const status = (client?.status ?? "").trim();
-  const statusLower = status.toLowerCase();
-  const cleanedAllZero = inspect && inspect.counts.contacts + inspect.counts.customFields + inspect.counts.customValues + inspect.counts.calendars === 0;
-
   return (
     <div className="space-y-6">
       <p className="text-sm text-[#697a91]">
@@ -486,10 +397,9 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
       <div className="rounded-xl border border-[#e2e8f0] bg-white p-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#15803d]">
-              {poolLoading && !pool ? "…" : poolReadyCount}
-            </span>
-            <span className="text-sm font-semibold text-[#1e2b3d]">ready to use</span>
+            {/* Owner 12/20/2026: the "ready" number is shown ONCE — in the box at
+                the top of the Onboarding tab. This box keeps only the details. */}
+            <span className="text-sm font-semibold text-[#1e2b3d]">Clean-account pool — details</span>
             {poolLoading && pool && <Loader2 size={12} className="animate-spin text-[#9aa8bc]" />}
           </div>
           <div className="flex items-center gap-3 text-xs text-[#697a91]">
@@ -631,7 +541,9 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
         )}
       </div>
 
-      {/* Bulk cleanup */}
+      {error && <div className="p-3 rounded-lg bg-[#fde8ee] border border-[#f5c2cf] text-sm text-[#e11d48]">{error}</div>}
+
+      {/* Bulk cleanup — the only way to clean (owner 12/20/2026: one option, several at once) */}
       <div className="rounded-xl border border-[#e2e8f0] bg-white">
         <button onClick={() => setBulkOpen((v) => !v)}
           className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-[#1e2b3d]">
@@ -720,183 +632,6 @@ export function CleanupPanel({ onPoolChanged }: { onPoolChanged?: () => void }) 
           </div>
         )}
       </div>
-
-      {/* Search */}
-      <div className="flex gap-2">
-        <input
-          value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && q.trim() && search()}
-          placeholder="Sub-account name…"
-          className="flex-1 px-3 py-2 rounded-lg border border-[#e2e8f0] text-sm focus:outline-none focus:border-[#15B7AE]"
-        />
-        <button onClick={search} disabled={!q.trim() || searching}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-[#15B7AE] text-white hover:bg-[#0e8f88] disabled:opacity-50">
-          {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} Find
-        </button>
-      </div>
-
-      {error && <div className="p-3 rounded-lg bg-[#fde8ee] border border-[#f5c2cf] text-sm text-[#e11d48]">{error}</div>}
-
-      {candidates && !inspect && !inspecting && (
-        <div className="flex flex-wrap gap-2">
-          {candidates.length === 0 && <span className="text-sm text-[#697a91]">No sub-account matches that name.</span>}
-          {candidates.map((c) => (
-            <button key={c.id} onClick={() => doInspect(c.id)}
-              className="px-3 py-1.5 rounded-full border border-[#e2e8f0] text-sm text-[#1e2b3d] hover:border-[#15B7AE] hover:text-[#15B7AE]">
-              {c.name}
-            </button>
-          ))}
-        </div>
-      )}
-      {inspecting && <div className="flex items-center gap-2 text-sm text-[#697a91]"><Loader2 size={14} className="animate-spin" /> Inspecting account…</div>}
-
-      {/* Inspect card */}
-      {inspect && (
-        <div className="rounded-xl border border-[#e2e8f0] bg-white p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="font-bold text-[#1e2b3d]">{inspect.name}</div>
-              <div className="text-[11px] text-[#9aa8bc] font-mono">{inspect.id}</div>
-            </div>
-            {client ? (
-              <div className="text-right text-xs text-[#697a91]">
-                <div><b className="text-[#1e2b3d]">{client.business}</b> — {client.owner}</div>
-                <div className="mt-1">
-                  Sheet status:{" "}
-                  <span className={cn("px-2 py-0.5 rounded-full border font-semibold",
-                    statusLower === "paused" ? "bg-[#fff7ec] text-[#d97706] border-[#fcd9a8]"
-                    : statusLower === "live" ? "bg-[#fde8ee] text-[#e11d48] border-[#f5c2cf]"
-                    : "bg-[#f1f5f9] text-[#697a91] border-[#e2e8f0]")}>
-                    {status || "—"}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="text-xs text-[#9aa8bc]">No Clients Master match</div>
-            )}
-          </div>
-
-          {inspect.protected && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-[#fde8ee] border border-[#f5c2cf] text-sm text-[#e11d48]">
-              <AlertTriangle size={15} /> Protected location — can never be cleaned.
-            </div>
-          )}
-          {inspect.isPool && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-[#e6f7f5] border border-[#a7e3df] text-sm text-[#0e8f88]">
-              <Sparkles size={15} />
-              In the clean pool — it can still be re-cleaned. Pre-provisioned accounts
-              were never wiped, so many still carry template values, fields and automations.
-            </div>
-          )}
-          {statusLower === "live" && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-[#fde8ee] border border-[#f5c2cf] text-sm text-[#e11d48]">
-              <AlertTriangle size={15} /> This client is LIVE in Clients Master — cleaning is blocked.
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {COUNT_LABELS.map(({ key, label }) => (
-              <div key={key} className={cn("rounded-lg border p-2.5 text-center",
-                inspect.counts[key] > 0 ? "border-[#fcd9a8] bg-[#fff7ec]" : "border-[#e2e8f0] bg-[#f8fafc]")}>
-                <div className="text-lg font-bold text-[#1e2b3d]">
-                  {inspect.counts[key] < 0 ? "?" : inspect.counts[key]}
-                </div>
-                <div className="text-[10px] text-[#697a91] leading-tight">{label}</div>
-              </div>
-            ))}
-          </div>
-          {(inspect.counts.workflows > 0 || inspect.counts.funnels !== 0) && (
-            <div className="text-xs text-[#d97706] space-y-1">
-              <p className="font-semibold">⚠ GHL&apos;s API can&apos;t delete these — they need the GHL UI:</p>
-              {inspect.counts.workflows > 0 && (
-                <p>
-                  • <b>{inspect.counts.workflows} automation{inspect.counts.workflows > 1 ? "s" : ""}</b> —{" "}
-                  <a
-                    href={`https://app.gohighlevel.com/v2/location/${inspect.id}/automation/workflows`}
-                    target="_blank" rel="noopener noreferrer"
-                    className="underline font-semibold hover:text-[#b45309]"
-                  >
-                    open this account&apos;s Workflows ↗
-                  </a>{" "}
-                  — select all folders → Delete → type &quot;Delete&quot;, then select all remaining workflows → Delete
-                  again. <b>Pooling stays blocked until this reaches 0</b> (GHL exposes no API for automations, and
-                  their screen refuses browser automation, so this one is by hand).
-                </p>
-              )}
-              {inspect.counts.funnels !== 0 && (
-                <p>
-                  • <b>
-                    {inspect.counts.funnels < 0
-                      ? "Funnels (count unavailable)"
-                      : `${inspect.counts.funnels} funnel${inspect.counts.funnels > 1 ? "s" : ""}`}
-                  </b>{" "}
-                  — Sites → Funnels: ⋮ on each funnel → Delete. Ask Claude and it can do these in the browser.
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Clean */}
-          {!inspect.protected && statusLower !== "live" && !steps && (
-            <div className="pt-2 border-t border-[#f1f5f9] space-y-2">
-              <p className="text-xs text-[#697a91]">
-                Type the sub-account name to confirm — this permanently deletes everything listed above (except automations).
-              </p>
-              <div className="flex gap-2">
-                <input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={inspect.name}
-                  className="flex-1 px-3 py-2 rounded-lg border border-[#e2e8f0] text-sm focus:outline-none focus:border-[#e11d48]" />
-                <button onClick={doClean} disabled={cleaning || confirmName.trim().toLowerCase() !== inspect.name.toLowerCase()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-[#e11d48] text-white hover:bg-[#be123c] disabled:opacity-40">
-                  {cleaning ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                  {cleaning ? "Cleaning…" : "Clean sub-account"}
-                </button>
-              </div>
-              {cleanNote && (
-                <p className="text-xs text-[#697a91] flex items-center gap-1.5">
-                  {cleaning && <Loader2 size={12} className="animate-spin" />} {cleanNote}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Step results */}
-          {steps && (
-            <div className="pt-2 border-t border-[#f1f5f9] space-y-1.5">
-              {Object.entries(steps).map(([k, s]) => (
-                <div key={k} className="flex items-center gap-2 text-sm">
-                  {s.failed === 0 && !s.error ? <Check size={14} className="text-[#15803d]" /> : <X size={14} className="text-[#e11d48]" />}
-                  <span className="text-[#1e2b3d] font-medium">{STEP_LABELS[k] ?? k}:</span>
-                  <span className="text-[#697a91]">
-                    {s.deleted}/{s.found} deleted{s.failed > 0 ? `, ${s.failed} failed` : ""}
-                  </span>
-                  {s.error && <span className="text-xs text-[#e11d48]">{s.error}</span>}
-                </div>
-              ))}
-              <p className="text-[11px] text-[#9aa8bc] pt-1">
-                Google-review threads are invisible to the API — if the GHL Conversations &quot;All&quot; tab still shows
-                old reviews, ask Claude to clear them in the browser. Same for automations, pipelines and funnels.
-              </p>
-            </div>
-          )}
-
-          {/* Finalize */}
-          {!inspect.protected && !inspect.isPool && (steps || cleanedAllZero) && !finalized && (
-            <div className="pt-2 border-t border-[#f1f5f9]">
-              <button onClick={doFinalize} disabled={finalizing}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-[#15B7AE] text-white hover:bg-[#0e8f88] disabled:opacity-50">
-                {finalizing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                {finalizing ? "Finalizing…" : "Rename to pool + mark Offboarded"}
-              </button>
-            </div>
-          )}
-          {finalized && (
-            <div className="p-3 rounded-lg bg-[#e7f6ec] border border-[#bfe3cd] text-sm text-[#15803d] space-y-1">
-              <div><b>{finalized.oldName}</b> → <b>{finalized.poolName}</b> ✓ added to the clean pool</div>
-              <div className="text-xs">Clients Master: {finalized.sheetChange}</div>
-              {finalized.readyNote && <div className="text-xs">Pool: {finalized.readyNote}</div>}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* History */}
       {history.length > 0 && (
