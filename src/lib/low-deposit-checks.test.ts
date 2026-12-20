@@ -51,6 +51,16 @@ test("point 4: ads — muted or waiting problem box = grey", () => {
   assert.equal(adsCheck(acct, [ad({})], true, NOW).color, "red");
 });
 
+test("ads: a flagged ad that never spent, while other ads spend, is not a problem (Luscious 12/20)", () => {
+  const acct = [{ account_id: 77, checked_at: ago(2) }];
+  const open = [box({ type: "ad_problem", source_key: "adprob:77" })];
+  const f = ["Ad 2: Image Not Found"];
+  assert.equal(adsCheck(acct, open, true, NOW, { acctSpent3: 40, flaggedSpent30: 0, flagged: f }).color, "green");
+  assert.equal(adsCheck(acct, open, true, NOW, { acctSpent3: 40, flaggedSpent30: 12, flagged: f }).color, "red");
+  assert.equal(adsCheck(acct, open, true, NOW, { acctSpent3: 0, flaggedSpent30: 0, flagged: f }).color, "red");
+  assert.equal(adsCheck(acct, open, true, NOW, null).color, "red");
+});
+
 test("point 5: a failed read is grey everywhere", () => {
   assert.equal(payLinkCheck(who, okDoc, undefined, false, NOW).color, "grey");
   assert.equal(textingCheck(who, "loc", okDoc, undefined, false, NOW).color, "grey");
