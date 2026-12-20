@@ -18,7 +18,9 @@ import type { LowDepList } from "@/lib/low-deposits";
 
 const BASE = "https://book.pmu-care.com";
 const PAGE = 30;
-type Filter = "all" | "failed";
+type Filter = "all" | "failed" | "dropped";
+/* Owner 12/20/2026: Failed = low now (always low); Dropped = was higher before and fell now. */
+const inFilter = (f: FailReason[], filter: Filter) => filter === "all" || f.some((x) => (filter === "failed" ? x.kind === "low" : x.kind !== "low"));
 
 const fmtDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/Los_Angeles" }) : "";
@@ -275,7 +277,7 @@ export default function TimelinePage() {
     const rank = (r: TimelineRow) => (fails.get(r.slug) ?? []).reduce((m, f) => Math.min(m, f.kind === "low" ? 0 : f.kind === "drop" ? 1 : 2), 9);
     return (rows ?? [])
       .filter((r) => !s || `${r.business} ${r.owner} ${r.slug}`.toLowerCase().includes(s))
-      .filter((r) => filter === "all" || fails.has(r.slug))
+      .filter((r) => inFilter(fails.get(r.slug) ?? [], filter))
       .sort((a, b) => rank(a) - rank(b) || per(a) - per(b) || a.business.localeCompare(b.business));
   }, [rows, q, filter, fails]);
   /* Only one studio matches the search: open her at once. */
@@ -326,7 +328,8 @@ export default function TimelinePage() {
   if (userLoading) return <div className="flex items-center gap-2 text-sm text-[#697a91] p-8"><Loader2 className="w-4 h-4 animate-spin" />Loading…</div>;
   if (role !== "admin") return <div className="p-8 text-[#697a91]">Admins only.</div>;
 
-  const failedCount = (rows ?? []).filter((r) => fails.has(r.slug)).length;
+  const failedCount = (rows ?? []).filter((r) => inFilter(fails.get(r.slug) ?? [], "failed")).length;
+  const droppedCount = (rows ?? []).filter((r) => inFilter(fails.get(r.slug) ?? [], "dropped")).length;
 
   return (
     <div className="p-3 md:p-6 max-w-[1100px] mx-auto">
@@ -344,13 +347,14 @@ export default function TimelinePage() {
           className="w-full pl-9 pr-3 py-2.5 bg-white border border-[#d5dde6] rounded-xl text-sm focus:outline-none focus:border-[#0e9c9c]" />
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        {([["all", `All${board ? ` (${rows?.length ?? 0})` : ""}`], ["failed", `⚠ Failed${board && low ? ` (${failedCount})` : ""}`]] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All${board ? ` (${rows?.length ?? 0})` : ""}`], ["failed", `⚠ Failed${board && low ? ` (${failedCount})` : ""}`], ["dropped", `📉 Dropped${board && low ? ` (${droppedCount})` : ""}`]] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={cn("text-sm font-semibold rounded-full border px-3.5 py-1", filter === k ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]")}>
             {label}
           </button>
         ))}
-        {filter === "failed" && <span className="text-[11px] text-[#697a91]">Deposits: same counting as Low deposits (Live V3, paid per 100 leads, only days her ads were on). Fewer picking a time: Live V3 + V2.3.</span>}
+        {filter === "failed" && <span className="text-[11px] text-[#697a91]">Always low: under 3 paid per 100 leads, or 0 paid in the last 14 days. Same counting as Low deposits (Live V3, only days her ads were on).</span>}
+        {filter === "dropped" && <span className="text-[11px] text-[#697a91]">Was higher before and fell now: deposits fell to half or less, or fewer women pick a time (Live V3 + V2.3).</span>}
       </div>
 
       {saveNote && <p className="text-xs text-[#b45309] mb-2">{saveNote}</p>}
@@ -358,7 +362,7 @@ export default function TimelinePage() {
       {board?.suggestionsFailed && <p className="text-xs text-[#b91c1c] mb-2">Couldn&apos;t check for go-back suggestions just now. Reload in a minute.</p>}
       {error && <div className="text-sm text-[#b91c1c] py-4">{error}</div>}
       {!board && !error && <div className="flex items-center gap-2 text-sm text-[#697a91] py-8"><Loader2 className="w-4 h-4 animate-spin" />Counting every funnel&apos;s leads and deposits…</div>}
-      {board && filter === "failed" && !low && !lowError && <div className="flex items-center gap-2 text-xs text-[#697a91] mb-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Counting low-deposit studios…</div>}
+      {board && filter !== "all" && !low && !lowError && <div className="flex items-center gap-2 text-xs text-[#697a91] mb-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Counting low-deposit studios…</div>}
       {board && list.length === 0 && <div className="text-sm text-[#697a91] py-4">No studio matches.</div>}
 
       <div className="flex flex-col gap-2">
@@ -390,6 +394,12 @@ export default function TimelinePage() {
               </button>
               {isOpen && (
                 <div className="border-t border-[#e4ebf2] p-3">
+                  {/* Her live pages, read-only team view (?preview=): no visit, no lead, no pixel, no test split. */}
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    <a href={`${BASE}/f/${r.slug}?preview=survey`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#0e9c9c] text-[#0b7a7a] px-2.5 py-1.5 hover:bg-[#e8f7f6]">Survey page <ExternalLink className="w-3 h-3" /></a>
+                    {r.version !== "(V1)" && <a href={`${BASE}/f/${r.slug}?preview=booking`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#0e9c9c] text-[#0b7a7a] px-2.5 py-1.5 hover:bg-[#e8f7f6]">Booking page <ExternalLink className="w-3 h-3" /></a>}
+                    <span className="self-center text-[11px] text-[#697a91]">Opens her live page. Not counted as a visit or a lead.</span>
+                  </div>
                   {f.length > 0 && <div className="mb-3"><CheckList checks={checksFor(r.slug)} /></div>}
                   <div className="text-sm font-semibold text-[#1c2b3a] mb-1">Her deposits and every change we made</div>
                   <StudioTimeline key={r.slug} slug={r.slug} />
