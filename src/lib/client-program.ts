@@ -31,6 +31,26 @@ export async function fetchProgramRows(svc: SupabaseClient): Promise<ProgramRow[
 /* Exact normalized-name match first; a prefix match only when exactly ONE
    sheet row claims it (the "…- ad account" suffix case), never a guess
    between two. Duplicate matches keep the newest sheet row. */
+/* The artist's full name(s) for a studio, from the Clients Master "Owner Full Name"
+   (owner 12/20/2026). Same match as findClientProgram; partners or two sheet rows
+   give every distinct name, newest row first. No match = [] (never a guess). */
+export function findClientOwners(rows: ProgramRow[], clientName: string): string[] {
+  const key = normBiz(clientName);
+  if (key.length < 4) return [];
+  const all = rows.map((p) => ({ ...p, norm: normBiz(String(p.business_name ?? "")) }));
+  let hits = all.filter((p) => p.norm === key);
+  if (!hits.length && key.length >= 8) {
+    hits = all.filter((p) => p.norm.length >= 8 && (p.norm.startsWith(key) || key.startsWith(p.norm)));
+    if (hits.length !== 1) return [];
+  }
+  const out: string[] = [];
+  for (const h of hits.sort((a, b) => b.sheet_row - a.sheet_row)) {
+    const n = String(h.owner_name ?? "").replace(/\s+/g, " ").trim();
+    if (n && !out.some((o) => o.toLowerCase() === n.toLowerCase())) out.push(n);
+  }
+  return out;
+}
+
 export function findClientProgram(rows: ProgramRow[], clientName: string): ClientProgram | null {
   const key = normBiz(clientName);
   if (key.length < 4) return null;

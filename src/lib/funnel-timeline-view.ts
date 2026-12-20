@@ -182,6 +182,8 @@ export type TimelineRow = {
   slug: string;
   business: string;
   owner: string;
+  /** Artist full name(s) from the Clients Master; [] when no match. */
+  owners?: string[];
   version: string;
   clientStatus: string;
   freeBooking: boolean;
