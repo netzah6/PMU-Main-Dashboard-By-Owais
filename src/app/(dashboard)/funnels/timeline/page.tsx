@@ -3,34 +3,24 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useUser } from "@/lib/hooks/useUser";
 import { cn } from "@/lib/utils";
-import { versionStyle } from "@/lib/version-style";
 import { MIN_LEADS, bookingRate, changeText, goBackWhy, rate, type DayCounts, type TimelineBoard, type TimelineDetail, type TimelineRow, type TimelineVersion } from "@/lib/funnel-timeline-view";
 import { ChevronDown, ExternalLink, Loader2, Search } from "lucide-react";
 import { StudioTimeline } from "@/components/funnels/StudioTimeline";
+import { failMap, type FailReason } from "@/lib/funnel-failed";
+import type { LowDepList } from "@/lib/low-deposits";
 
-/* Every funnel's saved pages next to its booking and deposit rates, with one click
-   to go back to a saved page (owner, 11/04/2026). See src/lib/funnel-timeline.ts. */
+/* ONE page (owner 12/20/2026): search, a "Failed" button, and every funnel. Tap a
+   studio = her deposit chart with every change, then her saved pages (go back).
+   Failed uses the Low deposits counting (src/lib/funnel-failed.ts), so this page and
+   the Low deposits list always name the same studios. */
 
 const BASE = "https://book.pmu-care.com";
 const PAGE = 30;
-type Filter = "all" | "fell" | "locked" | "V3" | "V2.3";
+type Filter = "all" | "failed";
 
 const fmtDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/Los_Angeles" }) : "";
 const pct = (r: number | null) => (r == null ? "—" : `${r}%`);
-function Rates({ label, c, noCalendar }: { label: string; c: DayCounts; noCalendar?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[11px] text-[#697a91] leading-tight">{label}</div>
-      <div className="flex gap-3 mt-0.5">
-        <div><div className="text-base font-semibold text-[#1c2b3a] tabular-nums leading-tight">{noCalendar ? "—" : pct(bookingRate(c))}</div><div className="text-[10px] text-[#697a91]">{noCalendar ? "no calendar" : "booking"}</div></div>
-        <div><div className="text-base font-semibold text-[#1c2b3a] tabular-nums leading-tight">{pct(rate(c.d, c.l))}</div><div className="text-[10px] text-[#697a91]">deposit</div></div>
-      </div>
-      <div className="text-[11px] text-[#697a91] tabular-nums mt-0.5">{c.l} leads · {c.p} picked · {c.d} paid</div>
-    </div>
-  );
-}
-
 function SavedPages({ row, version, stamp }: { row: TimelineRow; version: TimelineVersion; stamp: number }) {
   const link = (key: string) => `${BASE}/f/${row.slug}?preview=${key}&fzv=${version.id}&fzs=${version.previewSig}`;
   const pages = [{ key: "survey", label: "Survey" }];
@@ -210,15 +200,22 @@ function History({ row, stamp, reload, onLocked, onLoaded }: { row: TimelineRow;
   );
 }
 
+const BADGE: Record<FailReason["kind"], string> = {
+  low: "bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]",
+  drop: "bg-[#fff7ed] text-[#b45309] border-[#f0c48a]",
+  pick: "bg-[#fefce8] text-[#a16207] border-[#fde68a]",
+};
+
 export default function TimelinePage() {
   const { role, loading: userLoading } = useUser();
   const [board, setBoard] = useState<TimelineBoard | null>(null);
+  const [low, setLow] = useState<LowDepList | null>(null);
+  const [lowError, setLowError] = useState(false);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<string | null>(null);
-  const [order, setOrder] = useState<Map<string, number>>(new Map());
   const [saving, setSaving] = useState(false);
   const [saveNote, setSaveNote] = useState("");
   const [reload, setReload] = useState(0);
@@ -231,38 +228,43 @@ export default function TimelinePage() {
       const j = await r.json();
       if (!r.ok) { setError(j.error ?? "Couldn't load"); return; }
       setError("");
-      const b = j as TimelineBoard;
-      /* Suggested first, then who fell; the order stays until a reload, so cards don't jump. */
-      const sorted = [...b.rows].sort((x, y) => (y.goBack ? 1 : 0) - (x.goBack ? 1 : 0) || (y.fall ? 1 : 0) - (x.fall ? 1 : 0) || (rate(y.last14.d, y.last14.l) ?? -1) - (rate(x.last14.d, x.last14.l) ?? -1) || x.business.localeCompare(y.business));
-      setOrder(new Map(sorted.map((r2, i) => [r2.slug, i])));
-      setBoard(b);
+      setBoard(j as TimelineBoard);
     })
     .catch(() => setError("Couldn't load"));
-  /* The old list (saved pages + go back) loads only when opened: the studio
-     chart above is the main view now (Task 133, owner 12/18/2026). */
-  const [showOld, setShowOld] = useState(false);
-  useEffect(() => { if (role === "admin" && showOld && !board) void load(); }, [role, showOld]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadLow = () => fetch("/api/low-deposits")
+    .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(); setLow(j as LowDepList); setLowError(false); })
+    .catch(() => setLowError(true));
+  useEffect(() => { if (role === "admin") { void load(); void loadLow(); } }, [role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setShown(PAGE), [q, filter]);
-  /* The Freeze screen links here with a client's name: ?q=… fills the search. */
+  /* Links from Performance → Low deposits (?q=name) and old ?studio= links fill the search and open her. */
+  const [want, setWant] = useState<string | null>(null);
   useEffect(() => {
-    const name = new URLSearchParams(window.location.search).get("q");
+    const p = new URLSearchParams(window.location.search);
+    const name = p.get("q"); const studio = p.get("studio");
     if (name) setQ(name);
+    if (studio) setWant(studio);
   }, []);
 
   const rows = board?.rows;
+  const fails = useMemo(() => failMap(rows ?? [], low), [rows, low]);
+  useEffect(() => {
+    if (!rows?.length) return;
+    if (want) { const r = rows.find((x) => x.slug === want); if (r) { setQ(r.business); setOpen(r.slug); } setWant(null); return; }
+  }, [rows, want]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
+    const per = (r: TimelineRow) => rate(r.last14.d, r.last14.l) ?? -1;
+    const rank = (r: TimelineRow) => (fails.get(r.slug) ?? []).reduce((m, f) => Math.min(m, f.kind === "low" ? 0 : f.kind === "drop" ? 1 : 2), 9);
     return (rows ?? [])
       .filter((r) => !s || `${r.business} ${r.owner} ${r.slug}`.toLowerCase().includes(s))
-      .filter((r) => filter === "all" ? true : filter === "fell" ? !!r.fall : filter === "locked" ? !!r.lockedAt : r.version.toUpperCase().includes(filter))
-      .sort((a, b) => (order.get(a.slug) ?? 0) - (order.get(b.slug) ?? 0));
-  }, [rows, q, filter, order]);
-  const counts = useMemo(() => ({ fell: (rows ?? []).filter((r) => r.fall).length, locked: (rows ?? []).filter((r) => r.lockedAt).length }), [rows]);
+      .filter((r) => filter === "all" || fails.has(r.slug))
+      .sort((a, b) => rank(a) - rank(b) || per(a) - per(b) || a.business.localeCompare(b.business));
+  }, [rows, q, filter, fails]);
+  /* Only one studio matches the search: open her at once. */
+  useEffect(() => { if (q.trim() && list.length === 1) setOpen(list[0].slug); }, [q, list]);
 
   const setLocked = (slug: string, at: string | null) =>
     setBoard((b) => b && { ...b, rows: b.rows.map((r) => (r.slug === slug ? { ...r, lockedAt: at } : r)) });
-
-  /* Keeps the card's "Last save" line true after a go back, without re-sorting. */
   const setNewest = (slug: string, newest: TimelineVersion | undefined) => {
     if (!newest) return;
     setBoard((b) => b && { ...b, rows: b.rows.map((r) => (r.slug === slug ? { ...r, lastChange: { at: newest.savedAt, changes: newest.changes } } : r)) });
@@ -306,97 +308,74 @@ export default function TimelinePage() {
   if (userLoading) return <div className="flex items-center gap-2 text-sm text-[#697a91] p-8"><Loader2 className="w-4 h-4 animate-spin" />Loading…</div>;
   if (role !== "admin") return <div className="p-8 text-[#697a91]">Admins only.</div>;
 
+  const failedCount = (rows ?? []).filter((r) => fails.has(r.slug)).length;
+
   return (
     <div className="p-3 md:p-6 max-w-[1100px] mx-auto">
-      <div className="flex flex-wrap items-center gap-2 mb-1">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
         <Link href="/funnels" className="text-sm text-[#0e9c9c] hover:underline">← Funnels</Link>
         <h1 className="text-base sm:text-lg font-semibold text-[#1c2b3a]">🕒 Funnel timeline</h1>
-      </div>
-      <StudioTimeline />
-
-      <div className="mt-6 border-t border-[#e4ebf2] pt-3">
-        <button type="button" onClick={() => setShowOld((v) => !v)} className="inline-flex items-center gap-1 text-sm font-semibold text-[#34568a]">
-          <ChevronDown className={cn("w-4 h-4 transition-transform", showOld ? "" : "-rotate-90")} /> Saved pages and go back (all funnels)
-        </button>
-      </div>
-      {showOld && <div className="mt-2">
-      <div className="flex flex-wrap items-center gap-2 mb-1">
-        <button type="button" disabled={saving} onClick={() => void saveNow()} className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-[#cbd5e1] bg-white text-[#34568a] px-2.5 py-1 hover:bg-[#f1f5f9] disabled:opacity-60">
+        <button type="button" disabled={saving} onClick={() => void saveNow()} title="Save every funnel's page now (it also saves by itself every 6 hours)" className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-[#cbd5e1] bg-white text-[#34568a] px-2.5 py-1 hover:bg-[#f1f5f9] disabled:opacity-60">
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{saving ? "Saving…" : "Save now"}
         </button>
       </div>
-      <p className="text-sm text-[#34568a] mb-1">Each funnel&apos;s page is saved when it changes, next to its rates. If a rate falls after a change, you can go back to the old page.</p>
-      <p className="text-xs text-[#697a91] mb-3">Booking = picked a time per 100 page leads. Deposit = paid per 100 leads. Not saved: the AI and ads, so add a note for those. Open times, calendar, checkout, deposit amount, phone and address always stay live.</p>
-      <div className="mb-3 flex gap-2">
-        <input value={fleetNote} onChange={(e) => setFleetNote(e.target.value)} placeholder="Note for all funnels: AI change, ad change…" maxLength={500}
-          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#e4ebf2] rounded-lg text-xs focus:outline-none focus:border-[#15B7AE]" />
-        <button type="button" disabled={noting || !fleetNote.trim()} onClick={() => void addFleetNote()} className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#cbd5e1] bg-white text-[#34568a] px-2.5 py-1.5 hover:bg-[#f1f5f9] disabled:opacity-50">
-          {noting && <Loader2 className="w-3 h-3 animate-spin" />}Add
-        </button>
-      </div>
-      {saveNote && <p className="text-xs text-[#b45309] mb-2">{saveNote}</p>}
-      {board?.suggestionsFailed && <p className="text-xs text-[#b91c1c] mb-2">Couldn&apos;t check for suggestions just now. Reload in a minute.</p>}
 
+      <div className="relative mb-2">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a studio…" aria-label="Search a studio"
+          className="w-full pl-9 pr-3 py-2.5 bg-white border border-[#d5dde6] rounded-xl text-sm focus:outline-none focus:border-[#0e9c9c]" />
+      </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a client…"
-            className="w-full pl-9 pr-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm focus:outline-none focus:border-[#15B7AE]" />
-        </div>
-        {([
-          ["all", "All"],
-          ["fell", `⚠ Fell${board ? ` (${counts.fell})` : ""}`],
-          ["locked", `🧊 Locked${board ? ` (${counts.locked})` : ""}`],
-          ["V3", "V3"],
-          ["V2.3", "V2.3"],
-        ] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All${board ? ` (${rows?.length ?? 0})` : ""}`], ["failed", `⚠ Failed${board && low ? ` (${failedCount})` : ""}`]] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
-            className={cn("text-xs font-semibold rounded-full border px-3 py-1", filter === k ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]")}>
+            className={cn("text-sm font-semibold rounded-full border px-3.5 py-1", filter === k ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]")}>
             {label}
           </button>
         ))}
+        {filter === "failed" && <span className="text-[11px] text-[#697a91]">Same counting as Low deposits: Live V3 studios, paid per 100 leads, only days her ads were on.</span>}
       </div>
 
+      {saveNote && <p className="text-xs text-[#b45309] mb-2">{saveNote}</p>}
+      {lowError && <p className="text-xs text-[#b91c1c] mb-2">Couldn&apos;t count the low-deposit studios just now, so Failed may miss some. Reload in a minute.</p>}
+      {board?.suggestionsFailed && <p className="text-xs text-[#b91c1c] mb-2">Couldn&apos;t check for go-back suggestions just now. Reload in a minute.</p>}
       {error && <div className="text-sm text-[#b91c1c] py-4">{error}</div>}
       {!board && !error && <div className="flex items-center gap-2 text-sm text-[#697a91] py-8"><Loader2 className="w-4 h-4 animate-spin" />Counting every funnel&apos;s leads and deposits…</div>}
-      {board && <div className="text-xs text-[#697a91] mb-3">{list.length} funnels</div>}
+      {board && filter === "failed" && !low && !lowError && <div className="flex items-center gap-2 text-xs text-[#697a91] mb-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Counting low-deposit studios…</div>}
+      {board && list.length === 0 && <div className="text-sm text-[#697a91] py-4">No studio matches.</div>}
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         {list.slice(0, shown).map((r) => {
-          const vs = r.version ? versionStyle(r.version) : null;
+          const f = fails.get(r.slug) ?? [];
+          const isOpen = open === r.slug;
+          const lowNote = f.find((x): x is Extract<FailReason, { kind: "low" }> => x.kind === "low")?.note;
           return (
-            <div key={r.slug} className={cn("rounded-xl border bg-white p-3", r.fall ? "border-[#f0c48a]" : r.lockedAt ? "border-[#bfdbfe]" : "border-[#e4ebf2]")}>
-              <div className="flex flex-wrap items-start gap-2">
+            <div key={r.slug} className={cn("rounded-xl border bg-white", f.length ? "border-[#f0c48a]" : "border-[#e4ebf2]")}>
+              <button type="button" onClick={() => setOpen(isOpen ? null : r.slug)} className="flex w-full items-start gap-2 p-3 text-left">
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-[#1c2b3a]">{r.business}</div>
-                  <div className="text-[11px] text-[#697a91]">{r.owner}</div>
+                  <div className="text-[11px] text-[#697a91] tabular-nums">Last 14 days: {r.last14.d} of {r.last14.l} leads paid ({pct(rate(r.last14.d, r.last14.l))}){r.clientStatus && r.clientStatus !== "live" ? ` · ${r.clientStatus}` : ""}</div>
+                  {(f.length > 0 || r.lockedAt) && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {f.map((x) => <span key={x.kind} className={cn("rounded-full border px-2 py-px text-[11px] font-bold", BADGE[x.kind])}>{x.text}</span>)}
+                      {r.lockedAt && <span className="rounded-full border px-2 py-px text-[11px] font-bold bg-[#eef6ff] text-[#1d4ed8] border-[#bfdbfe]">🧊 Old page since {fmtDate(r.lockedAt)}</span>}
+                    </div>
+                  )}
+                  {lowNote && <div className="mt-1 text-[11px] text-[#34568a]">Why: {lowNote}</div>}
                 </div>
-                {vs && <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-bold" style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>{r.version.replace(/[()]/g, "")}</span>}
-                {r.clientStatus && r.clientStatus !== "live" && <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-bold bg-[#f1f5f9] text-[#64748b] border-[#d7e0ea] capitalize">{r.clientStatus}</span>}
-                {r.lockedAt && <span className="shrink-0 rounded-full border px-2 py-px text-[11px] font-bold bg-[#eef6ff] text-[#1d4ed8] border-[#bfdbfe]">🧊 Locked since {fmtDate(r.lockedAt)}</span>}
-                {r.fall && <span className="shrink-0 rounded-full border px-2 py-px text-[11px] font-bold bg-[#fff7ed] text-[#b45309] border-[#f0c48a]">⚠ {r.fall.what === "both" ? "Booking and deposit fell" : r.fall.what === "booking" ? "Booking fell" : "Deposit fell"}</span>}
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:max-w-[520px]">
-                <Rates label="Last 14 days" c={r.last14} noCalendar={r.version === "(V1)"} />
-                <Rates label="14 days before" c={r.prev14} noCalendar={r.version === "(V1)"} />
-              </div>
-              {!r.fall && (r.last14.l < MIN_LEADS || r.prev14.l < MIN_LEADS) && <p className="mt-1 text-[11px] text-[#697a91]">Too few leads to judge a fall.</p>}
-              {r.goBack && !r.lockedAt && (
-                <p className="mt-2 text-xs font-semibold text-[#0b7a7a]">
-                  ⭐ I suggest going back to the page saved {fmtDate(r.goBack.savedAt)}: {goBackWhy(r.goBack)} after we changed this on {fmtDate(r.goBack.changeAt)}: {r.goBack.changes.slice(0, 3).map(changeText).join("; ")}{r.goBack.changes.length > 3 ? `; and ${r.goBack.changes.length - 3} more` : ""}. It could still be chance. Open the history to see the old page.
-                </p>
+                <ChevronDown className={cn("w-4 h-4 mt-1 shrink-0 text-[#697a91] transition-transform", isOpen && "rotate-180")} />
+              </button>
+              {isOpen && (
+                <div className="border-t border-[#e4ebf2] p-3">
+                  <StudioTimeline key={r.slug} slug={r.slug} />
+                  {r.goBack && !r.lockedAt && (
+                    <p className="mt-3 text-xs font-semibold text-[#0b7a7a]">
+                      ⭐ I suggest going back to the page saved {fmtDate(r.goBack.savedAt)}: {goBackWhy(r.goBack)} after we changed this on {fmtDate(r.goBack.changeAt)}: {r.goBack.changes.slice(0, 3).map(changeText).join("; ")}{r.goBack.changes.length > 3 ? `; and ${r.goBack.changes.length - 3} more` : ""}. It could still be chance.
+                    </p>
+                  )}
+                  <div className="mt-4 text-sm font-semibold text-[#1c2b3a]">Saved pages</div>
+                  <History row={r} stamp={stamp} reload={reload} onLocked={setLocked} onLoaded={setNewest} />
+                </div>
               )}
-              {r.lastChange && (
-                <p className="mt-2 text-xs text-[#34568a]">
-                  Last save {fmtDate(r.lastChange.at)}{r.lastChange.changes.length ? `: ${r.lastChange.changes.slice(0, 3).map(changeText).join("; ")}${r.lastChange.changes.length > 3 ? `; and ${r.lastChange.changes.length - 3} more` : ""}` : ""}
-                </p>
-              )}
-              <div className="mt-2">
-                <button type="button" onClick={() => setOpen(open === r.slug ? null : r.slug)} className="inline-flex items-center gap-1 text-sm rounded-lg border border-[#e4ebf2] px-3 py-1.5 text-[#34568a] hover:bg-[#f6f9fc]">
-                  🕒 See history <ChevronDown className={cn("w-4 h-4 transition-transform", open === r.slug && "rotate-180")} />
-                </button>
-              </div>
-              {open === r.slug && <History row={r} stamp={stamp} reload={reload} onLocked={setLocked} onLoaded={setNewest} />}
             </div>
           );
         })}
@@ -409,7 +388,14 @@ export default function TimelinePage() {
           </button>
         </div>
       )}
-      </div>}
+
+      <div className="mt-6 flex gap-2">
+        <input value={fleetNote} onChange={(e) => setFleetNote(e.target.value)} placeholder="Note for all funnels: AI change, ad change…" maxLength={500}
+          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-[#e4ebf2] rounded-lg text-xs focus:outline-none focus:border-[#15B7AE]" />
+        <button type="button" disabled={noting || !fleetNote.trim()} onClick={() => void addFleetNote()} className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg border border-[#cbd5e1] bg-white text-[#34568a] px-2.5 py-1.5 hover:bg-[#f1f5f9] disabled:opacity-50">
+          {noting && <Loader2 className="w-3 h-3 animate-spin" />}Add
+        </button>
+      </div>
     </div>
   );
 }
