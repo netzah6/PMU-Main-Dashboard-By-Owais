@@ -97,6 +97,7 @@ type AdRow = {
   ad_review_feedback?: { global?: Record<string, string> };
   adset?: { id?: string; name?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string };
   campaign?: { id?: string; name?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string };
+  creative?: { thumbnail_url?: string };
 };
 
 export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string, unknown>> {
@@ -176,7 +177,7 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
     if (Date.now() - started > RUN_BUDGET_MS) break;
     try {
       /* 1) account health + its ads with status, ad set and campaign budgets. */
-      const adFields = "id,name,effective_status,issues_info,ad_review_feedback,adset{id,name,effective_status,daily_budget,lifetime_budget},campaign{id,name,effective_status,daily_budget,lifetime_budget}";
+      const adFields = "id,name,effective_status,issues_info,ad_review_feedback,adset{id,name,effective_status,daily_budget,lifetime_budget},campaign{id,name,effective_status,daily_budget,lifetime_budget},creative{thumbnail_url}";
       const first = await call(`${GRAPH}/act_${acct}?fields=name,account_status,disable_reason,ads.limit(200).effective_status(${JSON.stringify(AD_STATES)}){${adFields}}`, acct);
       const ads: AdRow[] = [];
       const edge = (first.ads ?? {}) as Graph;
@@ -201,6 +202,7 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
         adset_daily_budget: money(a.adset?.daily_budget), adset_lifetime_budget: money(a.adset?.lifetime_budget),
         campaign_id: a.campaign?.id ?? null, campaign_name: a.campaign?.name ?? null, campaign_status: a.campaign?.effective_status ?? null,
         campaign_daily_budget: money(a.campaign?.daily_budget), campaign_lifetime_budget: money(a.campaign?.lifetime_budget),
+        thumb_url: a.creative?.thumbnail_url ?? null,
         updated_at: now,
       }));
       for (let i = 0; i < statusRows.length; i += 500) await svc.from("meta_ad_status").upsert(statusRows.slice(i, i + 500));

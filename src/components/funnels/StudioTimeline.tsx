@@ -92,7 +92,11 @@ function Detail({ m, n, onClose }: { m: M; n: number; onClose: () => void }) {
               {m.items.map((it, i) => (
                 <tr key={i} className="border-t border-[#eef3f8] align-top">
                   <td className="py-1.5 pr-3 text-[#52627a] w-[38%]">{it.label}</td>
-                  <td className="py-1.5 text-[#1c2b3a] break-words">{it.from !== undefined && it.to !== undefined ? <>{it.from || "empty"} → {it.to || "empty"}</> : it.to ?? it.from ?? ""}</td>
+                  <td className="py-1.5 text-[#1c2b3a] break-words">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- Facebook picture link from our nightly ad read */}
+                    {it.img && <img src={it.img} alt="" referrerPolicy="no-referrer" className="mb-1 h-14 w-14 rounded border border-[#e4ebf2] object-cover" onError={(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement("span"), { className: "block text-[11px] text-[#697a91]", textContent: "(picture link expired)" })); }} />}
+                    {it.from !== undefined && it.to !== undefined ? <>{it.from || "empty"} → {it.to || "empty"}</> : it.to ?? it.from ?? ""}
+                  </td>
                 </tr>
               ))}
             </tbody>
