@@ -15,9 +15,9 @@ test("the page's own deposit fall no longer counts (one counting)", () => {
   assert.equal(failMap([row("x", "(V3)", "deposit")], { low: [], drop: [] }).size, 0);
 });
 
-test("pick-a-time fell counts for Live V3 only", () => {
-  const m = failMap([row("v3", "(V3)", "booking"), row("v23", "(V2.3)", "booking"), row("paused", "(V3)", "both", "paused")], { low: [], drop: [] });
-  assert.deepEqual([...m.keys()], ["v3"]);
+test("pick-a-time fell counts for Live V3 + V2.3 only", () => {
+  const m = failMap([row("v3", "(V3)", "booking"), row("v23", "(V2.3)", "booking"), row("v22", "V2.2", "booking"), row("v1", "(V1)", "booking"), row("paused", "(V3)", "both", "paused")], { low: [], drop: [] });
+  assert.deepEqual([...m.keys()], ["v3", "v23", "v22"]);
 });
 
 test("one studio can have several reasons", () => {

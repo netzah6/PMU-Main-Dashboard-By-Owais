@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { MIN_LEADS, bookingRate, changeText, goBackWhy, rate, type DayCounts, type TimelineBoard, type TimelineDetail, type TimelineRow, type TimelineVersion } from "@/lib/funnel-timeline-view";
 import { ChevronDown, ExternalLink, Loader2, Search } from "lucide-react";
 import { StudioTimeline } from "@/components/funnels/StudioTimeline";
+import { versionStyle } from "@/lib/version-style";
 import { failMap, type FailReason } from "@/lib/funnel-failed";
 import type { LowDepList } from "@/lib/low-deposits";
 
@@ -332,7 +333,7 @@ export default function TimelinePage() {
             {label}
           </button>
         ))}
-        {filter === "failed" && <span className="text-[11px] text-[#697a91]">Same counting as Low deposits: Live V3 studios, paid per 100 leads, only days her ads were on.</span>}
+        {filter === "failed" && <span className="text-[11px] text-[#697a91]">Deposits: same counting as Low deposits (Live V3, paid per 100 leads, only days her ads were on). Fewer picking a time: Live V3 + V2.3.</span>}
       </div>
 
       {saveNote && <p className="text-xs text-[#b45309] mb-2">{saveNote}</p>}
@@ -352,7 +353,10 @@ export default function TimelinePage() {
             <div key={r.slug} className={cn("rounded-xl border bg-white", f.length ? "border-[#f0c48a]" : "border-[#e4ebf2]")}>
               <button type="button" onClick={() => setOpen(isOpen ? null : r.slug)} className="flex w-full items-start gap-2 p-3 text-left">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-[#1c2b3a]">{r.business}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-semibold text-[#1c2b3a] truncate">{r.business}</span>
+                    {r.version && (() => { const vs = versionStyle(r.version); return <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-bold" style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>{r.version.replace(/[()]/g, "")}</span>; })()}
+                  </div>
                   <div className="text-[11px] text-[#697a91] tabular-nums">Last 14 days: {r.last14.d} of {r.last14.l} leads paid ({pct(rate(r.last14.d, r.last14.l))}){r.clientStatus && r.clientStatus !== "live" ? ` · ${r.clientStatus}` : ""}</div>
                   {(f.length > 0 || r.lockedAt) && (
                     <div className="mt-1 flex flex-wrap gap-1">
