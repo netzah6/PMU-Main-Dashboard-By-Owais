@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuth } from "@/lib/ppa";
 import { createServiceClient } from "@/lib/supabase/server";
-import { fetchProgramRows, findClientProgram, isV1Label } from "@/lib/client-program";
+import { fetchProgramRows, findClientProgram, isV1Label, findClientOwners } from "@/lib/client-program";
 import { INTERNAL_FUNNELS, freezeBlockedReason } from "@/lib/funnel-freeze-server";
 import { ONEBOX_ENGINE_V } from "@/lib/onebox-engine";
 import { frozenDrift, type FrozenPage, type OneboxRow } from "@/lib/onebox-page";
@@ -97,6 +97,7 @@ export async function GET(req: NextRequest) {
         slug: d.slug,
         business: d.business ?? d.client_name,
         owner: d.owner_name ?? "",
+        owners: findClientOwners(programs, d.client_name),
         version,
         clientStatus: d.client_status ?? "",
         freeBooking: d.free_booking,

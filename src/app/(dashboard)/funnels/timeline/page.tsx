@@ -278,7 +278,7 @@ export default function TimelinePage() {
     const per = (r: TimelineRow) => rate(r.last14.d, r.last14.l) ?? -1;
     const rank = (r: TimelineRow) => (fails.get(r.slug) ?? []).reduce((m, f) => Math.min(m, f.kind === "low" ? 0 : f.kind === "drop" ? 1 : 2), 9);
     return (rows ?? [])
-      .filter((r) => !s || `${r.business} ${r.owner} ${r.slug}`.toLowerCase().includes(s))
+      .filter((r) => !s || `${r.business} ${r.owner} ${(r.owners ?? []).join(" ")} ${r.slug}`.toLowerCase().includes(s))
       .filter((r) => inFilter(fails.get(r.slug) ?? [], filter))
       .sort((a, b) => rank(a) - rank(b) || per(a) - per(b) || a.business.localeCompare(b.business));
   }, [rows, q, filter, fails]);
@@ -379,6 +379,8 @@ export default function TimelinePage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-semibold text-[#1c2b3a] truncate">{r.business}</span>
+                    {/* Artist full name(s) from the Clients Master (owner 12/20/2026); nothing when no match. */}
+                    {!!r.owners?.length && <span className="min-w-0 truncate text-[11px] text-[#697a91]">{r.owners.join(" & ")}</span>}
                     {r.version && (() => { const vs = versionStyle(r.version); return <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-bold" style={{ background: vs.bg, color: vs.text, borderColor: vs.border }}>{r.version.replace(/[()]/g, "")}</span>; })()}
                     {/* Her live pages, team view (?preview=): no visit, no lead, no pixel, no test split. */}
                     <a href={`${BASE}/f/${r.slug}?preview=survey`} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} title="Opens her live page. Not counted as a visit or a lead." className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-semibold rounded-md border border-[#0e9c9c] text-[#0b7a7a] px-1.5 py-px hover:bg-[#e8f7f6]">Survey <ExternalLink className="w-2.5 h-2.5" /></a>
