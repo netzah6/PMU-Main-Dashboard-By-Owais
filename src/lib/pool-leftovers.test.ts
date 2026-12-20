@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/pool-leftovers.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leftoversOf, parseLeftoversConvId, leftoversConvId, describeLeftovers, leftoversPlan } from "./pool-leftovers";
+import { leftoversOf, parseLeftoversConvId, leftoversConvId, describeLeftovers, leftoversPlan, describeNames } from "./pool-leftovers";
 
 const c = (o: Partial<Record<string, number>> = {}) => ({
   contacts: 0, customValues: 0, filledCustomValues: 0, customFields: 0, calendars: 0, users: 2,
@@ -38,4 +38,9 @@ test("plan names only what is left, account name check first", () => {
   assert.ok(plan.some((s) => s.startsWith("AUTOMATIONS")));
   assert.ok(!plan.some((s) => s.startsWith("PIPELINES") || s.startsWith("FUNNELS")));
   assert.match(plan[plan.length - 1], /LEFTOVERS: DONE/);
+});
+
+test("saved name list reads plainly", () => {
+  assert.equal(describeNames({ pipelines: ["Leads"], workflows: ["A", "B"], funnels: null }), 'Pipelines: "Leads"\nAutomations: "A", "B"\nFunnels: not readable');
+  assert.equal(describeNames({ pipelines: [], workflows: [], funnels: [] }), "");
 });

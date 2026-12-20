@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { inspectLocation, isProtectedLocation, type InspectResult } from "@/lib/ghl-cleanup";
+import { inspectLocation, isProtectedLocation, listLeftoverNames, type InspectResult, type LeftoverNames } from "@/lib/ghl-cleanup";
 import { finalizeLocation, matchClient } from "@/lib/cleanup-finalize";
 import { fileAlert } from "@/lib/alerts";
 import { ALLURING_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
@@ -19,7 +19,13 @@ import { ALLURING_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
    rename, sheet Paused → Offboarded, CNAM + CloseBot-off tasks). Anything
    else → one box on the Alerts tab. No text to the owner either way.
 
-   Task row: agent_proposals with conversation_id = 'pool:<location>:leftovers'. */
+   Task row: agent_proposals with conversation_id = 'pool:<location>:leftovers'.
+   Max 12/20: only accounts a person wiped with Clean (who + when saved);
+   the names of everything the Mini deletes are saved first, per account,
+   in app_settings 'cleanup_leftovers:<location>' (before / after / deleted);
+   at most 5 accounts per sweep run. The daily sweep runs only while
+   app_settings 'cleanup_autofinish' has {"sweep": true} (on after the
+   first real-account proof). */
 
 type Svc = SupabaseClient;
 const now = () => new Date().toISOString();
@@ -60,8 +66,9 @@ export async function safetyBlock(svc: Svc, locationId: string, name: string): P
   if (/alluring|yeni/i.test(name)) return "protected account (Alluring / Yeni)";
   const client = await matchClient(name);
   if (client && BLOCK_STATUS.test(client.status)) return `Clients Master says "${client.status.trim()}" for ${client.business}`;
-  const { data: log } = await svc.from("cleanup_log").select("cleaned_at").eq("location_id", locationId).maybeSingle();
-  if (!(log as { cleaned_at?: string | null } | null)?.cleaned_at) return "never wiped with Clean";
+  const { data: log } = await svc.from("cleanup_log").select("cleaned_at, cleaned_by").eq("location_id", locationId).maybeSingle();
+  const l = log as { cleaned_at?: string | null; cleaned_by?: string | null } | null;
+  if (!l?.cleaned_at || !l?.cleaned_by) return "no saved record of a person clicking Clean (who + when)";
   return null;
 }
 
@@ -113,13 +120,16 @@ export async function maybeQueueLeftovers(svc: Svc, locationId: string, opts: { 
   if ((count ?? 0) >= MAX_TRIES) return { skipped: `the AI Agent already tried ${count} times — see the Alerts tab` };
 
   const what = describeLeftovers(left);
+  // Max 12/20: save what will be deleted BEFORE the Mini touches it.
+  const names = await listLeftoverNames(locationId);
+  const nameLines = describeNames(names);
   const { data: ins, error } = await svc.from("agent_proposals").insert({
     conversation_id: conversationId,
     message_id: `${LEFTOVERS_KEY}#${(count ?? 0) + 1}`,
     contact_id: null,
     contact_name: inspect.name,
     channel: null,
-    client_message: `Cleanup auto-finish: ${inspect.name} (${locationId}) was wiped by the Cleanup but still has ${what}, which the API cannot delete. Delete them on the GHL screen so the account can go into the clean pool. Queued by ${opts.by} on ${usDate(now())}.`,
+    client_message: `Cleanup auto-finish: ${inspect.name} (${locationId}) was wiped by the Cleanup but still has ${what}, which the API cannot delete. Delete them on the GHL screen so the account can go into the clean pool. Queued by ${opts.by} on ${usDate(now())}.\n${nameLines}`.slice(0, 4000),
     summary: `Cleanup: delete the leftover ${what} in ${inspect.name}`.slice(0, 500),
     action_type: "account_change",
     proposed_reply: null,
@@ -133,7 +143,46 @@ export async function maybeQueueLeftovers(svc: Svc, locationId: string, opts: { 
     result: "⏳ Waiting for the AI Agent (Cleanup leftovers)",
   }).select("id").maybeSingle();
   if (error || !ins) throw new Error(`could not queue the leftovers task: ${error?.message ?? "insert failed"}`);
-  return { taskId: (ins as { id: string }).id, reused: false };
+  const taskId = (ins as { id: string }).id;
+  await svc.from("app_settings").upsert({
+    key: namesKey(locationId),
+    value: { name: inspect.name, task_id: taskId, listed_at: now(), before: names },
+    updated_by: LEFTOVERS_BY, updated_at: now(),
+  });
+  return { taskId, reused: false };
+}
+
+export const namesKey = (locationId: string) => `cleanup_leftovers:${locationId}`;
+export function describeNames(n: LeftoverNames): string {
+  const list = (xs: string[]) => xs.map((x) => `"${x}"`).join(", ");
+  return [
+    n.pipelines.length ? `Pipelines: ${list(n.pipelines)}` : "",
+    n.workflows.length ? `Automations: ${list(n.workflows)}` : "",
+    n.funnels === null ? "Funnels: not readable" : n.funnels.length ? `Funnels: ${list(n.funnels)}` : "",
+  ].filter(Boolean).join("\n");
+}
+const gone = (before: string[] | null | undefined, after: string[] | null | undefined) => {
+  const left = [...(after ?? [])];
+  return (before ?? []).filter((x) => { const i = left.indexOf(x); if (i >= 0) { left.splice(i, 1); return false; } return true; });
+};
+
+/* After the Mini: what is left now, and so what was deleted. */
+async function recordAfter(svc: Svc, locationId: string, taskId: string): Promise<void> {
+  try {
+    const { data } = await svc.from("app_settings").select("value").eq("key", namesKey(locationId)).maybeSingle();
+    const v = (data?.value ?? {}) as { before?: LeftoverNames; runs?: unknown[] };
+    const after = await listLeftoverNames(locationId);
+    const deleted = v.before ? {
+      pipelines: gone(v.before.pipelines, after.pipelines),
+      workflows: gone(v.before.workflows, after.workflows),
+      funnels: v.before.funnels ? gone(v.before.funnels, after.funnels) : null,
+    } : null;
+    await svc.from("app_settings").upsert({
+      key: namesKey(locationId),
+      value: { ...v, checked_at: now(), after, deleted, runs: [...((v.runs as unknown[]) ?? []), { task_id: taskId, at: now(), deleted }] },
+      updated_by: LEFTOVERS_BY, updated_at: now(),
+    });
+  } catch { /* the "before" list is still there */ }
 }
 
 const alertKey = (locationId: string) => `cleanup-leftovers:${locationId}`;
@@ -166,6 +215,7 @@ export async function onLeftoversClosed(svc: Svc, p: { id: string; conversation_
   const ref = parseLeftoversConvId(p.conversation_id);
   if (!ref) return { finalized: false, note: "not a leftovers task" };
   const firstLine = String(p.result ?? "").split("\n")[0].replace(/^[✓✗👤]\s*/, "").slice(0, 200);
+  await recordAfter(svc, ref.locationId, p.id);
   let inspect: InspectResult;
   try {
     inspect = await inspectLocation(ref.locationId);
@@ -206,7 +256,10 @@ export async function onLeftoversClosed(svc: Svc, p: { id: string; conversation_
 /* Daily sweep: accounts wiped in the last SWEEP_DAYS days that never reached
    the pool (the 21 of 12/20, and any Clean that stopped halfway). Read-only
    until maybeQueueLeftovers decides; at most `limit` new Mini tasks a run. */
-export async function sweepLeftovers(svc: Svc, limit = 3): Promise<{ checked: number; queued: string[]; skipped: number }> {
+export async function sweepLeftovers(svc: Svc, limit = 5): Promise<{ checked: number; queued: string[]; skipped: number; off?: true }> {
+  const { data: sw } = await svc.from("app_settings").select("value").eq("key", "cleanup_autofinish").maybeSingle();
+  if ((sw?.value as { sweep?: boolean } | null)?.sweep !== true) return { checked: 0, queued: [], skipped: 0, off: true };
+  limit = Math.min(limit, 5); // Max 12/20: at most 5 accounts per run (first week)
   const since = new Date(Date.now() - SWEEP_DAYS * 86400_000).toISOString();
   const { data } = await svc.from("cleanup_log").select("location_id, old_name, cleaned_at")
     .is("pool_name", null).gte("cleaned_at", since).order("cleaned_at", { ascending: true });
