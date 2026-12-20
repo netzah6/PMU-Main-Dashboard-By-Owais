@@ -46,3 +46,12 @@ test("saved name list reads plainly", () => {
   assert.equal(describeNames({ pipelines: ["Leads"], workflows: ["A", "B"], funnels: null }), 'Pipelines: "Leads"\nAutomations: "A", "B"\nFunnels: not readable');
   assert.equal(describeNames({ pipelines: [], workflows: [], funnels: [] }), "");
 });
+
+test("fast way first when ids are saved; none without ids", () => {
+  const items = { workflows: [{ id: "w1", name: "A" }], pipelines: [{ id: "p1", name: "Leads" }] };
+  const plan = leftoversPlan("LOC1", "Kobasic Brows", { pipelines: 1, workflows: 1, funnels: 0 }, items);
+  const i = plan.findIndex((s) => s.startsWith("FAST WAY FIRST"));
+  assert.ok(i > 0 && i < plan.findIndex((s) => s.startsWith("PIPELINES")));
+  assert.match(plan[i], /"w1"/);
+  assert.ok(!leftoversPlan("LOC1", "X", { pipelines: 1, workflows: 0, funnels: 0 }).some((s) => s.startsWith("FAST WAY")));
+});
