@@ -4,6 +4,7 @@
    leaves this machine.
    Run: npx tsx --test src/lib/knowledge-box.test.ts */
 import { afterEach, describe, it } from "node:test";
+import { notClientAccounts } from "./knowledge-box";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -687,4 +688,19 @@ describe("hourly", () => {
     assert.equal(await fileAlert(svc, card), true);
     assert.equal(inserts.length, 1);
   });
+});
+
+/* 12/20/2026: accounts wiped into the clean pool must be left out. */
+it("notClientAccounts: pool (not handed out), cleaned, offboarded → out; handed-out pool account, live and PAUSED client → in", async () => {
+  const tables: Record<string, unknown[]> = {
+    pool_accounts: [{ location_id: "P1", pool_name: "Clean New Account 187", status: "available", used_as: null }, { location_id: "U1", pool_name: "Clean New Account 9", status: "used", used_as: "New Studio" }],
+    cleanup_log: [{ location_id: "C1", pool_name: null, cleaned_at: "2026-12-19T15:00:00Z" }, { location_id: "U1", pool_name: "x", cleaned_at: "2026-11-01T00:00:00Z" }],
+    ghl_sync_status: [{ location_id: "O1", owner_key: "ann off" }, { location_id: "L1", owner_key: "lia live" }, { location_id: "R1", owner_key: "ret urn" }, { location_id: "Z1", owner_key: "pat paused" }],
+    clients_master: [{ owner: "Ann Off", status: "Offboarded" }, { owner: "Lia Live", status: "Live" }, { owner: "Ret Urn", status: "Offboarded" }, { owner: "Ret Urn", status: "Live" }, { owner: "Pat Paused", status: "Paused" }],
+  };
+  const q = (t: string) => { const b = { select: () => b, in: () => Promise.resolve({ data: tables[t] }), then: (f: (v: unknown) => unknown) => Promise.resolve({ data: tables[t] }).then(f) }; return b; };
+  const svc = { from: q } as unknown as Parameters<typeof notClientAccounts>[0];
+  const m = await notClientAccounts(svc, ["P1", "U1", "C1", "O1", "L1", "R1", "Z1"]);
+  assert.deepEqual([...m.keys()].sort(), ["C1", "O1", "P1"]);
+  assert.match(m.get("P1")!, /clean pool/);
 });

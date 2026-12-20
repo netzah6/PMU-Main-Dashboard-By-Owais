@@ -101,6 +101,7 @@ type AdRow = {
 
 export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string, unknown>> {
   const started = Date.now();
+  statusByFamily = null; // fresh client-list statuses every run
   const tokens = adsReadTokens();
   if (!tokens.length) return { skipped: "no read-ads key yet" };
 
@@ -283,6 +284,24 @@ export async function refreshAdStats(svc: SupabaseClient): Promise<Record<string
   return { accounts: accounts.length, accountsRead, failed, doneToday: done.size, calls, adsSaved, daysSaved, lifetimeRead, lifetimeFailed, stopped, seconds: Math.round((Date.now() - started) / 1000) };
 }
 
+/* Client-list statuses by ad account name family (one read per run). */
+let statusByFamily: Promise<Map<string, string[]>> | null = null;
+async function offboardedOnly(svc: SupabaseClient, acctName: string): Promise<boolean> {
+  statusByFamily ??= (async () => {
+    const m = new Map<string, string[]>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await svc.from("clients_master").select("status:data->>col_1, ad1:data->>\"Ad account Name\", ad2:data->>\"Ad Account Name\", biz:data->>\"Business Name\"").range(from, from + 999);
+      if (error) throw new Error(error.message);
+      for (const r of (data ?? []) as { status: string | null; ad1: string | null; ad2: string | null; biz: string | null }[]) {
+        for (const f of new Set([r.ad1, r.ad2, r.biz].map(acctFamily).filter(Boolean))) m.set(f, [...(m.get(f) ?? []), String(r.status ?? "").trim().toLowerCase()]);
+      }
+      if (!data || data.length < 1000) return m;
+    }
+  })().catch((e) => { statusByFamily = null; throw e; });
+  const st = (await statusByFamily).get(acctFamily(acctName)) ?? [];
+  return st.length > 0 && st.every((x) => x === "offboarded");
+}
+
 /* One 📣 box per ad account when its ads can't run as they should: the ad
    account itself is blocked / unpaid, or an ad in a running campaign and
    ad set is rejected or has a problem. Closes by itself on the next night
@@ -292,6 +311,13 @@ async function syncAdProblemAlert(
   ads: { ad_name: string | null; status: string | null; issues: string | null; adset_status: string | null; campaign_status: string | null; campaign_name: string | null }[],
 ): Promise<void> {
   const key = `adprob:${acct}`;
+  /* An ad account whose client is Offboarded (every client-list row) is not
+     ours to fix (owner 12/20/2026: no alerts for wiped / offboarded accounts). */
+  if (await offboardedOnly(svc, acctName)) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (client is Offboarded)", resolved_at: new Date().toISOString() })
+      .eq("type", "ad_problem").eq("source_key", key).eq("status", "open");
+    return;
+  }
   const problems: string[] = [];
   if (ACCOUNT_BAD[accountStatus]) problems.push(`The whole ad account: ${ACCOUNT_BAD[accountStatus]}. No ads can run until this is fixed.`);
   for (const a of ads) {
