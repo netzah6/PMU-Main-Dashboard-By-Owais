@@ -54,7 +54,7 @@ function Chart({ data, marks, onPick, width }: { data: Data; marks: Array<M & { 
       {pts.map((p) => p.cy != null && (
         <g key={p.w.week}>
           <circle cx={p.cx} cy={p.cy} r={3 + 5 * Math.sqrt(p.w.l / maxL)} fill="#0e9c9c" stroke="#fff" strokeWidth="1.5"><title>{`Week of ${wkLabel(p.w.week)}: ${p.w.d} of ${p.w.l} leads paid (${pct(p.w.d, p.w.l)})`}</title></circle>
-          {p.w.d > 0 && <text x={p.cx} y={p.cy - 11} fontSize="10.5" textAnchor="middle" fill="#0b7a7a" fontWeight="700">{p.w.d}/{p.w.l}</text>}
+          {p.w.l > 0 && <text x={p.cx} y={p.cy - 11} fontSize="10.5" textAnchor="middle" fill="#0b7a7a" fontWeight="700">{pct(p.w.d, p.w.l)}<title>{`${p.w.d} of ${p.w.l} leads paid`}</title></text>}
         </g>
       ))}
       {pts.map((p, i) => (weeks.length * 56 <= W || i % 2 === (weeks.length - 1) % 2) && <text key={`t${p.w.week}`} x={p.cx} y={H - B + 16} fontSize="11" textAnchor="middle" fill="#697a91">{wkLabel(p.w.week)}</text>)}
@@ -110,11 +110,13 @@ function Detail({ m, n, onClose }: { m: M; n: number; onClose: () => void }) {
   );
 }
 
-export function StudioTimeline() {
+/* With a slug (the one-page Funnels timeline, owner 12/20/2026) it shows that studio's
+   chart only: the page's own search picks the studio, so this search box hides. */
+export function StudioTimeline({ slug: fixed }: { slug?: string } = {}) {
   const [studios, setStudios] = useState<Studio[]>([]);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const [slug, setSlug] = useState<string | null>(null);
+  const [slug, setSlug] = useState<string | null>(fixed ?? null);
   const [weeks, setWeeks] = useState(12);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
@@ -131,11 +133,12 @@ export function StudioTimeline() {
     return () => ro.disconnect();
   }, [data]);
 
-  useEffect(() => { fetch("/api/onebox/studio-timeline?list=1").then((r) => r.json()).then((j) => setStudios(j.studios ?? [])).catch(() => {}); }, []);
+  useEffect(() => { if (!fixed) fetch("/api/onebox/studio-timeline?list=1").then((r) => r.json()).then((j) => setStudios(j.studios ?? [])).catch(() => {}); }, [fixed]);
   useEffect(() => {
+    if (fixed) return;
     const s = new URLSearchParams(window.location.search).get("studio");
     if (s) setSlug(s);
-  }, []);
+  }, [fixed]);
   useEffect(() => {
     if (!slug) return;
     setLoading(true); setError(""); setPick(null);
@@ -143,8 +146,8 @@ export function StudioTimeline() {
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Couldn't load"); setData(j as Data); setQ((j as Data).business); })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
-    const u = new URL(window.location.href); u.searchParams.set("studio", slug); window.history.replaceState(null, "", u);
-  }, [slug, weeks]);
+    if (!fixed) { const u = new URL(window.location.href); u.searchParams.set("studio", slug); window.history.replaceState(null, "", u); }
+  }, [slug, weeks, fixed]);
 
   const matches = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -155,7 +158,7 @@ export function StudioTimeline() {
 
   return (
     <div className="space-y-3">
-      <div ref={box} className="relative max-w-xl">
+      {!fixed && <div ref={box} className="relative max-w-xl">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#697a91]" />
         <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
           placeholder="Type a studio name…" aria-label="Studio name"
@@ -172,7 +175,7 @@ export function StudioTimeline() {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
 
       {!slug && <p className="text-sm text-[#697a91]">Type a studio name to see her deposit rate and every change on her account.</p>}
       {loading && <p className="flex items-center gap-2 text-sm text-[#697a91]"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p>}
@@ -183,7 +186,7 @@ export function StudioTimeline() {
           <section className="rounded-2xl border border-[#e4ebf2] bg-white p-3 sm:p-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <p className="text-sm font-semibold text-[#1c2b3a]">{data.business}</p>
+                {!fixed && <p className="text-sm font-semibold text-[#1c2b3a]">{data.business}</p>}
                 <p className="text-2xl font-extrabold text-[#1c2b3a] leading-tight">{data.total.d} of {data.total.l} <span className="text-base font-semibold text-[#52627a]">leads paid a deposit ({pct(data.total.d, data.total.l)})</span></p>
                 <p className="text-xs text-[#697a91]">since {day(`${data.total.since}T12:00:00Z`)} · deposit rate by week (Pacific)</p>
               </div>
@@ -194,7 +197,7 @@ export function StudioTimeline() {
               </div>
             </div>
             <div ref={chartBox} className="mt-2"><Chart data={data} marks={marks} onPick={setPick} width={chartW} /></div>
-            <p className="text-[11px] text-[#697a91]">Dot = one week (bigger = more leads; label = deposits/leads). Numbered circles = a change on her account — tap one.</p>
+            <p className="text-[11px] text-[#697a91]">Dot = one week (bigger = more leads; label = % of leads who paid; tap a dot for the count). Numbered circles = a change on her account — tap one.</p>
           </section>
 
           <section className="rounded-2xl border border-[#e4ebf2] bg-white px-3 sm:px-4 py-1">

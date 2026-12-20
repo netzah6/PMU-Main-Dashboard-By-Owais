@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils";
 type Status = "open" | "waiting" | "done";
 type Note = { short: string; cause: string; fix: string; who: string; status: Status; fixedAt?: string | null; before?: number | null; seeded?: boolean; updated_by?: string; updated_at?: string };
 type Count = { leads: number; paid: number; per100: number | null };
-type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null };
-type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; drop?: Drop[]; dropRule?: { lagDays: number; nowDays: number; beforeDays: number; minBefore: number; maxShare: number; minLeads: number; liveDays: number }; dropWindow?: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
+type Row = { slug: string; name: string; now: Count; after: (Count & { since: string }) | null; note: Note | null; zero14?: Count | null };
+type List = { rule: { minLeads: number; minAgeDays: number; maxAgeDays: number; joinBelow: number; leaveAt: number; afterMinLeads: number; zeroMinLeads?: number }; fleet: Count; studios: number; low: Row[]; fixed: Row[]; drop?: Drop[]; dropRule?: { lagDays: number; nowDays: number; beforeDays: number; minBefore: number; maxShare: number; minLeads: number; liveDays: number }; dropWindow?: { before: string; from: string; to: string }; countedAt: string; window: { from: string; to: string } };
 
 type Drop = { slug: string; name: string; before: Count; now: Count };
 
@@ -35,68 +35,9 @@ function DropRow({ row }: { row: Drop }) {
   );
 }
 
-type CheckColor = "red" | "orange" | "green" | "grey";
-type Check = { key: string; label: string; color: CheckColor; value: string; how: string; group?: "lead" | "page" };
-/* null = still checking, "failed" = the checks could not load, undefined = none for this studio */
+import { CheckList, DOT, Dots, type Check, type RowChecks } from "@/components/low-deposits/CheckDots";
+/* null = still checking, "failed" = the checks could not load */
 type ChecksBySlug = Map<string, Check[]> | null | "failed";
-type RowChecks = Check[] | null | "failed" | undefined;
-const DOT: Record<CheckColor, string> = { red: "bg-[#ef4444]", orange: "bg-[#f59e0b]", green: "bg-[#22c55e]", grey: "bg-[#cbd5e1]" };
-const NOT_COUNTED_N = 8;
-const PAGE_NOT_COUNTED_N = 6;
-const PAGE_NOT_COUNTED = "Leads live too far away · lead wants a service she doesn't offer · open times that don't fit her leads · her own Google listing · price vs our studios near her · page speed";
-const GROUPS = [
-  { g: "lead" as const, short: "leads", title: "Why is she low? Her leads (checked by the computer)", n: NOT_COUNTED_N, nc: () => NOT_COUNTED },
-  { g: "page" as const, short: "page", title: "Her booking page (checked by the computer)", n: PAGE_NOT_COUNTED_N, nc: () => PAGE_NOT_COUNTED },
-];
-const inGroup = (c: Check, g: "lead" | "page") => (c.group ?? "lead") === g;
-const NOT_COUNTED = "Artist calls leads (count being fixed) · AI talks to her leads · leads on the right route · photo texts arrive · name in first text · booked with no deposit · AI price = page price · her own site or phone in her texts";
-
-function Dots({ checks }: { checks: RowChecks }) {
-  if (checks === null) return <span className="inline-flex items-center gap-1 text-[11px] text-[#697a91]"><Loader2 size={11} className="animate-spin" /> Checking…</span>;
-  if (checks === "failed") return <span className="text-[11px] text-[#697a91]">Checks did not load</span>;
-  if (!checks) return null;
-  return (
-    <span className="flex flex-col gap-0.5">
-      {GROUPS.map(({ g, short, n }) => {
-        const cs = checks.filter((c) => inGroup(c, g));
-        if (!cs.length) return null;
-        return (
-          <span key={g} className="inline-flex items-center gap-[3px]" aria-label={`${short}: ` + cs.map((c) => `${c.label}: ${c.value}`).join(", ")}>
-            <span className="w-[34px] text-[10.5px] text-[#8595a8]">{short}</span>
-            {cs.map((c) => <i key={c.key} className={cn("inline-block w-[9px] h-[9px] rounded-full", DOT[c.color])} />)}
-            <span className="ml-1 text-[10.5px] text-[#8595a8]">+{n} not counted yet</span>
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-function CheckList({ checks }: { checks: RowChecks }) {
-  if (checks === null) return <div className="flex items-center gap-2 text-xs text-[#556274]"><Loader2 size={13} className="animate-spin" /> Checking…</div>;
-  if (checks === "failed") return <div className="text-xs text-[#556274]">Checks could not load. Tap ↻ to try again.</div>;
-  if (!checks) return null;
-  return (
-    <div className="space-y-2">
-      {GROUPS.map(({ g, title, nc }) => {
-        const cs = checks.filter((c) => inGroup(c, g));
-        if (!cs.length) return null;
-        return (
-          <div key={g}>
-            <div className="text-[11px] font-bold uppercase text-[#556274]">{title}</div>
-            {cs.map((c) => (
-              <div key={c.key} className="flex gap-2 py-1 border-t border-dashed border-[#eef1f5] first:border-t-0">
-                <i className={cn("mt-[5px] shrink-0 inline-block w-[9px] h-[9px] rounded-full", DOT[c.color])} />
-                <div className="min-w-0"><div className="text-sm text-[#1e2a3a]"><b className="font-semibold">{c.label}</b> — {c.value}</div><div className="text-[11.5px] text-[#556274]">{c.how}</div></div>
-              </div>
-            ))}
-            <div className="mt-1 rounded-lg bg-[#f3f5f8] px-2 py-1.5 text-[11.5px] text-[#556274]"><b>Not counted yet</b> (green above does not mean she is fine): {nc()}.</div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 const STATUS: Record<Status, { label: string; cls: string }> = {
   waiting: { label: "Your yes", cls: "bg-[#fff4e5] text-[#8a4b00]" },
@@ -164,6 +105,7 @@ function StudioRow({ row, minAfter, onSaved, checks }: { row: Row; minAfter: num
           {done
             ? <div className="text-sm font-bold whitespace-nowrap"><span className="text-[#b42318]">{num(n?.before)}</span> → <span className={afterReady ? "text-[#1d6b40]" : "text-[#556274]"}>{afterReady ? num(row.after!.per100) : "…"}</span></div>
             : <div className="text-[15px] font-bold text-[#b42318]">{num(row.now.per100)}</div>}
+          {!done && row.zero14 && <div className="text-[11px] font-semibold text-[#b42318] whitespace-nowrap">0 of {row.zero14.leads} in 14 days</div>}
           {st && <div className={cn("inline-block mt-0.5 rounded px-1.5 text-[11px] font-semibold", st.cls)}>{st.label}</div>}
         </div>
         <ChevronDown size={14} className={cn("shrink-0 text-[#697a91] transition-transform", open && "rotate-180")} />
@@ -291,7 +233,7 @@ export default function LowDepositsPage() {
             <b>What red means on the page row</b> (fixed lines, from all V3 studios on 12/16/2026 — red is about the worst 1 in 10, orange the worst 1 in 4): visitors fill the form under 7% (orange under 8%) · leads pick a time under 48% (orange under 55%) · form turns away 20%+ (orange 15%+). Needs 200 visitors / 30 leads in 14 days, else grey.
           </p>
           <p className="text-[11px] leading-4 text-[#556274]">
-            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. {list.dropRule && list.dropWindow && <> <b>Big drop:</b> now = leads {usDay(list.dropWindow.from)}–{usDay(list.dropWindow.to)} ({list.dropRule.lagDays}+ days old, so they had time to pay), before = the {list.dropRule.beforeDays} days before. Joins when now is half of before or less, before was {list.dropRule.minBefore}+ per 100, {list.dropRule.minLeads}+ leads in each, and her page has had leads {Math.round(list.dropRule.liveDays / 7)}+ weeks. Only her live days count: leads from days her ads were off (paused) are left out of both. A studio on Low now shows only there.</>} Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
+            Leads {list.rule.minAgeDays}–{list.rule.maxAgeDays} days old ({usDay(list.window.from)}–{usDay(list.window.to)}), one per phone. Paid = the booking page’s paid mark or a deposit with her email or name, the same count as the ads panel on Performance. A studio joins at {list.rule.minLeads}+ leads and under {list.rule.joinBelow} per 100, and leaves at {list.rule.leaveAt}+. Also on it: 0 paid of {list.rule.zeroMinLeads ?? 30}+ leads in the last 14 days (same days as Big drop). Live V3 only; Alluring, Yeni, paused, form-only and free booking are left out. {list.dropRule && list.dropWindow && <> <b>Big drop:</b> now = leads {usDay(list.dropWindow.from)}–{usDay(list.dropWindow.to)} ({list.dropRule.lagDays}+ days old, so they had time to pay), before = the {list.dropRule.beforeDays} days before. Joins when now is half of before or less, before was {list.dropRule.minBefore}+ per 100, {list.dropRule.minLeads}+ leads in each, and her page has had leads {Math.round(list.dropRule.liveDays / 7)}+ weeks. Only her live days count: leads from days her ads were off (paused) are left out of both. A studio on Low now shows only there.</>} Counted {new Date(list.countedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })}.
           </p>
         </>
       )}
