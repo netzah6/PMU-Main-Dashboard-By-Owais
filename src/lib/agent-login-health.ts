@@ -97,3 +97,25 @@ export async function onClaudeSignIn(svc: Svc, ok: boolean): Promise<void> {
     catch { /* the alert is on the board */ }
   }
 }
+
+/* Mac Mini out of Claude usage on every model (worker v14 already switched to
+   Opus and that ran out too — 12/20/2026). One box + one owner text; "ok"
+   from the worker closes it. */
+export async function onClaudeNoCredits(svc: Svc, ok: boolean): Promise<void> {
+  const at = new Date().toISOString();
+  if (ok) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (Mac Mini Claude usage works again)", resolved_at: at })
+      .eq("type", "agent_logins").eq("source_key", "mac-mini-claude-credits").eq("status", "open");
+    return;
+  }
+  const filed = await fileAlert(svc, {
+    type: "agent_logins", severity: "high", source_key: "mac-mini-claude-credits", resurfaceAfterDays: 1,
+    title: "Mac Mini: Claude usage used up (also on Opus)",
+    detail: "The Mac Mini takes no task until Claude usage is back. Either add usage at claude.ai → Settings → Usage (on the account the Mini uses), or wait for the usage reset. "
+      + "The Mini tests again every 10 minutes and starts by itself.",
+  });
+  if (filed) {
+    try { await textOwner(svc, "⏸ Mac Mini paused: Claude usage is used up (also on Opus). Add usage at claude.ai → Settings → Usage, or wait for the reset. It starts again by itself."); }
+    catch { /* the alert is on the board */ }
+  }
+}
