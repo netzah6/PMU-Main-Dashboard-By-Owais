@@ -176,6 +176,8 @@ export type TimelineRow = {
   clientStatus: string;
   freeBooking: boolean;
   last14: DayCounts;
+  /* Owner 12/20/2026: a longer view next to the 14 days. */
+  last90?: DayCounts;
   prev14: DayCounts;
   fall: Fall | null;
   goBack: GoBackSuggestion | null;

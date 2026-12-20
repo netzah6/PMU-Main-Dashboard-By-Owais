@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [dailyRows, { data: latest, error: lErr }, programs] = await Promise.all([
-    loadDaily(svc, dailySince(today)).catch((e: unknown) => (e instanceof Error ? e : new Error("Couldn't count"))),
+    loadDaily(svc, addDays(today, -89) < dailySince(today) ? addDays(today, -89) : dailySince(today)).catch((e: unknown) => (e instanceof Error ? e : new Error("Couldn't count"))),
     svc.rpc("funnel_latest_versions"),
     fetchProgramRows(svc),
   ]);
@@ -85,6 +85,7 @@ export async function GET(req: NextRequest) {
     .filter((d) => d.template !== "b2b" && !INTERNAL_FUNNELS.has(d.slug) && (d.status === "live" || d.frozen_engine != null))
     .map((d) => {
       const last14 = sumDays(d.days, addDays(today, -13), today);
+      const last90 = sumDays(d.days, addDays(today, -89), today);
       const prev14 = sumDays(d.days, addDays(today, -27), addDays(today, -14));
       const last28 = sumDays(d.days, addDays(today, -27), today);
       const prev28 = sumDays(d.days, addDays(today, -55), addDays(today, -28));
@@ -98,6 +99,7 @@ export async function GET(req: NextRequest) {
         clientStatus: d.client_status ?? "",
         freeBooking: d.free_booking,
         last14,
+        last90,
         prev14,
         fall: flagFall(last14, prev14, last28, prev28, version === "(V1)"),
         goBack: suggestions.get(d.slug) ?? null,
