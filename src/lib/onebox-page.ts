@@ -2,7 +2,7 @@ import { parseFaqs, buildFanbasisBlock } from "@/lib/onebox";
 import { surveyWithAreas } from "@/lib/treated-area";
 import { offerOnly } from "@/lib/offer-text";
 import { signLogoUrl } from "@/lib/logo-sign";
-import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
+import { arrangeFeed, type IgFeed, type IgOlder, type IgPicks } from "@/lib/ig-arrange";
 import type { GReviews } from "@/lib/g-reviews";
 import { trustFacts } from "@/lib/trust-box";
 import { tyExtraForPage, type TyExtra } from "@/lib/ty-extra";
@@ -84,6 +84,7 @@ export type OneboxRow = {
        a 3 × 2 grid (side b of A/B #4, and every frozen funnel). */
     igFeed?: IgFeed;
     igPicks?: IgPicks;
+    igOlder?: IgOlder;
     gReviews?: GReviews;
     gWidgetOff?: boolean;
     /* A second studio on the same GHL account (owner, 11/26/2026, Ink by
@@ -188,7 +189,7 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
          post links stay server-side. The fetch keeps 24 to choose from; the
          page gets the best 12 (6 tiles + the tap-through), as before. */
       if (row.extras.igWidgetOff || !row.extras.igFeed?.imgs?.length) return "";
-      const a = arrangeFeed(row.extras.igFeed, row.extras.igPicks);
+      const a = arrangeFeed(row.extras.igFeed, row.extras.igPicks, row.extras.igOlder?.posts);
       const imgs = a.imgs.slice(0, 12);
       const posts = ((a.posts ?? a.imgs.map((img) => ({ img }))) as { img: string; video?: string }[]).slice(0, 12);
       return imgs.length ? JSON.stringify({ imgs, posts: posts.map((p) => (p.video ? { img: p.img, video: p.video } : { img: p.img })), profile: a.profile, at: a.at }) : "";
@@ -309,7 +310,7 @@ export function snapshotFunnelPage(row: OneboxRow): FrozenPage {
   const kept = Object.fromEntries(Object.entries(cfg).filter(([k]) => !LIVE_KEYS.has(k)));
   const fixed = String(cfg.igFrozenImgs ?? "").split(",").filter((u) => u.trim());
   const feed = row.extras?.igFeed;
-  const arranged = !fixed.length && cfg.igFeed && feed ? arrangeFeed(feed, row.extras?.igPicks) : null;
+  const arranged = !fixed.length && cfg.igFeed && feed ? arrangeFeed(feed, row.extras?.igPicks, row.extras?.igOlder?.posts) : null;
   const posts = fixed.length ? fixed : (arranged?.posts ?? []).slice(0, 12).map((x) => x.url || x.img);
   const prof = feed?.profile;
   return {

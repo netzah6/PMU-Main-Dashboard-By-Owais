@@ -16,7 +16,12 @@ export type PostKind = "split_ba" | "after_closeup" | "during" | "person" | "fly
    (ig-reels.ts; `useful` not set yet) a reel ranks by its cover's verdict,
    like any picture. `jt` = failed judge attempts, `cap` = the caption the
    judge reads, `jv` = the judge version that set the verdict. */
-export type FeedPost = { img: string; url: string; result?: boolean; kind?: PostKind; pmu?: boolean; q?: number; tries?: number; video?: string; reel?: boolean; frame?: number; useful?: boolean; jt?: number; cap?: string; jv?: number; dh?: string; dhFor?: string; vh?: string };
+export type FeedPost = { img: string; url: string; result?: boolean; kind?: PostKind; pmu?: boolean; q?: number; tries?: number; video?: string; reel?: boolean; frame?: number; useful?: boolean; jt?: number; cap?: string; jv?: number; dh?: string; dhFor?: string; vh?: string; older?: boolean; cover?: boolean };
+/* Older posts (owner, 12/20/2026: "no limits"): a one-studio, on-demand
+   pull past the newest 24 (ig-fetch.ts → loadOlderPosts), kept apart from
+   igFeed so the two-week refresh never drops them. They reach the funnel
+   ONLY when the owner puts one first — never by the automatic order. */
+export type IgOlder = { at: string; fetched: number; posts: FeedPost[] };
 export type IgProfile = {
   username: string; name: string; pic: string; followers: number | null; posts: number | null;
   following?: number | null; bio?: string; category?: string; verified?: boolean;
@@ -91,16 +96,18 @@ export function dropRepeats(posts: FeedPost[], seen: FeedPost[] = []): FeedPost[
 /* What the funnel shows: the owner's pinned posts first (in pin order),
    then the ranked rest, minus hidden ones and repeats. */
 export const MIN_GRID = 3;
-export function arrangeFeed(feed: IgFeed, picks?: IgPicks | null): IgFeed {
+export function arrangeFeed(feed: IgFeed, picks?: IgPicks | null, older?: FeedPost[] | null): IgFeed {
   const all = feedPosts(feed);
   if (!all.length) return feed;
   const hidden = new Set(picks?.hidden ?? []);
   const pinned = picks?.pinned ?? [];
-  const byUrl = new Map(all.filter((p) => p.url).map((p) => [p.url, p]));
+  const known = new Set(all.map((p) => p.url).filter(Boolean));
+  const extra = (older ?? []).filter((p) => p.url && !known.has(p.url));
+  const byUrl = new Map([...extra, ...all].filter((p) => p.url).map((p) => [p.url, p]));
   const front = pinned.map((u) => byUrl.get(u)).filter((p): p is FeedPost => !!p && !hidden.has(p.url));
   const rest = rankPosts(all.filter((p) => !hidden.has(p.url) && !pinned.includes(p.url)));
   const visible = all.filter((p) => !hidden.has(p.url));
-  let posts = dropRepeats([...front, ...rest], all.filter((p) => hidden.has(p.url)));
+  let posts = dropRepeats([...front, ...rest], [...all, ...extra].filter((p) => hidden.has(p.url)));
   /* Never a blank or near-empty grid: too much hidden → automatic order,
      still without the hidden ones if that is enough. */
   if (posts.length < MIN_GRID) posts = dropRepeats(rankPosts(visible));
@@ -111,19 +118,24 @@ export function arrangeFeed(feed: IgFeed, picks?: IgPicks | null): IgFeed {
 /* The dashboard's view: the six the funnel shows, the ones waiting behind
    them, and the hidden ones — each with what it shows and the owner's mark. */
 export type GridPost = FeedPost & { pinned: boolean };
-export type GridView = { profile: IgProfile; at: string; shown: GridPost[]; pool: GridPost[]; hidden: GridPost[]; picks: IgPicks; classified: boolean };
-export function gridView(feed: IgFeed, picks?: IgPicks | null): GridView {
+export type GridView = { profile: IgProfile; at: string; shown: GridPost[]; pool: GridPost[]; hidden: GridPost[]; older: GridPost[]; olderAt: string | null; picks: IgPicks; classified: boolean };
+export function gridView(feed: IgFeed, picks?: IgPicks | null, olderSet?: IgOlder | null): GridView {
   const all = feedPosts(feed);
   const urls = new Set(all.map((p) => p.url).filter(Boolean));
+  const older = (olderSet?.posts ?? []).filter((p) => p.url && !urls.has(p.url));
+  for (const p of older) urls.add(p.url);
   /* Picks for posts that have since left the feed don't count. */
   const livePicks: IgPicks = { hidden: (picks?.hidden ?? []).filter((u) => urls.has(u)), pinned: (picks?.pinned ?? []).filter((u) => urls.has(u)) };
   const pinned = new Set(livePicks.pinned);
   const hiddenSet = new Set(livePicks.hidden);
-  const arranged = (arrangeFeed(feed, livePicks).posts ?? []).map((p) => ({ ...p, pinned: pinned.has(p.url) }));
+  const arranged = (arrangeFeed(feed, livePicks, older).posts ?? []).map((p) => ({ ...p, pinned: pinned.has(p.url) }));
   return {
     profile: feed.profile, at: feed.at,
     shown: arranged.slice(0, 6), pool: arranged.slice(6),
-    hidden: all.filter((p) => hiddenSet.has(p.url)).map((p) => ({ ...p, pinned: false })),
+    hidden: [...all, ...older].filter((p) => hiddenSet.has(p.url)).map((p) => ({ ...p, pinned: false })),
+    /* Loaded older posts not on the grid yet: Put first moves one on. */
+    older: older.filter((p) => !pinned.has(p.url) && !hiddenSet.has(p.url)).map((p) => ({ ...p, pinned: false })),
+    olderAt: olderSet?.at ?? null,
     picks: livePicks,
     classified: all.every((p) => !!p.kind),
   };
