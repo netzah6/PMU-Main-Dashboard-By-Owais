@@ -38,6 +38,8 @@ test("plan names only what is left, account name check first", () => {
   assert.ok(plan.some((s) => s.startsWith("AUTOMATIONS")));
   assert.ok(!plan.some((s) => s.startsWith("PIPELINES") || s.startsWith("FUNNELS")));
   assert.match(plan[plan.length - 1], /LEFTOVERS: DONE/);
+  assert.match(plan[plan.length - 1], /DELETED — pipelines:/);
+  assert.ok(plan.some((s) => s.startsWith("BEFORE deleting anything")));
 });
 
 test("saved name list reads plainly", () => {

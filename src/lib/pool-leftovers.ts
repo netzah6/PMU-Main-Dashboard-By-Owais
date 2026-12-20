@@ -82,6 +82,7 @@ export function leftoversPlan(locationId: string, name: string, l: Leftovers): s
   const base = `https://app.gohighlevel.com/v2/location/${locationId}`;
   const steps = [
     `Open ${base}/dashboard and read the sub-account name at the top left. It must be "${name}". If it is a different name, change NOTHING and end with "LEFTOVERS: STUCK — account is named <name>". This account was already wiped by the dashboard Cleanup (no contacts, values, fields or calendars left). Your job is ONLY to delete what the API cannot: ${describeLeftovers(l)}. Change nothing else (no users, no phone numbers, no settings, no Trust Center).`,
+    `BEFORE deleting anything, open each list below (pipelines, automations including every folder, funnels) and write down the exact name of every item you see. Put that list in your report (one "steps" line per kind, e.g. "Seen before deleting — automations: A, B, C"). This list is kept as the record of what was deleted.`,
   ];
   if (l.pipelines) steps.push(
     `PIPELINES — use the Opportunities page, NOT Settings (Settings shows an old list and its delete box often has an empty name). Open ${base}/opportunities/pipeline. For each pipeline: click ⋮ in the Actions column → Delete → wait for the box and check it names the pipeline (if the box says Delete pipeline "" with an empty name, click Cancel, reload and try again; never confirm an empty one) → type DELETE → confirm. Reload the page: it must say "No pipelines yet". Screenshot "after-pipelines.png".`,
@@ -93,7 +94,7 @@ export function leftoversPlan(locationId: string, name: string, l: Leftovers): s
     `FUNNELS — open ${base}/funnels-websites/funnels. For each funnel: click the funnel NAME → Settings tab → scroll down → Delete → in the box type DELETE (if asked) → confirm. Reload the list: it must say "Start by creating a funnel" (or show 0). Screenshot "after-funnels.png".`,
   );
   steps.push(
-    `If a screen ignores your clicks, a box will not open, or something will not delete after 2 tries, stop there and report exactly what the screen shows. End your report with exactly one line: "LEFTOVERS: DONE" if every list above is empty, or "LEFTOVERS: STUCK — <what is still there and why>". The dashboard checks the account itself after you finish.`,
+    `If a screen ignores your clicks, a box will not open, or something will not delete after 2 tries, stop there and report exactly what the screen shows. Your last "steps" line must be "DELETED — pipelines: <names or none>; automations: <names or none>; funnels: <names or none>" (only what you really deleted). End your summary with "LEFTOVERS: DONE" if every list above is empty, or "LEFTOVERS: STUCK — <what is still there and why>". The dashboard checks the account itself after you finish.`,
   );
   return steps;
 }
@@ -167,7 +168,7 @@ const gone = (before: string[] | null | undefined, after: string[] | null | unde
 };
 
 /* After the Mini: what is left now, and so what was deleted. */
-async function recordAfter(svc: Svc, locationId: string, taskId: string): Promise<void> {
+async function recordAfter(svc: Svc, locationId: string, taskId: string): Promise<string | null> {
   try {
     const { data } = await svc.from("app_settings").select("value").eq("key", namesKey(locationId)).maybeSingle();
     const v = (data?.value ?? {}) as { before?: LeftoverNames; runs?: unknown[] };
@@ -182,7 +183,12 @@ async function recordAfter(svc: Svc, locationId: string, taskId: string): Promis
       value: { ...v, checked_at: now(), after, deleted, runs: [...((v.runs as unknown[]) ?? []), { task_id: taskId, at: now(), deleted }] },
       updated_by: LEFTOVERS_BY, updated_at: now(),
     });
-  } catch { /* the "before" list is still there */ }
+    // Kept on the task card too (Max 12/20: "keep that list in the task result").
+    return [
+      v.before ? `Saved before deleting (dashboard read):\n${describeNames(v.before) || "nothing"}` : "",
+      deleted ? `Deleted (before minus what is left now):\n${describeNames(deleted) || "nothing"}` : "",
+    ].filter(Boolean).join("\n");
+  } catch { return null; /* the "before" list is still there */ }
 }
 
 const alertKey = (locationId: string) => `cleanup-leftovers:${locationId}`;
@@ -215,7 +221,11 @@ export async function onLeftoversClosed(svc: Svc, p: { id: string; conversation_
   const ref = parseLeftoversConvId(p.conversation_id);
   if (!ref) return { finalized: false, note: "not a leftovers task" };
   const firstLine = String(p.result ?? "").split("\n")[0].replace(/^[✓✗👤]\s*/, "").slice(0, 200);
-  await recordAfter(svc, ref.locationId, p.id);
+  const record = await recordAfter(svc, ref.locationId, p.id);
+  if (record) {
+    p = { ...p, result: `${p.result ?? ""}\n${record}`.trim() };
+    await svc.from("agent_proposals").update({ result: p.result }).eq("id", p.id);
+  }
   let inspect: InspectResult;
   try {
     inspect = await inspectLocation(ref.locationId);
