@@ -544,6 +544,12 @@ export async function unclassifiedFunnels(svc: SupabaseClient, limit: number): P
    funnel only when the owner puts it first. Cost: the post scraper bills
    per post returned — about $0.0015 each on our plan, so ~$0.15 a pull. */
 export const OLDER_POSTS = 100;
+/* New picks when some pins point at posts a pull just added (null = no change). */
+export function dropWokenPins<T extends { pinned?: string[] }>(picks: T | null | undefined, addedUrls: string[]): T | null {
+  const added = new Set(addedUrls);
+  if (!picks?.pinned?.some((u) => added.has(u))) return null;
+  return { ...picks, pinned: picks.pinned.filter((u) => !added.has(u)) };
+}
 const OLDER_RUN_TIMEOUT_S = 240;
 export type OlderResult = { ok: true; fetched: number; added: number; total: number; reels: number } | { ok: false; why: string };
 
@@ -607,7 +613,15 @@ export async function loadOlderPosts(svc: SupabaseClient, slug: string, opts: { 
   const merged = [...prevOlder, ...added.filter((a) => !prevOlder.some((o) => o.url === a.url))]
     .sort((a, b) => (order.get(a.url) ?? 1e9) - (order.get(b.url) ?? 1e9));
   const igOlder: IgOlder = { at: new Date().toISOString(), fetched: posts.length, posts: merged };
-  const err = await patchExtras(svc, slug, { igOlder });
+  /* Old pins of posts that had left the feed did nothing; once their posts
+     come back as older posts they would go live again unasked (12/20/2026,
+     It's Preeddy: 6 old pins took over her grid). Pins must be fresh: drop
+     the ones that point at a post this pull just added. */
+  const curPicks = ((cur?.extras ?? {}) as { igPicks?: { hidden?: string[]; pinned?: string[] } }).igPicks;
+  const patch: Record<string, unknown> = { igOlder };
+  const picks = dropWokenPins(curPicks, added.map((p) => p.url));
+  if (picks) patch.igPicks = picks;
+  const err = await patchExtras(svc, slug, patch);
   if (err) return { ok: false, why: `extras: ${err}` };
   return { ok: true, fetched: posts.length, added: added.length, total: merged.length, reels: added.filter((p) => p.video).length };
 }
