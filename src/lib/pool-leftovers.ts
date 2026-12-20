@@ -3,6 +3,7 @@ import { inspectLocation, isProtectedLocation, listLeftoverNames, type InspectRe
 import { finalizeLocation, matchClient } from "@/lib/cleanup-finalize";
 import { fileAlert } from "@/lib/alerts";
 import { ALLURING_LOCATION, YENI_LOCATION } from "@/lib/knowledge-box";
+import { fastDeleteScript, MAX_DELETE, type FastItems } from "@/lib/pool-leftovers-fast";
 
 /* ── Cleanup auto-finish (owner, 12/20/2026) ─────────────────────────────────
    "That thing's supposed to happen automatically right there on the
@@ -78,12 +79,18 @@ export function describeLeftovers(l: Leftovers): string {
     .filter(Boolean).join(", ");
 }
 
-export function leftoversPlan(locationId: string, name: string, l: Leftovers): string[] {
+export function leftoversPlan(locationId: string, name: string, l: Leftovers, items?: FastItems): string[] {
   const base = `https://app.gohighlevel.com/v2/location/${locationId}`;
   const steps = [
     `Open ${base}/dashboard and read the sub-account name at the top left. It must be "${name}". If it is a different name, change NOTHING and end with "LEFTOVERS: STUCK — account is named <name>". This account was already wiped by the dashboard Cleanup (no contacts, values, fields or calendars left). Your job is ONLY to delete what the API cannot: ${describeLeftovers(l)}. Change nothing else (no users, no phone numbers, no settings, no Trust Center).`,
-    `BEFORE deleting anything, open each list below (pipelines, automations including every folder, funnels) and write down the exact name of every item you see. Put that list in your report (one "steps" line per kind, e.g. "Seen before deleting — automations: A, B, C"). This list is kept as the record of what was deleted.`,
+    `BEFORE deleting anything by clicking, open that list (pipelines, automations including every folder, funnels) and write down the exact name of every item you see. Put that list in your report (one "steps" line per kind, e.g. "Seen before deleting — automations: A, B, C"). For the FAST WAY step, its "deleted" answer is that list. This is kept as the record of what was deleted.`,
   ];
+  // Max 12/20: the fast way first (Gina's recipe, lib/pool-leftovers-fast);
+  // clicking below stays the fallback for whatever it leaves.
+  const fastCount = (items?.workflows.length ?? 0) + (items?.pipelines.length ?? 0);
+  if (items && fastCount > 0 && fastCount <= MAX_DELETE) steps.push(
+    `FAST WAY FIRST (pipelines + automations only). Stay on ${base}/dashboard and run this with browser_evaluate, exactly as given, unchanged:\n${fastDeleteScript(locationId, name, items)}\nIt checks the account name and that the account is wiped, then deletes ONLY the ${fastCount} items the dashboard saved for this account, and returns JSON {"ok", "deleted", "left", "error"}. Copy its "deleted" names into your report. If "ok" is true, SKIP the PIPELINES and AUTOMATIONS steps below (the funnels step still applies). If it returns an error that starts with "account name is", "not a wiped account" or "refused", change NOTHING else and end with "LEFTOVERS: STUCK — <that error>". Any other error or "left" not empty: do the click steps below for what is left. Never change or re-type the script.`,
+  );
   if (l.pipelines) steps.push(
     `PIPELINES — use the Opportunities page, NOT Settings (Settings shows an old list and its delete box often has an empty name). Open ${base}/opportunities/pipeline. For each pipeline: click ⋮ in the Actions column → Delete → wait for the box and check it names the pipeline (if the box says Delete pipeline "" with an empty name, click Cancel, reload and try again; never confirm an empty one) → type DELETE → confirm. Reload the page: it must say "No pipelines yet". Screenshot "after-pipelines.png".`,
   );
@@ -135,7 +142,7 @@ export async function maybeQueueLeftovers(svc: Svc, locationId: string, opts: { 
     action_type: "account_change",
     proposed_reply: null,
     action_detail: `Delete ONLY the leftover ${what} in ${inspect.name} (already wiped). The dashboard re-checks the account and puts it into the clean pool by itself.`.slice(0, 1500),
-    action_plan: leftoversPlan(locationId, inspect.name, left).map((w) => ({ type: "manual", what: w })),
+    action_plan: leftoversPlan(locationId, inspect.name, left, names.items).map((w) => ({ type: "manual", what: w })),
     location_id: locationId,
     status: "queued_browser",
     decided_by: `${opts.by} (Cleanup auto-finish)`,
