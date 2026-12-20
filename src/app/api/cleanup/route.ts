@@ -157,8 +157,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "finalize") {
       const r = await finalizeLocation(svc, locationId, auth.email ?? "admin");
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
-      const { ok: _ok, ...rest } = r;
-      return NextResponse.json(rest);
+      return NextResponse.json({ oldName: r.oldName, poolName: r.poolName, sheetChange: r.sheetChange, ready: r.ready, readyNote: r.readyNote, snapshotTaskId: r.snapshotTaskId });
     }
 
     return NextResponse.json({ error: "unknown action" }, { status: 400 });
