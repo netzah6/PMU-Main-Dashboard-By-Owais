@@ -311,6 +311,14 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["one carrier hiccup → needs repeated failures"],
     live: "GHL message failures",
   },
+  cleanup_leftovers: {
+    normal: [
+      "the AI Agent is still working on it (one Mac Mini try, one retry) → no box until it gives up",
+      "Clients Master says Live / Grace / Onboarding → never touched on purpose, box says so",
+      "Alluring, Yeni, the agency account and Demo → never touched (owner rule)",
+    ],
+    live: "GHL account read right after the AI Agent finished (pipelines, automations, funnels)",
+  },
 } satisfies Record<NewAlert["type"], NormalCheck>;
 
 /* ── Helpers the scans share ──────────────────────────────────────────────── */

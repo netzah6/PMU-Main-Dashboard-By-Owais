@@ -210,6 +210,26 @@ export async function inspectLocation(locationId: string): Promise<InspectResult
   };
 }
 
+// Names of what the API cannot delete (pipelines, automations, funnels) —
+// saved before the Mac Mini deletes them (Cleanup auto-finish, 12/20/2026).
+export type LeftoverNames = { pipelines: string[]; workflows: string[]; funnels: string[] | null };
+export async function listLeftoverNames(locationId: string): Promise<LeftoverNames> {
+  const lt = await getAppLocationToken(locationId);
+  if (!lt.token) throw new Error(lt.error ?? "could not mint location token");
+  const tok = lt.token;
+  const [workflows, pipelines, funnels] = await Promise.all([
+    getJson(`${GHL}/workflows/?locationId=${locationId}`, locHeaders(tok)).catch(() => ({ workflows: [] })),
+    getJson(`${GHL}/opportunities/pipelines?locationId=${locationId}`, locHeaders(tok)).catch(() => ({ pipelines: [] })),
+    getJson(`${GHL}/funnels/funnel/list?locationId=${locationId}&limit=100`, locHeaders(tok)).catch(() => ({ funnels: null })),
+  ]);
+  const names = (xs: unknown) => ((xs as Array<{ name?: string }> | null) ?? []).map((x) => String(x.name ?? "").trim() || "(no name)");
+  return {
+    pipelines: names(pipelines.pipelines),
+    workflows: names(workflows.workflows),
+    funnels: funnels.funnels === null ? null : names(funnels.funnels),
+  };
+}
+
 // ── Clean ───────────────────────────────────────────────────────────────────
 
 export type StepResult = { found: number; deleted: number; failed: number; error?: string };

@@ -8,6 +8,7 @@ import { onSnapshotProposalClosed, parseSnapshotConvId } from "@/lib/pool-snapsh
 import { onA2pProposalClosed, parseA2pConvId } from "@/lib/pool-a2p";
 import { onCnamProposalClosed, parseCnamConvId } from "@/lib/pool-cnam";
 import { parseCbOffConvId } from "@/lib/pool-closebot";
+import { onLeftoversClosed, parseLeftoversConvId } from "@/lib/pool-leftovers";
 import { parseCbConnectConvId } from "@/lib/closebot-connect";
 import { parseAccessConvId } from "@/lib/client-access";
 import { onIgPostsClosed, parseIgPostsConvId } from "@/lib/ig-posts-check";
@@ -50,7 +51,7 @@ export type WorkerTask = {
    1 = approved client account changes, 2 = background pool / CloseBot checks. */
 function queueLane(conversationId: string | null | undefined): 0 | 1 | 2 {
   if (parseSetupConvId(conversationId) || parseSnapshotConvId(conversationId)) return 0;
-  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || isLaterTask(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId)) return 2;
+  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseLeftoversConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || isLaterTask(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId)) return 2;
   return 1;
 }
 
@@ -97,6 +98,11 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
     if (!retry && parseCnamConvId(r.conversation_id)) {
       try { await onCnamProposalClosed(svc, { id: r.id, conversation_id: r.conversation_id, status: "failed", result }); } catch { /* the pool row keeps its last note */ }
     }
+    // Cleanup leftovers that died twice: the dashboard checks the account and
+    // pools it, or files the Alerts box.
+    if (!retry && parseLeftoversConvId(r.conversation_id)) {
+      try { await onLeftoversClosed(svc, { id: r.id, conversation_id: r.conversation_id, status: "failed", result }); } catch { /* the daily sweep looks again */ }
+    }
     // The daily CloseBot check died twice: say so on the Alerts tab.
     if (!retry && isCloseBotCheck(r.conversation_id)) {
       try { await onCloseBotCheckClosed(svc, { id: r.id, status: "failed", result, reason: "the AI Agent stopped responding twice" }); } catch { /* tomorrow's check runs anyway */ }
@@ -122,7 +128,7 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
   let business: string | null = null;
   // Setup-run and pool-snapshot cards carry their location; "Clean New
   // Account N" is not a client and has no Clients Master row to resolve.
-  const setupRef = parseSetupConvId(p.conversation_id) ?? parseSnapshotConvId(p.conversation_id) ?? parseA2pConvId(p.conversation_id) ?? parseCnamConvId(p.conversation_id) ?? parseCbOffConvId(p.conversation_id) ?? parseCbConnectConvId(p.conversation_id) ?? parseAccessConvId(p.conversation_id);
+  const setupRef = parseSetupConvId(p.conversation_id) ?? parseSnapshotConvId(p.conversation_id) ?? parseA2pConvId(p.conversation_id) ?? parseCnamConvId(p.conversation_id) ?? parseLeftoversConvId(p.conversation_id) ?? parseCbOffConvId(p.conversation_id) ?? parseCbConnectConvId(p.conversation_id) ?? parseAccessConvId(p.conversation_id);
   const loc = setupRef || isCloseBotCheck(p.conversation_id) || isLaterTask(p.conversation_id) || parseIgPostsConvId(p.conversation_id) || isIgEngageTask(p.conversation_id) ? null : await resolveClientLocation(svc, p.contact_id, p.contact_name).catch(() => null);
   if (loc) { locationId = locationId || loc.locationId; business = loc.businessName || null; }
   if (!locationId) {
@@ -266,6 +272,14 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
   if (parseCnamConvId(p.conversation_id)) {
     try { await onCnamProposalClosed(svc, { id: p.id, conversation_id: p.conversation_id, status: input.status, result }); }
     catch { /* the weekly sweep queues it again */ }
+  }
+
+  /* Cleanup leftovers: the dashboard inspects the account and pools it, or
+     files one Alerts box — never a text to the owner (owner 12/20/2026). */
+  if (parseLeftoversConvId(p.conversation_id)) {
+    try { await onLeftoversClosed(svc, { id: p.id, conversation_id: p.conversation_id, status: input.status, result }); }
+    catch { /* the daily sweep looks again */ }
+    return { ok: true };
   }
 
   /* Instagram post count: the funnel header follows the "POSTS: N" line. */
