@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { fetchWithBackoff } from "@/lib/ghl-conversations";
 import { loadDaily } from "@/lib/funnel-timeline";
-import { addDays, pacificDay, sumDays, type DayCounts } from "@/lib/funnel-timeline-view";
+import { addDays, budgetWords, pacificDay, sumDays, type DayCounts } from "@/lib/funnel-timeline-view";
 
 /** 14 days before a change vs. up to 14 days after it (shorter when the change is recent). */
 function changeWindows(days: Record<string, DayCounts>, changeDay: string, today: string): { before: DayCounts; after: DayCounts; afterDays: number } | null {
@@ -143,7 +143,7 @@ export async function loadStudioTimeline(svc: Svc, slug: string, weeksBack = 12)
     svc.from("funnel_versions").select("id, saved_at, changes").eq("slug", slug).order("saved_at", { ascending: true }).limit(2000),
     svc.from("account_changes").select("at, who").eq("slug", slug).eq("kind", "page_edit"),
     svc.from("funnel_notes").select("id, at, note, by, slug").or(`slug.eq.${slug},slug.is.null`).order("at", { ascending: true }).limit(500),
-    svc.from("fb_campaign_switch_log").select("id, kind, created_at, who, who_role, client, campaign_name, from_status, to_status, result").order("created_at", { ascending: true }).limit(2000),
+    svc.from("fb_campaign_switch_log").select("id, kind, created_at, who, who_role, client, campaign_name, ad_id, ad_name, from_status, to_status, result").order("created_at", { ascending: true }).limit(2000),
     svc.from("campaign_pauses").select("id, client, campaign_name, off_on, back_on, status, off_at, on_at, set_by, created_at"),
     loc ? svc.from("account_changes").select("id, kind, at, at_from, title, items, who").eq("location_id", loc).neq("kind", "page_edit").order("at") : Promise.resolve({ data: [] }),
     svc.from("account_snapshots").select("kind, first_at").eq("location_id", loc ?? "-"),
@@ -160,13 +160,41 @@ export async function loadStudioTimeline(svc: Svc, slug: string, weeksBack = 12)
   }
   const me = norm(business);
   const mine = (client: string | null) => { const c = norm(client); return !!c && (c === me || (c.length >= 6 && (me.startsWith(c) || c.startsWith(me)))); };
-  for (const s of (switches.data ?? []) as Array<{ id: number; kind: string; created_at: string; who: string | null; client: string | null; campaign_name: string | null; from_status: string | null; to_status: string | null; result: string | null }>) {
-    if (!mine(s.client) || s.result !== "done") continue;
-    const budget = s.kind === "budget";
-    marks.push({ id: `s${s.id}`, kind: "ads", at: s.created_at, from: null,
-      title: budget ? `Ads budget ${s.from_status ?? "?"} → ${s.to_status ?? "?"} a day` : `Ads ${String(s.to_status ?? "").toLowerCase() === "active" ? "turned on" : "turned off"}`,
-      items: [{ label: budget ? "Daily budget" : "Campaign", from: s.from_status ?? undefined, to: s.to_status ?? undefined }, ...(s.campaign_name ? [{ label: "Campaign name", to: s.campaign_name }] : [])],
-      who: s.who, hidden: false });
+  type Sw = { id: number; kind: string; created_at: string; who: string | null; client: string | null; campaign_name: string | null; ad_id: string | null; ad_name: string | null; from_status: string | null; to_status: string | null; result: string | null };
+  const sws = ((switches.data ?? []) as Sw[]).filter((s) => mine(s.client) && s.result === "done");
+  /* Small ad pictures from our own nightly ad read (meta_ad_status.thumb_url). */
+  const adIds = [...new Set(sws.map((s) => s.ad_id).filter((x): x is string => !!x))];
+  const thumbs = new Map<string, string>();
+  if (adIds.length) {
+    const { data: t } = await svc.from("meta_ad_status").select("ad_id, thumb_url").in("ad_id", adIds);
+    for (const r of (t ?? []) as Array<{ ad_id: string; thumb_url: string | null }>) if (r.thumb_url) thumbs.set(String(r.ad_id), r.thumb_url);
+  }
+  /* Same studio, same kind of switch, same minute → ONE mark listing every ad. */
+  const groups = new Map<string, Sw[]>();
+  for (const s of sws) {
+    const k = `${s.kind}|${String(s.to_status ?? "").toLowerCase()}|${s.created_at.slice(0, 16)}`;
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  for (const g of groups.values()) {
+    const s = g[0];
+    const on = String(s.to_status ?? "").toLowerCase() === "active";
+    const names = (x: Sw) => x.ad_name || x.campaign_name || "name not saved";
+    let title: string;
+    let items: Item[];
+    if (s.kind === "budget") {
+      title = budgetWords(s.from_status, s.to_status);
+      items = g.map((x) => ({ label: "Campaign", to: x.campaign_name ?? "name not saved" }));
+    } else if (s.kind === "ad") {
+      title = `${g.length === 1 ? "Ad" : `${g.length} ads`} turned ${on ? "on" : "off"}: ${g.map(names).join(", ")}`;
+      items = g.map((x) => {
+        const img = x.ad_id ? thumbs.get(String(x.ad_id)) : undefined;
+        return { label: img ? "Ad" : "Ad (no picture saved)", to: `${names(x)}${x.campaign_name ? ` · campaign ${x.campaign_name}` : ""}`, img };
+      });
+    } else {
+      title = `${on ? "Ads back on" : "Ads off (our campaign not running)"}: ${g.map(names).join(", ")}`;
+      items = g.map((x) => ({ label: "Campaign", to: names(x) }));
+    }
+    marks.push({ id: `s${g.map((x) => x.id).join("-")}`, kind: "ads", at: s.created_at, from: null, title, items, who: s.who, hidden: false });
   }
   for (const p of (pauses.data ?? []) as Array<{ id: number; client: string | null; campaign_name: string | null; off_on: string; back_on: string; status: string; off_at: string | null; on_at: string | null; set_by: string | null; created_at: string }>) {
     if (!mine(p.client)) continue;
