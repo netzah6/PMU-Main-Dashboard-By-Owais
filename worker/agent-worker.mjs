@@ -41,9 +41,25 @@ const CLAUDE = env.CLAUDE_BIN || "claude";
 const CLAUDE_ENV = env.CLAUDE_CODE_OAUTH_TOKEN ? { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN } : process.env;
 const SIGNED_OUT_RE = /failed to authenticate|reached its time limit|not logged in|please run \/login|invalid api key|oauth token (has )?expired|authentication_error/i;
 let claudeSignedOut = false; // set by a task that died on the sign-in; the loop then stops taking tasks until a tiny test run works again
+/* Usage limit (owner rule 12/10/2026: "as soon as it happens, just switch to
+   the Opus"). 12/18–12/20 every task died in seconds with "You're out of
+   usage credits. Switch to another model…" and ~50 pool checks were lost.
+   Now a run that hits the limit is run again at once on FALLBACK_MODEL; the
+   Mini stays on it for 6 h, then tries the normal model again. Out of
+   credits on the fallback too → stop taking tasks (like a sign-out), ping
+   "no_credits" (Alerts box + one owner text), re-test every 10 min. */
+const OUT_OF_CREDITS_RE = /out of usage credits|switch to another model|hit your [\w\s.-]{0,30}limit|usage limit reached/i;
+const FALLBACK_MODEL = env.CLAUDE_FALLBACK_MODEL || "opus";
+const OVERRIDE_HOURS = 6;
+let modelOverride = env.CLAUDE_MODEL || null;
+let overrideSince = 0;
+let claudeNoCredits = false;
+let lastCreditTest = 0;
+const modelArgs = () => (modelOverride ? ["--model", modelOverride] : []);
 function claudeWorks() {
-  const r = spawnSync(CLAUDE, ["-p", "Reply with the single word ok", "--max-turns", "1"], { encoding: "utf8", timeout: 90_000, env: CLAUDE_ENV });
-  return r.status === 0 && !SIGNED_OUT_RE.test(`${r.stdout}\n${r.stderr}`);
+  const r = spawnSync(CLAUDE, ["-p", "Reply with the single word ok", "--max-turns", "1", ...modelArgs()], { encoding: "utf8", timeout: 90_000, env: CLAUDE_ENV });
+  const text = `${r.stdout}\n${r.stderr}`;
+  return r.status === 0 && !SIGNED_OUT_RE.test(text) && !OUT_OF_CREDITS_RE.test(text);
 }
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -64,7 +80,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 //    shutdown, never a kill);
 //  • Chrome-level Google sign-in is switched off in the profile (web Gmail still
 //    works), so Chrome's account reconcilor can never log the mailbox out.
-const WORKER_VERSION = 13; // self-update refuses to downgrade below this
+const WORKER_VERSION = 14; // self-update refuses to downgrade below this
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const LOGIN_LOCK = join(HOME, "login.lock");
 // --profile-directory=Default: without it Chrome may open the "Who's using
@@ -334,7 +350,7 @@ function runClaude(prompt, dir) {
   const mcpFile = join(dir, "mcp.json");
   writeFileSync(mcpFile, JSON.stringify(mcp));
   return new Promise((resolve) => {
-    const child = spawn(CLAUDE, ["-p", prompt, "--mcp-config", mcpFile, "--strict-mcp-config", "--allowedTools", "mcp__playwright", "--output-format", "json", "--max-turns", "400"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: CLAUDE_ENV });
+    const child = spawn(CLAUDE, ["-p", prompt, "--mcp-config", mcpFile, "--strict-mcp-config", "--allowedTools", "mcp__playwright", "--output-format", "json", "--max-turns", "400", ...modelArgs()], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: CLAUDE_ENV });
     let out = "", err = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
@@ -411,10 +427,18 @@ async function doTask(t) {
        failing it. Only for runs that ended early, so the retries stay well
        inside the dashboard's 50-minute stale limit. */
     const WAITS = [2, 5, 10];
+    // Back to the normal model after OVERRIDE_HOURS on the fallback.
+    if (modelOverride && !env.CLAUDE_MODEL && Date.now() - overrideSince > OVERRIDE_HOURS * 3600_000) { log(`model: back to the default after ${OVERRIDE_HOURS} h on ${modelOverride}`); modelOverride = null; }
+    let switched = false;
     for (let attempt = 0; ; attempt++) {
       const startedAt = Date.now();
       ({ code, out, err } = await runClaude(promptFor(t), dir));
       rep = parseReport(out);
+      if (!rep && !switched && modelOverride !== FALLBACK_MODEL && OUT_OF_CREDITS_RE.test(`${resultText(out)}\n${err}`)) {
+        log(`task ${t.id}: usage limit on ${modelOverride || "the default model"} — running it again on ${FALLBACK_MODEL}`);
+        modelOverride = FALLBACK_MODEL; overrideSince = Date.now(); switched = true; attempt--;
+        continue;
+      }
       const ranMin = (Date.now() - startedAt) / 60_000;
       const totalMin = (Date.now() - taskStartedAt) / 60_000;
       if (rep || attempt >= WAITS.length || !TRANSIENT_RE.test(`${resultText(out)}\n${err}`) || ranMin > 10 || totalMin + WAITS[attempt] > 30) break;
@@ -427,9 +451,12 @@ async function doTask(t) {
   // re-sign in by hand, so say that instead of a vague "did not finish".
   const needsSignIn = !rep && (SIGNED_OUT_RE.test(`${resultText(out)}\n${err}`) || /not logged in|please run \/login|authentication|invalid api key|unauthorized|oauth token/i.test(err || out));
   if (needsSignIn) claudeSignedOut = true;
-  const status = needsSignIn ? "needs_teammate" : ["done", "failed", "needs_teammate"].includes(rep?.status) ? rep.status : "failed";
+  const noCredits = !rep && !needsSignIn && OUT_OF_CREDITS_RE.test(`${resultText(out)}\n${err}`);
+  if (noCredits) { claudeNoCredits = true; lastCreditTest = Date.now(); }
+  const status = needsSignIn || noCredits ? "needs_teammate" : ["done", "failed", "needs_teammate"].includes(rep?.status) ? rep.status : "failed";
   const summary = needsSignIn
     ? "The Mac Mini's Claude sign-in ran out — on the Mini, in Terminal: claude auth login → sign in → then press Try again"
+    : noCredits ? `The Mac Mini's Claude usage is used up (also on ${modelOverride || FALLBACK_MODEL}) — add usage at claude.ai → Settings → Usage, or wait for the reset; then press Try again`
     : rep?.summary || (code === null ? "Timed out after 45 minutes — check the account by hand" : `The browser run ended without a report — last words: ${(resultText(out).trim() || err.trim()).slice(-400).trim() || runEnding(out) || `exit ${code}`}`);
 
   // Upload the screenshots it named, else any image it saved.
@@ -519,6 +546,13 @@ async function loop(once) {
         if (claudeSignedOut) {
           if (claudeWorks()) { claudeSignedOut = false; log("Claude sign-in works again"); await api("ping", { host: hostname(), claude: "ok" }); }
           else { await api("ping", { host: hostname(), claude: "signed_out" }); if (once) { log("Claude is signed out"); return; } await new Promise((r) => setTimeout(r, POLL_MS)); continue; }
+        }
+        // Out of usage on every model: take no task (it would be burned); re-test every 10 min.
+        if (claudeNoCredits) {
+          if (Date.now() - lastCreditTest < 10 * 60_000) { if (once) return; await new Promise((r) => setTimeout(r, POLL_MS)); continue; }
+          lastCreditTest = Date.now();
+          if (claudeWorks()) { claudeNoCredits = false; log("Claude usage works again"); await api("ping", { host: hostname(), claude: "ok" }); }
+          else { await api("ping", { host: hostname(), claude: "no_credits" }); if (once) { log("Claude usage is used up"); return; } await new Promise((r) => setTimeout(r, POLL_MS)); continue; }
         }
         // First claim after a (re)start: hand back any task the previous
         // process left "running" (watchdog / self-update / crash) right away.
