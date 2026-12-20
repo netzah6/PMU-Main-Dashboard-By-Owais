@@ -92,7 +92,7 @@ export function fingerprintFunnel(
   /* Read from other tables: missing means "couldn't read", and diffFingerprints
      keeps the last value instead of logging a change that didn't happen. */
   if (ctx.label !== undefined) add("label", "Program label", ctx.label, false, ctx.label);
-  if (ctx.budget !== undefined) add("budget", "Ad budget per day", String(ctx.budget), false, ctx.budget > 0 ? `$${ctx.budget}` : "$0 (ads off)");
+  if (ctx.budget !== undefined) add("budget", "Ad budget per day", String(ctx.budget), false, ctx.budget > 0 ? `$${ctx.budget}` : "$0 (not running)");
   if (ctx.test !== undefined) add("test", "Split test", ctx.test, false, ctx.test || "none");
   return out;
 }

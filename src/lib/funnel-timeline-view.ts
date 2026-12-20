@@ -150,7 +150,17 @@ export function goBackWhy(g: ChangeFall): string {
 
 /* Not page values, so "stays live" would mean nothing on them. */
 const NOT_ON_PAGE = new Set(["frozen", "status", "label", "budget", "test"]);
-export const changeText = (c: ChangeItem) =>
+/* The saved "budget" is the daily budget of our campaigns in Facebook's 7-day
+   report (deposit_overview). $0 means our campaign was not in that report (it
+   did not run), not a budget someone set, so it never says "budget $0". */
+const adsOffValue = (v: string | null | undefined) => !v || /^\$?0(\.0+)?(\D|$)/.test(v.trim());
+export function budgetWords(from: string | null | undefined, to: string | null | undefined): string {
+  const amt = (v: string | null | undefined) => String(v ?? "").replace(/\s*\(.*\)\s*$/, "").trim();
+  if (adsOffValue(to)) return "Ads off (our campaign not running)";
+  if (adsOffValue(from)) return `Ads back on (${amt(to)}/day)`;
+  return `Ads budget ${amt(from)} → ${amt(to)} a day`;
+}
+export const changeText = (c: ChangeItem) => c.key === "budget" && c.to !== undefined ? budgetWords(c.from, c.to) :
   `${c.to !== undefined ? `${c.label}: ${c.from || "empty"} → ${c.to || "empty"}` : `${c.label} changed`}${c.restorable || NOT_ON_PAGE.has(c.key) ? "" : " (stays live)"}`;
 
 /* The 14 days before a change vs up to 14 days after it, whatever else changed in

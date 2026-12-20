@@ -140,16 +140,7 @@ export function pageChecks(p: PageInput, now = Date.now()): Check[] {
     else out.push(mk("pig", L5, "green", "Shows", `The feed showed for ${p.gridExpected - p.gridEmpty} of ${p.gridExpected} visitors (${RENDER_DAYS} days).`));
   }
 
-  /* 6. New Instagram posts — from our reads of her Instagram. Only a count
-     that went UP is real proof: when a read gets no count, the old count is
-     copied forward, so "same as before" may be a copy → grey, never orange. */
-  const L6 = "New Instagram posts";
-  const ps = p.posts;
-  if (!p.postsOk) out.push(grey("pposts", L6, READ_FAIL, "Not checked"));
-  else if (p.igWidgetOff) out.push(grey("pposts", L6, "Her feed is turned off on her page.", "Turned off"));
-  else if (!ps.now || !ps.then || !ps.nowWeek || !ps.thenWeek) out.push(grey("pposts", L6, "No recent Instagram reads 4+ weeks apart yet."));
-  else if (ps.now > ps.then) out.push(mk("pposts", L6, "green", `+${ps.now - ps.then}`, `Her Instagram went from ${ps.then} posts (${usDay(ps.thenWeek)}) to ${ps.now} (${usDay(ps.nowWeek)}).`));
-  else out.push(grey("pposts", L6, `Same count (${ps.now}) on ${usDay(ps.thenWeek)} and ${usDay(ps.nowWeek)} — it may be an old count copied forward, so not known.`));
+  /* (6. "New Instagram posts" was removed — owner 12/20/2026.) */
 
   /* 7. Instagram pictures load — only pictures the page still shows, failing
      for 2+ visitors. Visitors' browsers report broken pictures ONLY for the
