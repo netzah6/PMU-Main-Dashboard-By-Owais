@@ -54,7 +54,7 @@ function Chart({ data, marks, onPick, width }: { data: Data; marks: Array<M & { 
       {pts.map((p) => p.cy != null && (
         <g key={p.w.week}>
           <circle cx={p.cx} cy={p.cy} r={3 + 5 * Math.sqrt(p.w.l / maxL)} fill="#0e9c9c" stroke="#fff" strokeWidth="1.5"><title>{`Week of ${wkLabel(p.w.week)}: ${p.w.d} of ${p.w.l} leads paid (${pct(p.w.d, p.w.l)})`}</title></circle>
-          {p.w.d > 0 && <text x={p.cx} y={p.cy - 11} fontSize="10.5" textAnchor="middle" fill="#0b7a7a" fontWeight="700">{p.w.d}/{p.w.l}</text>}
+          {p.w.l > 0 && <text x={p.cx} y={p.cy - 11} fontSize="10.5" textAnchor="middle" fill="#0b7a7a" fontWeight="700">{pct(p.w.d, p.w.l)}<title>{`${p.w.d} of ${p.w.l} leads paid`}</title></text>}
         </g>
       ))}
       {pts.map((p, i) => (weeks.length * 56 <= W || i % 2 === (weeks.length - 1) % 2) && <text key={`t${p.w.week}`} x={p.cx} y={H - B + 16} fontSize="11" textAnchor="middle" fill="#697a91">{wkLabel(p.w.week)}</text>)}
@@ -197,7 +197,7 @@ export function StudioTimeline({ slug: fixed }: { slug?: string } = {}) {
               </div>
             </div>
             <div ref={chartBox} className="mt-2"><Chart data={data} marks={marks} onPick={setPick} width={chartW} /></div>
-            <p className="text-[11px] text-[#697a91]">Dot = one week (bigger = more leads; label = deposits/leads). Numbered circles = a change on her account — tap one.</p>
+            <p className="text-[11px] text-[#697a91]">Dot = one week (bigger = more leads; label = % of leads who paid; tap a dot for the count). Numbered circles = a change on her account — tap one.</p>
           </section>
 
           <section className="rounded-2xl border border-[#e4ebf2] bg-white px-3 sm:px-4 py-1">

@@ -7,7 +7,8 @@ import { MIN_LEADS, bookingRate, changeText, goBackWhy, rate, type DayCounts, ty
 import { ChevronDown, ExternalLink, Loader2, Search } from "lucide-react";
 import { StudioTimeline } from "@/components/funnels/StudioTimeline";
 import { versionStyle } from "@/lib/version-style";
-import { failMap, type FailReason } from "@/lib/funnel-failed";
+import { failMap, nextStep, type FailReason } from "@/lib/funnel-failed";
+import { CheckList, Dots, type Check, type RowChecks } from "@/components/low-deposits/CheckDots";
 import type { LowDepList } from "@/lib/low-deposits";
 
 /* ONE page (owner 12/20/2026): search, a "Failed" button, and every funnel. Tap a
@@ -223,6 +224,8 @@ export default function TimelinePage() {
   const [fleetNote, setFleetNote] = useState("");
   const [noting, setNoting] = useState(false);
   const [stamp] = useState(() => Date.now());
+  /* The Low deposits tab's check dots, for the failed studios only (they read calendars live). */
+  const [checks, setChecks] = useState<Map<string, Check[]> | null | "failed">(null);
 
   const load = () => fetch("/api/onebox/timeline")
     .then(async (r) => {
@@ -248,6 +251,20 @@ export default function TimelinePage() {
 
   const rows = board?.rows;
   const fails = useMemo(() => failMap(rows ?? [], low), [rows, low]);
+  const failKey = useMemo(() => [...fails.keys()].sort().join(","), [fails]);
+  useEffect(() => {
+    if (!failKey || !low) return;
+    let gone = false;
+    const slugs = failKey.split(",");
+    const parts: string[][] = [];
+    for (let i = 0; i < slugs.length; i += 40) parts.push(slugs.slice(i, i + 40));
+    Promise.all(parts.map((p) => fetch(`/api/low-deposits?checks=${encodeURIComponent(p.join(","))}`, { cache: "no-store" })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return (j.checks ?? []) as Array<{ slug: string; checks: Check[] }>; })))
+      .then((all) => { if (!gone) setChecks(new Map(all.flat().map((c) => [c.slug, c.checks]))); })
+      .catch(() => { if (!gone) setChecks("failed"); });
+    return () => { gone = true; };
+  }, [failKey, low]);
+  const checksFor = (slug: string): RowChecks => (!fails.has(slug) ? undefined : checks === null || checks === "failed" ? checks : checks.get(slug));
   useEffect(() => {
     if (!rows?.length) return;
     if (want) { const r = rows.find((x) => x.slug === want); if (r) { setQ(r.business); setOpen(r.slug); } setWant(null); return; }
@@ -365,11 +382,16 @@ export default function TimelinePage() {
                     </div>
                   )}
                   {lowNote && <div className="mt-1 text-[11px] text-[#34568a]">Why: {lowNote}</div>}
+                  {f.length > 0 && <div className="mt-1"><Dots checks={checksFor(r.slug)} /></div>}
+                  {f.length > 0 && <div className="mt-1 text-xs font-semibold text-[#0b7a7a]">Next: {nextStep(f, Array.isArray(checksFor(r.slug)) ? checksFor(r.slug) as Check[] : null)}</div>}
+                  {r.lastChange && r.lastChange.changes.length > 0 && <div className="mt-0.5 text-[11px] text-[#697a91] truncate">Our last page change {fmtDate(r.lastChange.at)}: {r.lastChange.changes.slice(0, 2).map(changeText).join("; ")}{r.lastChange.changes.length > 2 ? ` +${r.lastChange.changes.length - 2}` : ""}</div>}
                 </div>
                 <ChevronDown className={cn("w-4 h-4 mt-1 shrink-0 text-[#697a91] transition-transform", isOpen && "rotate-180")} />
               </button>
               {isOpen && (
                 <div className="border-t border-[#e4ebf2] p-3">
+                  {f.length > 0 && <div className="mb-3"><CheckList checks={checksFor(r.slug)} /></div>}
+                  <div className="text-sm font-semibold text-[#1c2b3a] mb-1">Her deposits and every change we made</div>
                   <StudioTimeline key={r.slug} slug={r.slug} />
                   {r.goBack && !r.lockedAt && (
                     <p className="mt-3 text-xs font-semibold text-[#0b7a7a]">

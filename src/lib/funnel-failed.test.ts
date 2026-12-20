@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { failMap } from "./funnel-failed";
+import { failMap, nextStep } from "./funnel-failed";
 
 const c = (paid: number, leads: number) => ({ paid, leads, per100: leads ? Math.round((paid / leads) * 1000) / 10 : null });
 const row = (slug: string, version: string, what: "booking" | "deposit" | "both" | null, clientStatus = "live") => ({ slug, version, clientStatus, fall: what ? { what } : null });
 
 test("low now and big drop come from the low-deposit list", () => {
-  const m = failMap([], { low: [{ slug: "a", name: "A", now: c(1, 50), after: null, note: { short: "Calendar closed" } as never }], drop: [{ slug: "b", name: "B", before: c(11, 61), now: c(1, 26) }] });
+  const m = failMap([], { low: [{ slug: "a", name: "A", now: c(1, 50), after: null, note: { short: "Calendar closed", status: "open", fix: "" } as never }], drop: [{ slug: "b", name: "B", before: c(11, 61), now: c(1, 26) }] });
   assert.equal(m.get("a")?.[0].text, "Low now: 1 of 50 paid");
   assert.equal(m.get("b")?.[0].text, "Big drop: 11 of 61 paid → 1 of 26 paid");
 });
@@ -32,4 +32,25 @@ test("one studio can have several reasons", () => {
 
 test("no low-deposit list yet: only pick-a-time", () => {
   assert.equal(failMap([row("a", "V3", "booking")], null).get("a")?.length, 1);
+});
+
+const ck = (key: string, color: "red" | "orange" | "green" | "grey", label = key) => ({ key, label, color, value: "", how: "" });
+
+test("next step: our written fix wins", () => {
+  assert.equal(nextStep([{ kind: "low", text: "", note: null, fix: "Coach asks her to open times." }], [ck("ads", "red")]), "Coach asks her to open times.");
+});
+
+test("next step: red before orange, calendar first", () => {
+  assert.match(nextStep([], [ck("killtext", "orange"), ck("ads", "red"), ck("open", "red")]), /open times this week/);
+  assert.match(nextStep([], [ck("ppick", "orange"), ck("open", "green")]), /open times/);
+});
+
+test("next step: nothing red → check what is not checked", () => {
+  assert.equal(nextStep([], [ck("open", "green"), ck("paylink", "grey", "Pay link works")]), "Check pay link works (not checked yet).");
+  assert.match(nextStep([], [ck("open", "green")]), /price/);
+});
+
+test("next step never talks about charging", () => {
+  for (const c of ["open", "ads", "paylink", "texting", "silent", "killtext", "ppick", "pfill", "pdq"]) for (const col of ["red", "orange"] as const)
+    assert.doesNotMatch(nextStep([], [ck(c, col)]), /charg|bill|auto-?charge/i);
 });
