@@ -9,6 +9,9 @@ import { mentionsBrowStyle } from "@/lib/treated-area";
 import { offerHasNote, offerOnly } from "@/lib/offer-text";
 import { loadNormalRules } from "@/lib/alert-rules";
 
+/** Internal test contacts: the Sales tab's test-name rule (test / testing / ignore) + "Demo". */
+export const isTestContact = (name: string) => /\b(test|testing|ignore|demo)\b/i.test(name);
+
 // ── Alerts center ────────────────────────────────────────────────────────────
 // High-signal problems the CEO wants pushed at him instead of hunted for:
 //   compliance_text — a client's account is appending carrier opt-out footers
@@ -623,6 +626,8 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
         if (full) cname = full;
       }
     } catch { /* fall back to the event title */ }
+    // Internal test contacts ("Test Ignore", Demo …) never launch — not an onboarding case (owner 12/21/2026).
+    if (isTestContact(cname)) continue;
     const match = findClient(cname);
     if (!isStuck(match) || setupDone(cname) || await dealWentLive(contactId, tok, liveStages)) continue;
     const ok = await fileAlert(svc, {
@@ -666,7 +671,7 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
     const contactId = String(o.contactId ?? (o.contact as Record<string, unknown> | undefined)?.id ?? "");
     if (contactId && eventContactIds.has(contactId)) continue;
     const oname = String(o.name ?? (o.contact as Record<string, unknown> | undefined)?.name ?? "unknown");
-    if (/test/i.test(oname)) continue; // internal test contacts
+    if (/test/i.test(oname) || isTestContact(oname)) continue; // internal test contacts
     // Name-level fallback (launch call sometimes booked under a second contact record).
     const byName = events.some((e) => nameMatches(String(e.title ?? ""), oname));
     if (byName) continue;
@@ -699,7 +704,8 @@ export async function scanOnboardingPipeline(svc: Svc): Promise<{ overdue: numbe
     const contactId = String(a.meta?.contact_id ?? "").trim();
     const client = cname ? findClient(cname) : undefined;
     const setUp = !isStuck(client);
-    if (a.source_key.startsWith("launch-overdue:")) {
+    if (isTestContact(cname)) toClose.push({ id: a.id, why: "test contact" });
+    else if (a.source_key.startsWith("launch-overdue:")) {
       if (setUp) toClose.push({ id: a.id, why: `status is ${client!.status}` });
       else if (setupDone(cname)) toClose.push({ id: a.id, why: "setup finished on the dashboard" });
       else if (await dealWentLive(contactId, tok, liveStages)) toClose.push({ id: a.id, why: "deal reached First Cycle" });
