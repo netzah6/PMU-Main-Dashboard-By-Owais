@@ -24,9 +24,10 @@ export type AdDataState = "ok" | "no_access" | "waiting" | "none" | "by_choice";
 export const AD_DATA_NOT_CONNECTED = new Set<string>(["nu-u-beauty-studio", "framed-brow-studio", "faces-by-design"]);
 export type AdDataInfo = { state: AdDataState; account?: string | null; ads: number };
 
-type Entry = { n?: string; a?: string; miss?: string };
+type Entry = { n?: string; a?: string; at?: string; miss?: string };
 
-export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, AdDataInfo>> {
+/* The ad numbers on each funnel's leads of the last 30 days. */
+export async function adsBySlugLast30(svc: SupabaseClient): Promise<Map<string, Set<string>>> {
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
   const adsBySlug = new Map<string, Set<string>>();
   for (let from = 0; ; from += 1000) {
@@ -40,6 +41,11 @@ export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, 
     }
     if (!data || data.length < 1000) break;
   }
+  return adsBySlug;
+}
+
+export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, AdDataInfo>> {
+  const adsBySlug = await adsBySlugLast30(svc);
   const [{ data: namesRow }, { data: accts }, { data: clients }] = await Promise.all([
     svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle(),
     svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
@@ -48,17 +54,24 @@ export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, 
   const names = (namesRow?.value ?? {}) as Record<string, Entry>;
   const fresh = Date.now() - 3 * 86400_000;
   const acct = new Map((accts ?? []).map((a) => [String(a.account_id), { name: a.name as string | null, fresh: !!a.checked_at && Date.parse(a.checked_at) > fresh }]));
-
   const out: Record<string, AdDataInfo> = {};
-  for (const { slug } of clients ?? []) {
-    const ads = [...(adsBySlug.get(slug) ?? [])];
-    if (AD_DATA_NOT_CONNECTED.has(slug)) { out[slug] = { state: "by_choice", ads: ads.length }; continue; }
-    if (!ads.length) { out[slug] = { state: "none", ads: 0 }; continue; }
-    const read = ads.map((id) => names[id]?.a).find((a) => a && a !== "?" && acct.get(a)?.fresh);
-    if (read) { out[slug] = { state: "ok", account: acct.get(read)?.name ?? null, ads: ads.length }; continue; }
-    const tried = ads.filter((id) => names[id]);
-    const allRefused = tried.length === ads.length && ads.every((id) => !names[id]?.n);
-    out[slug] = { state: allRefused ? "no_access" : "waiting", ads: ads.length };
-  }
+  for (const { slug } of clients ?? []) out[slug] = adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh);
   return out;
+}
+
+/* One funnel's dot. Green when her ad account was read in the last 3 days by
+   the nightly read, OR (owner 12/21/2026, business-hours re-check) one of her
+   ads was read in the last 3 days: Facebook lets us in, even if the nightly
+   read has not reached her ad account yet. */
+export function adDataState(slug: string, ads: string[], names: Record<string, Entry>,
+  acct: Map<string, { name: string | null; fresh: boolean }>, fresh: number): AdDataInfo {
+  if (AD_DATA_NOT_CONNECTED.has(slug)) return { state: "by_choice", ads: ads.length };
+  if (!ads.length) return { state: "none", ads: 0 };
+  const read = ads.map((id) => names[id]?.a).find((a) => a && a !== "?" && acct.get(a)?.fresh);
+  if (read) return { state: "ok", account: acct.get(read)?.name ?? null, ads: ads.length };
+  const justRead = ads.map((id) => names[id]).find((e) => e?.n && e.a && e.a !== "?" && !!e.at && Date.parse(e.at) > fresh);
+  if (justRead) return { state: "ok", account: acct.get(justRead.a!)?.name ?? null, ads: ads.length };
+  const tried = ads.filter((id) => names[id]);
+  const allRefused = tried.length === ads.length && ads.every((id) => !names[id]?.n);
+  return { state: allRefused ? "no_access" : "waiting", ads: ads.length };
 }
