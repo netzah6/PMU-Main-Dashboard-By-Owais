@@ -39,7 +39,7 @@ const UP_SOFT = "#e6f7f5";
 const PPA = "#B4236C"; // pay per appointment
 const PPA_SOFT = "#F9E1EC";
 const LATER = "#8595a8";
-const OPEN_KEY = "pmu-ceo-road225-open";
+const OPEN_KEY = "pmu-ceo-road97-open"; // new key 12/21/2026: every browser starts closed, as in the approved picture
 
 const kUsd = (n: number) => { const t = Math.round(n / 100) / 10; return `$${t % 1 ? t.toFixed(1) : t}K`; };
 const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
