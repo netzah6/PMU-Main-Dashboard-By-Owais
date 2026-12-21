@@ -98,7 +98,7 @@ export function LoginAccessBadge({ owner, business }: { owner: string; business:
         <ChevronDown size={12} className={`ml-1 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full mt-2 z-30 w-72 max-w-[calc(100vw-32px)] bg-white border border-[#e4ebf2] rounded-xl p-3 text-left text-xs text-[#34568a] space-y-1.5"
+        <div className="absolute left-0 top-full mt-2 z-30 w-72 max-w-[calc(100vw-32px)] max-sm:fixed max-sm:inset-x-4 max-sm:top-24 max-sm:w-auto max-sm:max-w-none max-sm:max-h-[70vh] max-sm:overflow-y-auto max-sm:z-50 bg-white border border-[#e4ebf2] rounded-xl p-3 text-left text-xs text-[#34568a] space-y-1.5"
           style={{ boxShadow: "var(--shadow-md)" }}>
           {info.error ? (
             <p className="text-[#e11d48]">Could not read GoHighLevel right now. Try again in a minute.</p>

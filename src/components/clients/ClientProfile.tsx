@@ -712,7 +712,7 @@ export function ClientProfile({
                 </button>
 
                 {showPayment && (
-                  <div className="absolute left-0 top-full mt-2 z-30 w-72 bg-white border border-[#e4ebf2] rounded-xl p-3 text-left"
+                  <div className="absolute left-0 top-full mt-2 z-30 w-72 max-sm:fixed max-sm:inset-x-4 max-sm:top-24 max-sm:w-auto max-sm:max-w-none max-sm:max-h-[70vh] max-sm:overflow-y-auto max-sm:z-50 bg-white border border-[#e4ebf2] rounded-xl p-3 text-left"
                     style={{ boxShadow: "var(--shadow-md)" }}>
                     <p className="text-xs font-semibold text-[#34568a] mb-2">
                       Payment{payment.month ? ` — ${payment.month}` : ""}
