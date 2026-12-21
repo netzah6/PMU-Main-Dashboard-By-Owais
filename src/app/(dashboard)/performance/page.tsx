@@ -398,6 +398,7 @@ const AD_DATA: Record<AdDataState, { dot: string; tip: string }> = {
   no_access: { dot: "bg-[#ef4444]", tip: "Facebook won't let us read her ads. Fix: Business Settings → System users → AdsReader → Assign assets → add her ad account (View performance only). If her ad account is in another business, that business has to share it with PMU Bookings BM first." },
   waiting: { dot: "bg-[#f59e0b]", tip: "Not read yet: some of her ads were not read yet." },
   none: { dot: "bg-[#cbd5e1]", tip: "No lead from an ad link in the last 30 days, so there is nothing to read." },
+  offboarded: { dot: "bg-[#94a3b8]", tip: "Client is offboarded: we don't read her ads any more. Nothing to fix." },
   by_choice: { dot: "bg-white border-2 border-[#94a3b8]", tip: "Not connected by choice: the owner decided not to connect her ad account, so we don't read her ads. Nothing to fix." },
 };
 function AdDataCell({ info, slug, onChecked }: { info?: AdDataInfo; slug?: string; onChecked?: (slug: string, info: AdDataInfo) => void }) {

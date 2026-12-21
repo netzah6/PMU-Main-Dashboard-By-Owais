@@ -42,10 +42,11 @@ export async function recheckAdData(svc: SupabaseClient, opts: Opts = {}): Promi
   const [adsBySlug, names, { data: accts }, { data: clients }] = await Promise.all([
     adsBySlugLast30(svc), loadNames(),
     svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
-    svc.from("onebox_clients").select("slug").neq("status", "draft"),
+    svc.from("onebox_clients").select("slug, status").neq("status", "draft"),
   ]);
   const acct = new Map((accts ?? []).map((a) => [String(a.account_id), { name: a.name as string | null, fresh: !!a.checked_at && Date.parse(a.checked_at) > fresh }]));
-  const stateOf = (slug: string) => adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh).state;
+  const offboarded = new Set((clients ?? []).filter((c) => c.status === "offboarded").map((c) => String(c.slug)));
+  const stateOf = (slug: string) => adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh, offboarded.has(slug)).state;
   const pool = (opts.slugs ?? (clients ?? []).map((c) => String(c.slug)));
   const todo = pool.filter((s) => ["no_access", "waiting"].includes(stateOf(s)));
 
