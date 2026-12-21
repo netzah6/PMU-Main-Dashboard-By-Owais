@@ -57,3 +57,18 @@ describe("switchedOff: which clients the daily check reads", () => {
     assert.equal(out.find((c) => c.loc === "A")?.business, "Studio A");
   });
 });
+
+describe("12/21/2026: GHL's new hidden online-store items", () => {
+  const store = ["products/collection.write", "store.readonly", "store/funnel.write", "store/shipping.readonly", "store/shipping.write", "store/website.write"];
+  it("a login with only the 6 store items (every switch off) is NOT back on", () => {
+    assert.equal(isBackOn({ role: "user", permissions: {}, scopes: store }), false);
+  });
+  it("a real switch turned on still raises the box", () => {
+    assert.equal(isBackOn({ role: "user", permissions: { dashboardStatsEnabled: true }, scopes: store }), true);
+    assert.equal(isBackOn({ role: "user", permissions: {}, scopes: [...store, "contacts.write"] }), true);
+    assert.equal(isBackOn({ role: "admin", permissions: {}, scopes: store }), true);
+  });
+  it("products other than collections still count", () => {
+    assert.equal(isBackOn({ role: "user", permissions: {}, scopes: ["products.write"] }), true);
+  });
+});
