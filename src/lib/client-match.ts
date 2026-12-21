@@ -10,6 +10,7 @@
    app_settings "client_match_report". */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { NAME_BOX_NOTE, NAME_BOX_PREFIX, nameBoxTitle } from "@/lib/name-box";
 
 const LOC = "SfpNMJ5YU9lBkxss47lK";
 const BASE = "https://services.leadconnectorhq.com";
@@ -232,8 +233,13 @@ export async function runGuard(svc: Svc, opts: { dry?: boolean; now?: number } =
   }
   if (plan.nameOnly.length) {
     const lines = plan.nameOnly.slice(0, 25).map((x) => `${x.name} — same name as the owner of ${x.business} (${x.status || "?"})`);
-    await openOrUpdateAlert(svc, `names:${day}`, `Client check: ${plan.nameOnly.length} contact(s) only share a client's name`, `${lines.join("\n")}${plan.nameOnly.length > 25 ? `\n…and ${plan.nameOnly.length - 25} more` : ""}\n\nSame name only (no phone, email or id match), so no label was added. If one is really the client, add the label "client match" by hand.`, "medium", { nameOnly: plan.nameOnly });
+    await openOrUpdateAlert(svc, `${NAME_BOX_PREFIX}${day}`, nameBoxTitle(plan.nameOnly.length), `${lines.join("\n")}${plan.nameOnly.length > 25 ? `\n…and ${plan.nameOnly.length - 25} more` : ""}\n\n${NAME_BOX_NOTE}`, "medium", { nameOnly: plan.nameOnly });
+    /* One copy only (owner 12/21/2026): close last week's name box. */
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (newer weekly name check)", resolved_at: new Date().toISOString() })
+      .eq("type", "client_guard").eq("status", "open").like("source_key", `${NAME_BOX_PREFIX}%`).neq("source_key", `${NAME_BOX_PREFIX}${day}`);
   }
+  else await svc.from("alerts").update({ status: "resolved", resolved_by: "system (no name-only contacts this week)", resolved_at: new Date().toISOString() })
+    .eq("type", "client_guard").eq("status", "open").like("source_key", `${NAME_BOX_PREFIX}%`);
   await svc.from("app_settings").upsert({ key: GUARD_KEY, value: { ...res, currentIds: plan.currentIds }, updated_at: new Date().toISOString() });
   return res;
 }
