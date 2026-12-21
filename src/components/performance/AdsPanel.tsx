@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AdBreakdown } from "@/lib/ad-breakdown";
 import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
-import { BudgetEdit, type BudgetLimits } from "@/components/performance/BudgetEdit";
+import { BudgetEdit, type BudgetLimits, type BudgetTargetView } from "@/components/performance/BudgetEdit";
 import { isExcluded } from "@/lib/budget-rules";
 
 /* Performance → open a client: leads and deposits per ad, counted by us
@@ -193,6 +193,9 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   /* Task 125: budget ✎ — on only when switched on AND this person may (the server checks both again). */
   const [bud, setBud] = useState<BudgetLimits | null>(null);
   const [campBudget, setCampBudget] = useState<Record<string, number>>({});
+  /* Owner 12/21: open budget targets ("Going to $10 · next step …"). */
+  const [targets, setTargets] = useState<Record<string, BudgetTargetView>>({});
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSw(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     fetch("/api/performance/campaign-budget").then((r) => (r.ok ? r.json() : null)).then((j) => setBud(j?.on && j?.allowed ? { maxDaily: Number(j.maxDaily), stepPct: Number(j.stepPct) } : null)).catch(() => {});
@@ -212,6 +215,13 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [slug, biz, acct]);
+
+  const campIds = (data?.[90]?.campaigns ?? []).map((c) => c.campaignId).join(",");
+  useEffect(() => {
+    if (!bud || !campIds) return;
+    fetch(`/api/performance/campaign-budget?targets=${campIds}`).then((r) => (r.ok ? r.json() : null))
+      .then((j) => setTargets(Object.fromEntries(((j?.targets ?? []) as (BudgetTargetView & { campaignId: string })[]).map((t) => [t.campaignId, t])))).catch(() => {});
+  }, [bud, campIds, tick]);
 
   /* The 90-day list holds every ad and campaign of the shorter ranges too. */
   const all = data?.[90];
@@ -261,7 +271,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                         <span className="text-[10px] text-[#5b6b80]" title={c.lifetimeBudget != null && !c.budgetOnCampaign ? "Total (lifetime) budget: shown only, can't be changed here." : c.dailyBudget != null && !c.budgetOnCampaign ? "This budget is set on the campaign's ad sets: change it in Facebook." : undefined}>Budget <b>{campBudget[c.campaignId] != null ? `${usd(campBudget[c.campaignId])}/day` : c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b>{c.dailyBudget != null && !c.budgetOnCampaign && c.lifetimeBudget == null ? " (ad sets)" : ""}</span>
                         {bud && sheetRow != null && c.accountId && c.budgetOnCampaign && c.dailyBudget != null && !isExcluded(biz, acct) && (
                           <BudgetEdit campaignId={c.campaignId} accountId={c.accountId} sheetRow={sheetRow} client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
-                            daily={campBudget[c.campaignId] ?? c.dailyBudget} limits={bud} onDone={(now) => setCampBudget((m) => ({ ...m, [c.campaignId]: now }))} />
+                            daily={campBudget[c.campaignId] ?? c.dailyBudget} limits={bud} target={targets[c.campaignId] ?? null}
+                            onDone={(now) => { if (now != null) setCampBudget((m) => ({ ...m, [c.campaignId]: now })); setTick((t) => t + 1); }} />
                         )}
                       </div>
                     </div>
