@@ -152,7 +152,7 @@ describe("saved target, walked by the timer", () => {
     const r = await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher });
     assert.equal(r.results[0].result, "stopped"); assert.deepEqual(fb.posts, []);
     const t = db.settings.get(`${TARGET_PREFIX}123456`) as BudgetTarget;
-    assert.equal(t.stopped, true); assert.match(String(t.lastError), /changed by hand/);
+    assert.equal(t.stopped, true); assert.equal(t.lastError, "someone changed the budget by hand to $18.00/day. Save again to restart.");
   });
   it("each step remembers the new amount, so the next step is not taken as a hand change", async () => {
     const db = fakeDb(); const fb = fakeFb(2000);

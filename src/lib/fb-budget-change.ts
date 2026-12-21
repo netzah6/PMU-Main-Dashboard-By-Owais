@@ -99,7 +99,7 @@ export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: 
   if (toward != null) {
     /* Max 12/21: someone changed it by hand since our last step → stop, send nothing. */
     if (inp.expectOld != null && cents(Number(inp.expectOld)) !== oldCents)
-      return { ok: false, handChanged: true, error: `changed by hand (Facebook says ${usd(old)}/day, we left it at ${usd(Number(inp.expectOld))})`, now: old };
+      return { ok: false, handChanged: true, error: `someone changed the budget by hand to ${usd(old)}/day. Save again to restart.`, now: old };
     if (cents(toward) === oldCents) return { ok: false, reached: true, error: `The budget is already ${usd(old)} a day.`, now: old };
     next = stepToward(old, toward, s);
     if (cents(next) === oldCents) return { ok: false, error: `The top limit is ${usd(s.maxDaily)} a day per campaign.`, now: old };
