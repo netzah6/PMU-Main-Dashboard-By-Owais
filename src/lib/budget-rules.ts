@@ -21,6 +21,11 @@ export function budgetRuleError(old: number, next: number, s: { maxDaily: number
   return null;
 }
 
+/* A saved TARGET (owner 12/21/2026): same rules, but any size — the system walks
+   there in steps of at most stepPct, one per hour (src/lib/budget-target.ts). */
+export function budgetTargetError(old: number, next: number, s: { maxDaily: number; stepPct: number }): string | null {
+  return budgetRuleError(old, next, { ...s, stepPct: Number.POSITIVE_INFINITY });
+}
 
 /* Studios whose budget is never changed here (by business / ad account name family).
    Alluring + Yeni: protected (owner). Nu U, Framed, Faces: "not connected by choice" (owner 12/17). */
