@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { outreachRow, isBlocked, type OutreachGroup, type OutreachPerson } from "./outreach-box";
+import { outreachRow, isBlocked, niceName, type OutreachGroup, type OutreachPerson } from "./outreach-box";
 
 const G: OutreachGroup = { key: "t", name: "t", tag: "t", start: "2026-12-17T00:00:00Z", firstText: "never got to have our call" };
 const CAL = new Set(["disc"]);
@@ -20,7 +20,9 @@ test("counts reached, waiting, replied, booked, showed, stops", () => {
     p({ bookings: [{ calendarId: "disc", dateAdded: "2026-12-10 12:00:00", appointmentStatus: "confirmed" }] }), // old booking
     p({ bookings: [{ calendarId: "other", dateAdded: "2026-12-17 12:00:00" }] }), // not a sales calendar
   ], CAL);
-  assert.deepEqual({ ...r, key: undefined, name: undefined, tag: undefined, start: undefined }, { key: undefined, name: undefined, tag: undefined, start: undefined, inGroup: 8, takenOut: 1, bookedCancelled: 0, reached: 3, waiting: 5, replied: 2, booked: 1, showed: 1, stops: 1 });
+  assert.deepEqual({ ...r, key: undefined, name: undefined, tag: undefined, start: undefined, names: undefined }, { key: undefined, name: undefined, tag: undefined, start: undefined, names: undefined, inGroup: 8, takenOut: 1, bookedCancelled: 0, texted: 4, reached: 3, waiting: 5, replied: 2, booked: 1, showed: 1, stops: 1 });
+  // Names behind each number match the counts (people without a name show as "(no name)").
+  for (const k of ["texted", "reached", "waiting", "replied", "booked", "stops"] as const) assert.equal(r.names?.[k].length, r[k]);
 });
 
 test("a cancelled booking is not booked (shown apart); invalid is neither", () => {
@@ -83,4 +85,20 @@ test("pool: one count per person, +1 numbers only, skip labels out", async () =>
     { contactId: "d", contact: { phone: "+15551234569", tags: ["noshow outreach start"] } }, // already in the follow-up
     { contactId: "e", contact: { phone: null, tags: [] } },
   ]), 1);
+});
+
+test("names behind a click are A–Z", () => {
+  const r = outreachRow(G, [
+    { contactId: "b", name: "Zoe Z", blocked: false, msgs: [{ direction: "outbound", messageType: "TYPE_SMS", status: "delivered", dateAdded: "2026-12-17T15:00:00Z", body: "We never got to have our call" }], bookings: [] },
+    { contactId: "a", name: "Amy A", blocked: false, msgs: [{ direction: "outbound", messageType: "TYPE_SMS", status: "undelivered", dateAdded: "2026-12-17T15:00:00Z", body: "We never got to have our call" }], bookings: [] },
+  ], new Set(["disc"]));
+  assert.deepEqual(r.names?.texted, ["Amy A", "Zoe Z"]);
+  assert.deepEqual(r.names?.reached, ["Zoe Z"]);
+  assert.deepEqual(r.names?.waiting, ["Amy A"]);
+});
+
+test("names get capital letters", () => {
+  assert.equal(niceName("karen  craver"), "Karen Craver");
+  assert.equal(niceName("DhanaLaxmi Panthangi"), "DhanaLaxmi Panthangi");
+  assert.equal(niceName("mary-jo o'neil"), "Mary-Jo O'neil");
 });

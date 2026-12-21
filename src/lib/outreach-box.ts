@@ -48,9 +48,11 @@ export const OUTREACH_GROUPS: OutreachGroup[] = [
 
 export type OutreachMsg = { direction?: string; messageType?: string; status?: string; dateAdded: string; body?: string };
 export type OutreachBooking = { dateAdded?: string; appointmentStatus?: string; calendarId?: string; deleted?: boolean };
-export type OutreachPerson = { contactId: string; blocked: boolean; msgs: OutreachMsg[]; bookings: OutreachBooking[]; tags?: string[] };
+export type OutreachPerson = { contactId: string; blocked: boolean; msgs: OutreachMsg[]; bookings: OutreachBooking[]; tags?: string[]; name?: string };
 export type PlanDay = { day: string; n: number }; // day = MM/DD (Pacific), n = texts the timer will send that day
-export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; takenOut: number; bookedCancelled: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number; rule?: string; plan?: PlanDay[]; planNote?: string };
+/** Names behind a click (owner yes 12/21): who is behind each number, A–Z. */
+export type OutreachNames = { texted: string[]; reached: string[]; waiting: string[]; replied: string[]; booked: string[]; stops: string[] };
+export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; takenOut: number; bookedCancelled: number; texted?: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number; names?: OutreachNames; rule?: string; plan?: PlanDay[]; planNote?: string };
 
 const TEXT = new Set(["TYPE_SMS", "SMS"]);
 const WRITTEN = new Set(["TYPE_SMS", "SMS", "TYPE_EMAIL", "Email", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_WHATSAPP"]);
@@ -110,28 +112,35 @@ export function planDays(g: OutreachGroup, people: (OutreachPerson & { firstAt: 
 export function outreachRow(g: OutreachGroup, people: OutreachPerson[], calendars: Set<string>, now = Date.now()): OutreachRow {
   const startMs = Date.parse(g.start);
   const cals = g.calendars?.length ? new Set([...calendars, ...g.calendars]) : calendars;
-  const all = people.map((p) => ({ id: p.contactId, ...personOutcome(p, startMs, cals, g.firstText) }));
+  const all = people.map((p) => ({ id: p.contactId, who: p.name?.trim() || "(no name)", ...personOutcome(p, startMs, cals, g.firstText) }));
   const out = (x: (typeof all)[number]) => (g.takenOut ?? []).includes(x.id) || (x.stopped && !x.reached && !x.replied);
   const o = all.filter((x) => !out(x));
   const n = (f: (x: (typeof o)[number]) => boolean) => o.filter(f).length;
+  const who = (f: (x: (typeof o)[number]) => boolean) => o.filter(f).map((x) => x.who).sort((a, b) => a.localeCompare(b));
+  const texted = (x: (typeof o)[number]) => x.firstAt != null;
+  const waiting = (x: (typeof o)[number]) => !x.reached && !x.stopped;
   return {
     key: g.key, name: g.name, tag: g.tag, start: g.start,
     inGroup: o.length,
     takenOut: all.length - o.length,
     bookedCancelled: n((x) => x.bookedCancelled),
+    texted: n(texted),
     reached: n((x) => x.reached),
-    waiting: n((x) => !x.reached && !x.stopped),
+    waiting: n(waiting),
     replied: n((x) => x.replied),
     booked: n((x) => x.booked),
     showed: n((x) => x.showed),
     stops: n((x) => x.stopped),
+    names: { texted: who(texted), reached: who((x) => x.reached), waiting: who(waiting), replied: who((x) => x.replied), booked: who((x) => x.booked), stops: who((x) => x.stopped) },
     ...(g.rule ? { rule: g.rule } : {}),
     ...(g.schedule?.length ? { plan: planDays(g, people.map((p, i) => ({ ...p, ...all[i] })).filter((x) => !out(x)), now) } : {}),
     ...(g.planNote ? { planNote: g.planNote } : {}),
   };
 }
 
-type Contact = { id: string; tags?: string[]; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined> };
+type Contact = { id: string; tags?: string[]; firstName?: string; lastName?: string; contactName?: string; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined> };
+/** "karen craver" → "Karen Craver" (GHL keeps some names in lower case). */
+export const niceName = (s: string) => s.replace(/\s+/g, " ").trim().replace(/(^|[\s-])(\p{Ll})/gu, (_m, p: string, ch: string) => p + ch.toUpperCase());
 export const isBlocked = (c: Contact) => !!c.dnd || Object.values(c.dndSettings ?? {}).some((v) => ["active", "permanent"].includes((v?.status ?? "").toLowerCase()));
 
 /** Reads every group live from GHL. `ghl` is the caller's GET helper. */
@@ -171,7 +180,7 @@ export async function buildOutreachRows(
           msgs.push(...(r.messages?.messages ?? []));
         }
         const ap = await ghl<{ events?: OutreachBooking[] }>(tok, `/contacts/${c.id}/appointments`);
-        people[i] = { contactId: c.id, blocked: isBlocked(c), msgs, bookings: ap.events ?? [], tags: c.tags ?? [] };
+        people[i] = { contactId: c.id, blocked: isBlocked(c), msgs, bookings: ap.events ?? [], tags: c.tags ?? [], name: niceName(`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.contactName || "") };
       }
     };
     await Promise.all(Array.from({ length: 5 }, worker));
