@@ -208,7 +208,7 @@ export default function CeoPage() {
                     key={m.ym}
                     onClick={() => setYm(m.ym)}
                     className={cn(
-                      "w-full flex items-center gap-2 rounded-md px-1 py-1 text-left transition-colors",
+                      "w-full flex flex-wrap md:flex-nowrap items-center gap-2 rounded-md px-1 py-1 text-left transition-colors",
                       on ? "bg-[#f2fbfa]" : "hover:bg-[#f8fbfd]"
                     )}
                   >
@@ -240,8 +240,12 @@ export default function CeoPage() {
                     </span>
                     {/* Cash by program (owner 12/21/2026): Standard + Service fee (purple, the artists' per-appointment
                         fee only) + Deposits (own column) = Total. */}
-                    <span className="w-24 text-right text-[13px] tabular-nums text-[#1f3559]">{money0(m.standardCash)}</span>
-                    <span className="w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaFeeCash)}</span>
+                    <span className="hidden md:block w-24 text-right text-[13px] tabular-nums text-[#1f3559]">{money0(m.standardCash)}</span>
+                    <span className="hidden md:block w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaFeeCash)}</span>
+                    {/* Phone: the two columns don't fit beside the row, so they go on a short line under it. */}
+                    <span className="md:hidden w-full pl-[4.5rem] text-[12px] text-[#697a91] tabular-nums">
+                      Standard <b className="text-[#1f3559]">{money0(m.standardCash)}</b> · Service fee <b className="text-[#7c3aed]">{money0(m.ppaFeeCash)}</b>
+                    </span>
                   </button>
                 );
               })}
