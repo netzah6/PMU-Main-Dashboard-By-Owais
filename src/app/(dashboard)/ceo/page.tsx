@@ -27,7 +27,7 @@ interface MonthFinance {
   newClients: number; newCash: number;
   recurringClients: number; recurringCash: number;
   depositIncome: number; totalCash: number;
-  ppaCash?: number; standardCash?: number; ppaFeeCash?: number;
+  ppaCash?: number; standardCash?: number; ppaFeeCash?: number; ppaFeeNew?: number;
   totalIncome: number | null; totalExpense: number | null; totalProfit: number | null;
   newNames: string[];
 }
@@ -41,6 +41,7 @@ const SERIES = {
   new:      { fill: "#15B7AE", label: "New cash" },
   recurring:{ fill: "#bfe6e3", label: "Recurring" },
   deposits: { fill: "#f0a83c", label: "Deposits from clients" },
+  fee:      { fill: "#7c3aed", label: "Service fee" },
 };
 
 export default function CeoPage() {
@@ -219,9 +220,12 @@ export default function CeoPage() {
 
                     <span className="flex-1 min-w-[80px] h-5 rounded bg-[#f1f5f9] overflow-hidden">
                       <span className="h-full flex" style={{ width: `${(m.totalCash / maxBar) * 100}%` }}>
-                        <span className="h-full" style={{ width: `${pct(m.newCash)}%`, background: SERIES.new.fill }} />
-                        <span className="h-full" style={{ width: `${pct(m.recurringCash)}%`, background: SERIES.recurring.fill }} />
+                        {/* The service fee rows sit inside new / recurring cash on the sheet: take them out
+                            there and show them once, in purple, so the four parts add up to Total. */}
+                        <span className="h-full" style={{ width: `${pct(m.newCash - (m.ppaFeeNew ?? 0))}%`, background: SERIES.new.fill }} />
+                        <span className="h-full" style={{ width: `${pct(m.recurringCash - ((m.ppaFeeCash ?? 0) - (m.ppaFeeNew ?? 0)))}%`, background: SERIES.recurring.fill }} />
                         <span className="h-full" style={{ width: `${pct(m.depositIncome)}%`, background: SERIES.deposits.fill }} />
+                        <span className="h-full" style={{ width: `${pct(m.ppaFeeCash ?? 0)}%`, background: SERIES.fee.fill }} />
                       </span>
                     </span>
 
