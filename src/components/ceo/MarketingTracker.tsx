@@ -41,7 +41,6 @@ function Row({ m }: { m: MarketingMonth }) {
 export function MarketingTracker({ m }: { m: Marketing }) {
   const [win, setWin] = useState<"thisMonth" | "lastMonth" | "d90">("d90");
   const rows = m.closers[win];
-  const g = m.guide;
   return (
     <div className="rounded-xl border border-[#e4ebf2] bg-white p-3 space-y-2.5" style={{ boxShadow: "var(--shadow-sm)" }}>
       <div className="flex items-baseline justify-between gap-2 flex-wrap">
@@ -49,13 +48,6 @@ export function MarketingTracker({ m }: { m: Marketing }) {
         <span className="text-[11px] text-[#8595a8]">our ads → calls → demos → new clients</span>
       </div>
 
-      {g && (
-        <p className="text-[12px] text-[#34568a] rounded-lg bg-[#eefaf9] border border-[#bfe6e3] px-3 py-2">
-          Last 3 months ({g.months.slice().reverse().join(", ")}): <b>{usd(g.spend)}</b> in ads brought <b>{g.newClients}</b> new clients and <b className="text-[#0f8f88]">{usd(g.cash)}</b> back in first payments
-          {g.ret != null && <> (<b>{x(g.ret)}</b>)</>}.
-          {g.perClient != null && g.firstPay != null && <> A new client costs <b>{usd(g.perClient)}</b> in ads and pays <b>{usd(g.firstPay)}</b> in month 1.</>}
-        </p>
-      )}
 
       <div className="overflow-x-auto -mx-1 px-1">
         <table className="w-full min-w-[640px]">
@@ -113,6 +105,41 @@ export function MarketingTracker({ m }: { m: Marketing }) {
           </tbody>
         </table>
       )}
+
+      {/* Quick Start Calls (owner 12/21/2026): the coaches take these, not demos.
+          Same numbers as the Sales tab's Quick Start tracker. */}
+      <h3 className="text-[13px] font-semibold text-[#1f3559] pt-1">Quick Start Calls</h3>
+      {!m.quickStart ? (
+        <p className="text-[12px] text-[#8595a8]">Quick Start numbers not ready yet.</p>
+      ) : (
+        <table className="w-full">
+          <thead>
+            <tr>
+              <th className={cn(TH, "text-left")}>Coach</th>
+              <th className={TH}>Booked</th>
+              <th className={TH}>Closed</th>
+              <th className={TH}>Close rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(m.quickStart.byCoach ?? []).map((r) => (
+              <tr key={r.coach} className="border-t border-[#f1f5f9]">
+                <td className="py-1.5 px-2 text-left text-[13px] font-semibold text-[#1f3559]"><TeamChip name={r.coach} /></td>
+                <td className={TD}>{r.booked}</td>
+                <td className={TD}>{r.closed}</td>
+                <td className={TD}>{pc(r.closed, r.booked)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-[#e4ebf2]">
+              <td className="py-1.5 px-2 text-left text-[13px] font-bold text-[#1f3559]">All</td>
+              <td className={cn(TD, "font-bold")}>{m.quickStart.booked}</td>
+              <td className={cn(TD, "font-bold")}>{m.quickStart.closed}</td>
+              <td className={cn(TD, "font-bold")}>{pc(m.quickStart.closed, m.quickStart.booked)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      <p className="text-[10px] text-[#8595a8]">Quick Start Calls: everyone ever booked on the ⚡ Quick Start Call calendar; closed = a signed agreement. Same numbers as the Quick Start tracker on the Sales tab. &ldquo;By closer&rdquo; above leaves the coaches out.</p>
     </div>
   );
 }

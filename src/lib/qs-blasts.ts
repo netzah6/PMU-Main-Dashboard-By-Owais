@@ -90,7 +90,10 @@ export function wholePool(rows: Record<string, BlastRow>): WholePool {
     booked: L.booked.length, signed: L.signed.length, follow: L.follow.length, quiet: L.quiet.length, people: L };
 }
 
-export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] } };
+export type QsCoach = { coach: string; booked: number; closed: number };
+export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] };
+  /** Same people, split by who took the call (CEO tab, owner 12/21/2026). Adds up to booked / closed. */
+  byCoach?: QsCoach[] };
 export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed };
 
 const OLDEST_OFFER = Date.parse("2026-10-15T00:00:00Z");
@@ -154,6 +157,16 @@ export function qsClosed(people: (BlastPerson & { signedAt: number | null })[], 
   }
   for (const k of ["booked", "closed", "noProof"] as const) out.people[k].sort((a, b) => a.name.localeCompare(b.name));
   return out;
+}
+
+/** Split the booked / closed people by the coach on their first kept Quick Start booking (pure: tested).
+ *  Everyone booked lands in exactly one row, so the rows add up to the tracker's own totals. */
+export function coachSplit(c: QsClosed, coachOf: (contactId: string) => string): QsCoach[] {
+  const m = new Map<string, QsCoach>();
+  const row = (id: string) => { const k = coachOf(id) || "Unassigned"; const r = m.get(k) ?? { coach: k, booked: 0, closed: 0 }; m.set(k, r); return r; };
+  for (const p of c.people.booked) row(p.id ?? "").booked++;
+  for (const p of c.people.closed) row(p.id ?? "").closed++;
+  return [...m.values()].sort((a, b) => b.booked - a.booked || a.coach.localeCompare(b.coach));
 }
 
 // ---------- live read (GHL + signed agreements) ----------
@@ -236,13 +249,23 @@ async function tagIds(tok: string, loc: string, base: string, tag: string): Prom
 }
 
 /** Quick Start Calls total every run, then past blast lines, oldest-tried first, while time allows. */
-export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: string, ghl: Ghl, prev: QsBlastsState | undefined, calEvents: () => Promise<{ contactId?: string }[]>, now = Date.now(), deadline = Date.now() + 120_000): Promise<QsBlastsState> {
+type QsEvent = { contactId?: string; assignedUserId?: string; startTime?: string; appointmentStatus?: string; deleted?: boolean };
+export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: string, ghl: Ghl, prev: QsBlastsState | undefined, calEvents: () => Promise<QsEvent[]>, now = Date.now(), deadline = Date.now() + 120_000, coachName?: (userId: string) => string): Promise<QsBlastsState> {
   const proof = await loadSignedProof(svc);
   const rows = { ...(prev?.rows ?? {}) };
   let closed = prev?.closed;
   try { // the total first (about 20 people), every run
-    const ids = [...new Set((await calEvents()).map((e) => e.contactId ?? "").filter(Boolean))];
+    const events = await calEvents();
+    const ids = [...new Set(events.map((e) => e.contactId ?? "").filter(Boolean))];
     closed = qsClosed(await readPeople(tok, loc, ghl, ids, proof, deadline), now);
+    if (coachName) {
+      // Who took her call: the coach on her first booking that was not cancelled.
+      const first = new Map<string, QsEvent>();
+      for (const e of [...events].filter((x) => !x.deleted && !/cancel|invalid/i.test(x.appointmentStatus ?? "")).sort((a, b) => ms(a.startTime) - ms(b.startTime))) {
+        if (e.contactId && !first.has(e.contactId)) first.set(e.contactId, e);
+      }
+      closed.byCoach = coachSplit(closed, (id) => { const u = first.get(id)?.assignedUserId; return u ? coachName(u) : "Unassigned"; });
+    }
   } catch { /* keep the last total */ }
   // Oldest-tried first; as many lines as time allows (a line that runs out of time is kept as it was, and waits its turn).
   const tried = { ...(prev?.tried ?? {}) };

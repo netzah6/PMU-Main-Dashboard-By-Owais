@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 /* "Clients: joined vs left" (owner, 12/04/2026: "I see new clients in October,
    but I don't see the clients that we also lost… and how many active clients
@@ -23,7 +22,7 @@ export type FlowMonth = {
 
 const C = { paid: "#15B7AE", covered: "#bfe6e3", joined: "#22a35a", left: "#e5484d" };
 
-export function ClientFlow({ months, liveCount, ym, onPick, error }: {
+export function ClientFlow({ months, ym, onPick, error }: {
   months: FlowMonth[] | null; liveCount: number | null; ym: string | null; onPick: (ym: string) => void; error?: string | null;
 }) {
   if (error && !months?.length) {
@@ -38,20 +37,11 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
   const joined = (m: FlowMonth) => m.flow.joined.length + m.flow.back.length;
   const left = (m: FlowMonth) => m.flow.left.length;
   const sel = shown.find((m) => m.ym === ym) ?? null;
-  const net = sel ? joined(sel) - left(sel) : 0;
   // Share of clients who left = left ÷ clients the month before. The first
   // month we hold has no month before it, so it shows no share.
   const withFlow = months.filter((m) => m.flow);
   const before = (m: FlowMonth) => { const i = withFlow.indexOf(m); return i > 0 ? total(withFlow[i - 1]) : null; };
   const leftPct = (m: FlowMonth) => { const b = before(m); return b ? Math.round((left(m) / b) * 100) : null; };
-  // The average finished month (the running month is still filling in).
-  const done = withFlow.filter((m) => !m.partial && before(m));
-  const avg = done.length ? {
-    from: done[0].label.slice(0, 3), to: done[done.length - 1].label.slice(0, 3),
-    joined: Math.round(done.reduce((t, m) => t + joined(m), 0) / done.length),
-    left: Math.round(done.reduce((t, m) => t + left(m), 0) / done.length),
-    pct: Math.round((done.reduce((t, m) => t + left(m), 0) / done.reduce((t, m) => t + (before(m) ?? 0), 0)) * 100),
-  } : null;
 
   return (
     <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
@@ -59,37 +49,7 @@ export function ClientFlow({ months, liveCount, ym, onPick, error }: {
         <h2 className="text-sm font-semibold text-[#1f3559]">👥 Clients: joined vs left</h2>
       </div>
 
-      {/* The picked month in three numbers */}
-      {sel && (
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 mb-2">
-          <span className="text-[13px] font-semibold text-[#1f3559]">{sel.label}{sel.partial ? " (so far)" : ""}</span>
-          <span className="flex items-baseline gap-1.5">
-            <span className="text-xl font-bold tabular-nums text-[#1f3559]">{total(sel)}</span>
-            <span className="text-[13px] text-[#8595a8]">clients</span>
-          </span>
-          <span className="flex items-baseline gap-1.5">
-            <span className="text-xl font-bold tabular-nums text-[#15803d]">+{joined(sel)}</span>
-            <span className="text-[13px] text-[#8595a8]">joined</span>
-          </span>
-          <span className="flex items-baseline gap-1.5">
-            <span className="text-xl font-bold tabular-nums text-[#b91c1c]">−{left(sel)}</span>
-            <span className="text-[13px] text-[#8595a8]">left{leftPct(sel) != null && <> ({leftPct(sel)}% of clients)</>}</span>
-          </span>
-          <span className={cn("px-2 py-0.5 rounded-full text-[13px] font-bold", net >= 0 ? "bg-[#e7f6ec] text-[#15803d]" : "bg-[#fde8ee] text-[#b91c1c]")}>
-            {net >= 0 ? `+${net}` : `−${Math.abs(net)}`} net
-          </span>
-          {liveCount != null && <span className="ml-auto text-[13px] text-[#8595a8]">Live on the Clients list today: <b className="text-[#15803d]">{liveCount}</b></span>}
-        </div>
-      )}
-
-      {avg && (
-        <p className="text-[13px] text-[#697a91] mb-2">
-          An average month ({avg.from}–{avg.to}): <b className="text-[#15803d]">+{avg.joined}</b> joined
-          {" · "}<b className="text-[#b91c1c]">−{avg.left}</b> left
-          {" · "}<b className="text-[#1f3559]">{avg.pct}%</b> of clients leave
-        </p>
-      )}
-
+      {/* The picked month's numbers and the average month were taken off (owner 12/21/2026: "make it more effective"); the chart shows them. */}
       <FlowChart months={shown} ym={ym} onPick={onPick} total={total} joined={joined} left={left} leftPct={leftPct} />
 
       {/* Names for the picked month */}

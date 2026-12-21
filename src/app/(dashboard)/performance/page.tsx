@@ -13,6 +13,7 @@ import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
+import { AdCheckBar, type AdChecks } from "@/components/performance/AdCheckBar";
 import { fbAdsManagerUrl, fbBillingUrl, type ResolvedStatus } from "@/lib/ad-account-status";
 import { usDate, type CampItem, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
@@ -586,8 +587,9 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
   const [versions, setVersions] = useState<Map<number, string>>(new Map());
   const [fbName, setFbName] = useState<Record<string, string>>({});
   const [adData, setAdData] = useState<Record<string, AdDataInfo>>({});
+  const [adChecks, setAdChecks] = useState<AdChecks | null>(null);
   useEffect(() => {
-    fetch("/api/performance/ad-data").then((r) => r.json()).then((j) => setAdData(j.bySlug ?? {})).catch(() => {});
+    fetch("/api/performance/ad-data").then((r) => r.json()).then((j) => { setAdData(j.bySlug ?? {}); setAdChecks(j.checks ?? null); }).catch(() => {});
     fetch("/api/performance/fb-tracking").then((r) => r.json()).then((j) => { setFbTrack(j.bySlug ?? {}); setFbName(j.nameBySlug ?? {}); }).catch(() => {});
   }, []);
   // "Ask to approve" texts: who may send them, and when each client was last asked.
@@ -883,6 +885,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
       </div>
 
       {showWorth && !worthErr && <ClientWorthBox w={worth} />}
+      {canWorth && <AdCheckBar checks={adChecks} adData={adData} onDone={(bySlug, checks) => { setAdData(bySlug); setAdChecks(checks); }} />}
 
       {error ? (
         <div className="px-4 py-3 rounded-lg border border-[#f5c2cf] bg-[#fde8ee] text-[#e11d48] text-sm">

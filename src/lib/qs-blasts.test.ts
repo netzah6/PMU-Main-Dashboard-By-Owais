@@ -61,3 +61,11 @@ test("whole pool: each person once, latest answer wins, follow-ups and quiet", (
   assert.deepEqual(w.people.follow.map((p) => p.id), ["b", "d"]); // a replied and has no AI on: not followed
   assert.deepEqual(w.people.quiet.map((p) => p.id), ["c"]);
 });
+
+test("coachSplit: every booked person lands in one coach row, rows add up", async () => {
+  const { coachSplit } = await import("./qs-blasts");
+  const p = (id: string) => ({ id, name: id });
+  const rows = coachSplit({ refreshedAt: "", booked: 3, closed: 1, people: { booked: [p("a"), p("b"), p("c")], closed: [p("b")], noProof: [] } },
+    (id) => ({ a: "Stephanie", b: "Viridiana", c: "Stephanie" } as Record<string, string>)[id]);
+  assert.deepEqual(rows, [{ coach: "Stephanie", booked: 2, closed: 0 }, { coach: "Viridiana", booked: 1, closed: 1 }]);
+});

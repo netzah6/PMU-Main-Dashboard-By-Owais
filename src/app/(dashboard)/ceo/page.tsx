@@ -5,7 +5,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { RoadTo100k, type RoadPayload } from "@/components/ceo/RoadTo100k";
+import type { RoadPayload } from "@/components/ceo/RoadTo100k";
 import { ClientFlow, type FlowMonth } from "@/components/ceo/ClientFlow";
 import { Scorecard } from "@/components/ceo/Scorecard";
 import { StrategyMap } from "@/components/ceo/StrategyMap";
@@ -27,6 +27,7 @@ interface MonthFinance {
   newClients: number; newCash: number;
   recurringClients: number; recurringCash: number;
   depositIncome: number; totalCash: number;
+  ppaCash?: number; standardCash?: number; ppaFeeCash?: number; ppaFeeNew?: number;
   totalIncome: number | null; totalExpense: number | null; totalProfit: number | null;
   newNames: string[];
 }
@@ -40,6 +41,7 @@ const SERIES = {
   new:      { fill: "#15B7AE", label: "New cash" },
   recurring:{ fill: "#bfe6e3", label: "Recurring" },
   deposits: { fill: "#f0a83c", label: "Deposits from clients" },
+  fee:      { fill: "#7c3aed", label: "Service fee" },
 };
 
 export default function CeoPage() {
@@ -131,9 +133,8 @@ export default function CeoPage() {
       />
 
       {/* ── This month's plan, then the tracker behind it (owner, 2026-10-04) ── */}
-      <Scorecard />
-      {/* ── Road to $100k/mo profit (owner, 2026-10-03) ─────────────── */}
-      <RoadTo100k data={road} />
+      {/* 🎯 Road to $100k: ONE box since 12/21/2026 (chart + month-by-month table behind a click). */}
+      <Scorecard road={road} />
 
       {/* ── One compact stat strip ────────────────────────────────── */}
       <div className="rounded-xl border border-[#e4ebf2] bg-white px-3 py-2.5 flex flex-wrap
@@ -172,9 +173,9 @@ export default function CeoPage() {
       <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <h2 className="text-sm font-semibold text-[#1f3559]">New Cash vs Recurring Revenue</h2>
-          <div className="flex items-center gap-3 text-[13px] text-[#697a91]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#697a91]">
             {Object.values(SERIES).map((s) => (
-              <span key={s.label} className="flex items-center gap-1.5">
+              <span key={s.label} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: s.fill }} />
                 {s.label}
               </span>
@@ -195,6 +196,8 @@ export default function CeoPage() {
               <span className="w-24 text-right">Recurring</span>
               <span className="w-20 text-right">Deposits</span>
               <span className="w-24 text-right">Total</span>
+              <span className="w-24 text-right">Standard</span>
+              <span className="w-24 text-right">Service fee</span>
             </div>
 
             <div className="space-y-1">
@@ -206,7 +209,7 @@ export default function CeoPage() {
                     key={m.ym}
                     onClick={() => setYm(m.ym)}
                     className={cn(
-                      "w-full flex items-center gap-2 rounded-md px-1 py-1 text-left transition-colors",
+                      "w-full flex flex-wrap md:flex-nowrap items-center gap-2 rounded-md px-1 py-1 text-left transition-colors",
                       on ? "bg-[#f2fbfa]" : "hover:bg-[#f8fbfd]"
                     )}
                   >
@@ -217,9 +220,12 @@ export default function CeoPage() {
 
                     <span className="flex-1 min-w-[80px] h-5 rounded bg-[#f1f5f9] overflow-hidden">
                       <span className="h-full flex" style={{ width: `${(m.totalCash / maxBar) * 100}%` }}>
-                        <span className="h-full" style={{ width: `${pct(m.newCash)}%`, background: SERIES.new.fill }} />
-                        <span className="h-full" style={{ width: `${pct(m.recurringCash)}%`, background: SERIES.recurring.fill }} />
+                        {/* The service fee rows sit inside new / recurring cash on the sheet: take them out
+                            there and show them once, in purple, so the four parts add up to Total. */}
+                        <span className="h-full" style={{ width: `${pct(m.newCash - (m.ppaFeeNew ?? 0))}%`, background: SERIES.new.fill }} />
+                        <span className="h-full" style={{ width: `${pct(m.recurringCash - ((m.ppaFeeCash ?? 0) - (m.ppaFeeNew ?? 0)))}%`, background: SERIES.recurring.fill }} />
                         <span className="h-full" style={{ width: `${pct(m.depositIncome)}%`, background: SERIES.deposits.fill }} />
+                        <span className="h-full" style={{ width: `${pct(m.ppaFeeCash ?? 0)}%`, background: SERIES.fee.fill }} />
                       </span>
                     </span>
 
@@ -236,16 +242,19 @@ export default function CeoPage() {
                     <span className="w-24 text-right text-[14px] tabular-nums font-bold text-[#1f3559]">
                       {money0(m.totalCash)}
                     </span>
+                    {/* Cash by program (owner 12/21/2026): Standard + Service fee (purple, the artists' per-appointment
+                        fee only) + Deposits (own column) = Total. */}
+                    <span className="hidden md:block w-24 text-right text-[13px] tabular-nums text-[#1f3559]">{money0(m.standardCash)}</span>
+                    <span className="hidden md:block w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaFeeCash)}</span>
+                    {/* Phone: the two columns don't fit beside the row, so they go on a short line under it. */}
+                    <span className="md:hidden w-full pl-[4.5rem] text-[12px] text-[#697a91] tabular-nums">
+                      Standard <b className="text-[#1f3559]">{money0(m.standardCash)}</b> · Service fee <b className="text-[#7c3aed]">{money0(m.ppaFeeCash)}</b>
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            <p className="text-[12px] text-[#8595a8] mt-2 leading-snug">
-              Deposits are the &ldquo;Deposits From Clients&rdquo; rows (Whop + Commas) &mdash; money collected
-              from clients rather than a subscription, so they sit outside new and recurring. Counting them is
-              what makes each month tie to the sheet&rsquo;s own Total Income.
-            </p>
           </>
         )}
       </div>
