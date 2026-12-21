@@ -39,8 +39,13 @@ export const LOWDEP_RULE = { minLeads: 40, minAgeDays: 10, maxAgeDays: 45, joinB
    that as a drop. I'm only talking about the time that they have been live."): leads that came while her
    ads were off (sheet budget "$0", or a dashboard pause) are left out of BOTH periods. Paused, Grace and
    not-Live studios are already left out (Live V3 only). A studio on the Low now list shows there only. */
-export const DROP_RULE = { lagDays: 3, nowDays: 14, beforeDays: 28, minBefore: 8, maxShare: 0.5, minLeads: 20, liveDays: 42 } as const;
-export type DropRow = { slug: string; name: string; before: Count; now: Count };
+/* Owner 12/21/2026 ("a dropped percentage is a client that their percentage went down as well … she had
+   around 14 or 8.3, and right now it's 0"): minBefore 8 → 5, and a second way in, "went to 0": 0 paid of
+   20+ leads in the newest 10 days (3–13 days old, live days only) while before was 3+ per 100 with 20+
+   leads (The Art of Brows by Eunice: 2 of 57 → 0 of 26). Same studios as before (Live V3, 6+ weeks of leads). */
+export const DROP_RULE = { lagDays: 3, nowDays: 14, beforeDays: 28, minBefore: 5, maxShare: 0.5, minLeads: 20, liveDays: 42, zeroDays: 10, zeroBefore: 3 } as const;
+/** zeroDays set = joined by "went to 0": `now` is then the newest zeroDays days. */
+export type DropRow = { slug: string; name: string; before: Count; now: Count; zeroDays?: number };
 export const LOWDEP_STATUSES = ["open", "waiting", "done"] as const;
 export type LowDepStatus = (typeof LOWDEP_STATUSES)[number];
 
@@ -196,7 +201,9 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
     const nowC = count(leads, deps, st, dropFrom, dropTo, off);
     if ((firstLead.get(st.slug) ?? Infinity) <= liveBy) {
       const before = count(leads, deps, st, dropBefore, dropFrom, off);
+      const now10 = count(leads, deps, st, dropTo - D.zeroDays * DAY, dropTo, off);
       if (isBigDrop(before, nowC)) dropAll.push({ slug: st.slug, name: st.name, before, now: nowC });
+      else if (wentToZero(before, now10)) dropAll.push({ slug: st.slug, name: st.name, before, now: now10, zeroDays: D.zeroDays });
     }
     // Her page must cover the whole 14 days: a new page (Brow Boutique by Quynh, first lead 12/12) had
     // deposits on the sheet from before her page, so its 0 is not real yet.
@@ -226,6 +233,9 @@ export async function lowDepositList(svc: SupabaseClient, now = Date.now()): Pro
 
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
 export const isZero14 = (c: Count, R: { zeroMinLeads: number } = LOWDEP_RULE) => c.paid === 0 && c.leads >= R.zeroMinLeads;
+export function wentToZero(before: Count, now: Count, D: { minLeads: number; zeroBefore: number } = DROP_RULE): boolean {
+  return before.leads >= D.minLeads && now.leads >= D.minLeads && now.paid === 0 && before.per100 != null && before.per100 >= D.zeroBefore;
+}
 export function isBigDrop(before: Count, now: Count, D = DROP_RULE): boolean {
   return before.leads >= D.minLeads && now.leads >= D.minLeads && before.per100 != null && now.per100 != null
     && before.per100 >= D.minBefore && now.per100 <= before.per100 * D.maxShare;

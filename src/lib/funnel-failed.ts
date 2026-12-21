@@ -27,7 +27,7 @@ export function failMap(rows: Pick<TimelineRow, "slug" | "version" | "clientStat
   const out = new Map<string, FailReason[]>();
   const add = (slug: string, r: FailReason) => out.set(slug, [...(out.get(slug) ?? []), r]);
   for (const r of (low?.low ?? []) as LowDepRow[]) add(r.slug, { kind: "low", text: r.zero14 ? `Low now: 0 of ${r.zero14.leads} in 14 days` : `Low now: ${per(r.now.paid, r.now.leads)}`, note: r.note?.short ?? null, fix: r.note && r.note.status !== "done" && r.note.fix ? r.note.fix : null });
-  for (const r of (low?.drop ?? []) as DropRow[]) add(r.slug, { kind: "drop", text: `Big drop: ${per(r.before.paid, r.before.leads)} → ${per(r.now.paid, r.now.leads)}` });
+  for (const r of (low?.drop ?? []) as DropRow[]) add(r.slug, { kind: "drop", text: `Big drop: ${per(r.before.paid, r.before.leads)} → ${per(r.now.paid, r.now.leads)}${r.zeroDays ? ` in ${r.zeroDays} days` : ""}` });
   for (const r of rows) {
     if ((r.fall?.what === "booking" || r.fall?.what === "both") && isCounted(r)) add(r.slug, { kind: "pick", text: "Fewer women pick a time" });
   }
