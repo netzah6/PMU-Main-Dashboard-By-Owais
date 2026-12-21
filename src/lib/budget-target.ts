@@ -16,8 +16,10 @@ import { SWITCH_LOG, type Fetcher } from "@/lib/fb-campaign-switch";
      (/api/cron/budget-steps, every 10 min) takes the next step when due.
    - One target per campaign: app_settings "budget_target:<campaignId>".
      A new save replaces it. Deleted when reached or cancelled.
-   - Stops (row kept, shown red) after MAX_FAILS refusals in a row, or when
-     the person who saved it may no longer change budgets. */
+   - Stops (row kept, shown red) when the budget was changed by hand since our
+     last step, after MAX_FAILS refusals in a row (a refused step is retried at
+     most once an hour), or when the person who saved it may no longer change
+     budgets. The error shows in the status line. */
 
 export const TARGET_PREFIX = "budget_target:";
 const HOUR = 3_600_000;
@@ -27,6 +29,9 @@ export const MAX_FAILS = 3;
 export type BudgetTarget = {
   campaignId: string; accountId: string; sheetRow: number; target: number; who: string; role: string | null;
   client: string; campaign: string; setAt: string; fails?: number; lastError?: string | null; stopped?: boolean;
+  /* The amount we expect on Facebook: the screen's amount at save, then each step's read-back.
+     Different before a step = changed by hand → stop (Max 12/21). */
+  expect?: number; lastTryAt?: string | null;
 };
 export type TargetStatus = BudgetTarget & { nextAmount: number | null; nextAt: string | null };
 
@@ -74,7 +79,8 @@ export async function targetStatus(svc: SupabaseClient, campaignIds: string[], n
   return ts.map((t) => {
     const d = daily.get(t.campaignId);
     const nextAmount = d != null && cents(d) !== cents(t.target) ? stepToward(d, t.target, s) : null;
-    return { ...t, nextAmount, nextAt: t.stopped ? null : new Date(nextStepAt(last.get(t.campaignId) ?? null, now)).toISOString() };
+    const lastAt = [last.get(t.campaignId), t.lastTryAt].filter(Boolean).sort().pop() ?? null;
+    return { ...t, nextAmount, nextAt: t.stopped ? null : new Date(nextStepAt(lastAt, now)).toISOString() };
   });
 }
 
@@ -91,18 +97,22 @@ export async function stepTarget(svc: SupabaseClient, t: BudgetTarget, opts: Ste
   }
   const r = await changeBudget(svc, {
     campaignId: t.campaignId, accountId: t.accountId, sheetRow: t.sheetRow, newDaily: 0, confirm: "", shownDaily: 0,
-    who: `${t.who} (step to ${usd(t.target)})`, role: t.role, towardTarget: t.target,
+    who: `${t.who} (step to ${usd(t.target)})`, role: t.role, towardTarget: t.target, expectOld: t.expect,
   }, { settings, token: opts.token, fetcher: opts.fetcher, now: opts.now });
   if (r.ok) {
     const reached = cents(r.now) === cents(t.target);
     if (reached) await drop(svc, t.campaignId);
-    else if (t.fails) await put(svc, { ...t, fails: 0, lastError: null });
+    else await put(svc, { ...t, expect: r.now, fails: 0, lastError: null, lastTryAt: null });
     return { campaignId: t.campaignId, result: reached ? "reached" : "moved", from: r.from, to: r.to, now: r.now };
   }
   if (r.reached) { await drop(svc, t.campaignId); return { campaignId: t.campaignId, result: "reached", now: r.now }; }
   if (r.wait) return { campaignId: t.campaignId, result: "wait" };
+  if (r.handChanged) {
+    await put(svc, { ...t, stopped: true, lastError: r.error });
+    return { campaignId: t.campaignId, result: "stopped", error: r.error, now: r.now };
+  }
   const fails = (t.fails ?? 0) + 1;
-  await put(svc, { ...t, fails, lastError: r.error, stopped: fails >= MAX_FAILS });
+  await put(svc, { ...t, fails, lastError: r.error, stopped: fails >= MAX_FAILS, lastTryAt: new Date(opts.now ?? Date.now()).toISOString() });
   return { campaignId: t.campaignId, result: fails >= MAX_FAILS ? "stopped" : "failed", error: r.error, now: r.now };
 }
 
@@ -118,7 +128,7 @@ export async function saveTarget(svc: SupabaseClient, inp: { campaignId: string;
     return { ok: false, error: rule };
   }
   const t: BudgetTarget = { campaignId: inp.campaignId, accountId: inp.accountId, sheetRow: inp.sheetRow, target: Number(inp.target), who: inp.who, role: inp.role,
-    client: inp.client.slice(0, 200), campaign: inp.campaign.slice(0, 300), setAt: new Date(opts.now ?? Date.now()).toISOString() };
+    client: inp.client.slice(0, 200), campaign: inp.campaign.slice(0, 300), setAt: new Date(opts.now ?? Date.now()).toISOString(), expect: Number(inp.shownDaily) };
   const err = await put(svc, t);
   if (err) return { ok: false, error: "Could not save the target. Nothing was changed." };
   const step = await stepTarget(svc, t, { ...opts, settings });
@@ -137,7 +147,8 @@ export async function runTargets(svc: SupabaseClient, opts: StepOpts = {}): Prom
   const last = await lastChanges(svc, ts.map((t) => t.campaignId), now);
   const results: StepResult[] = [];
   for (const t of ts) {
-    if (last.has(t.campaignId)) { results.push({ campaignId: t.campaignId, result: "wait" }); continue; }
+    /* One change per hour, and a refused step is retried at most once an hour. */
+    if (last.has(t.campaignId) || (t.lastTryAt && Date.parse(t.lastTryAt) > now - HOUR)) { results.push({ campaignId: t.campaignId, result: "wait" }); continue; }
     results.push(await stepTarget(svc, t, { ...opts, settings, now }));
   }
   return { targets: ts.length, results };

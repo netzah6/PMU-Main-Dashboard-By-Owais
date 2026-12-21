@@ -63,7 +63,8 @@ export function BudgetEdit({ campaignId, accountId, sheetRow, client, campaign, 
         <span className={`inline-flex flex-wrap items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${target.stopped ? "bg-[#fff1f2] text-[#be123c]" : "bg-[#ecfdf5] text-[#047857]"}`}>
           {target.stopped
             ? <span>Stopped going to {usd(target.target)}: {target.lastError ?? "Facebook refused"}</span>
-            : <span>Going to <b>{usd(target.target)}</b>{target.nextAmount != null && target.nextAt ? <> · next step {usd(target.nextAmount)} at {time(target.nextAt)}</> : null}</span>}
+            : <span>Going to <b>{usd(target.target)}</b>{target.nextAmount != null && target.nextAt ? <> · next step {usd(target.nextAmount)} at {time(target.nextAt)}</> : null}
+                {target.lastError ? <span className="text-[#be123c]"> · last try failed: {target.lastError}</span> : null}</span>}
           <button onClick={cancel} disabled={busy} className="underline">{busy ? "…" : "cancel"}</button>
         </span>
       )}

@@ -132,12 +132,35 @@ describe("saved target, walked by the timer", () => {
   it("Facebook refuses 3 times: stops and shows the reason; no more tries", async () => {
     const db = fakeDb(); const fb = fakeFb(2000, { refuse: true });
     await saveTarget(db.svc, save, { settings: ON, token: "t", fetcher: fb.fetcher });
-    for (let i = 0; i < 2; i++) { db.log.length = 0; await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher }); }
+    const key = `${TARGET_PREFIX}123456`;
+    /* Retried at most once an hour: a second run right away does nothing. */
+    assert.equal((await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher })).results[0].result, "wait");
+    assert.match(String((db.settings.get(key) as BudgetTarget).lastError), /Nope/);
+    for (let i = 0; i < 2; i++) {
+      db.settings.set(key, { ...(db.settings.get(key) as BudgetTarget), lastTryAt: new Date(Date.now() - 2 * HOUR).toISOString() });
+      await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher });
+    }
     const t = db.settings.get(`${TARGET_PREFIX}123456`) as BudgetTarget;
     assert.equal(t.stopped, true); assert.equal(t.fails, 3);
     db.log.length = 0;
     const r = await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher });
     assert.equal(r.targets, 0);
+  });
+  it("changed by hand since our last step: stops, sends nothing, says so", async () => {
+    const db = fakeDb({ recentAt: new Date(Date.now() - 2 * HOUR).toISOString() }); const fb = fakeFb(1800);
+    db.settings.set(`${TARGET_PREFIX}123456`, { ...save, setAt: "x", expect: 14 });
+    const r = await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher });
+    assert.equal(r.results[0].result, "stopped"); assert.deepEqual(fb.posts, []);
+    const t = db.settings.get(`${TARGET_PREFIX}123456`) as BudgetTarget;
+    assert.equal(t.stopped, true); assert.match(String(t.lastError), /changed by hand/);
+  });
+  it("each step remembers the new amount, so the next step is not taken as a hand change", async () => {
+    const db = fakeDb(); const fb = fakeFb(2000);
+    await saveTarget(db.svc, save, { settings: ON, token: "t", fetcher: fb.fetcher });
+    assert.equal((db.settings.get(`${TARGET_PREFIX}123456`) as BudgetTarget).expect, 14);
+    db.log.length = 0;
+    const r = await runTargets(db.svc, { settings: ON, token: "t", fetcher: fb.fetcher });
+    assert.equal(r.results[0].result, "reached"); assert.deepEqual(fb.posts, [1400, 1000]);
   });
   it("switched off or a person not on the list: nothing sent", async () => {
     const db = fakeDb(); const fb = fakeFb(2000);

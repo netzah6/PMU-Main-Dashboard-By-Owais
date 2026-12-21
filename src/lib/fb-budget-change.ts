@@ -42,10 +42,10 @@ export async function getBudgetSettings(svc: SupabaseClient): Promise<BudgetSett
 /* towardTarget (owner 12/21/2026, src/lib/budget-target.ts): a saved target.
    newDaily / confirm / shownDaily are then ignored: the step is worked out
    here from FACEBOOK's real amount (at most stepPct, never past the target). */
-export type BudgetInput = { campaignId: string; accountId: string; sheetRow: number; newDaily: number; confirm: string; shownDaily: number; who: string; role?: string | null; towardTarget?: number };
+export type BudgetInput = { campaignId: string; accountId: string; sheetRow: number; newDaily: number; confirm: string; shownDaily: number; who: string; role?: string | null; towardTarget?: number; expectOld?: number };
 export type BudgetResult =
   | { ok: true; from: number; to: number; now: number; client: string; campaign: string; logId: number }
-  | { ok: false; error: string; now?: number | null; logId?: number | null; wait?: boolean; reached?: boolean };
+  | { ok: false; error: string; now?: number | null; logId?: number | null; wait?: boolean; reached?: boolean; handChanged?: boolean };
 
 /* One step from old toward target: at most stepPct, never past the target, never above
    maxDaily when going up, whole cents, never below $1. */
@@ -97,6 +97,9 @@ export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: 
   if (!(oldCents > 0)) return { ok: false, error: "This campaign's budget is set on its ad sets, not on the campaign. It can only be changed in Facebook." };
   const old = oldCents / 100;
   if (toward != null) {
+    /* Max 12/21: someone changed it by hand since our last step → stop, send nothing. */
+    if (inp.expectOld != null && cents(Number(inp.expectOld)) !== oldCents)
+      return { ok: false, handChanged: true, error: `changed by hand (Facebook says ${usd(old)}/day, we left it at ${usd(Number(inp.expectOld))})`, now: old };
     if (cents(toward) === oldCents) return { ok: false, reached: true, error: `The budget is already ${usd(old)} a day.`, now: old };
     next = stepToward(old, toward, s);
     if (cents(next) === oldCents) return { ok: false, error: `The top limit is ${usd(s.maxDaily)} a day per campaign.`, now: old };
