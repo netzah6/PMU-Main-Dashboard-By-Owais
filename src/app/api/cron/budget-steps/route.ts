@@ -12,7 +12,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const r = await runTargets(createServiceClient());
+    const svc = createServiceClient();
+    const r = await runTargets(svc);
+    /* "Last run" stamp (Max 12/21): proof the timer runs even with 0 targets.
+       by = who called (the hosting's timer says "vercel-cron"). */
+    await svc.from("app_settings").upsert({ key: "budget_steps_last_run", updated_by: "budget-steps timer", updated_at: new Date().toISOString(),
+      value: { at: new Date().toISOString(), by: (req.headers.get("user-agent") ?? "").slice(0, 80), targets: r.targets, results: r.results.map((x) => x.result) } }, { onConflict: "key" });
     return NextResponse.json({ timestamp: new Date().toISOString(), ...r });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
