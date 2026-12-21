@@ -6,6 +6,7 @@ import { calendarStartRaw, visitDayOver } from "@/lib/pps-day-over";
 import { closeLinksForShows, linksByOwner, type OpenLinkInfo } from "@/lib/ppa-links";
 import { getPpaRoster, notesHaveAmount, type V3Client } from "@/lib/ppa";
 import { failureGeneration, noteFailedAttempt } from "@/lib/ppa-retry";
+import { expiringCardNote, flagStopsAutoCharge } from "@/lib/ppa-card-flags";
 import {
   listCards,
   listAllCustomers,
@@ -573,11 +574,8 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
       }
       const expiring = usable.find((k) => k.expiringSoon);
       if (expiring) {
-        flags.push({
-          key: "card_expiring",
-          level: "warn",
-          message: `${expiring.brand} ••${expiring.last4} expires ${String(expiring.expMonth).padStart(2, "0")}/${expiring.expYear}.`,
-        });
+        // Owner 12/21/2026: a card that still works is charged — only a note.
+        flags.push(expiringCardNote(expiring));
       }
       const expiredCards = cards.filter((k) => k.expired);
       if (expiredCards.length && usable.length) {
@@ -630,7 +628,7 @@ export async function buildVerifyReport(ownerKeyFilter?: string | Set<string>): 
     // "confirmed" appointments as shown BY DEFAULT, and most artists never
     // touch their pipeline — treating the nudge chip as a blocker would mean
     // Monday almost never charges anyone. It stays visible as a warning.
-    const blocking = effectiveFlags.some((f) => (f.level === "block" || f.level === "warn") && f.key !== "not_organized");
+    const blocking = effectiveFlags.some(flagStopsAutoCharge);
     return {
       ownerKey: c.ownerKey,
       ownerName: c.ownerName,
