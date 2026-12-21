@@ -27,7 +27,7 @@ export const QS_CAL = "AMoGjbDqJENonYdUnJuL";
 const DAY = 86_400_000;
 const WRITTEN = new Set(["TYPE_SMS", "SMS", "TYPE_EMAIL", "Email", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_WHATSAPP"]);
 
-export type BlastDef = { key: string; name: string; from: string; fp: RegExp; tag?: string; source?: "winback" | "aiOffer"; beforeQs?: boolean };
+export type BlastDef = { key: string; name: string; from: string; fp: RegExp; tag?: string; source?: "winback" | "aiOffer"; beforeQs?: boolean; followTexts?: number };
 export const BLASTS: BlastDef[] = [
   { key: "winback", name: "Win-back · past clients", from: "2026-10-20", fp: /pay-per-appointment/i, source: "winback", beforeQs: true },
   { key: "bf1", name: "Black Friday blast 1", from: "2026-11-17", fp: /Black Friday/i, tag: "demo-pps-blast-1" },
@@ -35,18 +35,61 @@ export const BLASTS: BlastDef[] = [
   { key: "bf2", name: "Black Friday blast 2", from: "2026-11-24", fp: /Black Friday/i, tag: "demo-pps-blast-2" },
   { key: "dec3", name: "December / January blast", from: "2026-12-03", fp: /brow clients in December|January calendar/i, tag: "demo-pps-blast-3" },
   { key: "aiOffer", name: "AI offer (Stephanie)", from: "2026-12-06", fp: /monthly plan wasn't the right fit/i, source: "aiOffer" },
+  // The current campaign (shown as its own box on top); here only so the whole pool counts everyone once.
+  { key: "nr", name: "Current campaign · no-reply follow-up", from: "2026-12-16", fp: /taking new brow clients in January/i, tag: "ppa nr text 1 sent", followTexts: 3 },
 ];
 
 export type BlastMsg = { direction?: string; messageType?: string; dateAdded: string; body?: string };
 export type BlastAppt = { calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean };
-export type BlastPerson = { id: string; name: string; convId?: string; msgs: BlastMsg[]; appts: BlastAppt[] };
+export type BlastPerson = { id: string; name: string; convId?: string; msgs: BlastMsg[]; appts: BlastAppt[]; tags?: string[] };
 export type SignedProof = (p: { id: string; name: string; email?: string; phone?: string }) => number | null; // signed date (ms) or null
 
 export type BlastRow = {
   key: string; name: string; from: string; beforeQs?: boolean; refreshedAt: string;
   sent: number; replied: number; positive: number; negative: number; unsure: number; booked: number; closed: number;
   people: { replied: TrackerPerson[]; booked: TrackerPerson[]; closed: TrackerPerson[] };
+  // Everyone who got this blast's text, for the whole-pool totals (each person counted once there).
+  members?: PoolMember[];
 };
+/** One person in one blast. t0 = when this blast's text reached her (ms). */
+export type PoolMember = { id: string; name: string; convId?: string; t0: number; mood?: "positive" | "negative" | "unsure"; reply?: string; booked?: boolean; signed?: string; follow?: boolean };
+export type PoolPerson = TrackerPerson & { first: string; lists: string[] };
+export type WholePool = { lists: number; pool: number; replied: number; positive: number; negative: number; unsure: number; booked: number; signed: number; follow: number; quiet: number;
+  people: Record<"pool" | "replied" | "positive" | "negative" | "unsure" | "booked" | "signed" | "follow" | "quiet", PoolPerson[]> };
+
+/** Everyone who ever got a Quick Start / pay-per-appointment offer, each person ONCE (pure: tested).
+    Her mood = her replies to the LATEST offer she answered. Booked / signed = in any offer.
+    Still in follow-ups = not signed, not a no, and still being followed up. Quiet = no reply and nothing more planned. */
+export function wholePool(rows: Record<string, BlastRow>): WholePool {
+  const by = new Map<string, { m: PoolMember; first: number; lists: string[]; moodAt: number; booked: boolean; signed?: string; follow: boolean }>();
+  for (const def of BLASTS) {
+    const r = rows[def.key];
+    for (const m of r?.members ?? []) {
+      const x = by.get(m.id) ?? { m: { ...m, mood: undefined, reply: undefined }, first: m.t0, lists: [], moodAt: -1, booked: false, follow: false };
+      x.first = Math.min(x.first, m.t0); x.lists.push(def.name);
+      if (m.mood && m.t0 > x.moodAt) { x.moodAt = m.t0; x.m.mood = m.mood; x.m.reply = m.reply; }
+      x.booked ||= !!m.booked; x.signed ??= m.signed; x.follow ||= !!m.follow;
+      if (m.convId) x.m.convId = m.convId;
+      by.set(m.id, x);
+    }
+  }
+  const L: WholePool["people"] = { pool: [], replied: [], positive: [], negative: [], unsure: [], booked: [], signed: [], follow: [], quiet: [] };
+  for (const x of by.values()) {
+    const fd = new Date(x.first).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "numeric", day: "numeric" });
+    const p: PoolPerson = { id: x.m.id, name: x.m.name, ...(x.m.convId ? { convId: x.m.convId } : {}), ...(x.m.mood ? { mood: x.m.mood, reply: x.m.reply } : {}),
+      first: fd, lists: x.lists, note: x.signed ? `signed ${x.signed}` : `${x.lists.length} offer${x.lists.length > 1 ? "s" : ""} · first ${fd}` };
+    L.pool.push(p);
+    if (x.m.mood) { L.replied.push(p); L[x.m.mood].push(p); }
+    if (x.booked) L.booked.push(p);
+    if (x.signed) L.signed.push(p);
+    if (!x.signed && x.m.mood !== "negative" && x.follow) L.follow.push(p);
+    else if (!x.signed && !x.m.mood && !x.booked) L.quiet.push(p);
+  }
+  for (const k of Object.keys(L) as (keyof typeof L)[]) L[k].sort((a, b) => a.name.localeCompare(b.name));
+  return { lists: BLASTS.filter((b) => rows[b.key]).length, pool: L.pool.length, replied: L.replied.length, positive: L.positive.length, negative: L.negative.length, unsure: L.unsure.length,
+    booked: L.booked.length, signed: L.signed.length, follow: L.follow.length, quiet: L.quiet.length, people: L };
+}
+
 export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] } };
 export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed };
 
@@ -76,6 +119,15 @@ export function blastRow(def: BlastDef, people: (BlastPerson & { signedAt: numbe
       row.people.replied.push({ ...me, mood, reply: replies[replies.length - 1].slice(0, 140) });
     } else if (booked) { row.positive++; }
     if (booked) { row.booked++; row.people.booked.push(me); }
+    // Still being followed up: the pay-per-appointment AI is on for her (and not switched off / stopped),
+    // or (current campaign) no reply yet and our follow-up texts are not all sent.
+    const tags = (p.tags ?? []).map((t) => t.toLowerCase());
+    const aiOn = tags.includes("ppa ai on") && !tags.some((t) => ["ai off", "ppa checkins stop", "ppa opt out", "dnd"].includes(t));
+    const ours = p.msgs.filter((m) => m.direction === "outbound" && /SMS/.test(m.messageType ?? "") && ms(m.dateAdded) >= t0 && ms(m.dateAdded) < t1).length;
+    const follow = aiOn || (!!def.followTexts && !replies.length && ours < def.followTexts);
+    const signedOk = p.signedAt != null && p.signedAt >= t0 - DAY;
+    (row.members ??= []).push({ ...me, t0, ...(replies.length ? { mood: replyMood(replies, stopped, booked), reply: replies[replies.length - 1].slice(0, 140) } : {}), ...(booked ? { booked: true } : {}),
+      ...(signedOk ? { signed: new Date(p.signedAt!).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" }) } : {}), ...(follow ? { follow: true } : {}) });
     if (p.signedAt != null && p.signedAt >= t0 - DAY && (replies.length || booked)) { row.closed++; row.people.closed.push({ ...me, note: `signed ${new Date(p.signedAt).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` }); }
   }
   for (const k of ["replied", "booked", "closed"] as const) row.people[k].sort((a, b) => a.name.localeCompare(b.name));
@@ -131,7 +183,7 @@ export async function loadSignedProof(svc: Svc): Promise<SignedProof> {
   };
 }
 
-type Contact = { id: string; firstName?: string; lastName?: string; contactName?: string; email?: string; phone?: string };
+type Contact = { id: string; firstName?: string; lastName?: string; contactName?: string; email?: string; phone?: string; tags?: string[] };
 async function readPeople(tok: string, loc: string, ghl: Ghl, ids: string[], proof: SignedProof, deadline: number): Promise<(BlastPerson & { signedAt: number | null })[]> {
   const out: (BlastPerson & { signedAt: number | null })[] = [];
   let next = 0, late = false;
@@ -146,7 +198,7 @@ async function readPeople(tok: string, loc: string, ghl: Ghl, ids: string[], pro
         for (const cv of conv.conversations ?? []) msgs.push(...((await ghl<{ messages?: { messages?: BlastMsg[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`)).messages?.messages ?? []));
         const appts = (await ghl<{ events?: (BlastAppt & { calendarId?: string })[] }>(tok, `/contacts/${id}/appointments`)).events ?? [];
         const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.contactName || "(no name)";
-        out.push({ id, name, convId: conv.conversations?.[0]?.id, msgs, appts, signedAt: proof({ id, name, email: c.email, phone: c.phone }) });
+        out.push({ id, name, convId: conv.conversations?.[0]?.id, msgs, appts, tags: c.tags ?? [], signedAt: proof({ id, name, email: c.email, phone: c.phone }) });
       } catch { /* one person failing does not stop the line */ }
     }
   };
