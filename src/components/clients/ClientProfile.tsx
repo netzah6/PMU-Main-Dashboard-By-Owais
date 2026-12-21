@@ -11,6 +11,7 @@ import { LoginAccessBadge } from "./LoginAccessBadge";
 import { ActivityTabs, RangePicker, type Range } from "./ActivityTabs";
 import { formatCurrency, formatPercent, userColor, cn } from "@/lib/utils";
 import type { ClientRecord, PaymentRecord, UserRole } from "@/lib/types";
+import { fbAdsManagerUrl, fbBillingUrl, type ResolvedStatus } from "@/lib/ad-account-status";
 
 interface ClientProfileProps {
   client: ClientRecord;
@@ -60,6 +61,29 @@ const NAME_SHEET_KEYS = new Set(EDIT_FIELDS.map((f) => f.sheetKey));
 const GHL_LOCATION = process.env.NEXT_PUBLIC_GHL_LOCATION_ID ?? "SfpNMJ5YU9lBkxss47lK";
 
 // Current GMT offset for a time zone, e.g. "GMT-5" (DST-aware for today's date).
+/* Ad account button beside the local time (owner 12/21/2026: "same like we
+   have on the performance main menu tab"): the same link as the Performance
+   Status column. Shown only when Facebook's nightly read knows her ad account. */
+function AdAccountLink({ info }: { info: ResolvedStatus | null }) {
+  if (!info || info.source !== "facebook" || !/^\d{5,25}$/.test(info.accountId ?? "")) return null;
+  const unpaid = /UNSETTLED/i.test(String(info.status ?? "")); // same rule as Performance: unpaid → payment page
+  return unpaid ? (
+    <a href={fbBillingUrl(info.accountId!)} target="_blank" rel="noopener noreferrer"
+      title={`Opens the payment page of ad account "${info.fbName ?? info.accountId}" on Facebook in a new tab. Only a link: the dashboard pays or changes nothing.`}
+      aria-label="Open Facebook payment page"
+      className="inline-flex items-center px-1.5 py-0.5 rounded-full border text-[11px] leading-none font-semibold border-[#f5c2cf] text-[#be123c] hover:bg-[#fde8ee] whitespace-nowrap">
+      💳 Ad account ↗
+    </a>
+  ) : (
+    <a href={fbAdsManagerUrl(info.accountId!)} target="_blank" rel="noopener noreferrer"
+      title={`Opens ad account "${info.fbName ?? info.accountId}" on Facebook in a new tab.`}
+      aria-label="Open ad account on Facebook"
+      className="inline-flex items-center px-1.5 py-0.5 rounded-full border text-[11px] leading-none font-semibold border-[#cbd5e1] text-[#0e8f88] hover:bg-[#e2f6f4] hover:border-[#0e9c9c] whitespace-nowrap">
+      Ad account ↗
+    </a>
+  );
+}
+
 function gmtOffset(tz: string): string | null {
   try {
     const name = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" })
@@ -180,6 +204,17 @@ export function ClientProfile({
   }, [tzBusiness]);
 
   const rowNumber = Number(localClient._row_number ?? localClient.row_number ?? 0);
+  /* Ad account button (owner 12/21/2026): everyone who may open the Performance
+     tab (not VAs, who don't see Performance). */
+  const [fbAcct, setFbAcct] = useState<ResolvedStatus | null>(null);
+  useEffect(() => {
+    setFbAcct(null);
+    if (!rowNumber || role === "va") return;
+    let cancelled = false;
+    fetch(`/api/performance/account-status?row=${rowNumber}`).then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!cancelled) setFbAcct((j?.info ?? null) as ResolvedStatus | null); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [rowNumber, role]);
 
   /* "Set up account" (admin, 10/15/2026): only for a client who has no
      GoHighLevel sub-account yet. Opens (or creates) their Onboarding card,
@@ -475,6 +510,7 @@ export function ClientProfile({
               <span className="hidden sm:inline">{tzOffset ? ` (${tzOffset})` : ""}</span>
             </span>
           )}
+          <AdAccountLink info={fbAcct} />
               </div>
             </div>
           </div>
@@ -535,6 +571,7 @@ export function ClientProfile({
               <span className="hidden sm:inline">{tzOffset ? ` (${tzOffset})` : ""}</span>
             </span>
           )}
+          <AdAccountLink info={fbAcct} />
         </div>
 
         {/* Status badges row — or edit panel */}
