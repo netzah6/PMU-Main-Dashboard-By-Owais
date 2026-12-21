@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import DialerActivity from "./DialerActivity";
+import DialerMonths from "./DialerMonths";
 
 // Sales tab → Dialer (owner 11/14/2026). Lists come live from the GHL sales
 // pipeline; "Start dialer" sends the ticked leads to the caller's GHL Power
@@ -193,7 +194,7 @@ export default function PowerDialer() {
         <button onClick={() => setMode("activity")} className={chip(mode === "activity")}>📋 Activity</button>
       </div>
       {mode === "activity" ? (
-        <DialerActivity />
+        <div className="space-y-3"><DialerMonths /><DialerActivity /></div>
       ) : (<>
       {/* When to call */}
       <div className={`rounded-xl border px-4 py-3 ${open ? "bg-[#e9f8f1] border-[#bfe8d4]" : "bg-[#f6f8fb] border-[#e4ebf2]"}`}>
