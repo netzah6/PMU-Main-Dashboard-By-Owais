@@ -37,7 +37,7 @@ export async function GET() {
   const alerts: CoachAlert[] = (data ?? [])
     /* Owner (12/09/2026): "please remove them - the Facebook ad problem" from
        the coaches' pop-up. Coaches read ad problems on the Performance tab. */
-    .filter((a) => isCoachAlert(a) && a.type !== "ad_problem" && !isPaused(a))
+    .filter((a) => isCoachAlert(a) && a.type !== "ad_problem" && a.type !== "low_open_times" && !isPaused(a))
     .map((a) => {
       const m = (a.meta ?? {}) as Record<string, unknown>;
       return { id: a.id, type: a.type, title: a.title, detail: a.detail, created_at: a.created_at, csm: who(a).coach, link: typeof m.link === "string" ? m.link : null };

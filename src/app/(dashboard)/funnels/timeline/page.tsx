@@ -7,7 +7,7 @@ import { MIN_LEADS, bookingRate, changeText, goBackWhy, rate, type DayCounts, ty
 import { ChevronDown, ExternalLink, Loader2, Search } from "lucide-react";
 import { StudioTimeline } from "@/components/funnels/StudioTimeline";
 import { versionStyle } from "@/lib/version-style";
-import { failMap, nextStep, type FailReason } from "@/lib/funnel-failed";
+import { artistTip, failMap, nextStep, type FailReason } from "@/lib/funnel-failed";
 import { CheckList, Dots, type Check, type RowChecks } from "@/components/low-deposits/CheckDots";
 import type { LowDepList } from "@/lib/low-deposits";
 
@@ -395,7 +395,14 @@ export default function TimelinePage() {
                   )}
                   {lowNote && <div className="mt-1 text-[11px] text-[#34568a]">Why: {lowNote}</div>}
                   {f.length > 0 && <div className="mt-1"><Dots checks={checksFor(r.slug)} /></div>}
-                  {f.length > 0 && <div className="mt-1 text-xs font-semibold text-[#0b7a7a]">Next: {nextStep(f, Array.isArray(checksFor(r.slug)) ? checksFor(r.slug) as Check[] : null)}</div>}
+                  {f.length > 0 && (() => {
+                    const cs = Array.isArray(checksFor(r.slug)) ? checksFor(r.slug) as Check[] : null;
+                    const tip = artistTip(cs);
+                    return <>
+                      {tip && <div className="mt-1 text-xs font-semibold text-[#b45309]">📅 For the artist: {tip}</div>}
+                      <div className="mt-1 text-xs font-semibold text-[#0b7a7a]">Next: {nextStep(f, cs, { skipOpen: !!tip })}</div>
+                    </>;
+                  })()}
                 </div>
                 <ChevronDown className={cn("w-4 h-4 mt-1 shrink-0 text-[#697a91] transition-transform", isOpen && "rotate-180")} />
               </div>
