@@ -34,6 +34,9 @@ export type Marketing = {
   months: MarketingMonth[];
   closers: { thisMonth: CloserRow[]; lastMonth: CloserRow[]; d90: CloserRow[] };
   labels: { thisMonth: string; lastMonth: string };
+  /** Quick Start Calls (owner 12/21/2026: the coaches take Quick Start Calls, not demos).
+   *  Same numbers as the Sales tab's Quick Start tracker (every booking ever, signed = closed). */
+  quickStart?: { booked: number; closed: number; byCoach: { coach: string; booked: number; closed: number }[] | null; checkedAt: string | null } | null;
   /** The last three finished months with a spend figure, added up. */
   guide: { months: string[]; spend: number; cash: number; newClients: number; ret: number | null; perClient: number | null; firstPay: number | null } | null;
 };
@@ -41,6 +44,8 @@ export type Marketing = {
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86_400_000;
+/** Client Success Coaches who take Quick Start Calls (not demos). */
+export const QS_COACHES = /^(stephanie|viridiana)\b/i;
 
 /** "Wednesday, June 3, 2026 13:00" → a Date (noon, local); null otherwise. */
 export function spelledDate(raw: unknown): Date | null {
@@ -131,10 +136,13 @@ export function buildMarketingTracker(input: {
   const lastYm = yms[yms.length - 2];
   const now = new Date();
   const since90 = now.getTime() - 90 * DAY;
+  /* The coaches' rows on the Demos sheet are Quick Start Calls, not demos
+     (owner 12/21/2026): they leave "By closer" and show under Quick Start Calls. */
+  const sales = demos.filter((d) => !QS_COACHES.test(d.closer));
   const closers = {
-    thisMonth: closerRows(demos.filter((d) => d.month === curYm)),
-    lastMonth: closerRows(demos.filter((d) => d.month === lastYm)),
-    d90: closerRows(demos.filter((d) => d.at && d.at.getTime() >= since90 && d.at.getTime() <= now.getTime())),
+    thisMonth: closerRows(sales.filter((d) => d.month === curYm)),
+    lastMonth: closerRows(sales.filter((d) => d.month === lastYm)),
+    d90: closerRows(sales.filter((d) => d.at && d.at.getTime() >= since90 && d.at.getTime() <= now.getTime())),
   };
 
   // The last three finished months that have a spend figure.

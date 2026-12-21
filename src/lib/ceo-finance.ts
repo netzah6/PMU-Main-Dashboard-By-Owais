@@ -59,6 +59,10 @@ export interface MonthFinance {
    *  subscription payment, so it belongs to neither new nor recurring. */
   depositIncome: number;
   totalCash: number;
+  /** totalCash split by program (owner 12/21/2026): pay per appointment (per-show
+   *  rows + "Deposits From Clients") vs the standard program (every other row). */
+  ppaCash: number;
+  standardCash: number;
   /** Straight from the tab's own summary row; null on the old layout. */
   totalIncome: number | null;
   totalExpense: number | null;
@@ -169,7 +173,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
       const nameIdx = m.schema === "old" ? 6 : 1;
       const amtIdx = m.schema === "old" ? 3 : 4;
 
-      let newClients = 0, newCash = 0, recurringClients = 0, recurringCash = 0;
+      let newClients = 0, newCash = 0, recurringClients = 0, recurringCash = 0, ppaRowCash = 0;
       let depositIncome = 0;
       const newNames: string[] = [];
       const paidBy = new Map<string, { name: string; amount: number; pps: boolean; note: string; status: string; day: number | null; billing: string; paid: number; unmarked: number }>(); // key → this month
@@ -217,6 +221,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
           // "Deposit") is not a client paying — they haven't started.
           if (/^deposit$/i.test(billing) || (!isPps && bareDepositNote(note))) depositOnlyNames.push(raw);
         }
+        if (amt > 0 && isPps) ppaRowCash += amt; // CEO cash split (owner 12/21/2026)
         if (amt > 0) {
           // F = payment status (Paid / Pending / PPS…).
           const isPaid = m.schema === "old" || /^(paid|paid upfront|pps|ppa)$/i.test(st);
@@ -254,6 +259,12 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
         label: m.label, ym: m.ym,
         newClients, newCash, recurringClients, recurringCash, depositIncome,
         totalCash: newCash + recurringCash + depositIncome,
+        /* Split by program (owner 12/21/2026). Pay per appointment = rows whose plan
+           note says per show / per appointment, or whose payment status is PPS / PPA,
+           plus the "Deposits From Clients" lines. Standard = every other payment row.
+           The two add up to totalCash. */
+        ppaCash: ppaRowCash + depositIncome,
+        standardCash: newCash + recurringCash - ppaRowCash,
         totalIncome, totalExpense, totalProfit,
         newNames,
         payingClients: payers.length,

@@ -30,7 +30,10 @@ const k = (n: number | null | undefined) => (n == null ? "—" : `$${(n / 1000).
  *  this table and to the clients chart, so the heavy read runs one time. */
 export type RoadPayload = { months?: M[]; goal?: number; targets?: Targets; liveCount?: number; error?: string };
 
-export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
+/** `embedded` (owner 12/21/2026: the two "Road to $100k" boxes are ONE box): only the
+ *  month-by-month table, inside the 🎯 box — no second title, no second profit bar,
+ *  no Profit row (the 🎯 chart shows profit per month). */
+export function RoadTo100k({ data, embedded = false }: { data?: RoadPayload | null; embedded?: boolean } = {}) {
   // No `data` prop at all = load it here (the old behaviour).
   const [own, setOwn] = useState<RoadPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -66,7 +69,7 @@ export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
     </td>
   );
 
-  const rows: Array<{ label: string; help: string; goal: string; sub?: boolean; render: (m: M) => React.ReactNode }> = [
+  const allRows: Array<{ label: string; help: string; goal: string; sub?: boolean; render: (m: M) => React.ReactNode }> = [
     {
       label: "Profit", goal: k(goal),
       help: "Total income minus total expenses, exactly as each month's tab in the Financing sheet says (income = retainers + per-appointment fees + lead deposits).",
@@ -132,8 +135,10 @@ export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
     },
   ];
 
+  const rows = embedded ? allRows.filter((r) => r.label !== "Profit") : allRows;
   return (
-    <div className="rounded-xl border border-[#cfe3f7] bg-white p-3 space-y-2">
+    <div className={embedded ? "space-y-2" : "rounded-xl border border-[#cfe3f7] bg-white p-3 space-y-2"}>
+      {!embedded && <>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-sm font-semibold text-[#1f3559]">🎯 Road to $100k/month profit</h2>
         {last && <span className="text-xs text-[#697a91]">{last.label} profit <b className="text-[#1f3559]">{k(last.profit)}</b> · <b className="text-[#b91c1c]">{k(goal - (last.profit ?? 0))}</b> to go</span>}
@@ -141,6 +146,7 @@ export function RoadTo100k({ data }: { data?: RoadPayload | null } = {}) {
       <div className="h-2.5 rounded-full bg-[#eef3f8] overflow-hidden">
         <div className="h-full rounded-full bg-[#15B7AE]" style={{ width: `${pct}%` }} />
       </div>
+      </>}
       <p className="text-[11px] text-[#697a91]">
         <span className="inline-block px-1.5 rounded bg-[#e7f6ec] text-[#15803d] font-semibold">green</span> hit the goal ·{" "}
         <span className="inline-block px-1.5 rounded bg-[#fde8ee] text-[#b91c1c] font-semibold">red</span> missed it · hover a row name for what it means · click an <span className="underline decoration-dotted">underlined</span> number to see the names.

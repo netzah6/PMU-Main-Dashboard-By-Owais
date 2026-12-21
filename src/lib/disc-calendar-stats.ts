@@ -309,7 +309,7 @@ export async function runDiscCalendarStats(svc: Svc, opts: { now?: number; dry?:
   catch { pools = prev?.pools; }
 
   let qsBlasts: QsBlastsState | undefined = prev?.qsBlasts;
-  try { qsBlasts = await refreshQsBlasts(svc, token, LOC, BASE, ghl, prev?.qsBlasts, () => calendarBookings(token, QS_CAL, Date.parse("2026-11-01T00:00:00Z"), now + 90 * DAY), now, jobStart + 230_000); } // stops by ~230 s so the job (300 s max) still saves
+  try { qsBlasts = await refreshQsBlasts(svc, token, LOC, BASE, ghl, prev?.qsBlasts, () => calendarBookings(token, QS_CAL, Date.parse("2026-11-01T00:00:00Z"), now + 90 * DAY), now, jobStart + 230_000, (u) => users.get(u) ?? "Other"); } // stops by ~230 s so the job (300 s max) still saves
   catch { /* keep the last lines */ }
 
   const state: DiscCalendarState = { checkedAt: new Date(now).toISOString(), seats, stats, unmarked, noAnswer, outreach, pools, qsBlasts, testCache, talkCache, error: null };

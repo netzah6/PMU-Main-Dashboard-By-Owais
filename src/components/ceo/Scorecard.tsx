@@ -6,6 +6,7 @@ import { MonthPlan, type Plan } from "@/components/ceo/MonthPlan";
 import type { ScoreStatus } from "@/lib/ceo-plan";
 import { MarketingTracker } from "@/components/ceo/MarketingTracker";
 import { GoalPathChart } from "@/components/ceo/GoalPathChart";
+import { RoadTo100k, type RoadPayload } from "@/components/ceo/RoadTo100k";
 
 /* The numbers game (owner, 2026-11-13: the month plan "has too much text…
    just show me leads → demos → closed, then three goals — new cash,
@@ -47,7 +48,7 @@ function Step({ label, n, sub }: { label: string; n: number; sub?: string }) {
   );
 }
 
-export function Scorecard() {
+export function Scorecard({ road }: { road?: RoadPayload | null } = {}) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showPlan, setShowPlan] = useState(false);
@@ -70,7 +71,7 @@ export function Scorecard() {
 
   return (
     <>
-    {plan.goalPath && <GoalPathChart g={plan.goalPath} />}
+    {plan.goalPath ? <GoalPathChart g={plan.goalPath} road={road ?? null} /> : <RoadTo100k data={road ?? null} />}
     <div className="rounded-xl border border-[#a7e3df] bg-white p-3 space-y-2.5" style={{ boxShadow: "var(--shadow-sm)" }}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-sm font-semibold text-[#1f3559]">📊 {plan.label} so far</h2>
