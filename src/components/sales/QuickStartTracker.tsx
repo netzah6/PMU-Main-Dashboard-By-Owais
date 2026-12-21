@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { QsTracker, TrackerPerson } from "@/lib/outreach-box";
+import type { QsBlastsState, BlastRow } from "@/lib/qs-blasts";
 
 /* ⚡ Quick Start Call tracker (owner yes 12/21/2026): ONE box at the top of Sales.
    Big numbers; a tap on a number opens the names (and her last reply). Live from
@@ -14,8 +15,10 @@ const GHL_CHAT = (convId: string) => `${GHL}/conversations/conversations/${convI
 const MOOD: Record<string, string> = { positive: "👍", negative: "👎", unsure: "❔" };
 
 // showChat: owner only (owner 12/21: "a little button next to each client … open the conversation").
-export function QuickStartTracker({ t, checkedAt, showChat = false }: { t: QsTracker; checkedAt?: string; showChat?: boolean }) {
-  const [open, setOpen] = useState<Key | null>(null);
+export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { t: QsTracker; checkedAt?: string; showChat?: boolean; blasts?: QsBlastsState }) {
+  const [open, setOpen] = useState<Key | "closedAll" | null>(null);
+  const [blastOpen, setBlastOpen] = useState<string | null>(null);
+  const qc = blasts?.closed;
   const tiles: Array<{ k: Key; label: string; n: number; tone: string; big?: boolean }> = [
     { k: "pool", label: "In the pool", n: t.pool, tone: "text-[#1f3559]" },
     { k: "replied", label: "Replied", n: t.replied, tone: "text-[#1f3559]" },
@@ -33,8 +36,9 @@ export function QuickStartTracker({ t, checkedAt, showChat = false }: { t: QsTra
     { k: "stoppedSilent", label: "blocked our texts, never replied", n: t.stoppedSilent },
   ] as Array<{ k: Key; label: string; n: number }>).filter((x) => x.n > 0);
   const ago = checkedAt ? Math.round((Date.now() - Date.parse(checkedAt)) / 60000) : null;
-  const list: TrackerPerson[] = open ? t.people[open] : [];
-  const label = open ? [...tiles, ...extra].find((x) => x.k === open)?.label : "";
+  const list: TrackerPerson[] = open === "closedAll" ? [...(qc?.people.closed ?? []), ...(qc?.people.noProof ?? []).map((p) => ({ ...p, note: "booked, no signed agreement found" }))] : open ? t.people[open] : [];
+  const label = open === "closedAll" ? "Everyone ever booked on the Quick Start Call calendar" : open ? [...tiles, ...extra].find((x) => x.k === open)?.label : "";
+  const rows = BLAST_ORDER.map((k) => blasts?.rows[k]).filter((r): r is BlastRow => !!r);
   return (
     <div className="rounded-xl border-2 border-[#9fe0dc] bg-white px-3 py-2.5">
       <div className="flex items-baseline gap-2">
@@ -57,34 +61,83 @@ export function QuickStartTracker({ t, checkedAt, showChat = false }: { t: QsTra
           ))}
         </div>
       )}
-      {open && (
-        <div className="mt-2 rounded-lg bg-[#f6f9fc] px-2.5 py-1.5 text-[11px]">
-          <div className="font-bold text-[#1f3559]">{label} · {list.length}</div>
-          {list.length === 0 ? <div className="text-[#8595a8]">nobody</div> : (
-            <ul className="mt-0.5 space-y-0.5 max-h-72 overflow-auto">
-              {list.map((p) => (
-                <li key={p.id} className="text-[#495a72]">
-                  {showChat && (
-                    <a href={p.convId ? GHL_CHAT(p.convId) : GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" title="Open the chat with her in GHL"
-                      className="mr-1 inline-flex items-center rounded-md border border-[#9fe0dc] bg-[#effaf9] px-1.5 py-px text-[10px] font-bold text-[#0e8f88] no-underline hover:bg-[#d9f3f1]">💬 Chat</a>
-                  )}
-                  {p.mood && <span>{MOOD[p.mood]} </span>}
-                  <a href={GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] underline">{p.name}</a>
-                  {p.reply && <span className="text-[#697a91]"> · &ldquo;{p.reply}&rdquo;</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+      {qc && (
+        <button onClick={() => setOpen(open === "closedAll" ? null : "closedAll")}
+          className={`mt-1.5 flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${open === "closedAll" ? "border-[#15803d] bg-[#ecfdf3]" : "border-[#bbf7d0] bg-[#f3fdf6] hover:bg-[#ecfdf3]"}`}>
+          <span className="text-xl font-extrabold leading-none text-[#15803d]">{qc.closed}</span>
+          <span className="text-[10.5px] font-semibold leading-tight text-[#3f5a49]">✅ clients closed from Quick Start Calls <span className="font-normal text-[#697a91]">· signed agreement · of {qc.booked} ever booked</span></span>
+        </button>
+      )}
+      {open && <People title={label ?? ""} list={list} showChat={showChat} />}
+      {rows.length > 0 && (
+        <details className="mt-1.5 rounded-lg border border-[#e4ebf2]">
+          <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] font-semibold text-[#34568a]">▸ 📜 Past Quick Start text blasts · {rows.length}{rows.length < BLAST_ORDER.length ? ` (${BLAST_ORDER.length - rows.length} still loading)` : ""}</summary>
+          <div className="px-1.5 pb-1.5">
+            <div className="grid grid-cols-[1fr_repeat(6,2.1rem)] gap-x-0.5 px-1 text-[9px] font-semibold text-[#8595a8]">
+              <span /> <span className="text-right">sent</span><span className="text-right">replied</span><span className="text-right">👍</span><span className="text-right">👎</span><span className="text-right">📅 call</span><span className="text-right">✅</span>
+            </div>
+            {rows.map((r) => (
+              <div key={r.key}>
+                <button onClick={() => setBlastOpen(blastOpen === r.key ? null : r.key)}
+                  className={`grid w-full grid-cols-[1fr_repeat(6,2.1rem)] items-baseline gap-x-0.5 rounded-md px-1 py-1 text-left ${blastOpen === r.key ? "bg-[#e9f9f8]" : "hover:bg-[#f6f9fc]"}`}>
+                  <span className="text-[10.5px] font-semibold leading-tight text-[#1f3559]">{r.name}<span className="font-normal text-[#8595a8]"> · {md(r.from)}</span></span>
+                  <span className="text-right text-[11px] font-bold text-[#495a72]">{r.sent}</span>
+                  <span className="text-right text-[11px] font-bold text-[#1f3559]">{r.replied}</span>
+                  <span className="text-right text-[11px] font-bold text-[#15803d]">{r.positive}</span>
+                  <span className="text-right text-[11px] font-bold text-[#be123c]">{r.negative}</span>
+                  <span className="text-right text-[11px] font-bold text-[#0e8f88]">{r.beforeQs ? "–" : r.booked}</span>
+                  <span className="text-right text-[11px] font-bold text-[#15803d]">{r.beforeQs && !r.closed ? "–" : r.closed}</span>
+                </button>
+                {blastOpen === r.key && (
+                  <div className="pb-1">
+                    {r.beforeQs && <div className="px-1 text-[10px] text-[#8595a8]">Sent before Quick Start Calls existed (11/26). Past clients often come back without signing again, so ✅ can miss them.</div>}
+                    <People title="Replied" list={r.people.replied} showChat={showChat} />
+                    {r.people.booked.length > 0 && <People title="📅 Booked a Quick Start Call" list={r.people.booked} showChat={showChat} />}
+                    {r.people.closed.length > 0 && <People title="✅ Closed (signed agreement)" list={r.people.closed} showChat={showChat} />}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
       )}
       <details className="mt-1.5 text-[10px] text-[#697a91]">
         <summary className="cursor-pointer list-none text-[#34568a]">▸ How we count</summary>
         <div className="mt-0.5 space-y-0.5">
           <div><b>Pool</b> = every artist who got the first Quick Start text (&ldquo;Are you taking new brow clients in January?&rdquo;).</div>
           <div><b>Positive</b> = booked a Quick Start Call, or gave a price, said yes, or asked a question. <b>Negative</b> = said stop, blocked texts, or her last reply says no. <b>Unsure</b> = anything else (always shown).</div>
+          <div><b>Closed</b> = a signed agreement (our e-sign or the signed agreements list). Labels and board stages never count. Setters close before the Quick Start Call, so a signature up to 30 days before the booking counts.</div>
+          <div><b>Past blasts</b>: each line counts only artists whose chat shows that blast&apos;s own first text. A reply counts for the latest blast before it. Older AI-tool offers (May–Aug) are not included.</div>
           <div><b>Follow-ups · no reply yet</b> = no reply, and the follow-up still has texts to send (up to {t.followTexts}). <b>Follow-ups · after reply</b> = replied, not a no, not booked yet, and the AI is still on for her.</div>
         </div>
       </details>
+    </div>
+  );
+}
+
+const BLAST_ORDER = ["aiOffer", "dec3", "bf2", "bfwb", "bf1", "winback"];
+const md = (iso: string) => { const [, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}`; };
+
+function People({ title, list, showChat }: { title: string; list: TrackerPerson[]; showChat: boolean }) {
+  return (
+    <div className="mt-1.5 rounded-lg bg-[#f6f9fc] px-2.5 py-1.5 text-[11px]">
+      <div className="font-bold text-[#1f3559]">{title} · {list.length}</div>
+      {list.length === 0 ? <div className="text-[#8595a8]">nobody</div> : (
+        <ul className="mt-0.5 space-y-0.5 max-h-72 overflow-auto">
+          {list.map((p) => (
+            <li key={p.id} className="text-[#495a72]">
+              {showChat && (
+                <a href={p.convId ? GHL_CHAT(p.convId) : GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" title="Open the chat with her in GHL"
+                  className="mr-1 inline-flex items-center rounded-md border border-[#9fe0dc] bg-[#effaf9] px-1.5 py-px text-[10px] font-bold text-[#0e8f88] no-underline hover:bg-[#d9f3f1]">💬 Chat</a>
+              )}
+              {p.mood && <span>{MOOD[p.mood]} </span>}
+              <a href={GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] underline">{p.name}</a>
+              {p.reply && <span className="text-[#697a91]"> · &ldquo;{p.reply}&rdquo;</span>}
+              {p.note && <span className={p.note.startsWith("signed") ? "text-[#15803d]" : "text-[#8595a8]"}> · {p.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

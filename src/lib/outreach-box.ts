@@ -76,7 +76,7 @@ export function replyMood(replies: string[], stopped: boolean, booked: boolean):
   if (NO_LINE.test(last)) return "negative";
   return "unsure";
 }
-export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood; convId?: string };
+export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood; convId?: string; note?: string };
 export type QsTracker = {
   pool: number; replied: number; positive: number; negative: number; unsure: number; booked: number;
   fuBefore: number;   // no reply yet, follow-up texts still coming
