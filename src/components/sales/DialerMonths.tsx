@@ -145,7 +145,7 @@ export default function DialerMonths() {
         {resErr && <div className="text-xs text-red-600">❌ Results: {resErr}</div>}
         {busy && (
           <div className="flex items-center gap-1.5 text-xs text-[#8595a8]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the call log{reached ? `, back to ${monthLabel(reached)}` : ""}… (about 5 min)
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the call log{reached ? `, back to ${monthLabel(reached)}` : ""}… (about 10 min — you can leave this tab open)
           </div>
         )}
         {done && !busy && <button onClick={() => { setResults({}); void load(); }} className="text-[11px] text-[#34568a] underline">Read again</button>}
