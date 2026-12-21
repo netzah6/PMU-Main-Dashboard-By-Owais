@@ -19,7 +19,7 @@ export function CampaignSpend({ campaignId, campaign, onClose }: { campaignId: s
   const [custom, setCustom] = useState(() => presetRange("this_month", today));
   const range = preset === "custom" ? custom : presetRange(preset, today);
   const bad = validRange(range.from, range.to);
-  const [data, setData] = useState<{ days: { day: string; spend: number }[]; total: number; readAt: string | null } | null>(null);
+  const [data, setData] = useState<{ days: { day: string; spend: number }[]; total: number; readAt: string | null; live: { day: string; spend: number; at: string } | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -27,12 +27,12 @@ export function CampaignSpend({ campaignId, campaign, onClose }: { campaignId: s
     if (bad) return;
     let alive = true;
     setLoading(true); setErr(null);
-    fetch(`/api/performance/campaign-spend?campaignId=${campaignId}&from=${range.from}&to=${range.to}`)
+    fetch(`/api/performance/campaign-spend?campaignId=${campaignId}&from=${range.from}&to=${range.to}${range.to >= today ? "&live=1" : ""}`)
       .then((r) => r.json()).then((j) => { if (!alive) return; if (j.error) setErr(j.error); else setData(j); })
       .catch(() => alive && setErr("Could not load"))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [campaignId, range.from, range.to, bad]);
+  }, [campaignId, range.from, range.to, bad, today]);
 
   const max = Math.max(0.01, ...(data?.days ?? []).map((d) => d.spend));
   const days = [...(data?.days ?? [])].reverse();
@@ -69,14 +69,15 @@ export function CampaignSpend({ campaignId, campaign, onClose }: { campaignId: s
           <div className="max-h-64 space-y-0.5 overflow-y-auto pr-1">
             {days.map((d) => (
               <div key={d.day} className="grid grid-cols-[78px_1fr_64px] items-center gap-1.5">
-                <span className="text-[11px] text-[#5b6b80]">{dayLabel(d.day)}{d.day === today ? "*" : ""}</span>
+                <span className="text-[11px] text-[#5b6b80]">{dayLabel(d.day)}{data.live?.day === d.day ? " ·live" : d.day === today ? "*" : ""}</span>
                 <span className="h-2.5 rounded-sm bg-[#e2e8f0]"><span className="block h-2.5 rounded-sm bg-[#0e8f88]" style={{ width: `${(d.spend / max) * 100}%` }} /></span>
                 <span className="text-right tabular-nums">{money(d.spend)}</span>
               </div>
             ))}
           </div>
           <div className="mt-1.5 text-[10px] text-[#8595a8]">
-            From our nightly Facebook read{data.readAt ? ` (last read ${readTime(data.readAt)})` : ""}.{range.to >= today ? " * Today = only what Facebook had counted at that read." : ""}
+            From our nightly Facebook read{data.readAt ? ` (last read ${readTime(data.readAt)})` : ""}.
+            {data.live ? ` Today: live from Facebook at ${readTime(data.live.at)}.` : range.to >= today ? " * Today = only what Facebook had counted at that read." : ""}
           </div>
         </div>
       )}

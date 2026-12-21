@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { adsReadTokens } from "@/lib/ad-names";
+import { GRAPH, defaultFetcher, readWithKeys, type Fetcher } from "@/lib/fb-campaign-switch";
 
 /* Campaign spend per day (owner 12/21/2026): "check the amount that the
    campaign spent on the dashboard as well. So we can see on each day how
@@ -64,4 +66,31 @@ export async function campaignSpend(svc: SupabaseClient, campaignId: string, fro
   }
   const readAt = rows.reduce<string | null>((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
   return { ...fillDays(rows.map((r) => ({ day: String(r.day), spend: Number(r.spend) })), from, to), readAt };
+}
+
+/* Max 12/21: the owner compares with Facebook live, so when the box opens we read
+   TODAY's spend for this one campaign straight from Facebook (read only, nothing
+   saved). Facebook's "today" is the ad account's own day (date_start). Any
+   problem → null, and the screen keeps the nightly number with its * note. */
+export type LiveToday = { day: string; spend: number; at: string };
+export async function liveTodaySpend(campaignId: string, opts: { keys?: string[]; fetcher?: Fetcher; now?: number } = {}): Promise<LiveToday | null> {
+  const keys = opts.keys ?? adsReadTokens();
+  if (!keys.length || !/^\d{5,25}$/.test(campaignId)) return null;
+  const r = await readWithKeys(opts.fetcher ?? defaultFetcher, `${GRAPH}/${campaignId}/insights?fields=spend,date_start&date_preset=today`, keys);
+  if (!r.ok) return null;
+  const row = (Array.isArray(r.data.data) ? r.data.data[0] : null) as { spend?: unknown; date_start?: unknown } | null;
+  const day = String(row?.date_start ?? "");
+  const spend = Number(row?.spend);
+  /* No row = Facebook shows nothing for today yet; we can't tell its day, keep the nightly number. */
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(spend)) return null;
+  return { day, spend, at: new Date(opts.now ?? Date.now()).toISOString() };
+}
+
+/* Put the live number in place of that day's nightly number (only if the day is in the range). */
+export function withLive(res: { days: { day: string; spend: number }[]; total: number }, live: LiveToday | null) {
+  const i = live ? res.days.findIndex((d) => d.day === live.day) : -1;
+  if (!live || i < 0) return { ...res, live: null };
+  const days = res.days.map((d, j) => (j === i ? { ...d, spend: live.spend } : d));
+  const total = days.reduce((c, d) => c + Math.round(d.spend * 100), 0) / 100;
+  return { days, total, live };
 }

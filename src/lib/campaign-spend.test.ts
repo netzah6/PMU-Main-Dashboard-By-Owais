@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fillDays, presetRange, validRange } from "./campaign-spend";
+import { fillDays, liveTodaySpend, presetRange, validRange, withLive } from "./campaign-spend";
 
 describe("campaign spend by day", () => {
   it("presets match Facebook's: last N days end yesterday; this month includes today", () => {
@@ -21,5 +21,23 @@ describe("campaign spend by day", () => {
     assert.match(validRange("", "2026-12-01")!, /Pick/);
     assert.match(validRange("2024-01-01", "2026-12-01")!, /at most/);
     assert.equal(validRange("2026-12-01", "2026-12-21"), null);
+  });
+});
+
+
+describe("today live from Facebook", () => {
+  const fb = (body: unknown, ok = true) => async () => ({ ok, status: ok ? 200 : 400, json: async () => body });
+  it("reads today's spend for the campaign and puts it in place of the nightly number", async () => {
+    const live = await liveTodaySpend("6974378437311", { keys: ["k"], fetcher: fb({ data: [{ spend: "2.27", date_start: "2026-12-21" }] }), now: 0 });
+    assert.deepEqual(live, { day: "2026-12-21", spend: 2.27, at: "1970-01-01T00:00:00.000Z" });
+    const r = withLive({ days: [{ day: "2026-12-20", spend: 215.67 }, { day: "2026-12-21", spend: 0.62 }], total: 216.29 }, live);
+    assert.equal(r.total, 217.94); assert.equal(r.days[1].spend, 2.27);
+  });
+  it("Facebook error, no key or no row: null → nightly number stays", async () => {
+    assert.equal(await liveTodaySpend("6974378437311", { keys: ["k"], fetcher: fb({ error: { code: 190 } }, false) }), null);
+    assert.equal(await liveTodaySpend("6974378437311", { keys: [] }), null);
+    assert.equal(await liveTodaySpend("6974378437311", { keys: ["k"], fetcher: fb({ data: [] }) }), null);
+    const r = withLive({ days: [{ day: "2026-12-20", spend: 1 }], total: 1 }, { day: "2026-12-21", spend: 5, at: "x" });
+    assert.equal(r.total, 1); assert.equal(r.live, null);
   });
 });

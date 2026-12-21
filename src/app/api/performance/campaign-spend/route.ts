@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
-import { campaignSpend, validRange } from "@/lib/campaign-spend";
+import { campaignSpend, liveTodaySpend, validRange, withLive } from "@/lib/campaign-spend";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 30;
@@ -18,7 +18,12 @@ export async function GET(req: NextRequest) {
   const bad = validRange(from, to);
   if (bad) return NextResponse.json({ error: bad }, { status: 400 });
   try {
-    return NextResponse.json(await campaignSpend(createServiceClient(), campaignId, from, to));
+    /* Today live from Facebook (Max 12/21) — only when the range reaches today; never saved. */
+    const [res, live] = await Promise.all([
+      campaignSpend(createServiceClient(), campaignId, from, to),
+      p.get("live") === "1" ? liveTodaySpend(campaignId).catch(() => null) : Promise.resolve(null),
+    ]);
+    return NextResponse.json({ ...withLive(res, live), readAt: res.readAt });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }
