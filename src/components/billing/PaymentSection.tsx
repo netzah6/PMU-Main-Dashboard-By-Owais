@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { flagShownOnRow } from "@/lib/ppa-card-flags";
 import { Loader2, ShieldCheck, ShieldAlert, CreditCard, Mail, Phone, User, Star, Zap, Link2, Search, PieChart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -722,7 +723,7 @@ export function PaymentDetails({ v, onMsg, onReload }: {
 
   const m = v.match?.method ? METHOD[v.match.method] : null;
   const MIcon = m?.icon;
-  const visibleFlags = v.flags.filter((f) => f.level !== "info");
+  const visibleFlags = v.flags.filter(flagShownOnRow);
 
   const setDefaultCard = async (cardId: string | null) => {
     if (!v.match) return;
