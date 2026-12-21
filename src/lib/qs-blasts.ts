@@ -1,4 +1,4 @@
-import { replyMood, type TrackerPerson } from "@/lib/outreach-box";
+import { replyMoodLine, type TrackerPerson } from "@/lib/outreach-box";
 import { ptLocalMs } from "@/lib/ghl-local-time";
 
 /* Past Quick Start / pay-per-appointment text blasts + "closed from Quick Start
@@ -93,6 +93,7 @@ export function wholePool(rows: Record<string, BlastRow>): WholePool {
 export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] } };
 export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed };
 
+const OLDEST_OFFER = Date.parse("2026-10-15T00:00:00Z");
 const ms = (s?: string) => (s ? Date.parse(s) : NaN); // messages: ISO with Z. Bookings: Pacific local, no offset → ptLocalMs
 const isOurBlastText = (m: BlastMsg, fp: RegExp) => m.direction === "outbound" && /SMS/.test(m.messageType ?? "") && fp.test(m.body ?? "");
 
@@ -109,14 +110,16 @@ export function blastRow(def: BlastDef, people: (BlastPerson & { signedAt: numbe
     const t1 = nextT.length ? Math.min(...nextT) : Infinity;
     row.sent++;
     const me: TrackerPerson = { name: p.name, id: p.id, ...(p.convId ? { convId: p.convId } : {}) };
-    const replies = p.msgs.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim() && ms(m.dateAdded) > t0 && ms(m.dateAdded) < t1)
+    // Our own text sometimes comes back as an "inbound" copy: never count it as her reply.
+    const ourOwn = new Set(p.msgs.filter((m) => m.direction === "outbound").map((m) => (m.body ?? "").trim().slice(0, 60)).filter(Boolean));
+    const replies = p.msgs.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim() && !ourOwn.has((m.body ?? "").trim().slice(0, 60)) && ms(m.dateAdded) > t0 && ms(m.dateAdded) < t1)
       .sort((a, b) => ms(a.dateAdded) - ms(b.dateAdded)).map((m) => (m.body ?? "").trim());
     const booked = p.appts.some((a) => a.calendarId === QS_CAL && !a.deleted && ptLocalMs(a.dateAdded) > t0 && ptLocalMs(a.dateAdded) < t1);
     const stopped = replies.some((r) => /^\s*stop\b/i.test(r));
     if (replies.length) {
-      const mood = replyMood(replies, stopped, booked);
+      const { mood, line } = replyMoodLine(replies, stopped, booked);
       row.replied++; row[mood]++;
-      row.people.replied.push({ ...me, mood, reply: replies[replies.length - 1].slice(0, 140) });
+      row.people.replied.push({ ...me, mood, reply: line.slice(0, 140) });
     } else if (booked) { row.positive++; }
     if (booked) { row.booked++; row.people.booked.push(me); }
     // Still being followed up: the pay-per-appointment AI is on for her (and not switched off / stopped),
@@ -126,7 +129,7 @@ export function blastRow(def: BlastDef, people: (BlastPerson & { signedAt: numbe
     const ours = p.msgs.filter((m) => m.direction === "outbound" && /SMS/.test(m.messageType ?? "") && ms(m.dateAdded) >= t0 && ms(m.dateAdded) < t1).length;
     const follow = aiOn || (!!def.followTexts && !replies.length && ours < def.followTexts);
     const signedOk = p.signedAt != null && p.signedAt >= t0 - DAY;
-    (row.members ??= []).push({ ...me, t0, ...(replies.length ? { mood: replyMood(replies, stopped, booked), reply: replies[replies.length - 1].slice(0, 140) } : {}), ...(booked ? { booked: true } : {}),
+    (row.members ??= []).push({ ...me, t0, ...(replies.length ? (({ mood, line }) => ({ mood, reply: line.slice(0, 140) }))(replyMoodLine(replies, stopped, booked)) : {}), ...(booked ? { booked: true } : {}),
       ...(signedOk ? { signed: new Date(p.signedAt!).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" }) } : {}), ...(follow ? { follow: true } : {}) });
     if (p.signedAt != null && p.signedAt >= t0 - DAY && (replies.length || booked)) { row.closed++; row.people.closed.push({ ...me, note: `signed ${new Date(p.signedAt).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` }); }
   }
@@ -195,7 +198,20 @@ async function readPeople(tok: string, loc: string, ghl: Ghl, ids: string[], pro
         const c = (await ghl<{ contact?: Contact }>(tok, `/contacts/${id}`)).contact ?? { id };
         const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${loc}&contactId=${id}`);
         const msgs: BlastMsg[] = [];
-        for (const cv of conv.conversations ?? []) msgs.push(...((await ghl<{ messages?: { messages?: BlastMsg[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`)).messages?.messages ?? []));
+        // Busy chats (new clients) pass 100 messages fast: page back to October so old offer texts are still seen.
+        for (const cv of conv.conversations ?? []) {
+          let last: string | null = null;
+          for (let page = 0; page < 5; page++) {
+            const r: { messages?: { messages?: (BlastMsg & { id?: string })[]; nextPage?: boolean; lastMessageId?: string } } =
+              await ghl(tok, `/conversations/${cv.id}/messages?limit=100${last ? `&lastMessageId=${last}` : ""}`);
+            const mm = r.messages?.messages ?? [];
+            msgs.push(...mm);
+            const oldest = mm.length ? Math.min(...mm.map((m) => ms(m.dateAdded))) : 0;
+            if (!r.messages?.nextPage || !mm.length || oldest < OLDEST_OFFER) break;
+            last = r.messages?.lastMessageId ?? mm[mm.length - 1].id ?? null;
+            if (!last) break;
+          }
+        }
         const appts = (await ghl<{ events?: (BlastAppt & { calendarId?: string })[] }>(tok, `/contacts/${id}/appointments`)).events ?? [];
         const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.contactName || "(no name)";
         out.push({ id, name, convId: conv.conversations?.[0]?.id, msgs, appts, tags: c.tags ?? [], signedAt: proof({ id, name, email: c.email, phone: c.phone }) });
