@@ -39,10 +39,20 @@ export async function getBudgetSettings(svc: SupabaseClient): Promise<BudgetSett
   return { on: v.on === true, maxDaily: n(v.max_daily, BUDGET_DEFAULTS.maxDaily), stepPct: n(v.step_pct, BUDGET_DEFAULTS.stepPct) };
 }
 
-export type BudgetInput = { campaignId: string; accountId: string; sheetRow: number; newDaily: number; confirm: string; shownDaily: number; who: string; role?: string | null };
+/* towardTarget (owner 12/21/2026, src/lib/budget-target.ts): a saved target.
+   newDaily / confirm / shownDaily are then ignored: the step is worked out
+   here from FACEBOOK's real amount (at most stepPct, never past the target). */
+export type BudgetInput = { campaignId: string; accountId: string; sheetRow: number; newDaily: number; confirm: string; shownDaily: number; who: string; role?: string | null; towardTarget?: number };
 export type BudgetResult =
   | { ok: true; from: number; to: number; now: number; client: string; campaign: string; logId: number }
-  | { ok: false; error: string; now?: number | null; logId?: number | null };
+  | { ok: false; error: string; now?: number | null; logId?: number | null; wait?: boolean; reached?: boolean };
+
+/* One step from old toward target: at most stepPct, never past the target, never above
+   maxDaily when going up, whole cents, never below $1. */
+export function stepToward(old: number, target: number, s: { maxDaily: number; stepPct: number }): number {
+  if (target < old) return Math.max(target, Math.ceil(old * (1 - s.stepPct / 100) * 100) / 100, 1);
+  return Math.min(target, Math.floor(old * (1 + s.stepPct / 100) * 100) / 100, Math.max(s.maxDaily, old));
+}
 
 export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: { settings: BudgetSettings; token?: string; fetcher?: Fetcher; now?: number }): Promise<BudgetResult> {
   const s = opts.settings;
@@ -51,9 +61,11 @@ export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: 
   if (!keys[0]) return { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
   const fetcher = opts.fetcher ?? defaultFetcher;
   if (!/^\d{5,25}$/.test(inp.campaignId) || !/^\d{5,25}$/.test(inp.accountId) || !Number.isInteger(inp.sheetRow)) return { ok: false, error: "Unknown campaign." };
-  const next = Number(inp.newDaily);
+  const toward = inp.towardTarget != null ? Number(inp.towardTarget) : null;
+  if (toward != null && !(Number.isFinite(toward) && toward > 0)) return { ok: false, error: "Unknown target." };
+  let next = Number(inp.newDaily);
   /* Typed twice: the confirm box must say the same amount. */
-  if (!Number.isFinite(Number(String(inp.confirm).replace(/[$,\s]/g, ""))) || cents(Number(String(inp.confirm).replace(/[$,\s]/g, ""))) !== cents(next))
+  if (toward == null && (!Number.isFinite(Number(String(inp.confirm).replace(/[$,\s]/g, ""))) || cents(Number(String(inp.confirm).replace(/[$,\s]/g, ""))) !== cents(next)))
     return { ok: false, error: "The two amounts you typed are not the same. Nothing was changed." };
 
   /* 1. Client from our own Performance row; not protected / not "by choice"; ad account in its name family. */
@@ -73,7 +85,7 @@ export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: 
   /* 3. One budget change per campaign per hour (also blocks a double click). */
   const since = new Date((opts.now ?? Date.now()) - HOUR).toISOString();
   const { data: recent } = await svc.from(SWITCH_LOG).select("id").eq("campaign_id", inp.campaignId).eq("kind", "budget").in("result", ["sending", "done", "unconfirmed"]).gte("created_at", since).limit(1);
-  if (recent?.length) return { ok: false, error: "This campaign's budget was changed less than an hour ago. Wait, then change it again." };
+  if (recent?.length) return { ok: false, wait: true, error: "This campaign's budget was changed less than an hour ago. Wait, then change it again." };
 
   /* 4. Ask Facebook what the budget is now. */
   const before = await readWithKeys(fetcher, `${GRAPH}/${inp.campaignId}?fields=account_id,name,daily_budget,lifetime_budget`, keys);
@@ -84,7 +96,11 @@ export async function changeBudget(svc: SupabaseClient, inp: BudgetInput, opts: 
   const oldCents = Number(before.data.daily_budget ?? 0);
   if (!(oldCents > 0)) return { ok: false, error: "This campaign's budget is set on its ad sets, not on the campaign. It can only be changed in Facebook." };
   const old = oldCents / 100;
-  if (cents(Number(inp.shownDaily)) !== oldCents) return { ok: false, error: `Facebook says the budget is ${usd(old)} a day now, not ${usd(Number(inp.shownDaily) || 0)}. Nothing was changed; check the new amount again.`, now: old };
+  if (toward != null) {
+    if (cents(toward) === oldCents) return { ok: false, reached: true, error: `The budget is already ${usd(old)} a day.`, now: old };
+    next = stepToward(old, toward, s);
+    if (cents(next) === oldCents) return { ok: false, error: `The top limit is ${usd(s.maxDaily)} a day per campaign.`, now: old };
+  } else if (cents(Number(inp.shownDaily)) !== oldCents) return { ok: false, error: `Facebook says the budget is ${usd(old)} a day now, not ${usd(Number(inp.shownDaily) || 0)}. Nothing was changed; check the new amount again.`, now: old };
   const rule = budgetRuleError(old, next, s);
   if (rule) return { ok: false, error: rule, now: old };
   const campaign = String(before.data.name ?? known[0]?.campaign_name ?? "");
