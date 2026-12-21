@@ -23,3 +23,11 @@ export function expiringCardNote(card: { brand: string; last4: string; expMonth:
 export function flagStopsAutoCharge(f: { key: string; level: CardFlagLevel }): boolean {
   return (f.level === "block" || f.level === "warn") && f.key !== "not_organized";
 }
+
+/** Shown on the client's billing row? Problems (blocks, warnings) always.
+ *  Notes are hidden, except the "card expires … still works" note, which the
+ *  owner wants to see (12/21/2026). It shows as a grey line and is NOT
+ *  counted as a problem (the "issues" filter and counts still skip notes). */
+export function flagShownOnRow(f: { key: string; level: CardFlagLevel }): boolean {
+  return f.level !== "info" || f.key === "card_expiring";
+}
