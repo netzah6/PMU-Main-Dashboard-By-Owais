@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
       : board.closers;
     const out: SalesBoard & { discCal: typeof discCal; scope: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } } = {
       ...board,
-      discCal: seesSetter ? discCal : null,
+      discCal: seesSetter ? noChatLinks(discCal) : null,
       scope: { setter: seesSetter, closer: seesCloser, myName, ...(previewing && role === "closer" ? { previewNames: board.closers } : {}) },
       setters: seesSetter ? board.setters : [],
       setterStats: seesSetter ? board.setterStats : {},
@@ -57,4 +57,10 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }
+}
+
+// Chat links in the Quick Start tracker are owner only (owner 12/21/2026): team seats get the names, not the chat ids.
+function noChatLinks<T>(d: T): T {
+  if (!d) return d;
+  return JSON.parse(JSON.stringify(d), (k, v) => (k === "convId" ? undefined : v)) as T;
 }

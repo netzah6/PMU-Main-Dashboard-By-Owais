@@ -377,7 +377,7 @@ export function SalesBoardView() {
   const qs = b.discCal?.outreach?.find((o) => o.tracker)?.tracker;
   return (
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
-      {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} />}
+      {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} />}
       <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}
       <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5 [&>*]:shrink-0 [&_button]:whitespace-nowrap">
