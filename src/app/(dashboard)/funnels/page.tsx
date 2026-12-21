@@ -131,7 +131,7 @@ function serializeSurvey(rows: SurveyRow[]): string {
 
 /* manual = can't be machine-checked here (e.g. a Meta event a GHL workflow
    sends) — shown neutral, never green. */
-type HealthCheck = { name: string; ok: boolean; note: string; manual?: boolean; pending?: boolean };
+type HealthCheck = { name: string; ok: boolean; note: string; manual?: boolean; pending?: boolean; soft?: boolean };
 
 /* Card-list grouping: the agency's own B2B/PPS funnels first (Netzah
    checks their split test daily, 2026-10-06), then V3, V2.3, V1, the
@@ -2091,7 +2091,7 @@ export default function FunnelsPage() {
     setHealth((h) => ({ ...h, [f.slug]: checks }));
     const bad = checks.filter((c) => !c.ok);
     if (j.ok && f.status !== "live" && f.template !== "b2b") {
-      if (await goLive(f)) setToast("Every check is ✓ — the funnel is live now");
+      if (await goLive(f)) setToast(bad.length ? "Live now — her calendar has few open days (✗ stays until she opens more)" : "Every check is ✓ — the funnel is live now");
       return;
     }
     if (!j.ok) {

@@ -17,6 +17,7 @@ import { cleanTyExtra, type TyExtra } from "@/lib/ty-extra";
 import { frozenDrift, type OneboxRow } from "@/lib/onebox-page";
 import { listCheckoutTransactions } from "@/lib/fanbasis";
 import { isValidHookUrlForLocation, clientHookUrl, buildReplayPayload, replayToClientHook } from "@/lib/payment-router";
+import { calendarCheck } from "@/lib/open-times-alert";
 
 // Never serve cached fetches: Supabase rows and GHL availability must be live.
 export const fetchCache = "force-no-store";
@@ -808,7 +809,7 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
       if (fresh) { config = fresh as Record<string, string>; syncedAt = new Date().toISOString(); }
     }
     const extras = (row.extras ?? {}) as Extras;
-    const checks: { name: string; ok: boolean; note: string; pending?: boolean }[] = [];
+    const checks: { name: string; ok: boolean; note: string; pending?: boolean; soft?: boolean }[] = [];
     /* V1 has no deposit checkout, so no Commas product is expected. Same
        version source as the card's program chip. (Photos apply to V1 too
        since 12/05/2026 — see "Photos or Instagram" below.) */
@@ -828,18 +829,25 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     /* V1 funnels end at the thank-you page — no booking step — so the
        calendar doesn't matter there (owner, 12/05/2026: Body Contouring,
        Daisi, OC Irvine were wrongly ✗). */
+    let calSoft = false;
     if (isV1Client) { slotsOk = true; slotNote = "V1 — no booking step on the page, calendar not needed"; }
     else if (config.calendarId) {
       try {
         const start = Date.now(), end = start + 21 * 86400000;
         const r = await fetch(`${req.nextUrl.origin}/api/onebox/slots?slug=${slug}&start=${start}&end=${end}`, { signal: AbortSignal.timeout(20000) });
         const j = (await r.json()) as { ok?: boolean; dates?: Record<string, string[]> };
-        const days = Object.keys(j.dates ?? {}).length;
-        slotsOk = !!j.ok && days > 0;
-        slotNote = slotsOk ? `${days} days with open times` : "no available slots returned";
+        if (!j.ok) slotNote = "no available slots returned";
+        else {
+          /* Few open days = red too (owner yes 12/21/2026): none in the next
+             4 days, or fewer than 5 days open in 3 weeks. Shown red, but it
+             doesn't hold back going live (soft) — the artist opens days. */
+          const c = calendarCheck(j.dates ?? {}, start);
+          slotsOk = c.ok; slotNote = c.note;
+          if (!c.ok && Object.keys(j.dates ?? {}).length > 0) calSoft = true;
+        }
       } catch { slotNote = "availability check failed"; }
     } else slotNote = "no calendar id in custom values";
-    checks.push({ name: "Calendar availability", ok: slotsOk, note: slotNote });
+    checks.push({ name: "Calendar availability", ok: slotsOk, note: slotNote, ...(calSoft ? { soft: true } : {}) });
 
     const fbPid = (config.fanbasisProductId || "").trim();
     const fbCode = (config.fanbasisCode || "").trim() || extras.fanbasisHtml || "";
@@ -932,7 +940,7 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
       const lt = await liveFunnelTextCheck(svc, slug, String(row.location_id));
       const testPass = samePrev && prev?.passedAt ? ` (test lead got the welcome text on ${new Date(prev.passedAt).toLocaleDateString("en-US", { timeZone: "America/New_York" })})` : "";
       checks.push({ name: "Welcome text", ok: lt.ok, note: /no real leads/.test(lt.note) ? lt.note + testPass : lt.note });
-      const allOkLive = checks.every((c) => c.ok);
+      const allOkLive = checks.every((c) => c.ok || c.soft);
       await patchExtras(svc, slug, { lastCheck: { at: new Date().toISOString(), ok: allOkLive, checks } });
       return NextResponse.json({ ok: allOkLive, checks });
     }
@@ -949,7 +957,7 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     if (tt.test) await patchExtras(svc, slug, { textTest: tt.test });
     checks.push({ name: "Welcome text", ok: tt.state === "passed", note: ttNote, ...(tt.state === "waiting" ? { pending: true } : {}) });
 
-    const allOk = checks.every((c) => c.ok);
+    const allOk = checks.every((c) => c.ok || c.soft);
     await patchExtras(svc, slug, { lastCheck: { at: new Date().toISOString(), ok: allOk, checks } });
     return NextResponse.json({ ok: allOk, checks });
   }

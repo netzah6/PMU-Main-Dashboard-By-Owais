@@ -162,3 +162,23 @@ export async function scanLowOpenTimes(svc: Svc, opts: { dry?: boolean; force?: 
   }
   return res;
 }
+
+/* The Funnels list's "Calendar availability" check (owner yes 12/21/2026,
+   via Max: "only a few open days" = a red dot there, now that the 📅 box
+   left the Alerts tab). Red when EITHER
+   (a) no open time in the next OPEN_DAYS days (the old alert rule), OR
+   (b) fewer than FEW_DAYS_MIN days with open times in the next 21 days.
+   Pure: `dates` is the booking page's own free-times answer (day → times
+   with the studio's offset), the same one the page shows. */
+export const FEW_DAYS_MIN = 5;
+export function calendarCheck(dates: Record<string, string[]>, now: number): { ok: boolean; note: string } {
+  const all = Object.values(dates).flat().filter((t) => !Number.isNaN(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const days = Object.keys(dates).filter((k) => (dates[k] ?? []).length > 0).length;
+  if (!days || !all.length) return { ok: false, note: `no open time at all in the next ${LOOKAHEAD_DAYS} days — ask her to open more days` };
+  const soon = all.filter((t) => Date.parse(t) < now + OPEN_DAYS * 86400000).length;
+  const next = dayName(all[0]);
+  const daysTxt = `${days} day${days === 1 ? "" : "s"} with open times in the next 3 weeks`;
+  if (!soon) return { ok: false, note: `no open time in the next ${OPEN_DAYS} days (next open time ${next}); ${daysTxt} — ask her to open more days` };
+  if (days < FEW_DAYS_MIN) return { ok: false, note: `only ${daysTxt} (fewer than ${FEW_DAYS_MIN}) — ask her to open more days` };
+  return { ok: true, note: `${daysTxt}` };
+}
