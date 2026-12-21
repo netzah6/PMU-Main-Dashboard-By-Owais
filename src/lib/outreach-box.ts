@@ -54,7 +54,7 @@ export const OUTREACH_GROUPS: OutreachGroup[] = [
 
 export type OutreachMsg = { direction?: string; messageType?: string; status?: string; dateAdded: string; body?: string };
 export type OutreachBooking = { dateAdded?: string; appointmentStatus?: string; calendarId?: string; deleted?: boolean };
-export type OutreachPerson = { contactId: string; blocked: boolean; msgs: OutreachMsg[]; bookings: OutreachBooking[]; tags?: string[]; name?: string };
+export type OutreachPerson = { contactId: string; blocked: boolean; msgs: OutreachMsg[]; bookings: OutreachBooking[]; tags?: string[]; name?: string; convId?: string };
 export type PlanDay = { day: string; n: number }; // day = MM/DD (Pacific), n = texts the timer will send that day
 /** Names behind a click (owner yes 12/21): who is behind each number, A–Z. */
 export type OutreachNames = { texted: string[]; reached: string[]; waiting: string[]; replied: string[]; booked: string[]; stops: string[] };
@@ -76,7 +76,7 @@ export function replyMood(replies: string[], stopped: boolean, booked: boolean):
   if (NO_LINE.test(last)) return "negative";
   return "unsure";
 }
-export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood };
+export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood; convId?: string };
 export type QsTracker = {
   pool: number; replied: number; positive: number; negative: number; unsure: number; booked: number;
   fuBefore: number;   // no reply yet, follow-up texts still coming
@@ -99,7 +99,7 @@ export function qsTracker(g: OutreachGroup, people: OutreachPerson[]): QsTracker
     if (o.firstAt == null) continue; // pool = everyone who got text 1
     const after = p.msgs.filter((m) => isoMs(m.dateAdded) >= startMs).sort((a, b) => isoMs(a.dateAdded) - isoMs(b.dateAdded));
     const replies = after.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim()).map((m) => (m.body ?? "").trim());
-    const me: TrackerPerson = { name: p.name?.trim() || "(no name)", id: p.contactId };
+    const me: TrackerPerson = { name: p.name?.trim() || "(no name)", id: p.contactId, ...(p.convId ? { convId: p.convId } : {}) };
     L.pool.push(me);
     if (o.booked) L.booked.push(me);
     if (replies.length) {
@@ -258,7 +258,7 @@ export async function buildOutreachRows(
           msgs.push(...(r.messages?.messages ?? []));
         }
         const ap = await ghl<{ events?: OutreachBooking[] }>(tok, `/contacts/${c.id}/appointments`);
-        people[i] = { contactId: c.id, blocked: isBlocked(c), msgs, bookings: ap.events ?? [], tags: c.tags ?? [], name: niceName(`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.contactName || "") };
+        people[i] = { contactId: c.id, blocked: isBlocked(c), msgs, bookings: ap.events ?? [], convId: conv.conversations?.[0]?.id, tags: c.tags ?? [], name: niceName(`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.contactName || "") };
       }
     };
     await Promise.all(Array.from({ length: 5 }, worker));

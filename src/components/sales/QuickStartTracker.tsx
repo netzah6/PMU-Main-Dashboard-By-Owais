@@ -7,11 +7,14 @@ import type { QsTracker, TrackerPerson } from "@/lib/outreach-box";
    GHL every 30 min (the discovery job). Read only: nothing here sends. */
 
 type Key = keyof QsTracker["people"];
-const GHL_CONTACT = (id: string) => `https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/${id}`;
+const GHL = "https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK";
+const GHL_CONTACT = (id: string) => `${GHL}/contacts/detail/${id}`;
+const GHL_CHAT = (convId: string) => `${GHL}/conversations/conversations/${convId}`;
 
 const MOOD: Record<string, string> = { positive: "👍", negative: "👎", unsure: "❔" };
 
-export function QuickStartTracker({ t, checkedAt }: { t: QsTracker; checkedAt?: string }) {
+// showChat: owner only (owner 12/21: "a little button next to each client … open the conversation").
+export function QuickStartTracker({ t, checkedAt, showChat = false }: { t: QsTracker; checkedAt?: string; showChat?: boolean }) {
   const [open, setOpen] = useState<Key | null>(null);
   const tiles: Array<{ k: Key; label: string; n: number; tone: string; big?: boolean }> = [
     { k: "pool", label: "In the pool", n: t.pool, tone: "text-[#1f3559]" },
@@ -27,7 +30,7 @@ export function QuickStartTracker({ t, checkedAt }: { t: QsTracker; checkedAt?: 
   const extra = ([
     { k: "fuDone", label: `got all ${t.followTexts} texts, never replied`, n: t.fuDone },
     { k: "repliedIdle", label: "replied, nobody following up (AI off)", n: t.repliedIdle },
-    { k: "stoppedSilent", label: "blocked texts without replying", n: t.stoppedSilent },
+    { k: "stoppedSilent", label: "blocked our texts, never replied", n: t.stoppedSilent },
   ] as Array<{ k: Key; label: string; n: number }>).filter((x) => x.n > 0);
   const ago = checkedAt ? Math.round((Date.now() - Date.parse(checkedAt)) / 60000) : null;
   const list: TrackerPerson[] = open ? t.people[open] : [];
@@ -61,6 +64,10 @@ export function QuickStartTracker({ t, checkedAt }: { t: QsTracker; checkedAt?: 
             <ul className="mt-0.5 space-y-0.5 max-h-72 overflow-auto">
               {list.map((p) => (
                 <li key={p.id} className="text-[#495a72]">
+                  {showChat && (
+                    <a href={p.convId ? GHL_CHAT(p.convId) : GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" title="Open the chat with her in GHL"
+                      className="mr-1 inline-flex items-center rounded-md border border-[#9fe0dc] bg-[#effaf9] px-1.5 py-px text-[10px] font-bold text-[#0e8f88] no-underline hover:bg-[#d9f3f1]">💬 Chat</a>
+                  )}
                   {p.mood && <span>{MOOD[p.mood]} </span>}
                   <a href={GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] underline">{p.name}</a>
                   {p.reply && <span className="text-[#697a91]"> · &ldquo;{p.reply}&rdquo;</span>}
