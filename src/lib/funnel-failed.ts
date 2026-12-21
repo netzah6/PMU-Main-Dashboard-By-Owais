@@ -79,7 +79,7 @@ export function nextStep(reasons: FailReason[], checks: Check[] | null | undefin
     }
     const grey = ORDER.filter((k) => !(opts.skipOpen && k === "open")).map((k) => checks.find((x) => x.key === k && x.color === "grey")).find(Boolean);
     if (grey) return `Check ${grey.label.toLowerCase()} (not checked yet).`;
-    return "All checks are green: check her price vs studios near her, and read 3 recent chats.";
+    return `${opts.skipOpen ? "Her other checks are green" : "All checks are green"}: check her price vs studios near her, and read 3 recent chats.`;
   }
   if (reasons.some((r) => r.kind === "pick")) return "Check her open times and her calendar.";
   return "Check her calendar, pay link and recent chats.";

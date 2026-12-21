@@ -63,5 +63,6 @@ test("artistTip: closed → open more days, full → extra spots, green/unknown 
   assert.equal(artistTip([open("green", "3 open times")]), null);
   assert.equal(artistTip([open("grey", "could not be read")]), null);
   assert.equal(artistTip(null), null);
+  assert.match(nextStep([], [open("red", "x")], { skipOpen: true }), /^Her other checks are green/);
   assert.doesNotMatch(nextStep([], [open("red", "x"), { key: "paylink", label: "Pay link works", color: "red", value: "", how: "" }], { skipOpen: true }), /open times/);
 });
