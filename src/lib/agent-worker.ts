@@ -7,7 +7,7 @@ import { onPoolSnapshotClosedForSetup, onSetupProposalClosed, parseSetupConvId }
 import { onSnapshotProposalClosed, parseSnapshotConvId } from "@/lib/pool-snapshot";
 import { onA2pProposalClosed, parseA2pConvId } from "@/lib/pool-a2p";
 import { onCnamProposalClosed, parseCnamConvId } from "@/lib/pool-cnam";
-import { parseCbOffConvId } from "@/lib/pool-closebot";
+import { onCloseBotOffClosed, parseCbOffConvId } from "@/lib/pool-closebot";
 import { onLeftoversClosed, parseLeftoversConvId } from "@/lib/pool-leftovers";
 import { parseCbConnectConvId } from "@/lib/closebot-connect";
 import { parseAccessConvId } from "@/lib/client-access";
@@ -102,6 +102,10 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
     // pools it, or files the Alerts box.
     if (!retry && parseLeftoversConvId(r.conversation_id)) {
       try { await onLeftoversClosed(svc, { id: r.id, conversation_id: r.conversation_id, status: "failed", result }); } catch { /* the daily sweep looks again */ }
+    }
+    // CloseBot off for a cleaned account died twice: retry or a red box.
+    if (!retry && parseCbOffConvId(r.conversation_id)) {
+      try { await onCloseBotOffClosed(svc, { id: r.id, conversation_id: r.conversation_id, status: "failed", result }); } catch { /* the daily CloseBot check is the net */ }
     }
     // The daily CloseBot check died twice: say so on the Alerts tab.
     if (!retry && isCloseBotCheck(r.conversation_id)) {
@@ -280,6 +284,12 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
     try { await onLeftoversClosed(svc, { id: p.id, conversation_id: p.conversation_id, status: input.status, result }); }
     catch { /* the daily sweep looks again */ }
     return { ok: true };
+  }
+
+  /* CloseBot off for a cleaned account: never quiet (owner 12/21/2026). */
+  if (parseCbOffConvId(p.conversation_id)) {
+    try { await onCloseBotOffClosed(svc, { id: p.id, conversation_id: p.conversation_id, status: input.status, result }); }
+    catch { /* the daily CloseBot check is the net */ }
   }
 
   /* Instagram post count: the funnel header follows the "POSTS: N" line. */

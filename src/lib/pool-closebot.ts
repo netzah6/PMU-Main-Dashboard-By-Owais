@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLOSEBOT_SIGN_IN } from "@/lib/closebot-signin";
+import { fileAlert } from "@/lib/alerts";
 
 /* ── CloseBot off for cleaned accounts (owner, 11/20/2026) ──────────────────
    Cleaning a client's sub-account wipes GoHighLevel, but CloseBot keeps the
@@ -61,6 +62,7 @@ export function cbOffPlan(locationId: string, poolName: string, oldNames: string
     `First open https://app.gohighlevel.com/v2/location/${locationId}/dashboard and read the sub-account name at the top left. If it is NOT "${poolName}" (a new client already took this account), change nothing anywhere and end with "CLOSEBOT: STUCK — account now named <name>, in use".`,
     `This account (${poolName}, GoHighLevel location ${locationId}) was cleaned and no longer belongs to a client. Take it out of CloseBot: remove it from every CloseBot agent it is attached to and publish, then uninstall its source (steps below). Change nothing else — no other source, no agent prompt, no settings.${named} ${CLOSEBOT_SIGN_IN}`,
     `Open https://app.closebot.com/bots and note every agent listed (also inside folders). For EACH agent: open it, wait for the canvas to load, click the rocket icon in the right toolbar (the Sources panel), then run this with browser_evaluate:\n${cbOffProbe(locationId)}\nIt returns {"total": N, "match": [names]}. "match" lists the sources of THIS account in that agent (matched by location id, not by name). If "match" is empty, this agent is fine — go to the next one.`,
+    `Shared agents can hold someone else's unfinished work (owner 12/21/2026: never publish another person's draft — a sales-wording test runs on the main agent). BEFORE you remove anything from an agent where "match" has a name, look at the green button at the top right. If it reads "Publish <version>" before you changed anything (a draft is already waiting), change NOTHING on that agent — no ×, no Publish — and end with "CLOSEBOT: STUCK — <agent name> has an unpublished draft from someone else". Go on only when that agent has no waiting draft.`,
     `When "match" has a name: type that exact name in the panel's "Filter sources..." box, click the × at the end of that row, then click the red "Really?" that appears (the row disappears). Run the same browser_evaluate again: "match" must now be empty and "total" one lower. Only then click the green "Publish" button at the top right once and wait until it says "Published". Screenshot the panel ("after-1.png", "after-2.png", … one per agent changed).`,
     `If a probe returns "panel not open", open the rocket icon again and retry once. If "match" still lists the name after removing, or Publish fails, stop and end with "CLOSEBOT: STUCK — <what happened>". Never click × on a row whose name is not in "match".`,
     `Now remove the source itself (owner 11/30/2026: otherwise the next client on this account inherits the old name). Open https://app.closebot.com/settings/sources. For each name above (and "${poolName}"): click the search box at the top left of the table, clear it, type the name, wait 2 seconds (the box must show your text and the list must be filtered — if not, click the box and type again), then run with browser_evaluate:\n${cbSourceProbe(locationId)}\nIt returns {"rows": N, "match": [{id, name}]} — only sources of THIS account (matched by location id). Collect every match.`,
@@ -111,4 +113,63 @@ export async function queueCloseBotOff(svc: Svc, args: { locationId: string; poo
   }).select("id").maybeSingle();
   if (error || !ins) throw new Error(`could not queue the CloseBot-off task: ${error?.message ?? "insert failed"}`);
   return { taskId: (ins as { id: string }).id, reused: false };
+}
+
+/* ── Never quiet (owner 12/21/2026) ──────────────────────────────────────────
+   187, 188 and 198 were cleaned on 12/19. Their CloseBot-off task ran on
+   12/20 while the Mac Mini was out of usage credits, failed, and nothing said
+   so: the daily check only retries every 3 days, so CloseBot stayed ON for a
+   cleaned account. Now a CloseBot-off task that does not end in REMOVED / NONE
+   is tried again at once (up to 3 tries in all), and after that, or for a
+   reason a retry cannot fix (an unpublished draft, the account was taken),
+   it files a red Alerts box. The box closes when a later task removes it. */
+export const CB_OFF_MAX_TRIES = 3;
+const cbAlertKey = (locationId: string) => `cleanup-closebot:${locationId}`;
+
+export function cbOffOutcome(status: string, result: string | null | undefined): { ok: boolean; why: string; final: boolean } {
+  const t = String(result ?? "");
+  const line = t.split("\n").map((l) => l.trim()).filter((l) => /^CLOSEBOT:/i.test(l)).pop() ?? "";
+  if (status === "done" && /^CLOSEBOT:\s*(REMOVED|NONE)\b/i.test(line)) return { ok: true, why: "", final: true };
+  const stuck = line.match(/^CLOSEBOT:\s*STUCK\s*[—-]\s*(.+)$/i)?.[1]?.trim();
+  const why = (stuck || t.replace(/^[✗⚠\s]+/, "").split("\n")[0] || `the AI Agent ended "${status}"`).slice(0, 240);
+  // A retry can not fix these — a person has to look.
+  const final = /unpublished draft|account now named|in use/i.test(why);
+  return { ok: false, why, final };
+}
+
+export async function onCloseBotOffClosed(svc: Svc, p: { id: string; conversation_id: string; status: string; result?: string | null }): Promise<void> {
+  const ref = parseCbOffConvId(p.conversation_id);
+  if (!ref) return;
+  const { locationId } = ref;
+  const out = cbOffOutcome(p.status, p.result);
+  const { data: open } = await svc.from("alerts").select("id")
+    .eq("type", "cleanup_closebot").eq("source_key", cbAlertKey(locationId)).eq("status", "open");
+  if (out.ok) {
+    const ids = ((open ?? []) as Array<{ id: string }>).map((a) => a.id);
+    if (ids.length) await svc.from("alerts").update({ status: "resolved", resolved_by: "system (CloseBot off done)", resolved_at: now() }).in("id", ids);
+    return;
+  }
+  const { data: pool } = await svc.from("pool_accounts").select("pool_name, status").eq("location_id", locationId).maybeSingle();
+  const poolName = (pool as { pool_name?: string } | null)?.pool_name ?? locationId;
+  const { count } = await svc.from("agent_proposals").select("id", { count: "exact", head: true }).eq("conversation_id", p.conversation_id);
+  if (!out.final && (count ?? 0) < CB_OFF_MAX_TRIES && (pool as { status?: string } | null)?.status === "available") {
+    try {
+      const q = await queueCloseBotOff(svc, { locationId, poolName, oldNames: [], by: `retry after: ${out.why}`.slice(0, 120) });
+      if (!("skipped" in q)) return;
+    } catch { /* fall through to the box */ }
+  }
+  await fileAlert(svc, {
+    type: "cleanup_closebot",
+    severity: "high",
+    title: `Cleanup: CloseBot is still connected to ${poolName} — ${out.why}`.slice(0, 300),
+    detail: [
+      `This account was cleaned, but the AI Agent could not take it out of CloseBot (${count ?? 0} tries).`,
+      `Why: ${out.why}`,
+      `Until it is removed, the old CloseBot source can answer leads that reach this account.`,
+      `Fix: in CloseBot, remove this account's source from each agent and publish (only if that agent has no one else's draft), then uninstall the source. This box closes by itself after the next successful try.`,
+    ].join("\n"),
+    source_key: cbAlertKey(locationId),
+    meta: { location_id: locationId, name: poolName },
+    resurfaceAfterDays: 1,
+  });
 }
