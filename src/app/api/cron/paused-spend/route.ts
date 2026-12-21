@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { syncPausedSpendAlerts } from "@/lib/paused-spend-alert";
 import { syncPpsBillingGapAlerts } from "@/lib/pps-billing-gap-alert";
 import { syncPpaFactsAlert } from "@/lib/ppa-facts-alert";
+import { syncNoSpendAlerts } from "@/lib/no-spend-alert";
 
 export const maxDuration = 120;
 export const dynamic = "force-dynamic";
@@ -19,9 +20,10 @@ export async function GET(req: NextRequest) {
   try {
     const svc = createServiceClient(); const dry = req.nextUrl.searchParams.get("dry") === "1";
     /* Same run: the PPS billing gap box (Task 145). One failing never stops the other. */
-    const [spend, billing, facts] = await Promise.allSettled([syncPausedSpendAlerts(svc, { dry }), syncPpsBillingGapAlerts(svc, { dry }), syncPpaFactsAlert(svc, { dry })]);
+    /* + "Campaign on but spends $0" (owner order 12/21/2026). */
+    const [spend, billing, facts, noSpend] = await Promise.allSettled([syncPausedSpendAlerts(svc, { dry }), syncPpsBillingGapAlerts(svc, { dry }), syncPpaFactsAlert(svc, { dry }), syncNoSpendAlerts(svc, { dry })]);
     const out = (p: PromiseSettledResult<unknown>) => (p.status === "fulfilled" ? p.value : { error: p.reason instanceof Error ? p.reason.message : String(p.reason) });
-    return NextResponse.json({ timestamp: new Date().toISOString(), pausedSpend: out(spend), ppsBillingGap: out(billing), depositsToBills: out(facts) });
+    return NextResponse.json({ timestamp: new Date().toISOString(), pausedSpend: out(spend), ppsBillingGap: out(billing), depositsToBills: out(facts), noSpend: out(noSpend) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
   }

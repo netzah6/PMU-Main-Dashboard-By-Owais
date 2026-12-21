@@ -249,6 +249,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "Facebook spend by campaign (nightly copy) + client list status",
   },
+  ad_no_spend: {
+    normal: [
+      "only OUR campaign (Ad Shark) counts; the client's own old campaigns may have ended dates",
+      "blocked / unpaid ad account → the 📣 ad-problem box instead",
+      "Paused, Grace, Offboarded or V1 client → skipped",
+      "ad account not read by the nightly copy in 36 hours → skipped (can't tell)",
+      "not checked by us: ad set end date, spending limit, audience size — the media buyer checks in Facebook",
+    ],
+    live: "Facebook status + spend by campaign (nightly copy) + client list",
+  },
   ad_problem: {
     normal: ["not shown on the owner's list (coaches' Performance tab)", "ad paused on purpose"],
     live: "Facebook ad account status",
