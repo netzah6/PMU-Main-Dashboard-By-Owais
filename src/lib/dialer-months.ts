@@ -11,6 +11,7 @@ import { BASE, LOC, getJson } from "@/lib/power-dialer";
 
 export const MONTHS_BACK = 8; // this month + 7 before it
 const PAGES_PER_PIECE = 10;
+const PIECE_BUDGET_MS = 40_000; // stop well before the 120 s server limit (GHL is slower from the server than locally)
 const CALL_TYPES = new Set(["TYPE_CALL", "TYPE_CAMPAIGN_CALL"]);
 const TALK_SECONDS = 60;
 
@@ -41,18 +42,21 @@ export function addCall(t: MonthTable, m: Msg, from: string): void {
 }
 
 /** One piece of the call log (newest first), counted. done = reached the first month. */
-export async function monthPiece(H: Record<string, string>, cursor: string | null, from: string): Promise<{ table: MonthTable; nextCursor: string | null; reached: string | null; done: boolean }> {
+export async function monthPiece(H: Record<string, string>, cursor: string | null, from: string): Promise<{ table: MonthTable; nextCursor: string | null; reached: string | null; done: boolean; pages: number; ms: number }> {
   const table: MonthTable = {};
   let reached: string | null = null;
-  for (let page = 0; page < PAGES_PER_PIECE; page++) {
+  const t0 = Date.now();
+  let pages = 0;
+  for (let page = 0; page < PAGES_PER_PIECE && (page === 0 || Date.now() - t0 < PIECE_BUDGET_MS); page++) {
+    pages++;
     const r: { messages?: Msg[]; nextCursor?: string } =
       await getJson(`${BASE}/conversations/messages/export?locationId=${LOC}&channel=Call&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, H);
     const ms = r.messages ?? [];
     for (const m of ms) addCall(table, m, from);
     const oldest = ms.length ? ms[ms.length - 1].dateAdded : undefined;
     if (oldest) reached = ptMonth(oldest);
-    if (!ms.length || !r.nextCursor || (reached && reached < from)) return { table, nextCursor: null, reached, done: true };
+    if (!ms.length || !r.nextCursor || (reached && reached < from)) return { table, nextCursor: null, reached, done: true, pages, ms: Date.now() - t0 };
     cursor = r.nextCursor;
   }
-  return { table, nextCursor: cursor, reached, done: false };
+  return { table, nextCursor: cursor, reached, done: false, pages, ms: Date.now() - t0 };
 }

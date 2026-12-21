@@ -27,10 +27,16 @@ export default function DialerMonths() {
     const t: MonthTable = {}; const n: Record<string, string> = {};
     let cursor: string | null = null;
     try {
-      for (let i = 0; i < 60; i++) {
-        const r = await fetch(`/api/dialer/months${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
-        const j = (await r.json()) as Piece;
-        if (!r.ok) throw new Error(j.error || "failed");
+      for (let i = 0; i < 300; i++) {
+        // One retry per piece: GHL is sometimes slow.
+        let j: Piece | null = null;
+        for (let tryNo = 0; tryNo < 2 && !j; tryNo++) {
+          const r = await fetch(`/api/dialer/months${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
+          const body = (await r.json().catch(() => ({ error: `server answered ${r.status}` }))) as Piece;
+          if (r.ok) j = body;
+          else if (tryNo === 1) throw new Error(body.error || "failed");
+        }
+        if (!j) throw new Error("failed");
         for (const [u, months] of Object.entries(j.table)) {
           for (const [ym, c] of Object.entries(months)) {
             const row = ((t[u] ??= {})[ym] ??= { dials: 0, talks: 0, incoming: 0 });
