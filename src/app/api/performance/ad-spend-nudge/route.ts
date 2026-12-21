@@ -21,6 +21,7 @@ const ALLOWED = new Set(["admin", "editor", "media_buyer"]);
 const text = (first: string) => `Hey ${first}! Can you ask your bank to approve the Facebook ad spent?`;
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
 const lower = (v: unknown) => String(v ?? "").trim().toLowerCase();
+const nameKey = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^\p{L}]/gu, "");
 
 type Contact = { id: string; firstName?: string; lastName?: string; email?: string; phone?: string; dnd?: boolean; locationId?: string };
 type Plan = {
@@ -61,7 +62,12 @@ async function plan(sheetRow: number, email: string | null): Promise<Plan | { er
   if (cid) {
     const r = await fetch(`${GHL_BASE}/contacts/${encodeURIComponent(cid)}`, { headers: H });
     const c = r.ok ? ((await r.json()) as { contact?: Contact }).contact ?? null : null;
-    if (c && c.locationId === acct.locationId && isClient(c)) contact = c;
+    /* Owner 12/21/2026 (Casandra Brown): the saved contact is also accepted
+       when its full name is exactly the client's name; her client-list
+       email/phone differed from her contact's, so the button said "couldn't
+       find". Still never a different person: same saved id AND same name. */
+    const sameName = !!c && !!nameKey(owner) && nameKey(`${c.firstName ?? ""}${c.lastName ?? ""}`) === nameKey(owner);
+    if (c && c.locationId === acct.locationId && (isClient(c) || sameName)) contact = c;
   }
   // GHL looks numbers up in E.164 (+1… for the US numbers the sheet holds).
   const e164 = wantPhone.length === 10 ? `+1${wantPhone}` : wantPhone;

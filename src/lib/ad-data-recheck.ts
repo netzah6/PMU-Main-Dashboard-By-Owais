@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NAMES_KEY } from "@/lib/ad-breakdown";
 import { adsReadTokens, readOneAd, sleep, GAP_MS, type AdNameEntry } from "@/lib/ad-names";
 import { adDataState, adsBySlugLast30, type AdDataState } from "@/lib/ad-data-status";
+import { cardProblemAccounts } from "@/lib/card-recheck";
 
 /* Ad account approval re-check (owner 12/21/2026: "make it update every hour,
    but only during business hours. Of the US."). Coaches ask clients each
@@ -105,9 +106,10 @@ export async function stampRecheck(svc: SupabaseClient, run: { by: string; kind:
 }
 
 /* "Ad accounts last checked … next check …" line on Performance (owner 12/21/2026). */
-export async function recheckTimes(svc: SupabaseClient, now: Date = new Date()): Promise<{ last: string | null; next: string; lastAllAt: string | null }> {
+export async function recheckTimes(svc: SupabaseClient, now: Date = new Date()): Promise<{ last: string | null; next: string; lastAllAt: string | null; cardCount: number | null }> {
   const { data } = await svc.from("app_settings").select("value").eq("key", RECHECK_KEY).maybeSingle();
   const v = (data?.value ?? {}) as { lastCheckAt?: string; lastAll?: { at?: string }; lastTimer?: { at?: string; skipped?: string } };
   const timerCheck = v.lastTimer && !v.lastTimer.skipped ? v.lastTimer.at : undefined; // runs from before lastCheckAt existed
-  return { last: v.lastCheckAt ?? timerCheck ?? null, next: nextRecheckAt(now).toISOString(), lastAllAt: v.lastAll?.at ?? null };
+  const cardCount = await cardProblemAccounts(svc, now.getTime()).then((a) => a.length).catch(() => null);
+  return { last: v.lastCheckAt ?? timerCheck ?? null, next: nextRecheckAt(now).toISOString(), lastAllAt: v.lastAll?.at ?? null, cardCount };
 }

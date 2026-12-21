@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { adDataBySlug } from "@/lib/ad-data-status";
+import { recheckCardProblems } from "@/lib/card-recheck";
 import { RECHECK_KEY, recheckAdData, recheckTimes, stampRecheck } from "@/lib/ad-data-recheck";
 
 export const fetchCache = "force-no-store";
@@ -37,10 +38,13 @@ export async function POST(req: NextRequest) {
       const t = await recheckTimes(svc);
       if (t.lastAllAt && Date.now() - Date.parse(t.lastAllAt) < 60_000) return NextResponse.json({ error: "Refreshed less than a minute ago. Try again in a minute." }, { status: 429 });
       const r = await recheckAdData(svc);
-      await stampRecheck(svc, { by: auth.email ?? auth.userId, kind: "all", ...r });
+      const cards = r.stopped ? { results: [], stopped: r.stopped } : await recheckCardProblems(svc);
+      await stampRecheck(svc, { by: auth.email ?? auth.userId, kind: "all", ...r, stopped: r.stopped ?? cards.stopped });
       const all = await adDataBySlug(svc);
       cache = { at: Date.now(), data: all };
-      return NextResponse.json({ bySlug: all, checks: await recheckTimes(svc), checked: r.results.length, nowOk: r.results.filter((x) => x.after === "ok").length, stopped: r.stopped, skipped: r.skipped });
+      return NextResponse.json({ bySlug: all, checks: await recheckTimes(svc), checked: r.results.length, nowOk: r.results.filter((x) => x.after === "ok").length,
+        cardsChecked: cards.results.filter((x) => x.after !== "not read").length, cardsFixed: cards.results.filter((x) => x.after === "ACTIVE").length,
+        stopped: r.stopped ?? cards.stopped, skipped: r.skipped });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 500 });
     }

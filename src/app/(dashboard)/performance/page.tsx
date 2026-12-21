@@ -885,7 +885,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
       </div>
 
       {showWorth && !worthErr && <ClientWorthBox w={worth} />}
-      {canWorth && <AdCheckBar checks={adChecks} adData={adData} onDone={(bySlug, checks) => { setAdData(bySlug); setAdChecks(checks); }} />}
+      {canWorth && <AdCheckBar checks={adChecks} adData={adData} onDone={(bySlug, checks) => { setAdData(bySlug); setAdChecks(checks); void load(); }} />}
 
       {error ? (
         <div className="px-4 py-3 rounded-lg border border-[#f5c2cf] bg-[#fde8ee] text-[#e11d48] text-sm">

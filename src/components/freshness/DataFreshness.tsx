@@ -125,7 +125,7 @@ export function DataFreshness({ onRefreshed, fbRead, sources, noSheet }: { onRef
             className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
               s.fresh ? "bg-[#e6f7ee] text-[#15803d] border-[#86efac]" : "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${s.fresh ? "bg-[#22c55e]" : "bg-[#e11d48]"}`} />
-            <span className="sm:hidden">{s.short}{s.onFb ? "" : " sheet"}</span><span className="hidden sm:inline">{s.label} · {s.onFb ? "Facebook" : "Sheet"}</span> {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? <span className="hidden sm:inline">{` · ${s.sheetN} on sheet`}</span> : null}
+            <span className="sm:hidden">{s.short}{s.onFb ? "" : " sheet"}</span><span className="hidden sm:inline">{s.label} · {s.onFb ? "Facebook nightly" : "Sheet"}</span> {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? <span className="hidden sm:inline">{` · ${s.sheetN} on sheet`}</span> : null}
           </span>
         ))}
         {/* Admins and media buyers — the buyers are the ones waiting on fresh CPL numbers (user, 2026-09-15). */}
