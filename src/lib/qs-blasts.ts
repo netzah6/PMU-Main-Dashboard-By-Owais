@@ -1,4 +1,5 @@
 import { replyMood, type TrackerPerson } from "@/lib/outreach-box";
+import { ptLocalMs } from "@/lib/ghl-local-time";
 
 /* Past Quick Start / pay-per-appointment text blasts + "closed from Quick Start
    Calls" (owner 12/21/2026: "the past text blast … I want to see all the
@@ -49,7 +50,7 @@ export type BlastRow = {
 export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] } };
 export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed };
 
-const ms = (s?: string) => (s ? Date.parse(s) : NaN);
+const ms = (s?: string) => (s ? Date.parse(s) : NaN); // messages: ISO with Z. Bookings: Pacific local, no offset → ptLocalMs
 const isOurBlastText = (m: BlastMsg, fp: RegExp) => m.direction === "outbound" && /SMS/.test(m.messageType ?? "") && fp.test(m.body ?? "");
 
 /** One blast line from the people in it (pure: tested). */
@@ -67,7 +68,7 @@ export function blastRow(def: BlastDef, people: (BlastPerson & { signedAt: numbe
     const me: TrackerPerson = { name: p.name, id: p.id, ...(p.convId ? { convId: p.convId } : {}) };
     const replies = p.msgs.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim() && ms(m.dateAdded) > t0 && ms(m.dateAdded) < t1)
       .sort((a, b) => ms(a.dateAdded) - ms(b.dateAdded)).map((m) => (m.body ?? "").trim());
-    const booked = p.appts.some((a) => a.calendarId === QS_CAL && !a.deleted && ms(a.dateAdded) > t0 && ms(a.dateAdded) < t1);
+    const booked = p.appts.some((a) => a.calendarId === QS_CAL && !a.deleted && ptLocalMs(a.dateAdded) > t0 && ptLocalMs(a.dateAdded) < t1);
     const stopped = replies.some((r) => /^\s*stop\b/i.test(r));
     if (replies.length) {
       const mood = replyMood(replies, stopped, booked);
@@ -89,7 +90,7 @@ export function qsClosed(people: (BlastPerson & { signedAt: number | null })[], 
     const kept = qs.filter((a) => !/cancel|invalid/i.test(a.appointmentStatus ?? ""));
     if (!kept.length) continue;
     const me: TrackerPerson = { name: p.name, id: p.id, ...(p.convId ? { convId: p.convId } : {}) };
-    const firstBooked = Math.min(...qs.map((a) => ms(a.dateAdded)).filter((x) => !Number.isNaN(x)));
+    const firstBooked = Math.min(...qs.map((a) => ptLocalMs(a.dateAdded)).filter((x) => !Number.isNaN(x)));
     out.booked++; out.people.booked.push(me);
     // Setters close on the discovery call, BEFORE the Quick Start Call: a signature up to 30 days before her first booking counts.
     if (p.signedAt != null && p.signedAt >= firstBooked - 30 * DAY) {

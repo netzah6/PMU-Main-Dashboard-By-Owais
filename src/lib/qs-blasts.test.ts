@@ -36,3 +36,12 @@ test("Quick Start total: signed proof only, cancelled-only not counted", () => {
   assert.equal(c.closed, 1);
   assert.deepEqual(c.people.noProof.map((p) => p.id), ["n", "old"]);
 });
+
+test("booking time from the contact list is Pacific local (no offset), not UTC", () => {
+  const ai = BLASTS.find((b) => b.key === "aiOffer")!;
+  const bfwb = BLASTS.find((b) => b.key === "bfwb")!;
+  const p = P("ap", [out("2026-11-19T18:59:50Z", "Quick one before Black Friday"), out("2026-12-14T17:06:30Z", "Since the monthly plan wasn't the right fit")],
+    [{ calendarId: QS_CAL, dateAdded: "2026-12-14 09:26:58", appointmentStatus: "confirmed" }]); // = 17:26 UTC, after the AI offer text
+  assert.equal(blastRow(bfwb, [p]).booked, 0);
+  assert.equal(blastRow(ai, [p]).booked, 1);
+});
