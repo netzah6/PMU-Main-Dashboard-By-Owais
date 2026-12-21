@@ -547,10 +547,11 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
   const lastIn = msgs.find((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m));
   if (!lastIn) return { kind: "skip", why: "silent AI: she never wrote" };
   if (msgs.some((m) => m.dir === "outbound" && !isEmail(m) && m.at > lastIn.at)) return { kind: "skip", why: "someone answered her" };
-  const lastCb = msgs.find(byCloseBot);
-  if (!lastCb) return { kind: "skip", why: h.complete ? "the AI never talked to her" : "history too long to find the AI" };
+  // The AI's texts, or — when the AI never answered at all (Kelly, Archery 12/20) — the studio's own welcome texts.
+  const lastCb = msgs.find(byCloseBot) ?? msgs.find((m) => m.dir === "outbound" && !isEmail(m) && !isCall(m) && !byPerson(m));
+  if (!lastCb) return { kind: "skip", why: h.complete ? "silent AI: the studio never texted her" : "history too long to find the AI" };
   const lastPerson = msgs.find(byPerson);
-  // The artist's hand text after the AI belongs to the other paths ("ai off"); here the AI was the last to talk.
+  // The artist's hand text or call after the AI belongs to the other paths ("ai off"); here the AI side was the last to talk.
   if (lastPerson && lastPerson.at > lastCb.at) return { kind: "skip", why: "silent AI: the artist talked after the AI" };
   const waited = now - lastIn.at;
   if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
