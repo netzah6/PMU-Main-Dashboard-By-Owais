@@ -317,6 +317,10 @@
       "schedule": "5 10,16,22 * * *"
     },
     {
+      "path": "/api/cron/ad-data-recheck",
+      "schedule": "5 0-2,13-23 * * *"
+    },
+    {
       "path": "/api/cron/ad-stats",
       "schedule": "10,16,22,28,34,40,46,52 9 * * *"
     },

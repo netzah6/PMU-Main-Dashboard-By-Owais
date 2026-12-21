@@ -396,15 +396,41 @@ function FbTrackCell({ status, name }: { status?: FbTrack; name?: string }) {
 const AD_DATA: Record<AdDataState, { dot: string; tip: string }> = {
   ok: { dot: "bg-[#10b981]", tip: "We read her ads every night: names, pictures, spend, budget and on/off show when you open her row." },
   no_access: { dot: "bg-[#ef4444]", tip: "Facebook won't let us read her ads. Fix: Business Settings → System users → AdsReader → Assign assets → add her ad account (View performance only). If her ad account is in another business, that business has to share it with PMU Bookings BM first." },
-  waiting: { dot: "bg-[#f59e0b]", tip: "Not read yet: new ads are read slowly, a few each night. Check again tomorrow." },
+  waiting: { dot: "bg-[#f59e0b]", tip: "Not read yet: some of her ads were not read yet." },
   none: { dot: "bg-[#cbd5e1]", tip: "No lead from an ad link in the last 30 days, so there is nothing to read." },
   by_choice: { dot: "bg-white border-2 border-[#94a3b8]", tip: "Not connected by choice: the owner decided not to connect her ad account, so we don't read her ads. Nothing to fix." },
 };
-function AdDataCell({ info }: { info?: AdDataInfo }) {
+function AdDataCell({ info, slug, onChecked }: { info?: AdDataInfo; slug?: string; onChecked?: (slug: string, info: AdDataInfo) => void }) {
+  /* Owner 12/21/2026: red / orange dots are re-checked every hour in US
+     business hours; "Check now" re-checks this one client right away. */
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   if (!info) return <span className="text-[#c3cdd9]" title="No one-box funnel">—</span>;
   const t = AD_DATA[info.state];
   const acct = info.account ? ` Ad account: ${info.account}.` : "";
-  return <span className={cn("inline-block h-3 w-3 rounded-full align-middle cursor-default", t.dot)} title={`${t.tip}${acct}`} />;
+  const canCheck = !!slug && (info.state === "no_access" || info.state === "waiting");
+  const check = async () => {
+    if (!slug || busy) return;
+    setBusy(true); setNote(null);
+    try {
+      const r = await fetch("/api/performance/ad-data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) setNote(j.error ?? "Check failed");
+      else if (j.info) { onChecked?.(slug, j.info); setNote(j.info.state === "ok" ? "✓ Approved" : j.stopped ? "Facebook said wait" : "Still no access"); }
+    } catch { setNote("Check failed"); } finally { setBusy(false); }
+  };
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn("inline-block h-3 w-3 rounded-full align-middle cursor-default", t.dot)} title={`${t.tip}${acct}${canCheck ? " Re-checked every hour, Mon–Fri, 9 AM Eastern – 6 PM Pacific." : ""}`} />
+      {canCheck && (
+        <button type="button" onClick={check} disabled={busy} aria-label="Check now"
+          className="text-[10px] font-semibold text-[#2563eb] hover:underline disabled:text-[#94a3b8]" title="Ask Facebook now if she gave us her ad account">
+          {busy ? "Checking…" : "Check now"}
+        </button>
+      )}
+      {note && !busy && <span className="text-[10px] text-[#475569]">{note}</span>}
+    </span>
+  );
 }
 
 const WORTH_H = "💰 Worth / mo";
@@ -981,7 +1007,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
                       {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <FbTrackCell status={slug ? fbTrack[slug] : undefined} name={slug ? fbName[slug] : undefined} />; })()}
                     </td>
                     <td className="px-2 sm:px-3 py-1 text-center whitespace-nowrap">
-                      {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <AdDataCell info={slug ? adData[slug] : undefined} />; })()}
+                      {(() => { const slug = oneboxMap?.get((r.owner_name ?? "").toLowerCase().trim())?.slug; return <AdDataCell info={slug ? adData[slug] : undefined} slug={slug} onChecked={(sl, inf) => setAdData((m) => ({ ...m, [sl]: inf }))} />; })()}
                     </td>
                     {cpdShow.has("sched") && <CpdCells group="sched" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
                     {cpdShow.has("kill") && <CpdCells group="kill" d={cpd} sheetRow={r.sheet_row} ownerName={r.owner_name} version={versions.get(r.sheet_row)} paused={paused} onTextKill={(name, k) => setTextKillOpen({ name, k })} />}
