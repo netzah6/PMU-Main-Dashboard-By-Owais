@@ -329,6 +329,14 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "GHL account read right after the AI Agent finished (pipelines, automations, funnels)",
   },
+  cleanup_closebot: {
+    normal: [
+      "the AI Agent is still trying (up to 3 tries) → no box until it gives up",
+      "an agent holds someone else's unpublished draft → stopped on purpose, box says so",
+      "a new client already took the account → its CloseBot source is theirs now",
+    ],
+    live: "CloseBot agents and Sources list, read by the AI Agent (matched by location id)",
+  },
 } satisfies Record<NewAlert["type"], NormalCheck>;
 
 /* ── Helpers the scans share ──────────────────────────────────────────────── */
