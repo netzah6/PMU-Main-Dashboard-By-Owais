@@ -9,6 +9,7 @@ import { CloserPayments } from "@/components/sales/CloserPayments";
 import { viewAsHeaders, setViewAsName, VIEW_AS_EVENT } from "@/lib/view-as";
 import type { DiscCalendarState, DiscStats } from "@/lib/disc-calendar-stats";
 
+import type { OutreachNames } from "@/lib/outreach-box";
 type DiscCal = Omit<DiscCalendarState, "talkCache"> | null | undefined;
 
 /* The Sales tab: two seats — the appointment setter (discovery calls) and the
@@ -176,19 +177,19 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
    who is left to reach, texts the timers will send in the next 7 days, and what came
    back. A click on a line opens its rule in plain words and the day-by-day plan.
    Read only: nothing here sends. Live from GHL every 30 min. */
-function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
+export function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
   const groups = cal.outreach ?? [];
   const pools = cal.pools ?? [];
   if (!groups.length && !pools.length) return null;
   const d = (n: number | undefined) => (n == null ? "—" : String(n));
-  const week = (o: (typeof groups)[number]) => (o.plan ? String(o.plan.slice(0, 7).reduce((a, x) => a + x.n, 0)) : "no batch");
+  const week = (o: (typeof groups)[number]) => (o.plan ? String(o.plan.slice(0, 7).reduce((a, x) => a + x.n, 0)) : "—");
   const head = "grid grid-cols-[minmax(0,2.2fr)_repeat(7,minmax(0,1fr))] gap-1 items-center";
   return (
     <div className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
       <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach plan · all artist groups</div>
-      <div className="text-[10px] text-[#8595a8] mb-1">Live from GHL every 30 min. Click a line for its rule and the day plan. Nothing here sends.</div>
+      <div className="text-[10px] text-[#8595a8] mb-1">Live from GHL every 30 min. Click a line for its rule, the day plan and the names. &ldquo;7 d&rdquo; = texts planned in the next 7 days. Nothing here sends.</div>
       <div className={`${head} text-[9px] font-bold uppercase text-[#697a91] border-b border-[#dbe4ef] pb-0.5`}>
-        <span>Group</span><span title="Not reached yet and not stopped">Left</span><span title="Texts the timer will send in the next 7 days">Next 7 d</span><span>Reached</span><span>Replied</span><span>Booked</span><span>Showed</span><span>Stops</span>
+        <span>Group</span><span title="Not reached yet and not stopped">Left</span><span title="Texts the timer will send in the next 7 days">7 d</span><span title="Reached">Reach</span><span title="Replied">Reply</span><span title="Booked">Book</span><span title="Showed">Show</span><span title="Stops">Stop</span>
       </div>
       {groups.map((o) => (
         <details key={o.key} className="border-b border-[#eef2f7]">
@@ -197,7 +198,8 @@ function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
           </summary>
           <div className="text-[10px] text-[#495a72] pl-2 pb-1 space-y-0.5">
             {o.rule && <div>{o.rule}</div>}
-            <div>In group {o.inGroup}{o.takenOut ? ` (${o.takenOut} taken out before their text)` : ""} · label &ldquo;{o.tag}&rdquo; from {new Date(o.start).toLocaleDateString("en-US", { timeZone: "UTC" })}{o.bookedCancelled ? ` · ${o.bookedCancelled} booked, then cancelled (not counted)` : ""}</div>
+            <div>In group {o.inGroup}{o.texted != null ? ` · texted ${o.texted}` : ""}{o.takenOut ? ` (${o.takenOut} taken out before their text)` : ""} · label &ldquo;{o.tag}&rdquo; from {new Date(o.start).toLocaleDateString("en-US", { timeZone: "UTC" })}{o.bookedCancelled ? ` · ${o.bookedCancelled} booked, then cancelled (not counted)` : ""}</div>
+            {o.names && <OutreachNameLists names={o.names} />}
             {o.plan ? (
               <div>Planned texts (about, Pacific days): {o.plan.filter((x) => x.n > 0).map((x) => `${x.day}: ${x.n}`).join(" · ") || "none in the next 14 days"}</div>
             ) : (
@@ -209,9 +211,27 @@ function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
       {pools.map((o) => (
         <details key={o.key} className="border-b border-[#eef2f7]">
           <summary className={`${head} cursor-pointer text-[11px] text-[#1f3559] py-0.5 list-none`}>
-            <span className="truncate font-semibold">{o.name}</span><span>{o.left}</span><span>no batch</span><span>{d(undefined)}</span><span>—</span><span>—</span><span>—</span><span>—</span>
+            <span className="truncate font-semibold">{o.name}</span><span>{o.left}</span><span title="No batch planned">—</span><span>{d(undefined)}</span><span>—</span><span>—</span><span>—</span><span>—</span>
           </summary>
           <div className="text-[10px] text-[#495a72] pl-2 pb-1 space-y-0.5"><div>{o.rule}</div><div>{o.planNote} Not reached yet, so there is nothing to count back.</div></div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/* Names behind each number (owner yes 12/21): one small click per number, A–Z. */
+function OutreachNameLists({ names }: { names: OutreachNames }) {
+  const lists: Array<[string, string[]]> = [
+    ["Texted", names.texted], ["Reached (delivered)", names.reached], ["Left (not reached)", names.waiting],
+    ["Replied", names.replied], ["Booked", names.booked], ["Stops", names.stops],
+  ];
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+      {lists.map(([label, list]) => (
+        <details key={label} className="basis-full">
+          <summary className="cursor-pointer text-[#34568a] list-none">▸ {label} · {list.length}</summary>
+          <div className="pl-3 text-[#495a72]">{list.length ? list.join(", ") : "nobody"}</div>
         </details>
       ))}
     </div>
