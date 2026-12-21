@@ -173,9 +173,9 @@ export default function CeoPage() {
       <div className="rounded-xl border border-[#e4ebf2] bg-white p-3" style={{ boxShadow: "var(--shadow-sm)" }}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <h2 className="text-sm font-semibold text-[#1f3559]">New Cash vs Recurring Revenue</h2>
-          <div className="flex items-center gap-3 text-[13px] text-[#697a91]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#697a91]">
             {Object.values(SERIES).map((s) => (
-              <span key={s.label} className="flex items-center gap-1.5">
+              <span key={s.label} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: s.fill }} />
                 {s.label}
               </span>
