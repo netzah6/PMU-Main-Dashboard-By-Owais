@@ -1,7 +1,6 @@
 "use client";
 import { TeamChip, TeamName } from "@/components/ui/TeamChip";
 import PowerDialer from "@/components/sales/PowerDialer";
-import StuckAfterCall from "@/components/sales/StuckAfterCall";
 import { Loader2 } from "lucide-react";
 
 import { useCallback, useEffect, useState } from "react";
@@ -354,7 +353,7 @@ export default function SalesPage() {
         ))}
       </div>
       </div>
-      {view === "dialer" ? <PowerDialer /> : view === "board" || !isAdmin ? <><StuckAfterCall /><SalesBoardView /></> : view === "coaches" ? <CoachTracker /> : (<>
+      {view === "dialer" ? <PowerDialer /> : view === "board" || !isAdmin ? <SalesBoardView /> : view === "coaches" ? <CoachTracker /> : (<>
       <p className="mt-4 text-sm text-[#697a91]">
         Paste contact names (one per line). Each is checked against its sales-pipeline stage — the stage is what proves
         whether the demo actually happened, since a past demo stays &ldquo;confirmed&rdquo; on the calendar either way.

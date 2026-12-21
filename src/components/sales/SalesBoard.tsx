@@ -1,6 +1,7 @@
 "use client";
 import { TeamChip, TeamName } from "@/components/ui/TeamChip";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import StuckAfterCall from "@/components/sales/StuckAfterCall";
 import { Loader2, Copy, Check, RefreshCw } from "lucide-react";
 import { cn, userColor } from "@/lib/utils";
 import type { SalesBoard as Board, SetterStats, CloserStats, Todo, Win } from "@/lib/sales-board";
@@ -10,6 +11,20 @@ import { viewAsHeaders, setViewAsName, VIEW_AS_EVENT } from "@/lib/view-as";
 import type { DiscCalendarState, DiscStats } from "@/lib/disc-calendar-stats";
 
 import type { OutreachNames } from "@/lib/outreach-box";
+import { QuickStartTracker } from "@/components/sales/QuickStartTracker";
+
+/* Sales tab clean-up (owner 12/21/2026: "seems a bit messy, clean it up"): few
+   boxes, big numbers on top, everything else one click away. Nothing removed. */
+function Fold({ title, children, tone = "plain" }: { title: ReactNode; children: ReactNode; tone?: "plain" | "red" }) {
+  return (
+    <details className={cn("group rounded-lg border px-3 py-1.5", tone === "red" ? "border-[#f5c2cf] bg-[#fde8ee]" : "border-[#e4ebf2] bg-white")}>
+      <summary className={cn("cursor-pointer list-none text-[12px] font-semibold", tone === "red" ? "text-[#be123c]" : "text-[#34568a]")}>
+        <span className="inline-block transition-transform group-open:rotate-90">▸</span> {title}
+      </summary>
+      <div className="mt-1.5">{children}</div>
+    </details>
+  );
+}
 type DiscCal = Omit<DiscCalendarState, "talkCache"> | null | undefined;
 
 /* The Sales tab: two seats — the appointment setter (discovery calls) and the
@@ -143,8 +158,7 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
   return (
     <div className="space-y-1">
       {na.length > 0 && (
-        <div className="rounded-lg border border-[#f5c2cf] bg-[#fde8ee] px-3 py-2 mb-2">
-          <div className="text-[11px] font-bold text-[#be123c]">💬 Replied, no answer yet: {na.length}</div>
+        <Fold tone="red" title={<>💬 Replied, no answer yet: {na.length}</>}>
           <div className="text-[10px] text-[#be123c] opacity-80 mb-1">Missed-call artists whose last text is theirs (30 min+). Answer them in GHL — the AI left these to the team.</div>
           <ul className="space-y-0.5">
             {na.slice(0, 15).map((x) => (
@@ -154,21 +168,25 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
               </li>
             ))}
           </ul>
-        </div>
+        </Fold>
       )}
-      <OutreachPlan cal={cal} />
-      <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · from the discovery calendar · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
-      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
-        <Kpi label="Calls booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
-        <Kpi label="Showed up" value={String(s.held)} sub={`${s.heldMarked} marked · ${s.heldTalk} by call log`} tone="green" hint="Showed up = marked Showed, OR not marked but the call log shows a real talk (picked up, 60 s+) around the call time." />
+      <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Discovery calls · updated {ago < 1 ? "now" : `${ago} min ago`}</div>
+      <div className="grid grid-cols-4 gap-1.5">
+        <Kpi label="Booked" value={String(s.booked)} sub={`${s.people} people`} hint="Discovery bookings whose call time is in the window (cancelled included). Same person booked twice = 2 calls." />
+        <Kpi label="Showed" value={String(s.held)} sub={`${s.heldMarked} marked · ${s.heldTalk} by call`} tone="green" hint="Showed up = marked Showed, OR not marked but the call log shows a real talk (picked up, 60 s+) around the call time." />
+        <Kpi label="Show rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}%`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="showed up ÷ (calls booked − cancelled). Not-marked calls count as not showed up." />
+        <Kpi label="→ Demo" value={String(s.heldToDemo)} sub={`of ${s.held} showed up`} hint="Calls where the artist showed up, followed by a demo booking on the demo calendar." />
+      </div>
+      <Fold title={<>More discovery numbers · missed {s.missed} · not marked {s.notMarked}</>}>
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
         <Kpi label="Missed" value={String(s.missed)} sub={`${s.missedPeople} people`} tone={s.missed > 0 ? "red" : "gray"} hint="Marked No-show on the calendar." />
         <Kpi label="Not marked" value={String(s.notMarked)} sub="mark Showed / No-show" tone={s.notMarked > 0 ? "red" : "gray"} hint="Call time passed, still 'confirmed', and no real talk in the call log. Not counted as showed up or missed — please mark them on the calendar." />
         <Kpi label="Cancelled" value={String(s.cancelled)} hint="Cancelled (or invalid) on the calendar." />
-        <Kpi label="Show-up rate" value={p(s.showUp)} sub={`target ${TARGETS.discShowUp}%`} tone={grade(s.showUp, TARGETS.discShowUp)} hint="showed up ÷ (calls booked − cancelled). Not-marked calls count as not showed up." />
         <Kpi label="Missed → new call" value={String(s.rebooked)} sub={`of ${s.missed} missed`} hint="Missed calls where the person booked another discovery call later (not cancelled)." />
         <Kpi label="Showed on new call" value={String(s.showedOnNew)} sub={`of ${s.rebooked} rebooked`} tone={s.showedOnNew > 0 ? "green" : "gray"} hint="Of those new calls, how many the artist showed up to." />
-        <Kpi label="Showed up → demo" value={String(s.heldToDemo)} sub={`of ${s.held} showed up`} hint="Calls where the artist showed up, followed by a demo booking on the demo calendar." />
       </div>
+      </Fold>
+      <OutreachPlan cal={cal} />
     </div>
   );
 }
@@ -178,15 +196,15 @@ function DiscCalendarRow({ cal, who, win }: { cal: DiscCal; who: string; win: Wi
    back. A click on a line opens its rule in plain words and the day-by-day plan.
    Read only: nothing here sends. Live from GHL every 30 min. */
 export function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
-  const groups = cal.outreach ?? [];
+  // The Quick Start group has its own tracker at the top (owner 12/21), so it is not repeated here.
+  const groups = (cal.outreach ?? []).filter((o) => !o.tracker);
   const pools = cal.pools ?? [];
   if (!groups.length && !pools.length) return null;
   const d = (n: number | undefined) => (n == null ? "—" : String(n));
   const week = (o: (typeof groups)[number]) => (o.plan ? String(o.plan.slice(0, 7).reduce((a, x) => a + x.n, 0)) : "—");
   const head = "grid grid-cols-[minmax(0,2.2fr)_repeat(7,minmax(0,1fr))] gap-1 items-center";
   return (
-    <div className="rounded-lg border border-[#dbe4ef] bg-[#f6f9fc] px-3 py-2 mb-2">
-      <div className="text-[11px] font-bold text-[#1f3559]">📣 Outreach plan · all artist groups</div>
+    <Fold title={<>📣 Other outreach groups · {groups.length + pools.length}</>}>
       <div className="text-[10px] text-[#8595a8] mb-1">Live from GHL every 30 min. Click a line for its rule, the day plan and the names. &ldquo;7 d&rdquo; = texts planned in the next 7 days. Nothing here sends.</div>
       <div className={`${head} text-[9px] font-bold uppercase text-[#697a91] border-b border-[#dbe4ef] pb-0.5`}>
         <span>Group</span><span title="Not reached yet and not stopped">Left</span><span title="Texts the timer will send in the next 7 days">7 d</span><span title="Reached">Reach</span><span title="Replied">Reply</span><span title="Booked">Book</span><span title="Showed">Show</span><span title="Stops">Stop</span>
@@ -216,7 +234,7 @@ export function OutreachPlan({ cal }: { cal: NonNullable<DiscCal> }) {
           <div className="text-[10px] text-[#495a72] pl-2 pb-1 space-y-0.5"><div>{o.rule}</div><div>{o.planNote} Not reached yet, so there is nothing to count back.</div></div>
         </details>
       ))}
-    </div>
+    </Fold>
   );
 }
 
@@ -245,7 +263,8 @@ function SetterView({ b, who, win }: { b: Board & { discCal?: DiscCal }; who: st
   return (
     <div className="space-y-3">
       <DiscCalendarRow cal={b.discCal} who={who} win={win} />
-      <div className="text-[10px] font-bold uppercase tracking-wide text-[#697a91]">Demos · from Jennifer&apos;s tracker (by sign-up date)</div>
+      <Fold title={<>Demos from Jennifer&apos;s tracker · {s.demoScheduled} booked · book rate {p(s.bookRate)}</>}>
+      <div className="text-[10px] text-[#697a91] mb-1">By sign-up date.</div>
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
         <Kpi label="Leads in tracker" value={String(s.total)} sub={`${s.noStatus} without a status`} tone={s.noStatus > 0 ? "yellow" : "gray"} hint="Rows in Jennifer's tracker signed up in the window (one row per person, latest status only)" />
         <Kpi label="Tracker show-up" value={p(s.showUp)} sub={`${s.noShow} no-show · ${s.cancelled} cancelled (latest status only)`} tone="gray" hint="Old number from the tracker: (rows − no-shows − cancelled) ÷ rows. The calendar row above is the real show-up." />
@@ -253,7 +272,10 @@ function SetterView({ b, who, win }: { b: Board & { discCal?: DiscCal }; who: st
         <Kpi label="Book rate" value={p(s.bookRate)} sub={`target ${TARGETS.bookRate}% · ${p(s.bookRateExDisq)} excl. disqualified`} tone={grade(s.bookRate, TARGETS.bookRate)} hint="demos booked ÷ discoveries (the tracker's definition)" />
         <Kpi label="Demo show-up" value={p(s.demoShowUp)} sub={`target ${TARGETS.demoShowUp}%`} tone={grade(s.demoShowUp, TARGETS.demoShowUp)} hint="Of the demos this setter booked that have a status, how many actually happened" />
       </div>
-      <TodoList todos={b.setterTodos} who={who} win={win} kinds={["booked", "no_show", "cancelled", "didnt_book", "no_status"]} />
+      </Fold>
+      <Fold title={<>📋 People to follow up</>}>
+        <TodoList todos={b.setterTodos} who={who} win={win} kinds={["booked", "no_show", "cancelled", "didnt_book", "no_status"]} />
+      </Fold>
     </div>
   );
 }
@@ -271,8 +293,10 @@ function CloserView({ b, who, win }: { b: Board; who: string; win: Win }) {
         <Kpi label="Close rate" value={p(s.closeRate)} sub={`target ${TARGETS.closeRate}%`} tone={grade(s.closeRate, TARGETS.closeRate)} hint="closed ÷ demos that happened" />
         <Kpi label="Upfront collected" value={`$${s.upfront.toLocaleString()}`} tone={s.upfront > 0 ? "green" : "gray"} />
       </div>
-      <CloserPayments who={who} />
-      <TodoList todos={b.closerTodos} who={who} win={win} kinds={["closed", "upcoming", "demo_no_show", "didnt_close", "no_status"]} />
+      <Fold title={<>💵 Payments</>}><CloserPayments who={who} /></Fold>
+      <Fold title={<>📋 People to follow up</>}>
+        <TodoList todos={b.closerTodos} who={who} win={win} kinds={["closed", "upcoming", "demo_no_show", "didnt_close", "no_status"]} />
+      </Fold>
     </div>
   );
 }
@@ -305,7 +329,7 @@ function TeamTable({ b, win }: { b: Board; win: Win }) {
   );
 }
 
-type Scoped = Board & { scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
+type Scoped = Board & { discCal?: DiscCal; scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
 
 export function SalesBoardView() {
   const [b, setB] = useState<Scoped | null>(null);
@@ -350,8 +374,11 @@ export function SalesBoardView() {
   if (err) return <div className="mt-4 rounded-lg border border-[#f5c2cf] bg-[#fde8ee] p-3 text-sm text-[#be123c]">{err}</div>;
   if (!b) return <div className="mt-6 flex items-center gap-2 text-sm text-[#697a91]"><Loader2 size={14} className="animate-spin" /> Loading the sales numbers…</div>;
 
+  const qs = b.discCal?.outreach?.find((o) => o.tracker)?.tracker;
   return (
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
+      {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} />}
+      <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}
       <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5 [&>*]:shrink-0 [&_button]:whitespace-nowrap">
         <div className="flex gap-0.5 rounded-lg bg-[#eef2f7] p-0.5">
@@ -394,7 +421,8 @@ export function SalesBoardView() {
       )}
       {seat === "closer" && <CloserView b={b} who={who} win={win} />}
       {seat === "team" && <TeamTable b={b} win={win} />}
-      {/* Notes at the bottom (owner 10/29/2026: keep the numbers up top). */}
+      {/* Notes at the bottom (owner 10/29/2026: keep the numbers up top; 12/21: behind a click). */}
+      <Fold title={<>ℹ️ Notes</>}>
       <div className="text-[11px] text-[#697a91]">
         Follow-ups come from the GHL call log: <b>a call over 30 seconds</b>, or <b>2 call attempts + a text</b> = 1 follow-up.
         {b.followUpsSyncedAt ? ` Last read ${new Date(b.followUpsSyncedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : " Not read yet — press Refresh follow-ups."}
@@ -411,6 +439,7 @@ export function SalesBoardView() {
           </div>
         );
       })()}
+      </Fold>
     </div>
   );
 }

@@ -28,6 +28,10 @@ export type OutreachGroup = {
   stopTags?: string[]; // labels that stop the timer before every send
   calendars?: string[]; // extra calendars that count as "booked" for this group
   planNote?: string; // shown instead of a day plan when nothing is on a timer
+  /* Quick Start tracker (owner yes 12/21): this group gets its own box at the top of
+     Sales. followTexts = how many no-reply texts the follow-up sends (then it ends);
+     trackerCalendars = the calendars that count as "booked a Quick Start Call". */
+  tracker?: { followTexts: number; calendars: string[] };
 };
 
 // Add a line here when a new outreach group starts.
@@ -43,6 +47,8 @@ export const OUTREACH_GROUPS: OutreachGroup[] = [
     rule: "Artists Chloe picked by hand for the pay-per-appointment offer and texted \"Are you taking new brow clients in January?\" (batch 1 and 2, about 50 each). The AI answers replies; a Quick Start Call booking counts as booked.",
     calendars: ["AMoGjbDqJENonYdUnJuL"], // ⚡ Quick Start Call
     planNote: "No batch planned — the next batch is picked by hand.",
+    // "PPA no-reply follow-up (Nicolas)": text 1, text 2 four days later, text 3 five days after that.
+    tracker: { followTexts: 3, calendars: ["AMoGjbDqJENonYdUnJuL"] },
   },
 ];
 
@@ -52,7 +58,78 @@ export type OutreachPerson = { contactId: string; blocked: boolean; msgs: Outrea
 export type PlanDay = { day: string; n: number }; // day = MM/DD (Pacific), n = texts the timer will send that day
 /** Names behind a click (owner yes 12/21): who is behind each number, A–Z. */
 export type OutreachNames = { texted: string[]; reached: string[]; waiting: string[]; replied: string[]; booked: string[]; stops: string[] };
-export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; takenOut: number; bookedCancelled: number; texted?: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number; names?: OutreachNames; rule?: string; plan?: PlanDay[]; planNote?: string };
+/* Quick Start tracker (owner yes 12/21/2026): one box, big numbers, names behind each.
+   Mood of a reply, in this order (shown on screen as the rule):
+     booked a Quick Start Call → positive
+     said stop / blocked texts, or her LAST reply says no → negative
+     any reply gave a price, said yes / sounds good / interested, or asked a question → positive
+     anything else → unsure (shown, never hidden). */
+export type Mood = "positive" | "negative" | "unsure";
+export const NO_LINE = /(^|\b)(no|nope|not (interested|at the moment|right now|now|taking|for me)|no thanks?|don'?t bother|bother me|leave me alone|i'?m good|all set|pass)(\b|$)|🚫/i;
+export const YES_LINE = /\$\s?\d|\d{2,4}\s?\$|\b\d{3}\b|\b(yes|yeah|yep|sure|of ?course|ofcouse|sounds (good|great)|interested|ok(ay)?|great|love|how (much|does|do)|what'?s|tell me|send (me|it)|call me|schedule)\b|\?/i;
+export function replyMood(replies: string[], stopped: boolean, booked: boolean): Mood {
+  if (booked) return "positive";
+  if (stopped) return "negative";
+  const last = replies[replies.length - 1] ?? "";
+  if (NO_LINE.test(last) && !YES_LINE.test(last.replace(NO_LINE, ""))) return "negative";
+  if (replies.some((r) => YES_LINE.test(r))) return "positive";
+  if (NO_LINE.test(last)) return "negative";
+  return "unsure";
+}
+export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood };
+export type QsTracker = {
+  pool: number; replied: number; positive: number; negative: number; unsure: number; booked: number;
+  fuBefore: number;   // no reply yet, follow-up texts still coming
+  fuDone: number;     // no reply after the last follow-up text
+  fuAfter: number;    // replied (not no, not booked), the AI still follows up
+  repliedIdle: number; // replied (not no, not booked), AI off: nobody follows up
+  stoppedSilent: number; // blocked texts without ever replying
+  followTexts: number;
+  people: Record<"pool" | "replied" | "positive" | "negative" | "unsure" | "booked" | "fuBefore" | "fuDone" | "fuAfter" | "repliedIdle" | "stoppedSilent", TrackerPerson[]>;
+};
+
+export function qsTracker(g: OutreachGroup, people: OutreachPerson[]): QsTracker | undefined {
+  if (!g.tracker) return undefined;
+  const startMs = Date.parse(g.start);
+  const cals = new Set(g.tracker.calendars);
+  const L: QsTracker["people"] = { pool: [], replied: [], positive: [], negative: [], unsure: [], booked: [], fuBefore: [], fuDone: [], fuAfter: [], repliedIdle: [], stoppedSilent: [] };
+  for (const p of people) {
+    if ((g.takenOut ?? []).includes(p.contactId)) continue;
+    const o = personOutcome(p, startMs, cals, g.firstText);
+    if (o.firstAt == null) continue; // pool = everyone who got text 1
+    const after = p.msgs.filter((m) => isoMs(m.dateAdded) >= startMs).sort((a, b) => isoMs(a.dateAdded) - isoMs(b.dateAdded));
+    const replies = after.filter((m) => m.direction === "inbound" && WRITTEN.has(m.messageType ?? "") && (m.body ?? "").trim()).map((m) => (m.body ?? "").trim());
+    const me: TrackerPerson = { name: p.name?.trim() || "(no name)", id: p.contactId };
+    L.pool.push(me);
+    if (o.booked) L.booked.push(me);
+    if (replies.length) {
+      const mood = replyMood(replies, o.stopped, o.booked);
+      const x = { ...me, reply: replies[replies.length - 1].slice(0, 140), mood };
+      L.replied.push(x);
+      L[mood].push(x);
+      if (!o.booked && mood !== "negative") {
+        const aiOn = (p.tags ?? []).some((t) => t.toLowerCase() === "ppa ai on") && !(p.tags ?? []).some((t) => t.toLowerCase() === "ai off");
+        (aiOn ? L.fuAfter : L.repliedIdle).push(x);
+      }
+    } else if (o.booked) {
+      // booked without writing (e.g. from the link): counted as positive
+      L.positive.push({ ...me, mood: "positive" });
+    } else if (o.stopped) {
+      L.stoppedSilent.push(me);
+    } else {
+      const ours = after.filter((m) => m.direction === "outbound" && TEXT.has(m.messageType ?? "")).length;
+      (ours < g.tracker.followTexts ? L.fuBefore : L.fuDone).push(me);
+    }
+  }
+  for (const k of Object.keys(L) as (keyof typeof L)[]) L[k].sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    pool: L.pool.length, replied: L.replied.length, positive: L.positive.length, negative: L.negative.length, unsure: L.unsure.length, booked: L.booked.length,
+    fuBefore: L.fuBefore.length, fuDone: L.fuDone.length, fuAfter: L.fuAfter.length, repliedIdle: L.repliedIdle.length, stoppedSilent: L.stoppedSilent.length,
+    followTexts: g.tracker.followTexts, people: L,
+  };
+}
+
+export type OutreachRow = { key: string; name: string; tag: string; start: string; inGroup: number; takenOut: number; bookedCancelled: number; texted?: number; reached: number; waiting: number; replied: number; booked: number; showed: number; stops: number; names?: OutreachNames; rule?: string; plan?: PlanDay[]; planNote?: string; tracker?: QsTracker };
 
 const TEXT = new Set(["TYPE_SMS", "SMS"]);
 const WRITTEN = new Set(["TYPE_SMS", "SMS", "TYPE_EMAIL", "Email", "TYPE_FACEBOOK", "TYPE_INSTAGRAM", "TYPE_WHATSAPP"]);
@@ -135,6 +212,7 @@ export function outreachRow(g: OutreachGroup, people: OutreachPerson[], calendar
     ...(g.rule ? { rule: g.rule } : {}),
     ...(g.schedule?.length ? { plan: planDays(g, people.map((p, i) => ({ ...p, ...all[i] })).filter((x) => !out(x)), now) } : {}),
     ...(g.planNote ? { planNote: g.planNote } : {}),
+    ...(g.tracker ? { tracker: qsTracker(g, people) } : {}),
   };
 }
 

@@ -1,0 +1,83 @@
+"use client";
+import { useState } from "react";
+import type { QsTracker, TrackerPerson } from "@/lib/outreach-box";
+
+/* ⚡ Quick Start Call tracker (owner yes 12/21/2026): ONE box at the top of Sales.
+   Big numbers; a tap on a number opens the names (and her last reply). Live from
+   GHL every 30 min (the discovery job). Read only: nothing here sends. */
+
+type Key = keyof QsTracker["people"];
+const GHL_CONTACT = (id: string) => `https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/${id}`;
+
+const MOOD: Record<string, string> = { positive: "👍", negative: "👎", unsure: "❔" };
+
+export function QuickStartTracker({ t, checkedAt }: { t: QsTracker; checkedAt?: string }) {
+  const [open, setOpen] = useState<Key | null>(null);
+  const tiles: Array<{ k: Key; label: string; n: number; tone: string; big?: boolean }> = [
+    { k: "pool", label: "In the pool", n: t.pool, tone: "text-[#1f3559]" },
+    { k: "replied", label: "Replied", n: t.replied, tone: "text-[#1f3559]" },
+    { k: "positive", label: "👍 Positive", n: t.positive, tone: "text-[#15803d]" },
+    { k: "negative", label: "👎 Negative", n: t.negative, tone: "text-[#be123c]" },
+    { k: "unsure", label: "❔ Unsure", n: t.unsure, tone: t.unsure ? "text-[#d97706]" : "text-[#94a3b8]" },
+    { k: "booked", label: "📅 Booked a call", n: t.booked, tone: "text-[#0e8f88]" },
+    { k: "fuBefore", label: "⏳ Follow-ups · no reply yet", n: t.fuBefore, tone: "text-[#34568a]" },
+    { k: "fuAfter", label: "💬 Follow-ups · after reply", n: t.fuAfter, tone: "text-[#34568a]" },
+  ];
+  // Small leftovers, shown only when someone is in them, so every person is counted somewhere.
+  const extra = ([
+    { k: "fuDone", label: `got all ${t.followTexts} texts, never replied`, n: t.fuDone },
+    { k: "repliedIdle", label: "replied, nobody following up (AI off)", n: t.repliedIdle },
+    { k: "stoppedSilent", label: "blocked texts without replying", n: t.stoppedSilent },
+  ] as Array<{ k: Key; label: string; n: number }>).filter((x) => x.n > 0);
+  const ago = checkedAt ? Math.round((Date.now() - Date.parse(checkedAt)) / 60000) : null;
+  const list: TrackerPerson[] = open ? t.people[open] : [];
+  const label = open ? [...tiles, ...extra].find((x) => x.k === open)?.label : "";
+  return (
+    <div className="rounded-xl border-2 border-[#9fe0dc] bg-white px-3 py-2.5">
+      <div className="flex items-baseline gap-2">
+        <div className="text-sm font-bold text-[#1f3559]">⚡ Quick Start Call tracker</div>
+        <div className="text-[10px] text-[#8595a8]">live from GHL{ago != null ? ` · ${ago < 1 ? "now" : `${ago} min ago`}` : ""}</div>
+      </div>
+      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+        {tiles.map((x) => (
+          <button key={x.k} onClick={() => setOpen(open === x.k ? null : x.k)}
+            className={`rounded-lg border px-1.5 py-1.5 text-left ${open === x.k ? "border-[#0e8f88] bg-[#e9f9f8]" : "border-[#e4ebf2] bg-[#f8fafc] hover:bg-[#f1f5f9]"}`}>
+            <div className={`text-xl font-extrabold leading-none ${x.tone}`}>{x.n}</div>
+            <div className="mt-0.5 text-[9.5px] font-semibold leading-tight text-[#697a91]">{x.label}</div>
+          </button>
+        ))}
+      </div>
+      {extra.length > 0 && (
+        <div className="mt-1 text-[10px] text-[#697a91]">
+          Also: {extra.map((x, i) => (
+            <span key={x.k}>{i ? " · " : ""}<button onClick={() => setOpen(open === x.k ? null : x.k)} className="underline">{x.n} {x.label}</button></span>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div className="mt-2 rounded-lg bg-[#f6f9fc] px-2.5 py-1.5 text-[11px]">
+          <div className="font-bold text-[#1f3559]">{label} · {list.length}</div>
+          {list.length === 0 ? <div className="text-[#8595a8]">nobody</div> : (
+            <ul className="mt-0.5 space-y-0.5 max-h-72 overflow-auto">
+              {list.map((p) => (
+                <li key={p.id} className="text-[#495a72]">
+                  {p.mood && <span>{MOOD[p.mood]} </span>}
+                  <a href={GHL_CONTACT(p.id)} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] underline">{p.name}</a>
+                  {p.reply && <span className="text-[#697a91]"> · &ldquo;{p.reply}&rdquo;</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <details className="mt-1.5 text-[10px] text-[#697a91]">
+        <summary className="cursor-pointer list-none text-[#34568a]">▸ How we count</summary>
+        <div className="mt-0.5 space-y-0.5">
+          <div><b>Pool</b> = every artist who got the first Quick Start text (&ldquo;Are you taking new brow clients in January?&rdquo;).</div>
+          <div><b>Positive</b> = booked a Quick Start Call, or gave a price, said yes, or asked a question. <b>Negative</b> = said stop, blocked texts, or her last reply says no. <b>Unsure</b> = anything else (always shown).</div>
+          <div><b>Follow-ups · no reply yet</b> = no reply, and the follow-up still has texts to send (up to {t.followTexts}). <b>Follow-ups · after reply</b> = replied, not a no, not booked yet, and the AI is still on for her.</div>
+        </div>
+      </details>
+    </div>
+  );
+}
