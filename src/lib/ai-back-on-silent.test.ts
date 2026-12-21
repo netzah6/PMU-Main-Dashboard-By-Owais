@@ -93,8 +93,21 @@ describe("AI back on: the AI is on, she wrote last, no answer for 4 hours", () =
     fakeGhl(l);
     assert.deepEqual(await decide(ctx(), "loc1", "c1"), { kind: "skip", why: "already checked in (thread)" });
   });
-  it("the AI never talked to her → skip", async () => {
+  it("nobody from the studio ever texted her → skip", async () => {
     fakeGhl({ msgs: [{ at: NOW - 5 * H, dir: "inbound", body: "Hi, price?" }] });
     assert.equal((await decide(ctx(), "loc1", "c1")).kind, "skip");
+  });
+  it("Kelly: only the studio's welcome texts, the AI never answered → send", async () => {
+    fakeGhl({ msgs: [
+      { at: NOW - 21 * H, dir: "outbound", source: "workflow", body: "Hi, this is Sharmila. Is this Kelly?" },
+      { at: NOW - 20 * H, dir: "inbound", body: "Yes it is Kelly, how much are brows?" },
+    ] });
+    const d = await decide(ctx(), "loc1", "c1");
+    assert.equal(d.kind, "send");
+  });
+  it("the artist texted by hand after the AI → skip (other paths)", async () => {
+    const l = quiet(5); l.msgs.splice(2, 0, { at: NOW - 6 * H, dir: "outbound", source: "mobile", body: "Hi, this is Ashley" });
+    fakeGhl(l);
+    assert.deepEqual(await decide(ctx(), "loc1", "c1"), { kind: "skip", why: "silent AI: the artist talked after the AI" });
   });
 });
