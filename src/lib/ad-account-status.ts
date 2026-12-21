@@ -117,7 +117,16 @@ export function applyFbStatus<T extends AdAccountRow>(rows: T[], idx: FbIndex): 
 export async function accountStatusByRow(svc: SupabaseClient, sheetRow?: number): Promise<Map<number, ResolvedStatus>> {
   let q = svc.from("performance_overview").select("sheet_row, campaign_status, acct_key, ad_account_name");
   if (sheetRow != null) q = q.eq("sheet_row", sheetRow);
-  const [{ data, error }, idx] = await Promise.all([q, loadFbIndex(svc)]);
+  const [{ data, error }, idx, card] = await Promise.all([q, loadFbIndex(svc),
+    svc.from("app_settings").select("value").eq("key", "card_recheck").maybeSingle().then((r) => r.data, () => null)]);
   if (error) throw new Error(error.message);
-  return new Map(((data ?? []) as (AdAccountRow & { sheet_row: number })[]).map((r) => [r.sheet_row, resolveAccountStatus(r, idx)]));
+  /* Card problems are read again during the day (src/lib/card-recheck.ts):
+     the hover then says when the STATUS was last read, not the nightly time. */
+  const dayRead = ((card?.value ?? {}) as { byAccount?: Record<string, { at: string }> }).byAccount ?? {};
+  return new Map(((data ?? []) as (AdAccountRow & { sheet_row: number })[]).map((r) => {
+    const s = resolveAccountStatus(r, idx);
+    const d = s.accountId ? dayRead[s.accountId]?.at : undefined;
+    if (d && (!s.checkedAt || Date.parse(d) > Date.parse(s.checkedAt))) s.checkedAt = d;
+    return [r.sheet_row, s];
+  }));
 }
