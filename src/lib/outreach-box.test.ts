@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { outreachRow, isBlocked, niceName, type OutreachGroup, type OutreachPerson } from "./outreach-box";
+import { outreachRow, isBlocked, niceName, replyMood, qsTracker, type OutreachGroup, type OutreachPerson } from "./outreach-box";
 
 const G: OutreachGroup = { key: "t", name: "t", tag: "t", start: "2026-12-17T00:00:00Z", firstText: "never got to have our call" };
 const CAL = new Set(["disc"]);
@@ -101,4 +101,32 @@ test("names get capital letters", () => {
   assert.equal(niceName("karen  craver"), "Karen Craver");
   assert.equal(niceName("DhanaLaxmi Panthangi"), "DhanaLaxmi Panthangi");
   assert.equal(niceName("mary-jo o'neil"), "Mary-Jo O'neil");
+});
+
+test("Quick Start tracker: reply mood rule", () => {
+  assert.equal(replyMood(["$450 for powder"], false, false), "positive");
+  assert.equal(replyMood(["What's the catch?"], false, false), "positive");
+  assert.equal(replyMood(["Hi no not at the moment thank you"], false, false), "negative");
+  assert.equal(replyMood(["Who is this", "Plz stop"], true, false), "negative");
+  assert.equal(replyMood(["hmm"], false, false), "unsure");
+  assert.equal(replyMood(["no"], false, true), "positive"); // booked wins
+});
+
+test("Quick Start tracker: every person lands in one place", () => {
+  const g = { key: "qs", name: "QS", tag: "t", start: "2026-12-16T00:00:00Z", firstText: "brow clients in January", tracker: { followTexts: 3, calendars: ["QS"] } };
+  const out = (at: string, body = "Are you taking new brow clients in January?") => ({ direction: "outbound", messageType: "TYPE_SMS", status: "delivered", dateAdded: at, body });
+  const inb = (at: string, body: string) => ({ direction: "inbound", messageType: "TYPE_SMS", status: "", dateAdded: at, body });
+  const p = (contactId: string, msgs: ReturnType<typeof out>[], extra: Partial<{ blocked: boolean; tags: string[]; bookings: { calendarId: string; dateAdded: string; appointmentStatus: string }[] }> = {}) =>
+    ({ contactId, name: contactId, blocked: false, tags: [], bookings: [], msgs, ...extra });
+  const t = qsTracker(g, [
+    p("a", [out("2026-12-17T14:00:00Z")]),                                                        // follow-ups, no reply
+    p("b", [out("2026-12-17T14:00:00Z"), out("2026-12-21T14:00:00Z", "x"), out("2026-12-26T14:00:00Z", "y")]), // all texts, no reply
+    p("c", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "$400")], { tags: ["ppa ai on"] }),     // positive, AI follows
+    p("d", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "stop")], { blocked: true }),            // negative
+    p("e", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "yes")], { bookings: [{ calendarId: "QS", dateAdded: "2026-12-18 09:00:00", appointmentStatus: "confirmed" }] }), // booked
+    p("f", [out("2026-12-17T14:00:00Z")], { blocked: true }),                                     // blocked, never replied
+    p("g", []),                                                                                    // never texted: not in pool
+  ])!;
+  assert.deepEqual([t.pool, t.replied, t.positive, t.negative, t.unsure, t.booked, t.fuBefore, t.fuDone, t.fuAfter, t.repliedIdle, t.stoppedSilent], [6, 3, 2, 1, 0, 1, 1, 1, 1, 0, 1]);
+  assert.equal(t.pool, t.replied + t.fuBefore + t.fuDone + t.stoppedSilent);
 });
