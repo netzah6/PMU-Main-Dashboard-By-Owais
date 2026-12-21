@@ -1,18 +1,28 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getPpaRoster } from "@/lib/ppa";
 import { nameMatches } from "@/lib/closer-payments";
+import { FINANCE_SHEET_ID, CASH_SHEET_ID } from "@/lib/ceo-finance";
+import { getSheetsClient, getTabNames } from "@/lib/sheets";
 
 /* Alerts tab box (owner order 12/21/2026): "Joined pay per appointment,
    agreement not signed."
+   Owner rule (12/21 night): ONLY clients who joined pay per appointment FROM
+   THE START need the pay-per-appointment agreement. Clients who switched from
+   the standard program get NO box, with or without an old paper.
+
    One box per LIVE pay-per-appointment client (the billing tab's own list)
-   with NO signed pay-per-appointment agreement on our signing page (✍️ E-Sign,
-   template "ppa", signed, not voided), matched by email, phone or name.
-   It closes by itself the moment she signs there.
-   Left out on purpose: Paused, Onboarding (not started yet) and Offboarded
-   clients, test / demo rows.
-   An older agreement on the Signed Agreements list (GHL documents, usually the
-   standard Scope of Service signed before she switched) does NOT close the
-   box; the box says so, so the team can see it at a glance.
+   who joined from the start and has NO signed pay-per-appointment agreement on
+   our signing page (E-Sign, template "ppa", signed, not voided), matched by
+   email, phone or name. It closes by itself the moment she signs.
+
+   "Switched" (no box) needs real proof, any one of:
+   - a standard-program month on the money sheet (Paid, Paid Upfront, Grace,
+     Paused, Need More Bookings...) = any status that is not PPS / PPA / V3;
+   - a payment of $250+ on the cash list (Helper tab) dated before her first
+     pay-per-appointment month (per-visit fees are smaller and come later);
+   - an older signed agreement on the Signed Agreements list.
+   No proof = treated as "from the start" = box.
+   Left out on purpose: Paused, Onboarding, Offboarded, test / demo rows.
    Team dashboard only. No texts, no emails, nothing charged. */
 
 type Svc = SupabaseClient;
@@ -20,7 +30,9 @@ type Svc = SupabaseClient;
 export type PpaClient = { ownerKey: string; ownerName: string; business: string; status: string; assigned: string; email: string; phone: string };
 export type Esign = { template: string; status: string; voided: boolean; name: string; email: string; phone: string; signedAt: string | null };
 export type OldPaper = { name: string; date: string };
-export type AgreementBox = { key: string; severity: "high" | "medium"; title: string; detail: string; meta: Record<string, unknown> };
+export type MonthRow = { name: string; ym: string; status: string };
+export type Payment = { name: string; email: string; date: string; usd: number }; // date = YYYY-MM-DD
+export type AgreementBox = { key: string; severity: "high"; title: string; detail: string; meta: Record<string, unknown> };
 
 const digits10 = (s: string) => String(s ?? "").replace(/\D/g, "").slice(-10);
 const lower = (s: string) => String(s ?? "").trim().toLowerCase();
@@ -37,29 +49,81 @@ export function signedPpa(c: PpaClient, esign: Esign[]): Esign | null {
     )) ?? null;
 }
 
-export function boxesFor(clients: PpaClient[], esign: Esign[], oldPapers: OldPaper[]): AgreementBox[] {
+const PER_APPT = /pp[as]|v3/i;
+const nameList = (n: string) => [n, ...[...n.matchAll(/\(([^)]+)\)/g)].map((m) => m[1])];
+const sameName = (a: string, b: string) => nameList(a).some((x) => nameList(b).some((y) => nameMatches(x, y)));
+
+/** Proof she switched from the standard program, or null = joined pay per appointment from the start. */
+export function switchProof(c: PpaClient, months: MonthRow[], payments: Payment[], oldPapers: OldPaper[]): string | null {
+  const mine = months.filter((m) => sameName(m.name, c.ownerName)).sort((a, b) => a.ym.localeCompare(b.ym));
+  const std = mine.find((m) => m.status && !PER_APPT.test(m.status));
+  if (std) return `money sheet ${std.ym}: "${std.status}" (standard program)`;
+  const firstPer = mine.find((m) => PER_APPT.test(m.status))?.ym ?? "9999-12";
+  const em = lower(c.email);
+  const paid = payments
+    .filter((p) => p.usd >= 250 && p.date && p.date.slice(0, 7) < firstPer && ((em && lower(p.email) === em) || sameName(p.name, c.ownerName)))
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (paid) return `paid $${paid.usd} on ${paid.date} (cash list), before pay per appointment`;
+  const old = oldPapers.find((p) => sameName(p.name, c.ownerName));
+  if (old) return `older agreement signed ${old.date}`;
+  return null;
+}
+
+export function boxesFor(clients: PpaClient[], esign: Esign[], months: MonthRow[], payments: Payment[], oldPapers: OldPaper[]): AgreementBox[] {
   const out: AgreementBox[] = [];
   for (const c of clients) {
     if (c.status !== "live" || isTest(c)) continue;
     if (signedPpa(c, esign)) continue;
-    // Match the owner name and any name in brackets ("Kay Holtz (Kay Nguyen)").
-    const names = [c.ownerName, ...[...c.ownerName.matchAll(/\(([^)]+)\)/g)].map((m) => m[1])];
-    const old = [...new Set(oldPapers.filter((p) => names.some((n) => nameMatches(p.name, n))).map((p) => p.date).filter(Boolean))];
+    if (switchProof(c, months, payments, oldPapers)) continue; // switched from standard = no paper needed (owner 12/21)
     const who = `${c.ownerName}${c.business ? ` — ${c.business}` : ""}`;
     out.push({
       key: `ppa_agreement:${c.ownerKey}`,
-      severity: old.length ? "medium" : "high",
+      severity: "high",
       title: `${who}: joined pay per appointment, agreement not signed`,
       detail: [
-        `${c.ownerName} is Live on pay per appointment, but there is no signed pay-per-appointment agreement on the ✍️ E-Sign page (checked by email, phone and name).`,
-        old.length
-          ? `Older agreement on file: signed ${old.join(", ")} (Signed Agreements list) — that is not the pay-per-appointment one.`
-          : "No older agreement for her on the Signed Agreements list either (that list starts 10/2025).",
+        `${c.ownerName} joined on pay per appointment from the start and is Live, but there is no signed pay-per-appointment agreement on the ✍️ E-Sign page (checked by email, phone and name).`,
+        "No sign she was on the standard program before (money sheet, payments list, older agreements).",
         "What to do: send her the Pay Per Appointment agreement from the ✍️ E-Sign page. This box closes by itself when she signs.",
       ].join("\n\n"),
-      meta: { owner: c.ownerName, business: c.business, csm: c.assigned || null, older_agreement: old },
+      meta: { owner: c.ownerName, business: c.business, csm: c.assigned || null },
     });
   }
+  return out;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Money sheet month tabs ("April V2" ... "Dec V2"): name in B, status in F. */
+async function readMonths(): Promise<MonthRow[]> {
+  const tabs = (await getTabNames(FINANCE_SHEET_ID))
+    .map((t) => ({ t, m: t.match(/^([A-Za-z]+)\s+V2$/) }))
+    .filter((x) => x.m && MONTHS.indexOf(x.m[1].slice(0, 3).toLowerCase()) >= 0)
+    .map((x) => ({ tab: x.t, ym: `2026-${String(MONTHS.indexOf(x.m![1].slice(0, 3).toLowerCase()) + 1).padStart(2, "0")}` }));
+  if (!tabs.length) throw new Error("money sheet: no month tabs found");
+  const sheets = await getSheetsClient();
+  const res = await sheets.spreadsheets.values.batchGet({ spreadsheetId: FINANCE_SHEET_ID, ranges: tabs.map((t) => `'${t.tab}'!B7:F600`), valueRenderOption: "FORMATTED_VALUE" });
+  const out: MonthRow[] = [];
+  (res.data.valueRanges ?? []).forEach((vr, i) => {
+    for (const row of (vr.values ?? []) as string[][]) {
+      const name = String(row[0] ?? "").trim();
+      if (name && !/deposits from clients|^total/i.test(name)) out.push({ name, ym: tabs[i].ym, status: String(row[4] ?? "").trim() });
+    }
+  });
+  return out;
+}
+
+/** Cash list (Helper tab): date (DD/MM/YYYY), name on payment, name when signed up, email, amount. */
+async function readPayments(): Promise<Payment[]> {
+  const sheets = await getSheetsClient();
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: CASH_SHEET_ID, range: "'Helper'!A2:E8000", valueRenderOption: "FORMATTED_VALUE" });
+  const out: Payment[] = [];
+  for (const r of (res.data.values ?? []) as string[][]) {
+    const d = String(r[0] ?? "").match(/^(\d{1,2})\/(\d{1,2})\/(20\d\d)/);
+    if (!d) continue;
+    const date = `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`;
+    const usd = Number(String(r[4] ?? "").replace(/[^0-9.]/g, "")) || 0;
+    for (const name of [r[1], r[2]]) if (String(name ?? "").trim()) out.push({ name: String(name).trim(), email: String(r[3] ?? ""), date, usd });
+  }
+  if (!out.length) throw new Error("cash list: no payments read");
   return out;
 }
 
@@ -94,7 +158,9 @@ export async function syncPpaAgreementAlerts(svc: Svc, opts: { dry?: boolean } =
   const oldPapers: OldPaper[] = ((sheet ?? []) as Array<{ data: Record<string, unknown> }>)
     .map((r) => ({ name: String(r.data?.["Full Name"] ?? ""), date: String(r.data?.["Signed Date"] ?? "") })).filter((p) => p.name);
 
-  const boxes = boxesFor(clients, esign, oldPapers);
+  // Never infer "joined from the start" from a failed read: readMonths / readPayments throw.
+  const [months, payments] = await Promise.all([readMonths(), readPayments()]);
+  const boxes = boxesFor(clients, esign, months, payments, oldPapers);
   let opened = 0, updated = 0, closed = 0;
   if (opts.dry) return { boxes, opened, updated, closed };
   const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "ppa_agreement").eq("status", "open");
@@ -111,7 +177,7 @@ export async function syncPpaAgreementAlerts(svc: Svc, opts: { dry?: boolean } =
   }
   for (const [key, id] of openByKey) {
     if (seen.has(key)) continue;
-    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (pay-per-appointment agreement signed, or she is no longer Live)", resolved_at: new Date().toISOString() }).eq("id", id);
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (pay-per-appointment agreement signed, she is no longer Live, or she switched from the standard program)", resolved_at: new Date().toISOString() }).eq("id", id);
     closed++;
   }
   return { boxes, opened, updated, closed };

@@ -236,9 +236,9 @@ export const ALERT_NORMAL_CHECKS = {
     normal: [
       "Paused, Onboarding (not started yet) and Offboarded clients are skipped",
       "signed on the ✍️ E-Sign page as Pay Per Appointment (matched by email, phone or name) → no box",
-      "an older standard agreement does NOT close the box; the box shows its date",
+      "switched from the standard program (standard month on the money sheet, a $250+ payment before pay per appointment, or an older agreement) → no box (owner 12/21)",
     ],
-    live: "billing tab client list + ✍️ E-Sign signed papers + Signed Agreements list",
+    live: "billing tab client list + ✍️ E-Sign signed papers + money sheet months + cash list payments + Signed Agreements list",
   },
   pps_billing_gap: {
     normal: [
