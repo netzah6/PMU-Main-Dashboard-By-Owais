@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { inUsBusinessHours, recheckAdData } from "./ad-data-recheck";
+import { inUsBusinessHours, nextRecheckAt, recheckAdData } from "./ad-data-recheck";
 import { adDataState } from "./ad-data-status";
 
 describe("inUsBusinessHours (Mon–Fri, 9 AM Eastern – 6 PM Pacific)", () => {
@@ -122,4 +122,10 @@ describe("recheckAdData", () => {
     assert.deepEqual(r.results.map((x) => x.slug), ["b"]);
     assert.ok(urls.every((u) => u.includes("/2222222?")));
   });
+});
+
+describe("nextRecheckAt", () => {
+  it("next :05 inside hours", () => assert.equal(nextRecheckAt(new Date("2026-12-21T22:20:00Z")).toISOString(), "2026-12-21T23:05:00.000Z"));
+  it("after 6 PM Pacific → 9:05 AM Eastern next weekday", () => assert.equal(nextRecheckAt(new Date("2026-12-22T01:30:00Z")).toISOString(), "2026-12-22T14:05:00.000Z"));
+  it("Friday evening → Monday morning", () => assert.equal(nextRecheckAt(new Date("2026-12-26T02:30:00Z")).toISOString(), "2026-12-28T14:05:00.000Z"));
 });
