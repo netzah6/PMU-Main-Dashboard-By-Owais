@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { failMap, nextStep } from "./funnel-failed";
+import { artistTip, failMap, nextStep } from "./funnel-failed";
 
 const c = (paid: number, leads: number) => ({ paid, leads, per100: leads ? Math.round((paid / leads) * 1000) / 10 : null });
 const row = (slug: string, version: string, what: "booking" | "deposit" | "both" | null, clientStatus = "live") => ({ slug, version, clientStatus, fall: what ? { what } : null });
@@ -53,4 +53,15 @@ test("next step: nothing red → check what is not checked", () => {
 test("next step never talks about charging", () => {
   for (const c of ["open", "ads", "paylink", "texting", "silent", "killtext", "ppick", "pfill", "pdq"]) for (const col of ["red", "orange"] as const)
     assert.doesNotMatch(nextStep([], [ck(c, col)]), /charg|bill|auto-?charge/i);
+});
+
+/* Owner 12/21/2026: open times show as a line for the artist, not on the Alerts tab. */
+test("artistTip: closed → open more days, full → extra spots, green/unknown → none; Next skips open when the tip shows", () => {
+  const open = (color: "red" | "orange" | "green" | "grey", how: string) => ({ key: "open", label: "Open times in calendar", color, value: "", how });
+  assert.equal(artistTip([open("red", "No open time in the next 4 days and only 0 appointment(s); next open time 12/29/2026.")]), "No open times in the next 4 days (next open time: 12/29/2026): ask her to open more days.");
+  assert.equal(artistTip([open("orange", "Booked up: 5 appointments, no free time in the next 4 days; no open time in the next 21 days.")]), "Fully booked for the next 4 days (none in the next 3 weeks): ask her to add a few extra spots.");
+  assert.equal(artistTip([open("green", "3 open times")]), null);
+  assert.equal(artistTip([open("grey", "could not be read")]), null);
+  assert.equal(artistTip(null), null);
+  assert.doesNotMatch(nextStep([], [open("red", "x"), { key: "paylink", label: "Pay link works", color: "red", value: "", how: "" }], { skipOpen: true }), /open times/);
 });

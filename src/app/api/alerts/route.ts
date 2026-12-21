@@ -45,7 +45,10 @@ async function requireAdmin() {
 //   Declining % stays on the Reports tab.
 //   ad_problem — owner (12/08/2026): not on the Alerts tab for anyone, not
 //   under Coaches either; coaches read ad problems on the Performance tab.
-const HIDDEN_TYPES = "(ig_drop,discovery_no_call,high_declining,ad_problem)";
+//   low_open_times — owner (12/21/2026): not on the Alerts tab; the open-times
+//   problem shows as a line for the artist on the Funnels timeline's Failed /
+//   Dropped studios (read live there). The daily job still runs and closes its rows.
+const HIDDEN_TYPES = "(ig_drop,discovery_no_call,high_declining,ad_problem,low_open_times)";
 
 export async function GET(req: NextRequest) {
   const gate = await requireAdmin();
@@ -69,7 +72,7 @@ export async function GET(req: NextRequest) {
   const onHold = ((openAll ?? []) as AlertRow[]).filter(isPaused);
   const { mine: open, coach } = await splitAlerts(svc, ((openAll ?? []) as AlertRow[]).filter((a) => !isPaused(a)));
   const { data: resolved } = await svc
-    .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining,ad_problem)")
+    .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining,ad_problem,low_open_times)")
     .order("resolved_at", { ascending: false }).limit(50);
   return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[], onHold: onHold.length });
 }

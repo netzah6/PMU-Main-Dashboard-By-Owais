@@ -51,18 +51,33 @@ const STEP: Record<string, { red: string; orange?: string }> = {
 };
 const ORDER = ["open", "ads", "paylink", "texting", "silent", "killtext", "ppick", "pfill", "pdq"];
 
-export function nextStep(reasons: FailReason[], checks: Check[] | null | undefined): string {
+/* Open times, as a line for the artist (owner 12/21/2026: "No open times soon" leaves
+   the Alerts tab and shows here, on the Failed / Dropped studios, "so I can know what
+   to recommend the permanent makeup artist"). Read live from her booking calendar
+   (the same check as the dot). null = her calendar has open times, or is not known. */
+export function artistTip(checks: Check[] | null | undefined): string | null {
+  const c = checks?.find((x) => x.key === "open");
+  if (!c || (c.color !== "red" && c.color !== "orange")) return null;
+  const next = /next open time ([^;.]+)/.exec(c.how)?.[1];
+  const when = next ? ` (next open time: ${next})` : /no open time in the next 21 days/.test(c.how) ? " (none in the next 3 weeks)" : "";
+  return c.color === "red"
+    ? `No open times in the next 4 days${when}: ask her to open more days.`
+    : `Fully booked for the next 4 days${when}: ask her to add a few extra spots.`;
+}
+
+export function nextStep(reasons: FailReason[], checks: Check[] | null | undefined, opts: { skipOpen?: boolean } = {}): string {
   const fix = reasons.find((r): r is Extract<FailReason, { kind: "low" }> => r.kind === "low")?.fix;
   if (fix) return fix;
   if (checks?.length) {
     for (const color of ["red", "orange"] as const) {
       for (const key of ORDER) {
+        if (opts.skipOpen && key === "open") continue;
         const c = checks.find((x) => x.key === key && x.color === color);
         const step = c && (STEP[key][color] ?? STEP[key].red);
         if (step) return step;
       }
     }
-    const grey = ORDER.map((k) => checks.find((x) => x.key === k && x.color === "grey")).find(Boolean);
+    const grey = ORDER.filter((k) => !(opts.skipOpen && k === "open")).map((k) => checks.find((x) => x.key === k && x.color === "grey")).find(Boolean);
     if (grey) return `Check ${grey.label.toLowerCase()} (not checked yet).`;
     return "All checks are green: check her price vs studios near her, and read 3 recent chats.";
   }
