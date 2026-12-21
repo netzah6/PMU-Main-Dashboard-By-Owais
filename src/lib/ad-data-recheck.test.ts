@@ -35,11 +35,12 @@ describe("adDataState", () => {
   it("an old read of a stale account is not green", () => assert.equal(adDataState("x", ["1"], { "1": { n: "Ad", a: "222", at: "2026-12-01T00:00:00Z" } }, acct, fresh).state, "waiting"));
   it("red when every ad was refused", () => assert.equal(adDataState("x", ["1", "2"], { "1": { miss: "a" }, "2": { miss: "b" } }, acct, fresh).state, "no_access"));
   it("orange when some ads were never tried", () => assert.equal(adDataState("x", ["1", "2"], { "1": { miss: "a" } }, acct, fresh).state, "waiting"));
+  it("offboarded client is grey, whatever her ads", () => assert.equal(adDataState("x", ["1"], { "1": { miss: "a" } }, acct, fresh, true).state, "offboarded"));
   it("by choice stays grey-white", () => assert.equal(adDataState("nu-u-beauty-studio", ["1"], {}, acct, fresh).state, "by_choice"));
 });
 
 /* Tiny stand-in for the tables the re-check reads and writes. */
-function fakeDb(names: Record<string, unknown>, leads: { slug: string; ad: string }[]) {
+function fakeDb(names: Record<string, unknown>, leads: { slug: string; ad: string }[], offboarded: string[] = []) {
   const settings = new Map<string, unknown>([["meta_ad_names", names]]);
   const saved: Record<string, unknown>[] = [];
   const chain = (rows: unknown[]) => {
@@ -55,7 +56,7 @@ function fakeDb(names: Record<string, unknown>, leads: { slug: string; ad: strin
     from(table: string) {
       if (table === "onebox_leads") return chain(leads.map((l) => ({ slug: l.slug, click: { utm_content: l.ad } })));
       if (table === "meta_ad_accounts") return chain([]);
-      if (table === "onebox_clients") return chain([...new Set(leads.map((l) => l.slug))].map((slug) => ({ slug })));
+      if (table === "onebox_clients") return chain([...new Set(leads.map((l) => l.slug))].map((slug) => ({ slug, status: offboarded.includes(slug) ? "offboarded" : "live" })));
       if (table === "app_settings") {
         let key = "";
         const q: Record<string, unknown> = {
@@ -104,6 +105,14 @@ describe("recheckAdData", () => {
     const r = await recheckAdData(db as never, { tokens: ["t"], fetcher, pause });
     assert.match(String(r.stopped), /code 17/);
     assert.equal(db.saved.length, 0);
+  });
+  it("offboarded clients are skipped by the hourly check", async () => {
+    const db = fakeDb({ "1111111": { miss: "x", tries: 1 } }, [{ slug: "gone", ad: "1111111" }, { slug: "red", ad: "2222222" }], ["gone"]);
+    const urls: string[] = [];
+    const fetcher = (async (u: string) => { urls.push(u); return json({ error: { code: 100 } }, false); }) as unknown as typeof fetch;
+    const r = await recheckAdData(db as never, { tokens: ["t"], fetcher, pause });
+    assert.deepEqual(r.results.map((x) => x.slug), ["red"]);
+    assert.ok(urls.every((u) => !u.includes("/1111111?")));
   });
   it("button: only the named client", async () => {
     const db = fakeDb({}, [{ slug: "a", ad: "1111111" }, { slug: "b", ad: "2222222" }]);
