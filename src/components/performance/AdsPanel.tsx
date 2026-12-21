@@ -6,6 +6,7 @@ import type { AdBreakdown } from "@/lib/ad-breakdown";
 import { PauseDates, type OpenPause } from "@/components/performance/PauseDates";
 import { BudgetEdit, type BudgetLimits, type BudgetTargetView } from "@/components/performance/BudgetEdit";
 import { isExcluded } from "@/lib/budget-rules";
+import { CampaignSpend } from "@/components/performance/CampaignSpend";
 
 /* Performance → open a client: leads and deposits per ad, counted by us
    with no 7-day limit (owner 12/01/2026). See src/lib/ad-breakdown.ts.
@@ -196,6 +197,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   /* Owner 12/21: open budget targets ("Going to $10 · next step …"). */
   const [targets, setTargets] = useState<Record<string, BudgetTargetView>>({});
   const [tick, setTick] = useState(0);
+  /* Owner 12/21: "📊 Spend by day" for one campaign at a time. */
+  const [spendFor, setSpendFor] = useState<{ id: string; name: string } | null>(null);
   useEffect(() => {
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSw(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     fetch("/api/performance/campaign-budget").then((r) => (r.ok ? r.json() : null)).then((j) => setBud(j?.on && j?.allowed ? { maxDaily: Number(j.maxDaily), stepPct: Number(j.stepPct) } : null)).catch(() => {});
@@ -274,6 +277,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                             daily={campBudget[c.campaignId] ?? c.dailyBudget} limits={bud} target={targets[c.campaignId] ?? null}
                             onDone={(now) => { if (now != null) setCampBudget((m) => ({ ...m, [c.campaignId]: now })); setTick((t) => t + 1); }} />
                         )}
+                        <button onClick={() => setSpendFor((s) => (s?.id === c.campaignId ? null : { id: c.campaignId, name: c.name ?? `Campaign …${c.campaignId.slice(-6)}` }))}
+                          aria-label="Spend by day" className="px-1 py-0.5 rounded border border-[#dbe4ee] text-[10px] text-[#3b4a5e] hover:bg-[#f1f5f9]">📊 Spend by day</button>
                       </div>
                     </div>
                   } />
@@ -281,6 +286,7 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
               </table>
             </div>
           )}
+          {spendFor && <CampaignSpend key={spendFor.id} campaignId={spendFor.id} campaign={spendFor.name} onClose={() => setSpendFor(null)} />}
           {all.ads.length === 0 ? (
             <div className="text-xs text-[#8595a8]">{all.spendOnly
               ? "No ad spend found for this client's ad account yet. Every ad account AdsReader can see is read once a night; check again tomorrow."
