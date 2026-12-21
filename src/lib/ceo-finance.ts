@@ -63,6 +63,13 @@ export interface MonthFinance {
    *  rows + "Deposits From Clients") vs the standard program (every other row). */
   ppaCash: number;
   standardCash: number;
+  /** Only the pay-per-appointment service fee the artists pay (owner 12/21/2026):
+   *  per-show payment rows, WITHOUT the "Deposits From Clients" lines.
+   *  standardCash + ppaFeeCash + depositIncome = totalCash. */
+  ppaFeeCash: number;
+  /** The part of ppaFeeCash that sits inside newCash (a client's first payment);
+   *  the rest (ppaFeeCash − ppaFeeNew) sits inside recurringCash. */
+  ppaFeeNew: number;
   /** Straight from the tab's own summary row; null on the old layout. */
   totalIncome: number | null;
   totalExpense: number | null;
@@ -173,7 +180,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
       const nameIdx = m.schema === "old" ? 6 : 1;
       const amtIdx = m.schema === "old" ? 3 : 4;
 
-      let newClients = 0, newCash = 0, recurringClients = 0, recurringCash = 0, ppaRowCash = 0;
+      let newClients = 0, newCash = 0, recurringClients = 0, recurringCash = 0, ppaRowCash = 0, ppaFeeNew = 0;
       let depositIncome = 0;
       const newNames: string[] = [];
       const paidBy = new Map<string, { name: string; amount: number; pps: boolean; note: string; status: string; day: number | null; billing: string; paid: number; unmarked: number }>(); // key → this month
@@ -239,6 +246,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
           seen.add(key);
           newClients++;
           newCash += amt;
+          if (amt > 0 && isPps) ppaFeeNew += amt; // the fee part inside new cash (CEO bar, owner 12/21/2026)
           newNames.push(raw);
         }
       }
@@ -265,6 +273,8 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
            The two add up to totalCash. */
         ppaCash: ppaRowCash + depositIncome,
         standardCash: newCash + recurringCash - ppaRowCash,
+        ppaFeeCash: ppaRowCash,
+        ppaFeeNew,
         totalIncome, totalExpense, totalProfit,
         newNames,
         payingClients: payers.length,
