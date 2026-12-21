@@ -104,8 +104,22 @@ test("names get capital letters", () => {
 });
 
 test("Quick Start tracker: reply mood rule", () => {
-  assert.equal(replyMood(["$450 for powder"], false, false), "positive");
-  assert.equal(replyMood(["What's the catch?"], false, false), "positive");
+  assert.equal(replyMood(["$450 for powder"], false, false), "unsure"); // 12/21 night: a price alone is not clear interest
+  assert.equal(replyMood(["No thank you! Everything has been going ok so far", "hmm"], false, false), "unsure");
+  assert.equal(replyMood(["Ok but I sent an email saying I wanted to discontinue"], false, false), "negative");
+  assert.equal(replyMood(["Yes please i will appreciate if you can turn them off"], false, false), "unsure");
+  assert.equal(replyMood(["What's the catch?"], false, false), "unsure"); // 12/21 night: a bare question is not a clear yes
+  assert.equal(replyMood(["I don't know that person. I had the other agency. Did they change the pr?"], false, false), "unsure");
+  assert.equal(replyMood(["Thank you for the information! Let me take some time to think it over"], false, false), "unsure");
+  assert.equal(replyMood(["How does it work ?"], false, false), "positive");
+  assert.equal(replyMood(["Ok. Let try it"], false, false), "positive");
+  assert.equal(replyMood(["Ok I think I will pass at this tie. Thank you so much"], false, false), "negative");
+  assert.equal(replyMood(["Ok thank you"], false, false), "unsure");
+  assert.equal(replyMood(["Ok gracias"], false, false), "unsure");
+  assert.equal(replyMood(["Ok let me think it over. Thank you"], false, false), "unsure");
+  assert.equal(replyMood(["can you please make sure this the ads stop"], false, false), "unsure");
+  assert.equal(replyMood(["Hi Francisco! I wanted to let you know that I'm interested in the pay-per-appointment offer"], false, false), "positive");
+  assert.equal(replyMood(["I will pass", "50+75+ 20  125 per client its too much"], false, false), "negative");
   assert.equal(replyMood(["Hi no not at the moment thank you"], false, false), "negative");
   assert.equal(replyMood(["Who is this", "Plz stop"], true, false), "negative");
   assert.equal(replyMood(["hmm"], false, false), "unsure");
@@ -121,7 +135,7 @@ test("Quick Start tracker: every person lands in one place", () => {
   const t = qsTracker(g, [
     p("a", [out("2026-12-17T14:00:00Z")]),                                                        // follow-ups, no reply
     p("b", [out("2026-12-17T14:00:00Z"), out("2026-12-21T14:00:00Z", "x"), out("2026-12-26T14:00:00Z", "y")]), // all texts, no reply
-    p("c", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "$400")], { tags: ["ppa ai on"] }),     // positive, AI follows
+    p("c", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "how does it work?")], { tags: ["ppa ai on"] }), // positive, AI follows
     p("d", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "stop")], { blocked: true }),            // negative
     p("e", [out("2026-12-17T14:00:00Z"), inb("2026-12-17T15:00:00Z", "yes")], { bookings: [{ calendarId: "QS", dateAdded: "2026-12-18 09:00:00", appointmentStatus: "confirmed" }] }), // booked
     p("f", [out("2026-12-17T14:00:00Z")], { blocked: true }),                                     // blocked, never replied

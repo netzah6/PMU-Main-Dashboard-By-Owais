@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { QsTracker, TrackerPerson } from "@/lib/outreach-box";
-import type { QsBlastsState, BlastRow } from "@/lib/qs-blasts";
+import { wholePool, BLASTS, type QsBlastsState, type BlastRow, type WholePool } from "@/lib/qs-blasts";
 
 /* ⚡ Quick Start Call tracker (owner yes 12/21/2026): ONE box at the top of Sales.
    Big numbers; a tap on a number opens the names (and her last reply). Live from
@@ -18,7 +18,19 @@ const MOOD: Record<string, string> = { positive: "👍", negative: "👎", unsur
 export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { t: QsTracker; checkedAt?: string; showChat?: boolean; blasts?: QsBlastsState }) {
   const [open, setOpen] = useState<Key | "closedAll" | null>(null);
   const [blastOpen, setBlastOpen] = useState<string | null>(null);
+  const [poolOpen, setPoolOpen] = useState<keyof WholePool["people"] | null>(null);
   const qc = blasts?.closed;
+  const wp = blasts && Object.values(blasts.rows).some((r) => r.members) ? wholePool(blasts.rows) : null;
+  const poolTiles: Array<{ k: keyof WholePool["people"]; label: string; n: number; tone: string }> = wp ? [
+    { k: "pool", label: "In the pool", n: wp.pool, tone: "text-[#1f3559]" },
+    { k: "replied", label: "Replied", n: wp.replied, tone: "text-[#1f3559]" },
+    { k: "positive", label: "👍 Yes", n: wp.positive, tone: "text-[#15803d]" },
+    { k: "negative", label: "👎 No", n: wp.negative, tone: "text-[#be123c]" },
+    { k: "booked", label: "📅 Booked a call", n: wp.booked, tone: "text-[#0e8f88]" },
+    { k: "signed", label: "✅ Signed after an offer", n: wp.signed, tone: "text-[#15803d]" },
+    { k: "follow", label: "⏳ Still in follow-ups", n: wp.follow, tone: "text-[#34568a]" },
+    { k: "quiet", label: "💤 No reply, follow-ups over", n: wp.quiet, tone: "text-[#94a3b8]" },
+  ] : [];
   const tiles: Array<{ k: Key; label: string; n: number; tone: string; big?: boolean }> = [
     { k: "pool", label: "In the pool", n: t.pool, tone: "text-[#1f3559]" },
     { k: "replied", label: "Replied", n: t.replied, tone: "text-[#1f3559]" },
@@ -45,7 +57,24 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
         <div className="text-sm font-bold text-[#1f3559]">⚡ Quick Start Call tracker</div>
         <div className="text-[10px] text-[#8595a8]">live from GHL{ago != null ? ` · ${ago < 1 ? "now" : `${ago} min ago`}` : ""}</div>
       </div>
-      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+      {wp && (
+        <div className="mt-1.5">
+          <div className="text-[11px] font-bold text-[#1f3559]">Whole pool <span className="font-normal text-[#697a91]">· everyone who ever got a Quick Start / pay-per-appointment offer, each once{wp.lists < BLASTS.length ? ` · ${BLASTS.length - wp.lists} list${BLASTS.length - wp.lists > 1 ? "s" : ""} still loading` : ""}</span></div>
+          <div className="mt-1 grid grid-cols-4 gap-1.5">
+            {poolTiles.map((x) => (
+              <button key={x.k} onClick={() => setPoolOpen(poolOpen === x.k ? null : x.k)}
+                className={`rounded-lg border px-1.5 py-1.5 text-left ${poolOpen === x.k ? "border-[#0e8f88] bg-[#e9f9f8]" : "border-[#d7e3ef] bg-[#f3f7fb] hover:bg-[#eaf1f8]"}`}>
+                <div className={`text-xl font-extrabold leading-none ${x.tone}`}>{x.n}</div>
+                <div className="mt-0.5 text-[9.5px] font-semibold leading-tight text-[#697a91]">{x.label}</div>
+              </button>
+            ))}
+          </div>
+          {wp.unsure > 0 && <div className="mt-1 text-[10px] text-[#697a91]">Also: <button onClick={() => setPoolOpen(poolOpen === "unsure" ? null : "unsure")} className="underline">{wp.unsure} ❔ unsure replies</button></div>}
+          {poolOpen && <People title={`Whole pool · ${poolTiles.find((x) => x.k === poolOpen)?.label ?? "❔ Unsure"}`} list={wp.people[poolOpen]} showChat={showChat} />}
+        </div>
+      )}
+      <div className="mt-2.5 text-[11px] font-bold text-[#1f3559]">Current campaign <span className="font-normal text-[#697a91]">· since 12/16 · artists who did not answer earlier offers</span></div>
+      <div className="mt-1 grid grid-cols-4 gap-1.5">
         {tiles.map((x) => (
           <button key={x.k} onClick={() => setOpen(open === x.k ? null : x.k)}
             className={`rounded-lg border px-1.5 py-1.5 text-left ${open === x.k ? "border-[#0e8f88] bg-[#e9f9f8]" : "border-[#e4ebf2] bg-[#f8fafc] hover:bg-[#f1f5f9]"}`}>
@@ -65,7 +94,7 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
         <button onClick={() => setOpen(open === "closedAll" ? null : "closedAll")}
           className={`mt-1.5 flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${open === "closedAll" ? "border-[#15803d] bg-[#ecfdf3]" : "border-[#bbf7d0] bg-[#f3fdf6] hover:bg-[#ecfdf3]"}`}>
           <span className="text-xl font-extrabold leading-none text-[#15803d]">{qc.closed}</span>
-          <span className="text-[10.5px] font-semibold leading-tight text-[#3f5a49]">✅ clients closed from Quick Start Calls <span className="font-normal text-[#697a91]">· signed agreement · of {qc.booked} ever booked</span></span>
+          <span className="text-[10.5px] font-semibold leading-tight text-[#3f5a49]">✅ clients closed from Quick Start Calls <span className="font-normal text-[#697a91]">· signed agreement · of {qc.booked} ever booked{wp ? ` · ${qc.people.closed.filter((c) => wp.people.pool.some((x) => x.id === c.id)).length} came from the text offers, the rest from sales calls` : ""}</span></span>
         </button>
       )}
       {open && <People title={label ?? ""} list={list} showChat={showChat} />}
@@ -107,6 +136,7 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
           <div><b>Pool</b> = every artist who got the first Quick Start text (&ldquo;Are you taking new brow clients in January?&rdquo;).</div>
           <div><b>Positive</b> = booked a Quick Start Call, or gave a price, said yes, or asked a question. <b>Negative</b> = said stop, blocked texts, or her last reply says no. <b>Unsure</b> = anything else (always shown).</div>
           <div><b>Closed</b> = a signed agreement (our e-sign or the signed agreements list). Labels and board stages never count. Setters close before the Quick Start Call, so a signature up to 30 days before the booking counts.</div>
+          <div><b>Whole pool</b> = every artist in any list below, counted once. Her yes / no = her replies to the latest offer she answered. <b>Still in follow-ups</b> = not signed, not a no, and the pay-per-appointment AI is still on for her (or the current campaign still has texts to send her). <b>No reply, follow-ups over</b> = never answered and nothing more is planned.</div>
           <div><b>Past blasts</b>: each line counts only artists whose chat shows that blast&apos;s own first text. A reply counts for the latest blast before it. Older AI-tool offers (May–Aug) are not included.</div>
           <div><b>Follow-ups · no reply yet</b> = no reply, and the follow-up still has texts to send (up to {t.followTexts}). <b>Follow-ups · after reply</b> = replied, not a no, not booked yet, and the AI is still on for her.</div>
         </div>
