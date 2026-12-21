@@ -86,7 +86,7 @@ export function wholePool(rows: Record<string, BlastRow>): WholePool {
     else if (!x.signed && !x.m.mood && !x.booked) L.quiet.push(p);
   }
   for (const k of Object.keys(L) as (keyof typeof L)[]) L[k].sort((a, b) => a.name.localeCompare(b.name));
-  return { lists: BLASTS.filter((b) => rows[b.key]).length, pool: L.pool.length, replied: L.replied.length, positive: L.positive.length, negative: L.negative.length, unsure: L.unsure.length,
+  return { lists: BLASTS.filter((b) => rows[b.key]?.members).length, pool: L.pool.length, replied: L.replied.length, positive: L.positive.length, negative: L.negative.length, unsure: L.unsure.length,
     booked: L.booked.length, signed: L.signed.length, follow: L.follow.length, quiet: L.quiet.length, people: L };
 }
 

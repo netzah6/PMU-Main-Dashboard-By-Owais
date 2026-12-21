@@ -59,7 +59,7 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
       </div>
       {wp && (
         <div className="mt-1.5">
-          <div className="text-[11px] font-bold text-[#1f3559]">Whole pool <span className="font-normal text-[#697a91]">· everyone who ever got a Quick Start / pay-per-appointment offer, each once{wp.lists < BLASTS.length ? ` · ${BLASTS.length - wp.lists} list${BLASTS.length - wp.lists > 1 ? "s" : ""} still loading` : ""}</span></div>
+          <div className="text-[11px] font-bold text-[#1f3559]">Whole pool <span className="font-normal text-[#697a91]">· everyone who ever got a Quick Start / pay-per-appointment offer, each once</span>{wp.lists < BLASTS.length && <span className="ml-1 rounded bg-[#fff4e0] px-1 font-semibold text-[#b45309]">still loading ({wp.lists} of {BLASTS.length} lists) · numbers will grow</span>}</div>
           <div className="mt-1 grid grid-cols-4 gap-1.5">
             {poolTiles.map((x) => (
               <button key={x.k} onClick={() => setPoolOpen(poolOpen === x.k ? null : x.k)}
