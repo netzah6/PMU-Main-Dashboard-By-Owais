@@ -495,6 +495,12 @@ export async function buildMonthPlan(): Promise<MonthPlan | { error: string }> {
     closesByYm.set(m.ym, { count: names.length, cash: sum(names.map((n) => m.payers.find((p) => sameClient(p.name, n))?.amount ?? 0)) });
   }
   const marketing = buildMarketingTracker({ finance, closesByYm, demoRows, discRows, curYm });
+  /* Quick Start Calls: read from the Sales tab's own saved tracker (never a second count). */
+  try {
+    const { data: qsRow } = await svc.from("app_settings").select("value").eq("key", "sales_disc_calendar").maybeSingle();
+    const qc = (qsRow?.value as { qsBlasts?: { closed?: { booked: number; closed: number; refreshedAt?: string; byCoach?: { coach: string; booked: number; closed: number }[] } } } | null)?.qsBlasts?.closed;
+    marketing.quickStart = qc ? { booked: qc.booked, closed: qc.closed, byCoach: qc.byCoach ?? null, checkedAt: qc.refreshedAt ?? null } : null;
+  } catch { marketing.quickStart = null; }
 
   const goalPath: GoalPath | null = (() => {
     const done = marketing.months.filter((m) => !m.partial && m.spend != null).slice(0, 3);

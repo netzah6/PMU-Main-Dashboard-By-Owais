@@ -36,3 +36,11 @@ test("Quick Start total: signed proof only, cancelled-only not counted", () => {
   assert.equal(c.closed, 1);
   assert.deepEqual(c.people.noProof.map((p) => p.id), ["n", "old"]);
 });
+
+test("coachSplit: every booked person lands in one coach row, rows add up", async () => {
+  const { coachSplit } = await import("./qs-blasts");
+  const p = (id: string) => ({ id, name: id });
+  const rows = coachSplit({ refreshedAt: "", booked: 3, closed: 1, people: { booked: [p("a"), p("b"), p("c")], closed: [p("b")], noProof: [] } },
+    (id) => ({ a: "Stephanie", b: "Viridiana", c: "Stephanie" } as Record<string, string>)[id]);
+  assert.deepEqual(rows, [{ coach: "Stephanie", booked: 2, closed: 0 }, { coach: "Viridiana", booked: 1, closed: 1 }]);
+});

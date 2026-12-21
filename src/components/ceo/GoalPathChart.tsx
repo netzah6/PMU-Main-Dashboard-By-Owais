@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GoalPath } from "@/lib/ceo-plan";
+import { RoadTo100k, type RoadPayload } from "@/components/ceo/RoadTo100k";
 
 /* 🎯 Road to the goal (owner, 11/15/2026). Top: profit per month — real
    months as solid bars, the goal line to $100k as outlined bars. Below:
@@ -44,7 +45,7 @@ function Compare({ label, now, nowLabel, need, fmt, sofar, onClick, open }: {
   );
 }
 
-export function GoalPathChart({ g }: { g: GoalPath }) {
+export function GoalPathChart({ g, road }: { g: GoalPath; road?: RoadPayload | null }) {
   const bars = [
     ...g.history.map((h) => ({ key: h.ym, label: h.label.slice(0, 3), value: h.profit, goal: false, current: false })),
     ...g.months.map((m) => ({ key: m.ym, label: m.label.slice(0, 3), value: m.profitGoal, goal: true, current: m.current })),
@@ -53,13 +54,18 @@ export function GoalPathChart({ g }: { g: GoalPath }) {
   const t = g.thisMonth;
   const times = g.now.newClients > 0 ? Math.round((g.need.newClients / g.now.newClients) * 10) / 10 : null;
   const [showClosed, setShowClosed] = useState(false);
+  const [showTable, setShowTable] = useState(false);
+  const lastReal = g.history[g.history.length - 1];
   const avgLabel = `Avg month (${g.basis[0]?.slice(0, 3)}–${g.basis[g.basis.length - 1]?.slice(0, 3)})`;
   const usdOrDash = (n: number) => (n > 0 ? usd(n) : "—");
   return (
     <div className="rounded-xl border border-[#a7e3df] bg-white p-3 space-y-3" style={{ boxShadow: "var(--shadow-sm)" }}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-sm font-semibold text-[#1f3559]">🎯 Road to $100k profit a month</h2>
-        <span className="text-xs text-[#697a91]">by {g.months[g.months.length - 1]?.label}</span>
+        <span className="text-xs text-[#697a91]">
+          {lastReal && <>{lastReal.label} profit <b className="text-[#1f3559]">{k(lastReal.profit)}</b> · <b className="text-[#b91c1c]">{k(Math.max(0, 100_000 - lastReal.profit))}</b> to go · </>}
+          by {g.months[g.months.length - 1]?.label}
+        </span>
       </div>
 
       {/* Profit per month: real (solid) → goal (outlined) */}
@@ -118,6 +124,18 @@ export function GoalPathChart({ g }: { g: GoalPath }) {
           </div>
         )}
       </div>
+
+      {/* The month-by-month table (was its own "Road to $100k/month profit" box; one box since 12/21/2026). */}
+      {road !== undefined && (
+        <div>
+          <button onClick={() => setShowTable((v) => !v)} aria-expanded={showTable}
+            className="flex items-center gap-1 text-[12px] font-semibold text-[#0f8f88] hover:underline">
+            {showTable ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            {showTable ? "Hide month by month" : "See month by month (clients who left, per-appointment money, sales calls…)"}
+          </button>
+          {showTable && <div className="mt-2"><RoadTo100k data={road} embedded /></div>}
+        </div>
+      )}
 
       <details className="text-[11px] text-[#697a91]">
         <summary className="cursor-pointer font-semibold text-[#0f8f88]">How this is counted</summary>

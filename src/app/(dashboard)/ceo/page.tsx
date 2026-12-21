@@ -5,7 +5,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { useTableData } from "@/lib/hooks/useTableData";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { RoadTo100k, type RoadPayload } from "@/components/ceo/RoadTo100k";
+import type { RoadPayload } from "@/components/ceo/RoadTo100k";
 import { ClientFlow, type FlowMonth } from "@/components/ceo/ClientFlow";
 import { Scorecard } from "@/components/ceo/Scorecard";
 import { StrategyMap } from "@/components/ceo/StrategyMap";
@@ -27,6 +27,7 @@ interface MonthFinance {
   newClients: number; newCash: number;
   recurringClients: number; recurringCash: number;
   depositIncome: number; totalCash: number;
+  ppaCash?: number; standardCash?: number;
   totalIncome: number | null; totalExpense: number | null; totalProfit: number | null;
   newNames: string[];
 }
@@ -131,9 +132,8 @@ export default function CeoPage() {
       />
 
       {/* ── This month's plan, then the tracker behind it (owner, 2026-10-04) ── */}
-      <Scorecard />
-      {/* ── Road to $100k/mo profit (owner, 2026-10-03) ─────────────── */}
-      <RoadTo100k data={road} />
+      {/* 🎯 Road to $100k: ONE box since 12/21/2026 (chart + month-by-month table behind a click). */}
+      <Scorecard road={road} />
 
       {/* ── One compact stat strip ────────────────────────────────── */}
       <div className="rounded-xl border border-[#e4ebf2] bg-white px-3 py-2.5 flex flex-wrap
@@ -195,6 +195,8 @@ export default function CeoPage() {
               <span className="w-24 text-right">Recurring</span>
               <span className="w-20 text-right">Deposits</span>
               <span className="w-24 text-right">Total</span>
+              <span className="w-24 text-right">Standard</span>
+              <span className="w-24 text-right">Pay per appt</span>
             </div>
 
             <div className="space-y-1">
@@ -236,6 +238,9 @@ export default function CeoPage() {
                     <span className="w-24 text-right text-[14px] tabular-nums font-bold text-[#1f3559]">
                       {money0(m.totalCash)}
                     </span>
+                    {/* Cash by program (owner 12/21/2026) — the two add up to Total. */}
+                    <span className="w-24 text-right text-[13px] tabular-nums text-[#1f3559]">{money0(m.standardCash)}</span>
+                    <span className="w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaCash)}</span>
                   </button>
                 );
               })}
@@ -245,6 +250,12 @@ export default function CeoPage() {
               Deposits are the &ldquo;Deposits From Clients&rdquo; rows (Whop + Commas) &mdash; money collected
               from clients rather than a subscription, so they sit outside new and recurring. Counting them is
               what makes each month tie to the sheet&rsquo;s own Total Income.
+            </p>
+            <p className="text-[12px] text-[#8595a8] mt-1 leading-snug">
+              <b>Standard</b> and <b>Pay per appt</b> split the same Total by program, from the Financing sheet&rsquo;s
+              payment rows: a row is pay per appointment when its plan note says per show / per appointment or its
+              payment status is PPS / PPA; the &ldquo;Deposits From Clients&rdquo; lines count as pay per appointment too.
+              Every other payment row is the standard program. The two always add up to Total.
             </p>
           </>
         )}
