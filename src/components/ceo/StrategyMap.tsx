@@ -17,17 +17,17 @@ import { ChevronDown, ChevronRight } from "lucide-react";
    box only: no real charge changes. */
 
 const ARTISTS = 250;
-const FEE = 65; // one fee per paid booking (owner 12/21/2026)
-const PER_BOOKING = FEE;
-const PLAN_N = 6; // paid bookings a month per artist in the plan
-const GOAL = ARTISTS * PLAN_N * FEE;
+const FEE = 65; // service fee per appointment (owner 12/21/2026)
+const DEPOSIT = 50; // the client's deposit we keep (owner 12/21/2026: "plus 50 deposit")
+const PER_BOOKING = FEE + DEPOSIT; // $115
+const PLAN_N = 10; // appointments a month per artist (owner 12/21/2026: "on average 10")
+const GOAL = ARTISTS * PLAN_N * PER_BOOKING; // 250 x 10 x $115 = $287,500
 // Paid bookings a month for one artist. 5 and 12 are what we saw in the last
 // 30 days (11/26/2026 check: 24 V3 clients with brows under $400 and about
 // $20 a day on ads average 4.9; the best artists get 12).
 const ROWS: Array<{ n: number; label: string; color: string }> = [
   { n: 5, label: "Average today", color: "#8595a8" },
-  { n: 6, label: "Plan", color: "#B4236C" },
-  { n: 7, label: "Plan", color: "#B4236C" },
+  { n: 10, label: "Plan", color: "#B4236C" },
   { n: 12, label: "Best artists today", color: "#0f8f88" },
 ];
 
@@ -271,7 +271,7 @@ export function StrategyMap({ defaultOpen = false }: { defaultOpen?: boolean }) 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
         <h2 className="text-sm font-semibold text-[#1f3559]">🗺 Road to {kUsd(GOAL)} a month</h2>
         <span className="text-[12px] text-[#34568a] tabular-nums">
-          <b>{ARTISTS}</b> artists × <b>{PLAN_N}</b> paid bookings × <b>{usd(FEE)}</b> = <b className="text-[#1f3559]">{kUsd(GOAL)}</b> a month
+          <b>{ARTISTS}</b> artists × <b>{PLAN_N}</b> appointments × <b>{usd(PER_BOOKING)}</b> ({usd(FEE)} fee + {usd(DEPOSIT)} deposit) = <b className="text-[#1f3559]">{kUsd(GOAL)}</b> a month
         </span>
         <button onClick={toggle} aria-expanded={open}
           className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0f8f88] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15B7AE] rounded">
@@ -301,11 +301,11 @@ export function StrategyMap({ defaultOpen = false }: { defaultOpen?: boolean }) 
           <Panel title="The sales path"><SalesPath /></Panel>
           <Panel title="Pay per appointment: the money">
             <div className="mb-3">
-              <Sum parts={[[String(ARTISTS), "artists"], [usd(FEE), "each"]]} total={[usd(PER_BOOKING), "a paid booking"]} />
+              <Sum parts={[[usd(FEE), "fee"], [usd(DEPOSIT), "deposit"]]} total={[usd(PER_BOOKING), "an appointment"]} />
             </div>
             <MoneyRows />
             <p className="mt-2 text-[12px] text-[#697a91]">
-              <b className="text-[#1f3559]">{ARTISTS} artists, {usd(FEE)} per paid booking.</b> One square is one paid booking a month.
+              <b className="text-[#1f3559]">{ARTISTS} artists, {usd(PER_BOOKING)} per appointment.</b> One square is one appointment a month.
               The goal uses {PLAN_N} a month. (The old plan was 300 artists × $750 = $225K.)
             </p>
           </Panel>

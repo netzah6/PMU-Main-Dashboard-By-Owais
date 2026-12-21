@@ -63,6 +63,10 @@ export interface MonthFinance {
    *  rows + "Deposits From Clients") vs the standard program (every other row). */
   ppaCash: number;
   standardCash: number;
+  /** Only the pay-per-appointment service fee the artists pay (owner 12/21/2026):
+   *  per-show payment rows, WITHOUT the "Deposits From Clients" lines.
+   *  standardCash + ppaFeeCash + depositIncome = totalCash. */
+  ppaFeeCash: number;
   /** Straight from the tab's own summary row; null on the old layout. */
   totalIncome: number | null;
   totalExpense: number | null;
@@ -265,6 +269,7 @@ export async function getAgencyFinance(): Promise<FinanceResult> {
            The two add up to totalCash. */
         ppaCash: ppaRowCash + depositIncome,
         standardCash: newCash + recurringCash - ppaRowCash,
+        ppaFeeCash: ppaRowCash,
         totalIncome, totalExpense, totalProfit,
         newNames,
         payingClients: payers.length,

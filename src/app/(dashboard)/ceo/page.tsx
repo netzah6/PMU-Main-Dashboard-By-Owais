@@ -27,7 +27,7 @@ interface MonthFinance {
   newClients: number; newCash: number;
   recurringClients: number; recurringCash: number;
   depositIncome: number; totalCash: number;
-  ppaCash?: number; standardCash?: number;
+  ppaCash?: number; standardCash?: number; ppaFeeCash?: number;
   totalIncome: number | null; totalExpense: number | null; totalProfit: number | null;
   newNames: string[];
 }
@@ -196,7 +196,7 @@ export default function CeoPage() {
               <span className="w-20 text-right">Deposits</span>
               <span className="w-24 text-right">Total</span>
               <span className="w-24 text-right">Standard</span>
-              <span className="w-24 text-right">Pay per appt</span>
+              <span className="w-24 text-right">Service fee</span>
             </div>
 
             <div className="space-y-1">
@@ -238,25 +238,15 @@ export default function CeoPage() {
                     <span className="w-24 text-right text-[14px] tabular-nums font-bold text-[#1f3559]">
                       {money0(m.totalCash)}
                     </span>
-                    {/* Cash by program (owner 12/21/2026) — the two add up to Total. */}
+                    {/* Cash by program (owner 12/21/2026): Standard + Service fee (purple, the artists' per-appointment
+                        fee only) + Deposits (own column) = Total. */}
                     <span className="w-24 text-right text-[13px] tabular-nums text-[#1f3559]">{money0(m.standardCash)}</span>
-                    <span className="w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaCash)}</span>
+                    <span className="w-24 text-right text-[13px] tabular-nums text-[#7c3aed]">{money0(m.ppaFeeCash)}</span>
                   </button>
                 );
               })}
             </div>
 
-            <p className="text-[12px] text-[#8595a8] mt-2 leading-snug">
-              Deposits are the &ldquo;Deposits From Clients&rdquo; rows (Whop + Commas) &mdash; money collected
-              from clients rather than a subscription, so they sit outside new and recurring. Counting them is
-              what makes each month tie to the sheet&rsquo;s own Total Income.
-            </p>
-            <p className="text-[12px] text-[#8595a8] mt-1 leading-snug">
-              <b>Standard</b> and <b>Pay per appt</b> split the same Total by program, from the Financing sheet&rsquo;s
-              payment rows: a row is pay per appointment when its plan note says per show / per appointment or its
-              payment status is PPS / PPA; the &ldquo;Deposits From Clients&rdquo; lines count as pay per appointment too.
-              Every other payment row is the standard program. The two always add up to Total.
-            </p>
           </>
         )}
       </div>
