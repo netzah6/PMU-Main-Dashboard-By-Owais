@@ -8,20 +8,17 @@ export const dynamic = "force-dynamic";
 
 // Sales → Power Dialer → Activity → Calls per month (owner yes 12/21/2026).
 //   GET [?cursor=<from the last piece>] → one piece of the GHL call log, counted
-//   per person per Pacific month. The page asks again until done. Admins see
-//   everyone; a sales seat sees only its own row. Read only.
+//   per person per Pacific month. The page asks again until done. Owner (admin)
+//   only. Read only.
 export async function GET(req: NextRequest) {
   try {
     const users = await dialerUsers();
     const seat = await dialerSeat(users);
-    if (!seat) return NextResponse.json({ error: "Admins and sales seats only" }, { status: 403 });
+    // Owner only (owner 12/21/2026: "I want it to only show to me as the admin").
+    if (!seat?.isAdmin) return NextResponse.json({ error: "Owner only" }, { status: 403 });
     const from = firstMonth();
     const piece = await monthPiece(await token(), req.nextUrl.searchParams.get("cursor"), from);
-    let table = piece.table;
-    if (!seat.isAdmin) {
-      const me = seat.ghlUser?.id;
-      table = me && table[me] ? { [me]: table[me] } : {};
-    }
+    const table = piece.table;
     const names = Object.fromEntries(users.filter((u) => table[u.id]).map((u) => [u.id, u.name]));
     return NextResponse.json({ ...piece, table, names, from }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

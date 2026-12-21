@@ -194,7 +194,7 @@ export default function PowerDialer() {
         <button onClick={() => setMode("activity")} className={chip(mode === "activity")}>📋 Activity</button>
       </div>
       {mode === "activity" ? (
-        <div className="space-y-3"><DialerMonths /><DialerActivity /></div>
+        <div className="space-y-3">{data?.isAdmin && <DialerMonths />}<DialerActivity /></div>
       ) : (<>
       {/* When to call */}
       <div className={`rounded-xl border px-4 py-3 ${open ? "bg-[#e9f8f1] border-[#bfe8d4]" : "bg-[#f6f8fb] border-[#e4ebf2]"}`}>

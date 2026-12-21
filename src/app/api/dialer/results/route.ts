@@ -9,8 +9,7 @@ export const dynamic = "force-dynamic";
 
 // Sales → Power Dialer → Activity → Calls per month: one person's monthly
 // results (discoveries booked/held, demos booked, demo show rate), live from
-// the GHL sales calendars (owner 12/21/2026). Admins pick anyone; a sales seat
-// only gets its own. Read only.
+// the GHL sales calendars (owner 12/21/2026). Owner (admin) only. Read only.
 //   GET ?user=<GHL user id>
 let cache: { at: number; events: CalEvent[] } | null = null;
 
@@ -18,8 +17,9 @@ export async function GET(req: NextRequest) {
   try {
     const users = await dialerUsers();
     const seat = await dialerSeat(users);
-    if (!seat) return NextResponse.json({ error: "Admins and sales seats only" }, { status: 403 });
-    const want = seat.isAdmin ? req.nextUrl.searchParams.get("user") : seat.ghlUser?.id;
+    // Owner only (owner 12/21/2026: "I want it to only show to me as the admin").
+    if (!seat?.isAdmin) return NextResponse.json({ error: "Owner only" }, { status: 403 });
+    const want = req.nextUrl.searchParams.get("user");
     if (!want || !users.some((u) => u.id === want)) return NextResponse.json({ error: "Unknown person" }, { status: 400 });
     // One read serves every person picked within 5 minutes.
     if (!cache || Date.now() - cache.at > 5 * 60_000) cache = { at: Date.now(), events: await salesEvents(await token()) };
