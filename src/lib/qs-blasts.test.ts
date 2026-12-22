@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blastRow, qsClosed, wholePool, newSignups, BLASTS, QS_CAL, type BlastPerson } from "./qs-blasts";
+import { blastRow, qsClosed, wholePool, newSignups, pastClients, BLASTS, QS_CAL, type BlastPerson } from "./qs-blasts";
 
 const bf1 = BLASTS.find((b) => b.key === "bf1")!;
 const out = (at: string, body: string) => ({ direction: "outbound", messageType: "TYPE_SMS", dateAdded: at, body });
@@ -84,4 +84,18 @@ test("new sign-ups: signed or first launch after the date; anyone with an earlie
   assert.equal(r.fromQs, 1);
   assert.deepEqual(r.people.map((p) => p.id).sort(), ["a", "b", "e"]);
   assert.match(r.people.find((p) => p.id === "b")!.note!, /^launch call 11\/30\/2026/);
+});
+
+test("past clients: came back = texted by win-back AND marked came back; every past client listed once", () => {
+  const r = pastClients([
+    { contact_id: "a", owner_name: "Ann", outcome: "won", batch_no: 1, replied_at: "2026-10-23T22:31:20Z" },
+    { contact_id: "b", owner_name: "Bea", outcome: "won", batch_no: null, replied_at: null }, // marked by hand, never texted
+    { contact_id: "c", owner_name: "Cat", outcome: "lost", batch_no: 2, replied_at: null },
+    { contact_id: null, owner_name: "No id", outcome: null, batch_no: null, replied_at: null },
+    { contact_id: "a", owner_name: "Ann dup", outcome: null, batch_no: null, replied_at: null },
+  ]);
+  assert.equal(r.total, 5);
+  assert.deepEqual(r.all.map((p) => p.id), ["a", "b", "c"]);
+  assert.deepEqual(r.cameBack.map((p) => p.id), ["a"]);
+  assert.match(r.cameBack[0].note ?? "", /came back · answered the win-back text 10\/23\/2026/);
 });

@@ -97,7 +97,31 @@ export type QsClosed = { refreshedAt: string; booked: number; closed: number; pe
   byCoach?: QsCoach[] };
 /** New pay-per-appointment sign-ups since SIGNUPS_SINCE (owner 12/21/2026: "13 new sign-ups since 11/19 · 7 from Quick Start Calls"). */
 export type QsSignups = { refreshedAt: string; since: string; count: number; fromQs: number; people: TrackerPerson[] };
-export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed; signups?: QsSignups };
+/** Past clients from the Win-back list (owner 12/22/2026: one Offers tracker for Quick Start + Win-back).
+    cameBack = texted by win-back and marked "Came back" on the Win-back tab. all = every past client (id + name). */
+export type QsPastClients = { refreshedAt: string; total: number; all: TrackerPerson[]; cameBack: TrackerPerson[] };
+export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed; signups?: QsSignups; pastClients?: QsPastClients };
+
+export type WinbackRow = { contact_id: string | null; owner_name: string | null; outcome: string | null; batch_no: number | null; replied_at: string | null };
+/** Pure: tested. Came back = got a win-back text (batch) and the owner/team set "Came back" (outcome won). */
+export function pastClients(rows: WinbackRow[], now = Date.now()): QsPastClients {
+  const all: TrackerPerson[] = [];
+  const cameBack: TrackerPerson[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const id = r.contact_id ?? "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = (r.owner_name ?? "").trim() || "(no name)";
+    all.push({ id, name });
+    if (r.outcome === "won" && r.batch_no != null) {
+      const day = r.replied_at ? new Date(r.replied_at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" }) : null;
+      cameBack.push({ id, name, note: `past client · came back${day ? ` · answered the win-back text ${day}` : ""}` });
+    }
+  }
+  cameBack.sort((a, b) => a.name.localeCompare(b.name));
+  return { refreshedAt: new Date(now).toISOString(), total: rows.length, all, cameBack };
+}
 
 const OLDEST_OFFER = Date.parse("2026-10-15T00:00:00Z");
 const ms = (s?: string) => (s ? Date.parse(s) : NaN); // messages: ISO with Z. Bookings: Pacific local, no offset → ptLocalMs
@@ -354,6 +378,11 @@ export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: 
     const qsIds = new Set([...qsPeople.map((p) => p.id), ...sp.filter((p) => qsNames.has(norm(p.name))).map((p) => p.id)]);
     signups = newSignups(sp, qsIds, Date.parse(SIGNUPS_SINCE), now);
   } catch { /* keep the last count */ }
+  let past = prev?.pastClients;
+  try {
+    const { data, error } = await svc.from("winback_contacts").select("contact_id, owner_name, outcome, batch_no, replied_at").order("sheet_row").range(0, 4999);
+    if (!error && data) past = pastClients(data as WinbackRow[], now);
+  } catch { /* keep the last list */ }
   // Oldest-tried first; as many lines as time allows (a line that runs out of time is kept as it was, and waits its turn).
   const tried = { ...(prev?.tried ?? {}) };
   const order = [...BLASTS].sort((a, b) => ms(tried[a.key] ?? "1970-01-01") - ms(tried[b.key] ?? "1970-01-01"));
@@ -372,5 +401,5 @@ export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: 
       rows[def.key] = blastRow(def, await readPeople(tok, loc, ghl, [...new Set(ids)], proof, deadline), now);
     } catch { /* keep the last line */ }
   }
-  return { rows, tried, ...(closed ? { closed } : {}), ...(signups ? { signups } : {}) };
+  return { rows, tried, ...(closed ? { closed } : {}), ...(signups ? { signups } : {}), ...(past ? { pastClients: past } : {}) };
 }
