@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blastRow, qsClosed, wholePool, BLASTS, QS_CAL, type BlastPerson } from "./qs-blasts";
+import { blastRow, qsClosed, wholePool, newSignups, BLASTS, QS_CAL, type BlastPerson } from "./qs-blasts";
 
 const bf1 = BLASTS.find((b) => b.key === "bf1")!;
 const out = (at: string, body: string) => ({ direction: "outbound", messageType: "TYPE_SMS", dateAdded: at, body });
@@ -68,4 +68,20 @@ test("coachSplit: every booked person lands in one coach row, rows add up", asyn
   const rows = coachSplit({ refreshedAt: "", booked: 3, closed: 1, people: { booked: [p("a"), p("b"), p("c")], closed: [p("b")], noProof: [] } },
     (id) => ({ a: "Stephanie", b: "Viridiana", c: "Stephanie" } as Record<string, string>)[id]);
   assert.deepEqual(rows, [{ coach: "Stephanie", booked: 2, closed: 0 }, { coach: "Viridiana", booked: 1, closed: 1 }]);
+});
+
+test("new sign-ups: signed or first launch after the date; anyone with an earlier launch call is not new", () => {
+  const since = Date.parse("2026-11-19T08:00:00Z"), d = (s: string) => Date.parse(s);
+  const r = newSignups([
+    { id: "a", name: "Signed QS", signedAt: d("2026-12-04T12:00:00Z"), launches: [d("2026-12-08T17:00:00Z")] },
+    { id: "b", name: "Launch only", signedAt: null, launches: [d("2026-11-30T17:00:00Z")] },
+    { id: "c", name: "Switcher", signedAt: d("2026-12-09T12:00:00Z"), launches: [d("2025-10-09T17:00:00Z")] },
+    { id: "d", name: "Old client", signedAt: d("2026-02-09T12:00:00Z"), launches: [] },
+    { id: "e", name: "Signed on the day", signedAt: d("2026-11-19T12:00:00Z"), launches: [] },
+    { id: "a", name: "Signed QS", signedAt: d("2026-12-04T12:00:00Z"), launches: [] },
+  ], new Set(["a"]), since);
+  assert.equal(r.count, 3);
+  assert.equal(r.fromQs, 1);
+  assert.deepEqual(r.people.map((p) => p.id).sort(), ["a", "b", "e"]);
+  assert.match(r.people.find((p) => p.id === "b")!.note!, /^launch call 11\/30\/2026/);
 });
