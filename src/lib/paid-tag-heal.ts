@@ -26,6 +26,12 @@ const GRACE_MS = 15 * 60_000;          // let the normal flow finish first
 const NOT_FOUND_GIVE_UP_MS = 3 * 3600_000;
 
 const normBiz = (s: unknown) => String(s ?? "").toLowerCase().replace(/\b(llc|inc|co)\b/g, "").replace(/[^a-z0-9]+/g, "");
+/** For matching a payment to a client only (not for the check keys): the
+ *  GHL account is often named "<studio> - ad account", and the payment then
+ *  carries that name while our client list has the plain studio name
+ *  (Nu You Spa By Vicky Le, 12/13/2026). Same studio, so the ending is
+ *  dropped on both sides — an exact match still, never a guess. */
+export const bizMatchKey = (s: unknown) => normBiz(s).replace(/adaccount$/, "");
 function depositDay(v: unknown): number {
   const m = String(v ?? "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); // sheet dates are DD/MM/YYYY
   return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : 0;
@@ -385,9 +391,9 @@ export async function healPaidTags(svc: Svc, origin?: string): Promise<{ checked
   // Without the client list every new payment would be filed as "names no client" for good.
   if (obErr) return { checked: 0, healed, notFound, booked, left, needsPerson, errors: [`funnels could not be read: ${obErr.message.slice(0, 120)}`] };
   const nameByLoc = new Map(((ob ?? []) as Array<{ location_id: string; client_name: string }>).map((o) => [o.location_id, o.client_name]));
-  const locByBiz = new Map(((ob ?? []) as Array<{ location_id: string; client_name: string }>).map((o) => [normBiz(o.client_name), o.location_id]));
+  const locByBiz = new Map(((ob ?? []) as Array<{ location_id: string; client_name: string }>).map((o) => [bizMatchKey(o.client_name), o.location_id]));
   const { data: cm } = await svc.from("clients_master").select("data");
-  const ownerByBiz = new Map(((cm ?? []) as Array<{ data: Record<string, unknown> }>).map((r) => [normBiz(r.data["Business Name"]), String(r.data["Owner Full Name"] ?? "")]));
+  const ownerByBiz = new Map(((cm ?? []) as Array<{ data: Record<string, unknown> }>).map((r) => [bizMatchKey(r.data["Business Name"]), String(r.data["Owner Full Name"] ?? "")]));
 
   /* Paid (already, or healed below) but the browser never created her
      appointment → book it now, server-side, and act on what came back. Never
@@ -480,8 +486,8 @@ export async function healPaidTags(svc: Svc, origin?: string): Promise<{ checked
     }
     checked++;
     try {
-      let loc = locByBiz.get(normBiz(biz)) ?? null;
-      if (!loc && ownerByBiz.get(normBiz(biz))) loc = (await resolveClientLocation(svc, null, ownerByBiz.get(normBiz(biz))!).catch(() => null))?.locationId ?? null;
+      let loc = locByBiz.get(bizMatchKey(biz)) ?? null;
+      if (!loc && ownerByBiz.get(bizMatchKey(biz))) loc = (await resolveClientLocation(svc, null, ownerByBiz.get(bizMatchKey(biz))!).catch(() => null))?.locationId ?? null;
       /* Blank or unknown business name on the sheet row (10 of 341 payments
          in 30 days, 8 of them blank): the payer's own one-box lead says
          which funnel she paid on. Until 11/17/2026 such a payment was never
