@@ -67,7 +67,7 @@ export function cbOffPlan(locationId: string, poolName: string, oldNames: string
     `If a probe returns "panel not open", open the rocket icon again and retry once. If "match" still lists the name after removing, or Publish fails, stop and end with "CLOSEBOT: STUCK — <what happened>". Never click × on a row whose name is not in "match".`,
     `Now remove the source itself (owner 11/30/2026: otherwise the next client on this account inherits the old name). Open https://app.closebot.com/settings/sources. For each name above (and "${poolName}"): click the search box at the top left of the table, clear it, type the name, wait 2 seconds (the box must show your text and the list must be filtered — if not, click the box and type again), then run with browser_evaluate:\n${cbSourceProbe(locationId)}\nIt returns {"rows": N, "match": [{id, name}]} — only sources of THIS account (matched by location id). Collect every match.`,
     `For each match: open https://app.closebot.com/settings/sources?sourceId=<id>&tab=settings, check the header shows that name, click "Uninstall Source" at the bottom left, then "Continue with Uninstall" in the "Remove Source" box. Wait until you are back on the Sources list. Search the name again and run the probe: "match" must no longer list that id. Screenshot ("uninstalled-1.png", …). Never uninstall a source that was not in "match".`,
-    `End your report with exactly one line: "CLOSEBOT: REMOVED — <the agents you changed, or none>; UNINSTALLED <number of sources uninstalled>", or "CLOSEBOT: NONE" if no agent and no source had this account.`,
+    `ALWAYS end your report — also when everything was already clean and you changed nothing — with exactly one last line, on its own and with no bullet in front: "CLOSEBOT: REMOVED — <the agents you changed, or none>; UNINSTALLED <number of sources uninstalled>", or "CLOSEBOT: NONE" if no agent and no source had this account.`,
   ];
 }
 
@@ -128,8 +128,12 @@ const cbAlertKey = (locationId: string) => `cleanup-closebot:${locationId}`;
 
 export function cbOffOutcome(status: string, result: string | null | undefined): { ok: boolean; why: string; final: boolean } {
   const t = String(result ?? "");
-  const line = t.split("\n").map((l) => l.trim()).filter((l) => /^CLOSEBOT:/i.test(l)).pop() ?? "";
+  // 12/21/2026: the Mini writes its report as "• …" bullets, so the last line came as
+  // "• CLOSEBOT: REMOVED …" — strip bullets/marks before matching.
+  const line = t.split("\n").map((l) => l.replace(/^[\s•*\-–—✓✗⚠️]+/u, "").trim()).filter((l) => /^CLOSEBOT:/i.test(l)).pop() ?? "";
   if (status === "done" && /^CLOSEBOT:\s*(REMOVED|NONE)\b/i.test(line)) return { ok: true, why: "", final: true };
+  // A re-run that found nothing left ("✓ Already done / Already clean … nothing was changed") is success too.
+  if (status === "done" && !line && /^\s*✓\s*Already (done|clean)\b/i.test(t) && /nothing (was changed|to remove)/i.test(t)) return { ok: true, why: "", final: true };
   const stuck = line.match(/^CLOSEBOT:\s*STUCK\s*[—-]\s*(.+)$/i)?.[1]?.trim();
   const why = (stuck || t.replace(/^[✗⚠\s]+/, "").split("\n")[0] || `the AI Agent ended "${status}"`).slice(0, 240);
   // A retry can not fix these — a person has to look.

@@ -33,3 +33,17 @@ test("plan checks for a waiting draft before removing anything", () => {
   const remove = plan.indexOf('click the × at the end of that row');
   assert.ok(guard > 0 && guard < remove);
 });
+
+test("12/21: a bulleted last line and an \"Already done\" re-run are success", () => {
+  assert.equal(cbOffOutcome("done", "✓ Removed it\n• checked 12 agents\n• CLOSEBOT: REMOVED — 1️⃣ PMU Flow - Main AI; UNINSTALLED 1").ok, true);
+  assert.equal(cbOffOutcome("done", "✓ Already clean: no agent holds it, so nothing was changed\n• CLOSEBOT: NONE").ok, true);
+  assert.equal(cbOffOutcome("done", "✓ Already done: Clean New Account 187 is attached to none of the 12 CloseBot agents, so nothing was changed.\n• Nothing uninstalled").ok, true);
+  // still not success: a failed run, or a bulleted STUCK line
+  assert.equal(cbOffOutcome("failed", "✓ Already done: nothing was changed").ok, false);
+  const s = cbOffOutcome("done", "• looked\n• CLOSEBOT: STUCK — 1️⃣ PMU Flow - Main AI has an unpublished draft from someone else");
+  assert.deepEqual([s.ok, s.final], [false, true]);
+});
+
+test("plan always asks for the CLOSEBOT line, even when nothing changed", () => {
+  assert.match(cbOffPlan("LOC1", "Clean New Account 1", []).join("\n"), /ALWAYS end your report — also when everything was already clean/);
+});
