@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getCoachScope } from "@/lib/coach";
 import { makeFinancingMatcher } from "@/lib/financing-match";
+import { buildBusinessAliases } from "@/lib/business-aliases";
 import { bizKey, depositsByMonth, isPpaClient, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
 
 export const fetchCache = "force-no-store";
@@ -163,6 +164,19 @@ export async function GET(req: NextRequest) {
       rows.push(...((data ?? []) as typeof rows));
       if (!data || data.length < 1000) break;
     }
+    /* Renamed studios (owner, 12/22/2026): deposits under a studio's old name
+       count for its current name when the same pay product proves it. */
+    const named: Array<{ business: string; productId: string }> = [];
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await svc.from("deposits").select("data").order("id").range(off, off + 999);
+      if (error) break;
+      for (const r of (data ?? []) as Array<{ data: Record<string, unknown> | null }>)
+        named.push({ business: String(r.data?.["Business Name"] ?? ""), productId: String(r.data?.["Product ID"] ?? "") });
+      if (!data || data.length < 1000) break;
+    }
+    const { data: cmNames } = await svc.from("clients_master").select("data");
+    const aliases = buildBusinessAliases(named, ((cmNames ?? []) as Array<{ data: Record<string, unknown> | null }>).map((c) => String(c.data?.["Business Name"] ?? "")));
+    for (const r of rows) { const to = r.biz_norm ? aliases.get(r.biz_norm) : undefined; if (to) r.biz_norm = bizKey(to); }
     const { data: ref } = await svc.from("ppa_refunded_deposits").select("appt_id");
     depBy = depositsByMonth(rows, new Set(((ref ?? []) as Array<{ appt_id: string }>).map((r) => r.appt_id)));
   }
