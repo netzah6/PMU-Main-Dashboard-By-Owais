@@ -107,11 +107,23 @@ export function DataFreshness({ onRefreshed, fbRead, sources, noSheet }: { onRef
     return { ...t, at: when, fresh, why, onFb, sheetN: onFb ? names.length : 0, hover };
   });
   const stale = status.filter((s) => !s.fresh);
+  const fbCols = status.filter((s) => s.onFb);
+  const fbBox = fbCols.length ? (() => {
+    const cpl = fbCols.filter((s) => s.key.startsWith("cpl_")).map((s) => s.short.replace("d", ""));
+    const spent = fbCols.some((s) => s.key === "campaign_spent");
+    const what = [cpl.length ? `CPL (${cpl.join("/")} days)` : "", spent ? "spent" : ""].filter(Boolean).join(" + ");
+    const times = fbCols.map((s) => s.at?.getTime() ?? 0);
+    const oldest = Math.min(...times);
+    const at = oldest ? new Date(oldest) : null;
+    const sheetN = Math.max(0, ...fbCols.map((s) => s.sheetN));
+    return { what, at, fresh: fbCols.every((s) => s.fresh),
+      hover: fbCols.map((s) => s.hover).join("\n") + (sheetN ? `\n${sheetN} client${sheetN === 1 ? "" : "s"} still on the Google Sheet number.` : "") };
+  })() : null;
 
   return (
     <div className="flex flex-col gap-1.5 shrink-0">
       {/* One line only (user, 2026-09-15): a short warning chip when anything
-          is stale, then the four pills — each carries its own last-sync time. */}
+          is stale, then ONE Facebook box (owner 12/22/2026) plus a box for any column still on the sheet. */}
       <div className="flex items-center gap-1.5 flex-nowrap sm:flex-wrap">
         {stale.length > 0 && (
           <span className="shrink-0 whitespace-nowrap inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"
@@ -119,13 +131,25 @@ export function DataFreshness({ onRefreshed, fbRead, sources, noSheet }: { onRef
             ⚠ <span className="sm:hidden">Not fresh</span><span className="hidden sm:inline">{stale.some((s) => s.onFb) ? "Facebook numbers not refreshed" : stale.some((s) => s.why.startsWith("Facebook report PAUSED")) ? "Sheet report paused — refresh it in Google Sheets" : stale.some((s) => s.why.startsWith("numbers unchanged")) ? "Sheet numbers not updating" : "Sheet not refreshed"}</span>
           </span>
         )}
-        {status.map((s) => (
+        {/* Owner 12/22/2026 (#55): the Facebook columns are read all at once,
+            so they are ONE box: what was updated + when. If their times ever
+            differ the box shows the OLDEST one, and it is red if any is stale.
+            A column still coming from the Google Sheet keeps its own box. */}
+        {fbBox && (
+          <span title={fbBox.hover}
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
+              fbBox.fresh ? "bg-[#e6f7ee] text-[#15803d] border-[#86efac]" : "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${fbBox.fresh ? "bg-[#22c55e]" : "bg-[#e11d48]"}`} />
+            <span className="sm:hidden">Facebook</span><span className="hidden sm:inline">Facebook: {fbBox.what} · updated</span> {fbBox.at ? (dayOf(fbBox.at) === today ? timeOf(fbBox.at) : `${dateOf(fbBox.at)} ${timeOf(fbBox.at)}`) : "—"}
+          </span>
+        )}
+        {status.filter((s) => !s.onFb).map((s) => (
           <span key={s.key}
             title={s.hover}
             className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
               s.fresh ? "bg-[#e6f7ee] text-[#15803d] border-[#86efac]" : "bg-[#fde8ee] text-[#be123c] border-[#f5c2cf]"}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${s.fresh ? "bg-[#22c55e]" : "bg-[#e11d48]"}`} />
-            <span className="sm:hidden">{s.short}{s.onFb ? "" : " sheet"}</span><span className="hidden sm:inline">{s.label} · {s.onFb ? "Facebook" : "Sheet"}</span> {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? <span className="hidden sm:inline">{` · ${s.sheetN} on sheet`}</span> : null}
+            <span className="sm:hidden">{s.short}{s.onFb ? "" : " sheet"}</span><span className="hidden sm:inline">{s.label} · {s.onFb ? "Facebook nightly" : "Sheet"}</span> {s.at ? (dayOf(s.at) === today ? timeOf(s.at) : `${dateOf(s.at)} ${timeOf(s.at)}`) : "—"}{s.sheetN > 0 ? <span className="hidden sm:inline">{` · ${s.sheetN} on sheet`}</span> : null}
           </span>
         ))}
         {/* Admins and media buyers — the buyers are the ones waiting on fresh CPL numbers (user, 2026-09-15). */}

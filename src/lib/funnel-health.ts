@@ -99,9 +99,9 @@ async function videoOk(url: string): Promise<boolean> {
 const daysSince = (iso: string | null | undefined) => (iso ? (Date.now() - Date.parse(iso)) / 86400_000 : Infinity);
 
 function igGap(row: Row): string | null {
-  const ex = (row.extras ?? {}) as { igWidgetOff?: boolean; igFetch?: { ok?: boolean; why?: string } };
+  const ex = (row.extras ?? {}) as { igWidgetOff?: boolean; igOffWhy?: string; igFetch?: { ok?: boolean; why?: string } };
   const link = String(row.config?.igLink ?? "").trim();
-  if (ex.igWidgetOff) return "switched off by us (off-topic feed)";
+  if (ex.igWidgetOff) return `switched off by us (${String(ex.igOffWhy ?? "").trim() || "off-topic feed"})`;
   if (!link) return "no Instagram link from the client";
   if (!usernameFromLink(link)) return "the Instagram link isn't an Instagram profile";
   const why = String(ex.igFetch?.why ?? "");
@@ -241,7 +241,18 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
       if (jsVisitors >= 1) issues.push({ code: "visitors_js_error", severity: jsVisitors >= 2 ? "high" : "medium", text: `Drawing the ${/reviews/.test(jsErr[0]?.error ?? "") ? "Google reviews" : "Instagram grid"} crashed for ${jsVisitors} visitor${jsVisitors === 1 ? "" : "s"}: “${String(jsErr[0]?.error ?? "").slice(0, 120)}”.`, fix: "Code problem — tell dev. The booking step itself keeps working (the widget is skipped)." });
 
       // 4. The refresh jobs are still running.
-      if (igExpected && !frozenCfg && !ex.igFrozen && daysSince(ex.igFetch?.at ?? ex.igFeed?.at) > STALE_DAYS) issues.push({ code: "ig_stale", severity: "medium", text: `Instagram pictures haven't refreshed in ${Math.round(daysSince(ex.igFetch?.at ?? ex.igFeed?.at))} days (should be every 13).`, fix: "The hourly Instagram refresh job may have stopped — tell dev; Refresh from Instagram now fixes this client meanwhile." });
+      if (igExpected && !frozenCfg && !ex.igFrozen && daysSince(ex.igFetch?.at ?? ex.igFeed?.at) > STALE_DAYS) {
+        /* No handle in the Instagram link (Body-Soul-Beautiful, 12/21/2026:
+           the field says "Don't add it") → the refresh skips her for good
+           and the page keeps the last pictures. Say that, not "job stopped". */
+        const igLink = String((c.config as Record<string, string> | null)?.igLink ?? "").trim();
+        const noHandle = !usernameFromLink(igLink);
+        issues.push({ code: "ig_stale", severity: "medium",
+          text: `The Instagram pictures on the page are ${Math.round(daysSince(ex.igFetch?.at ?? ex.igFeed?.at))} days old (they should refresh every 13). The pictures still show.`,
+          fix: noHandle
+            ? `The Instagram link on her account says “${igLink.slice(0, 60) || "nothing"}”, not a link, so the refresh skips her. Put her real Instagram link in, or turn her Instagram section off.`
+            : "The hourly Instagram refresh job may have stopped — tell dev; Refresh from Instagram now fixes this client meanwhile." });
+      }
       if (revExpected && daysSince(ex.gFetch?.at) > STALE_DAYS) issues.push({ code: "rev_stale", severity: "medium", text: `Google reviews haven't refreshed in ${Math.round(daysSince(ex.gFetch?.at))} days (should be every 13).`, fix: "The daily Google reviews job may have stopped — tell dev." });
 
       /* Refresh is refused on a frozen funnel, so the advice has to say so. */
@@ -311,7 +322,13 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
         continue;
       }
       const sev = r.issues.some((i) => i.severity === "high") ? "high" : "medium";
-      const title = `${r.name}: ${r.issues.map((i) => (i.code.startsWith("rev") || i.code === "visitors_no_reviews" ? "Google reviews" : i.code === "page_down" ? "funnel page" : "Instagram grid")).filter((v, i, a) => a.indexOf(v) === i).join(" + ")} not working`;
+      // Old pictures still show, so that one says "old", not "not working" (owner, 12/21/2026).
+      const label = (code: string) => code === "ig_stale" ? "Instagram pictures are old"
+        : code.startsWith("rev") || code === "visitors_no_reviews" ? "Google reviews not working"
+        : code === "page_down" ? "funnel page not working" : "Instagram grid not working";
+      const labels = r.issues.map((i) => label(i.code)).filter((v, i, a) => a.indexOf(v) === i);
+      // A broken grid already covers the old pictures.
+      const title = `${r.name}: ${(labels.includes("Instagram grid not working") ? labels.filter((l) => l !== "Instagram pictures are old") : labels).join(" + ")}`;
       const detail = r.issues.map((i) => `• ${i.text}\n  What to do: ${i.fix}`).join("\n\n") + `\n\nFunnel: ${BASE}/f/${r.slug}?preview=booking`;
       const meta = { slug: r.slug, business: r.name, codes: r.issues.map((i) => i.code) };
       const o = openByKey.get(key);

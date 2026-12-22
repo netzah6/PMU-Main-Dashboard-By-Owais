@@ -3,6 +3,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getCoachScope } from "@/lib/coach";
 import { makeFinancingMatcher } from "@/lib/financing-match";
+import { buildBusinessAliases } from "@/lib/business-aliases";
+import { bizKey, depositsByMonth, isPpaClient, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
 
 export const fetchCache = "force-no-store";
 
@@ -151,6 +153,33 @@ export async function GET(req: NextRequest) {
       ppsBy.set(ym, makeFinancingMatcher([...m].map(([k, t]) => ({ client_name: k, ...t }))));
     }
   }
+  /* Deposits we got for each pay-per-appointment client, per month (owner,
+     12/22/2026: the line = deposits + fees). Refunded deposits left out. */
+  let depBy = new Map<string, Map<string, DepTotal>>();
+  if (auth.role === "admin" && (subs ?? []).length) {
+    const rows: Array<{ appt_id: string | null; biz_norm: string | null; amount: string | null; deposit_date: string | null }> = [];
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await svc.from("ppa_deposit_rows").select("appt_id, biz_norm, amount, deposit_date").order("appt_id").range(off, off + 999);
+      if (error) break;
+      rows.push(...((data ?? []) as typeof rows));
+      if (!data || data.length < 1000) break;
+    }
+    /* Renamed studios (owner, 12/22/2026): deposits under a studio's old name
+       count for its current name when the same pay product proves it. */
+    const named: Array<{ business: string; productId: string }> = [];
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await svc.from("deposits").select("data").order("id").range(off, off + 999);
+      if (error) break;
+      for (const r of (data ?? []) as Array<{ data: Record<string, unknown> | null }>)
+        named.push({ business: String(r.data?.["Business Name"] ?? ""), productId: String(r.data?.["Product ID"] ?? "") });
+      if (!data || data.length < 1000) break;
+    }
+    const { data: cmNames } = await svc.from("clients_master").select("data");
+    const aliases = buildBusinessAliases(named, ((cmNames ?? []) as Array<{ data: Record<string, unknown> | null }>).map((c) => String(c.data?.["Business Name"] ?? "")));
+    for (const r of rows) { const to = r.biz_norm ? aliases.get(r.biz_norm) : undefined; if (to) r.biz_norm = bizKey(to); }
+    const { data: ref } = await svc.from("ppa_refunded_deposits").select("appt_id");
+    depBy = depositsByMonth(rows, new Set(((ref ?? []) as Array<{ appt_id: string }>).map((r) => r.appt_id)));
+  }
   const submissions = (subs ?? []).map((s) => {
     const live = s.snapshot_date ? liveBy.get(`${s.snapshot_date}|${String(s.coach).toLowerCase()}`) ?? 0 : null;
     const payments = findPay
@@ -159,14 +188,29 @@ export async function GET(req: NextRequest) {
           return [`${e.owner}|${e.biz}`, p ? { sheet_name: p.client_name, usd: p.usd, status: p.payment_status ?? "", billing: p.billing_status ?? "", plan: p.notes ?? "" } : null];
         }))
       : undefined;
-    const findPps = ppsBy.get(String(s.report_month).slice(0, 7));
-    const pps = auth.role === "admin"
+    const ym = String(s.report_month).slice(0, 7);
+    const findPps = ppsBy.get(ym);
+    const deps = depBy.get(ym);
+    // One line per pay-per-appointment client: deposits + fees of the month.
+    const ppa = auth.role === "admin"
       ? Object.fromEntries(((s.entries ?? []) as { owner: string; biz: string }[]).flatMap((e) => {
           const t = findPps?.(e.owner, e.biz);
-          return t ? [[`${e.owner}|${e.biz}`, { usd: t.usd, n: t.n, key: t.client_name }]] : [];
+          const sheet = payments?.[`${e.owner}|${e.biz}`];
+          if (!isPpaClient(t?.n ?? 0, sheet?.status)) return [];
+          const d = deps?.get(bizKey(e.biz));
+          const line: PpaLine = { dep_n: d?.n ?? 0, dep_usd: d?.usd ?? 0, dep_by: d?.by ?? [], fee_n: t?.n ?? 0, fee_usd: t?.usd ?? 0, key: t?.client_name ?? `${e.owner}|${e.biz}` };
+          return [[`${e.owner}|${e.biz}`, line]];
         }))
       : undefined;
-    return { ...s, snapshot_live: live, salary: live === null ? null : 400 + 30 * live, payments, fin_month: finMonth, pps };
+    // Monthly clients who also got deposits this month (owner, 12/22/2026).
+    const dep = auth.role === "admin"
+      ? Object.fromEntries(((s.entries ?? []) as { owner: string; biz: string }[]).flatMap((e) => {
+          if (ppa?.[`${e.owner}|${e.biz}`]) return [];
+          const d = deps?.get(bizKey(e.biz));
+          return d && d.n ? [[`${e.owner}|${e.biz}`, d]] : [];
+        }))
+      : undefined;
+    return { ...s, snapshot_live: live, salary: live === null ? null : 400 + 30 * live, payments, fin_month: finMonth, ppa, dep };
   });
 
   return NextResponse.json({ coach, coaches: auth.role === "admin" ? coaches : [], roster, submissions });

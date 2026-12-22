@@ -16,12 +16,12 @@ import { NAMES_KEY } from "@/lib/ad-breakdown";
    - the run stops at once on any "slow down" or "key not valid" answer, and
      an ad no key can read is tried again at most 3 times, a week apart. */
 
-const GRAPH = "https://graph.facebook.com/v25.0";
+export const GRAPH = "https://graph.facebook.com/v25.0";
 const BUCKET = "onebox-ig";
 const PER_NIGHT = 80;
 const GAP_MS = 2500;
 /* Meta's "too many calls" / "key not valid" codes: stop the whole run. */
-const STOP_CODES = new Set([4, 17, 32, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014, 613, 190, 102, 368]);
+export const STOP_CODES = new Set([4, 17, 32, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014, 613, 190, 102, 368]);
 
 type Entry = { n?: string; s?: string; c?: string; p?: string; a?: string; at?: string; miss?: string; tries?: number };
 

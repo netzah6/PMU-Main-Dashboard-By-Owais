@@ -13,6 +13,7 @@ import { ActivityLog } from "@/components/activity/ActivityLog";
 import { ClientTasks } from "@/components/activity/ClientTasks";
 import type { FbTrack } from "@/lib/fb-tracking";
 import type { AdDataInfo, AdDataState } from "@/lib/ad-data-status";
+import { AdCheckBar, type AdChecks } from "@/components/performance/AdCheckBar";
 import { fbAdsManagerUrl, fbBillingUrl, type ResolvedStatus } from "@/lib/ad-account-status";
 import { usDate, type CampItem, type CplCell, type FbRead, type RowCpl } from "@/lib/ad-cpl";
 import { ClientWorthBox, WorthCell, matchWorth, worthValue, type Worth } from "@/components/performance/ClientWorthBox";
@@ -398,6 +399,7 @@ const AD_DATA: Record<AdDataState, { dot: string; tip: string }> = {
   no_access: { dot: "bg-[#ef4444]", tip: "Facebook won't let us read her ads. Fix: Business Settings → System users → AdsReader → Assign assets → add her ad account (View performance only). If her ad account is in another business, that business has to share it with PMU Bookings BM first." },
   waiting: { dot: "bg-[#f59e0b]", tip: "Not read yet: some of her ads were not read yet." },
   none: { dot: "bg-[#cbd5e1]", tip: "No lead from an ad link in the last 30 days, so there is nothing to read." },
+  offboarded: { dot: "bg-[#94a3b8]", tip: "Client is offboarded: we don't read her ads any more. Nothing to fix." },
   by_choice: { dot: "bg-white border-2 border-[#94a3b8]", tip: "Not connected by choice: the owner decided not to connect her ad account, so we don't read her ads. Nothing to fix." },
 };
 function AdDataCell({ info, slug, onChecked }: { info?: AdDataInfo; slug?: string; onChecked?: (slug: string, info: AdDataInfo) => void }) {
@@ -585,8 +587,9 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
   const [versions, setVersions] = useState<Map<number, string>>(new Map());
   const [fbName, setFbName] = useState<Record<string, string>>({});
   const [adData, setAdData] = useState<Record<string, AdDataInfo>>({});
+  const [adChecks, setAdChecks] = useState<AdChecks | null>(null);
   useEffect(() => {
-    fetch("/api/performance/ad-data").then((r) => r.json()).then((j) => setAdData(j.bySlug ?? {})).catch(() => {});
+    fetch("/api/performance/ad-data").then((r) => r.json()).then((j) => { setAdData(j.bySlug ?? {}); setAdChecks(j.checks ?? null); }).catch(() => {});
     fetch("/api/performance/fb-tracking").then((r) => r.json()).then((j) => { setFbTrack(j.bySlug ?? {}); setFbName(j.nameBySlug ?? {}); }).catch(() => {});
   }, []);
   // "Ask to approve" texts: who may send them, and when each client was last asked.
@@ -882,6 +885,7 @@ function PerformanceView({ canWorth = false, canUseSwitch = false }: { canWorth?
       </div>
 
       {showWorth && !worthErr && <ClientWorthBox w={worth} />}
+      {canWorth && <AdCheckBar checks={adChecks} adData={adData} onDone={(bySlug, checks) => { setAdData(bySlug); setAdChecks(checks); void load(); }} />}
 
       {error ? (
         <div className="px-4 py-3 rounded-lg border border-[#f5c2cf] bg-[#fde8ee] text-[#e11d48] text-sm">

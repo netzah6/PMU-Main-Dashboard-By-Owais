@@ -8,20 +8,26 @@ import { ChevronDown, ChevronRight } from "lucide-react";
    offer), only for brows under $400 and $20+ a day on ads. Mostly drawings,
    very few words (owner: "less text, more visual"). The short strip is always
    on screen; the drawings open on a click and the choice is remembered.
-   Nothing here is live data: the numbers are the plan's own, set below. */
+   Nothing here is live data: the numbers are the plan's own, set below.
+   12/21/2026 (owner: "make it a little smaller ... only 250 permanent makeup
+   artists, and each one we will charge just 65 ... I don't mind that the profit
+   is going to be lower"): 250 artists, $65 per paid booking (one fee, nothing
+   else), the goal = the plan row (6 paid bookings a month each). Only the
+   one-line sum is on screen; everything else is behind one click. A planning
+   box only: no real charge changes. */
 
-const ARTISTS = 300;
-const GOAL = 225_000;
-const DEPOSIT = 50; // kept from each lead's deposit
-const FEE = 80; // paid by the artist per appointment
-const PER_BOOKING = DEPOSIT + FEE;
+const ARTISTS = 250;
+const FEE = 65; // service fee per appointment (owner 12/21/2026)
+const DEPOSIT = 50; // the client's deposit we keep (owner 12/21/2026: "plus 50 deposit")
+const PER_BOOKING = FEE + DEPOSIT; // $115
+const PLAN_N = 10; // appointments a month per artist (owner 12/21/2026: "on average 10")
+const GOAL = ARTISTS * PLAN_N * PER_BOOKING; // 250 x 10 x $115 = $287,500
 // Paid bookings a month for one artist. 5 and 12 are what we saw in the last
 // 30 days (11/26/2026 check: 24 V3 clients with brows under $400 and about
 // $20 a day on ads average 4.9; the best artists get 12).
 const ROWS: Array<{ n: number; label: string; color: string }> = [
   { n: 5, label: "Average today", color: "#8595a8" },
-  { n: 6, label: "Plan", color: "#B4236C" },
-  { n: 7, label: "Plan", color: "#B4236C" },
+  { n: 10, label: "Plan", color: "#B4236C" },
   { n: 12, label: "Best artists today", color: "#0f8f88" },
 ];
 
@@ -33,9 +39,9 @@ const UP_SOFT = "#e6f7f5";
 const PPA = "#B4236C"; // pay per appointment
 const PPA_SOFT = "#F9E1EC";
 const LATER = "#8595a8";
-const OPEN_KEY = "pmu-ceo-road225-open";
+const OPEN_KEY = "pmu-ceo-road97-open"; // new key 12/21/2026: every browser starts closed, as in the approved picture
 
-const kUsd = (n: number) => `$${Math.round(n / 1000)}K`;
+const kUsd = (n: number) => { const t = Math.round(n / 100) / 10; return `$${t % 1 ? t.toFixed(1) : t}K`; };
 const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 function Panel({ title, dashed, children }: { title: string; dashed?: boolean; children: React.ReactNode }) {
@@ -72,13 +78,13 @@ const SVG = "block w-full h-auto max-w-[420px] mx-auto";
 
 function GoalDots() {
   return (
-    <svg viewBox="0 0 300 144" className={SVG} role="img" aria-label="300 dots. Each dot is one artist.">
+    <svg viewBox="0 0 300 120" className={SVG} role="img" aria-label={`${ARTISTS} dots. Each dot is one artist.`}>
       <defs>
         <pattern id="road225-artist" width="12" height="12" patternUnits="userSpaceOnUse">
           <circle cx="6" cy="6" r="3.7" fill={INK} />
         </pattern>
       </defs>
-      <rect width="300" height="144" fill="url(#road225-artist)" />
+      <rect width="300" height="120" fill="url(#road225-artist)" />
     </svg>
   );
 }
@@ -259,49 +265,48 @@ export function StrategyMap({ defaultOpen = false }: { defaultOpen?: boolean }) 
     try { localStorage.setItem(OPEN_KEY, v ? "0" : "1"); } catch { /* ignore */ }
     return !v;
   });
-  const need = (n: number) => Math.ceil(GOAL / (n * PER_BOOKING));
 
   return (
     <section className="rounded-xl border border-[#e4ebf2] bg-white px-3 py-3 space-y-2.5" style={{ boxShadow: "var(--shadow-sm)" }}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
         <h2 className="text-sm font-semibold text-[#1f3559]">🗺 Road to {kUsd(GOAL)} a month</h2>
-        <Sum parts={[[String(ARTISTS), "artists"], [usd(GOAL / ARTISTS), "each"]]} total={[kUsd(GOAL), "a month"]} />
+        <span className="text-[12px] text-[#34568a] tabular-nums">
+          <b>{ARTISTS}</b> artists × <b>{PLAN_N}</b> appointments × <b>{usd(PER_BOOKING)}</b> ({usd(FEE)} fee + {usd(DEPOSIT)} deposit) = <b className="text-[#1f3559]">{kUsd(GOAL)}</b> a month
+        </span>
+        <button onClick={toggle} aria-expanded={open}
+          className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0f8f88] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15B7AE] rounded">
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          {open ? "Hide the plan" : "See the plan"}
+        </button>
       </div>
 
-      {/* Always on screen: the sales path in one line, and who can join */}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
-        <Chip>Ads</Chip><Arrow />
-        <Chip>Setter</Chip><Arrow />
-        <Chip>Closer</Chip><Arrow />
-        <Chip tone="up">1 · Pay upfront</Chip><Arrow label="no" />
-        <Chip tone="ppa">2 · Pay per appointment</Chip>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[12px] font-semibold uppercase tracking-wide text-[#8595a8]">Who can join</span>
-        <Chip>Brows under $400</Chip>
-        <Chip>$20+ a day on ads</Chip>
-        <Chip tone="idea">Idea: AI answers the leads</Chip>
-      </div>
-
-      <button onClick={toggle} aria-expanded={open}
-        className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0f8f88] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15B7AE] rounded">
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        {open ? "Hide the picture" : "See the picture"}
-      </button>
-
-      {open && (
+      {open && (<>
+        {/* The sales path in one line, and who can join */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+          <Chip>Ads</Chip><Arrow />
+          <Chip>Setter</Chip><Arrow />
+          <Chip>Closer</Chip><Arrow />
+          <Chip tone="up">1 · Pay upfront</Chip><Arrow label="no" />
+          <Chip tone="ppa">2 · Pay per appointment</Chip>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12px] font-semibold uppercase tracking-wide text-[#8595a8]">Who can join</span>
+          <Chip>Brows under $400</Chip>
+          <Chip>$20+ a day on ads</Chip>
+          <Chip tone="idea">Idea: AI answers the leads</Chip>
+        </div>
         <div className="columns-1 md:columns-2 xl:columns-3 gap-2.5">
           <Panel title={`The goal: ${ARTISTS} artists`}><GoalDots /></Panel>
           <Panel title="The big change: an easy door"><Doors /></Panel>
           <Panel title="The sales path"><SalesPath /></Panel>
           <Panel title="Pay per appointment: the money">
             <div className="mb-3">
-              <Sum parts={[[usd(DEPOSIT), "deposit"], [usd(FEE), "fee"]]} total={[usd(PER_BOOKING), "a booking"]} />
+              <Sum parts={[[usd(FEE), "fee"], [usd(DEPOSIT), "deposit"]]} total={[usd(PER_BOOKING), "an appointment"]} />
             </div>
             <MoneyRows />
             <p className="mt-2 text-[12px] text-[#697a91]">
-              <b className="text-[#1f3559]">{ARTISTS} artists.</b> One square is one paid booking a month.
-              Goal {kUsd(GOAL)}: {ROWS[1].n} a month needs {need(ROWS[1].n)} artists, {ROWS[2].n} a month needs {need(ROWS[2].n)}.
+              <b className="text-[#1f3559]">{ARTISTS} artists, {usd(PER_BOOKING)} per appointment.</b> One square is one appointment a month.
+              The goal uses {PLAN_N} a month. (The old plan was 300 artists × $750 = $225K.)
             </p>
           </Panel>
           <Panel title="Why the AI idea: paid bookings from 100 leads" dashed>
@@ -315,7 +320,7 @@ export function StrategyMap({ defaultOpen = false }: { defaultOpen?: boolean }) 
           </Panel>
           <Panel title="Later idea: a road with no calls" dashed><LaterRoad /></Panel>
         </div>
-      )}
+      </>)}
     </section>
   );
 }

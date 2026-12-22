@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NAMES_KEY } from "@/lib/ad-breakdown";
 import { adsReadTokens, readOneAd, sleep, GAP_MS, type AdNameEntry } from "@/lib/ad-names";
 import { adDataState, adsBySlugLast30, type AdDataState } from "@/lib/ad-data-status";
+import { cardProblemAccounts } from "@/lib/card-recheck";
 
 /* Ad account approval re-check (owner 12/21/2026: "make it update every hour,
    but only during business hours. Of the US."). Coaches ask clients each
@@ -26,6 +27,16 @@ export function inUsBusinessHours(now: Date = new Date()): boolean {
   return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(ny.day) && ny.hour >= 9 && la.day === ny.day && la.hour < 18;
 }
 
+/* The next hourly run that will really check (timer fires at :05; runs
+   outside US business hours only stamp "skipped"). */
+export function nextRecheckAt(now: Date = new Date()): Date {
+  const t = new Date(now);
+  t.setUTCMinutes(5, 0, 0);
+  if (t.getTime() <= now.getTime()) t.setUTCHours(t.getUTCHours() + 1);
+  for (let i = 0; i < 24 * 8; i++, t.setUTCHours(t.getUTCHours() + 1)) if (inUsBusinessHours(t)) return t;
+  return t;
+}
+
 export type RecheckResult = { slug: string; before: AdDataState; after: AdDataState; read: number; refused: number };
 type Opts = { slugs?: string[]; maxAds?: number; tokens?: string[]; fetcher?: typeof fetch; now?: number; pause?: (ms: number) => Promise<void> };
 
@@ -42,10 +53,11 @@ export async function recheckAdData(svc: SupabaseClient, opts: Opts = {}): Promi
   const [adsBySlug, names, { data: accts }, { data: clients }] = await Promise.all([
     adsBySlugLast30(svc), loadNames(),
     svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
-    svc.from("onebox_clients").select("slug").neq("status", "draft"),
+    svc.from("onebox_clients").select("slug, status").neq("status", "draft"),
   ]);
   const acct = new Map((accts ?? []).map((a) => [String(a.account_id), { name: a.name as string | null, fresh: !!a.checked_at && Date.parse(a.checked_at) > fresh }]));
-  const stateOf = (slug: string) => adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh).state;
+  const offboarded = new Set((clients ?? []).filter((c) => c.status === "offboarded").map((c) => String(c.slug)));
+  const stateOf = (slug: string) => adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh, offboarded.has(slug)).state;
   const pool = (opts.slugs ?? (clients ?? []).map((c) => String(c.slug)));
   const todo = pool.filter((s) => ["no_access", "waiting"].includes(stateOf(s)));
 
@@ -82,12 +94,22 @@ export async function recheckAdData(svc: SupabaseClient, opts: Opts = {}): Promi
 
 /* "Last run" stamp: proof the timer runs (and skips at night), and the last
    check per funnel for the button. */
-export async function stampRecheck(svc: SupabaseClient, run: { by: string; kind: "timer" | "button"; skipped?: string; results?: RecheckResult[]; stopped?: string | null }) {
+export async function stampRecheck(svc: SupabaseClient, run: { by: string; kind: "timer" | "button" | "all"; skipped?: string; results?: RecheckResult[]; stopped?: string | null }) {
   const { data } = await svc.from("app_settings").select("value").eq("key", RECHECK_KEY).maybeSingle();
-  const prev = (data?.value ?? {}) as { slugAt?: Record<string, string> };
+  const prev = (data?.value ?? {}) as { slugAt?: Record<string, string>; lastCheckAt?: string };
   const at = new Date().toISOString();
   const slugAt = { ...(prev.slugAt ?? {}) };
   for (const r of run.results ?? []) slugAt[r.slug] = at;
   await svc.from("app_settings").upsert({ key: RECHECK_KEY, updated_by: "ad-data re-check", updated_at: at,
-    value: { ...prev, slugAt, [run.kind === "timer" ? "lastTimer" : "lastButton"]: { at, ...run } } }, { onConflict: "key" });
+    value: { ...prev, slugAt, ...(run.kind !== "button" && !run.skipped ? { lastCheckAt: at } : {}),
+      [run.kind === "timer" ? "lastTimer" : run.kind === "all" ? "lastAll" : "lastButton"]: { at, ...run } } }, { onConflict: "key" });
+}
+
+/* "Ad accounts last checked … next check …" line on Performance (owner 12/21/2026). */
+export async function recheckTimes(svc: SupabaseClient, now: Date = new Date()): Promise<{ last: string | null; next: string; lastAllAt: string | null; cardCount: number | null }> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", RECHECK_KEY).maybeSingle();
+  const v = (data?.value ?? {}) as { lastCheckAt?: string; lastAll?: { at?: string }; lastTimer?: { at?: string; skipped?: string } };
+  const timerCheck = v.lastTimer && !v.lastTimer.skipped ? v.lastTimer.at : undefined; // runs from before lastCheckAt existed
+  const cardCount = await cardProblemAccounts(svc, now.getTime()).then((a) => a.length).catch(() => null);
+  return { last: v.lastCheckAt ?? timerCheck ?? null, next: nextRecheckAt(now).toISOString(), lastAllAt: v.lastAll?.at ?? null, cardCount };
 }

@@ -16,7 +16,9 @@ import { NAMES_KEY } from "@/lib/ad-breakdown";
    - by_choice: the owner decided not to connect her ad account (owner
                 12/17/2026, Nu U Beauty Studio: "no connection"). Shown
                 grey, not red: a known choice, not a problem to fix. */
-export type AdDataState = "ok" | "no_access" | "waiting" | "none" | "by_choice";
+/* offboarded: the client left (booking page status "offboarded", owner/Max
+   12/21/2026): grey, not checked; the nightly read stops reading her account. */
+export type AdDataState = "ok" | "no_access" | "waiting" | "none" | "by_choice" | "offboarded";
 
 /* Funnels whose ad account the owner chose NOT to connect (Nu U 12/17;
    Framed Brow Studio + Faces By Design 12/17, owner closed task 92). Remove a slug
@@ -49,13 +51,13 @@ export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, 
   const [{ data: namesRow }, { data: accts }, { data: clients }] = await Promise.all([
     svc.from("app_settings").select("value").eq("key", NAMES_KEY).maybeSingle(),
     svc.from("meta_ad_accounts").select("account_id, name, checked_at"),
-    svc.from("onebox_clients").select("slug").neq("status", "draft"),
+    svc.from("onebox_clients").select("slug, status").neq("status", "draft"),
   ]);
   const names = (namesRow?.value ?? {}) as Record<string, Entry>;
   const fresh = Date.now() - 3 * 86400_000;
   const acct = new Map((accts ?? []).map((a) => [String(a.account_id), { name: a.name as string | null, fresh: !!a.checked_at && Date.parse(a.checked_at) > fresh }]));
   const out: Record<string, AdDataInfo> = {};
-  for (const { slug } of clients ?? []) out[slug] = adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh);
+  for (const { slug, status } of clients ?? []) out[slug] = adDataState(slug, [...(adsBySlug.get(slug) ?? [])], names, acct, fresh, status === "offboarded");
   return out;
 }
 
@@ -64,7 +66,8 @@ export async function adDataBySlug(svc: SupabaseClient): Promise<Record<string, 
    ads was read in the last 3 days: Facebook lets us in, even if the nightly
    read has not reached her ad account yet. */
 export function adDataState(slug: string, ads: string[], names: Record<string, Entry>,
-  acct: Map<string, { name: string | null; fresh: boolean }>, fresh: number): AdDataInfo {
+  acct: Map<string, { name: string | null; fresh: boolean }>, fresh: number, offboarded = false): AdDataInfo {
+  if (offboarded) return { state: "offboarded", ads: ads.length };
   if (AD_DATA_NOT_CONNECTED.has(slug)) return { state: "by_choice", ads: ads.length };
   if (!ads.length) return { state: "none", ads: 0 };
   const read = ads.map((id) => names[id]?.a).find((a) => a && a !== "?" && acct.get(a)?.fresh);

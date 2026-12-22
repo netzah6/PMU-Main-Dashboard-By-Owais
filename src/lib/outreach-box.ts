@@ -59,22 +59,37 @@ export type PlanDay = { day: string; n: number }; // day = MM/DD (Pacific), n = 
 /** Names behind a click (owner yes 12/21): who is behind each number, A–Z. */
 export type OutreachNames = { texted: string[]; reached: string[]; waiting: string[]; replied: string[]; booked: string[]; stops: string[] };
 /* Quick Start tracker (owner yes 12/21/2026): one box, big numbers, names behind each.
-   Mood of a reply, in this order (shown on screen as the rule):
+   Mood of a reply, in this order (shown on screen as the rule). 12/21 night (Max/owner): a yes
+   must be CLEAR interest; a bare question or a polite line is unsure, not yes.
      booked a Quick Start Call → positive
      said stop / blocked texts, or her LAST reply says no → negative
-     any reply gave a price, said yes / sounds good / interested, or asked a question → positive
+     any reply says yes / ok / let's try / interested / how does it work / how much / more info /
+       call me / schedule → positive (a price alone, "turn them off", "not yet" → unsure)
      anything else → unsure (shown, never hidden). */
 export type Mood = "positive" | "negative" | "unsure";
-export const NO_LINE = /(^|\b)(no|nope|not (interested|at the moment|right now|now|taking|for me)|no thanks?|don'?t bother|bother me|leave me alone|i'?m good|all set|pass)(\b|$)|🚫/i;
-export const YES_LINE = /\$\s?\d|\d{2,4}\s?\$|\b\d{3}\b|\b(yes|yeah|yep|sure|of ?course|ofcouse|sounds (good|great)|interested|ok(ay)?|great|love|how (much|does|do)|what'?s|tell me|send (me|it)|call me|schedule)\b|\?/i;
-export function replyMood(replies: string[], stopped: boolean, booked: boolean): Mood {
-  if (booked) return "positive";
-  if (stopped) return "negative";
+export const NO_LINE = /(^|\b)(no|nope|stop|unsubscribe|remove me|take me off|off (your|the) list|not (interested|at the moment|right now|now|taking|for me|a fit|please)|no thanks?|don'?t bother|bother me|leave me alone|i'?m good|all set|(i'?ll|i will) pass|too (much|expensive)|(run|do) (the )?ads? (by )?myself|my own ads|(keep )?doing (it )?myself|i don'?t do brows)(\b|$)|🚫/i;
+// A line that STARTS with a no is a no, even if "ok" comes later ("No thank you! Everything has been going ok").
+const NO_START = /^\W*(no\b|nope|stop\b|not (now|at the moment|interested|please)|no thank)/i;
+// A clear no anywhere in the line wins over a polite "ok" ("Ok I think I will pass at this time").
+const STRONG_NO = /\b((i'?ll|i will|i think i will|i'?d) pass|not interested|take me off|too (much|expensive)|rather (run|do)|discontinu\w*|cancel\w*)\b/i;
+// Polite lines that sound like "ok" but are not interest in the offer → never a yes.
+const NOT_YES = /\bturn (them|it|the ads?) off\b|\bnot (even )?close\b|\bnot just yet\b|\bmake sure\b|\bads? stop\b|\bthink (it )?over\b|\blet me think\b|^\W*ok(ay)?\W*(gracias|thanks?|thx|ty)\W*$/i;
+const isNo = (r: string) => NO_START.test(r) || STRONG_NO.test(r);
+export const YES_LINE = /\b(yes|yeah|yep|yess+|sure|of ?course|ofcouse|sounds (good|great|like a (great )?plan)|interested|ok(ay)?(?![\s,.!]*(thank|thx|ty\b))|let'?s (try|do|go|talk|set|start|schedule)|let try|count me in|how (much|does (it|this) work|do(es)? (i|we|this) (start|work)|it works|this works)|what is your fee|tell me more|more (info|information|details)|send (me )?(the )?(info|details|link|times)|call me|(pls|please|can you|can we) schedule|schedule (a|the) call|set up a call|i can work with)\b|^\W*how\W*$|\bi'?m in\W*$/i;
+/** Her mood + the reply that decided it (shown on screen, so the line matches the mood). */
+export function replyMoodLine(replies: string[], stopped: boolean, booked: boolean): { mood: Mood; line: string } {
   const last = replies[replies.length - 1] ?? "";
-  if (NO_LINE.test(last) && !YES_LINE.test(last.replace(NO_LINE, ""))) return "negative";
-  if (replies.some((r) => YES_LINE.test(r))) return "positive";
-  if (NO_LINE.test(last)) return "negative";
-  return "unsure";
+  const lastYes = [...replies].reverse().find((r) => YES_LINE.test(r) && !isNo(r) && !NOT_YES.test(r));
+  if (booked) return { mood: "positive", line: lastYes ?? last };
+  if (stopped) return { mood: "negative", line: [...replies].reverse().find((r) => /^\s*stop\b/i.test(r)) ?? last };
+  if (NOT_YES.test(last) && !isNo(last)) return { mood: "unsure", line: last }; // e.g. "make sure the ads stop": about her account, not the offer
+  if (isNo(last) || (NO_LINE.test(last) && !YES_LINE.test(last.replace(NO_LINE, "")))) return { mood: "negative", line: last };
+  if (lastYes) return { mood: "positive", line: lastYes };
+  if (NO_LINE.test(last)) return { mood: "negative", line: last };
+  return { mood: "unsure", line: last };
+}
+export function replyMood(replies: string[], stopped: boolean, booked: boolean): Mood {
+  return replyMoodLine(replies, stopped, booked).mood;
 }
 export type TrackerPerson = { name: string; id: string; reply?: string; mood?: Mood; convId?: string; note?: string };
 export type QsTracker = {
@@ -103,8 +118,8 @@ export function qsTracker(g: OutreachGroup, people: OutreachPerson[]): QsTracker
     L.pool.push(me);
     if (o.booked) L.booked.push(me);
     if (replies.length) {
-      const mood = replyMood(replies, o.stopped, o.booked);
-      const x = { ...me, reply: replies[replies.length - 1].slice(0, 140), mood };
+      const { mood, line } = replyMoodLine(replies, o.stopped, o.booked);
+      const x = { ...me, reply: line.slice(0, 140), mood };
       L.replied.push(x);
       L[mood].push(x);
       if (!o.booked && mood !== "negative") {

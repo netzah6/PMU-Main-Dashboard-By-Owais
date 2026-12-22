@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@/lib/hooks/useUser";
 import { ChevronDown, ChevronRight, Loader2, RefreshCw, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { monthlyDepositLine, ppaLineText, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
 
 // Coach Report — the monthly "Managed Accounts Accountability Report",
 // submitted here instead of the old GHL form. The coach's real book is
@@ -19,23 +20,26 @@ type Entry = { owner: string; biz: string; reported: Reported };
 type AdminEdit = { at: string; by: string; changes: string[] };
 // Admin-only Financing sheet note per client (null = not on the sheet).
 type Pay = { sheet_name: string; usd: number | null; status: string; billing: string; plan: string } | null;
-type Pps = { usd: number; n: number; key: string };
-type Submission = { pps?: Record<string, Pps>; payments?: Record<string, Pay>; fin_month?: string | null; id: number; coach: string; report_month: string; snapshot_date: string | null; snapshot_live: number | null; salary: number | null; entries: Entry[]; referrals?: Referral[]; mismatches: string[]; extra: string; created_at: string; admin_edits?: AdminEdit[] };
+type Submission = { ppa?: Record<string, PpaLine>; dep?: Record<string, DepTotal>; payments?: Record<string, Pay>; fin_month?: string | null; id: number; coach: string; report_month: string; snapshot_date: string | null; snapshot_live: number | null; salary: number | null; entries: Entry[]; referrals?: Referral[]; mismatches: string[]; extra: string; created_at: string; admin_edits?: AdminEdit[] };
 // Each referral the coach brings in is a $100 bonus (owner, 2026-09-22).
 const REFERRAL_BONUS = 100;
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /* What the Financing sheet says this client pays (admin only). Red when the
    client is not on the sheet at all; green when money came in this month. */
-function PayNote({ p, month, pps }: { p: Pay | undefined; month: string; pps?: Pps }): React.ReactNode {
-  const extra = pps ? <span className="ml-1 text-[10px] font-semibold text-[#15803d]" title={`${pps.n} per-show fee${pps.n === 1 ? "" : "s"} charged this month (PPS Billing)`}>+{money(pps.usd)} PPS</span> : null;
-  if (p === undefined) return extra;
-  if (extra) return <>{PayNote({ p, month })}{extra}</>;
+function PayNote({ p, month, ppa, dep }: { p: Pay | undefined; month: string; ppa?: PpaLine; dep?: DepTotal }): React.ReactNode {
+  /* Pay per appointment (owner, 12/22/2026): deposits we got for her + fees
+     she paid this month. The sheet's amount is the same fee money, so it is
+     not shown next to it (that showed the same money twice). */
+  if (ppa) return <span className="ml-1 text-[10px] font-semibold text-[#15803d]" title={`This month: ${ppa.dep_n} deposit${ppa.dep_n === 1 ? "" : "s"} we got for her (refunds left out) + ${ppa.fee_n} service fee${ppa.fee_n === 1 ? "" : "s"} she paid (pay-per-appointment billing)`}>{ppaLineText(ppa)}</span>;
+  if (p === undefined) return null;
   if (p === null) return <span className="ml-1 text-[10px] font-semibold text-[#b91c1c]" title={`No row for this client on the Financing sheet (${month})`}>⚠ not on {month}</span>;
   const usd = p.usd ?? 0;
-  const label = usd > 0 ? `${money(usd)}${p.status ? ` · ${p.status}` : ""}` : p.status || "$0";
+  const base = usd > 0 ? `${money(usd)}${p.status ? ` · ${p.status}` : ""}` : p.status || "$0";
+  // Deposits we also got for a monthly client this month go in front (owner, 12/22/2026).
+  const label = dep?.n ? monthlyDepositLine(dep.usd, usd, p.status) : base;
   const tone = usd > 0 ? "text-[#15803d]" : /upfront|pps|ppa/i.test(p.status) ? "text-[#34568a]" : "text-[#c2410c]";
-  return <span className={cn("ml-1 text-[10px] font-semibold", tone)} title={[`Sheet: ${p.sheet_name}`, p.plan, p.billing].filter(Boolean).join(" · ")}>{label}</span>;
+  return <span className={cn("ml-1 text-[10px] font-semibold", tone)} title={[`Sheet: ${p.sheet_name}`, dep?.n ? `${dep.n} deposit${dep.n === 1 ? "" : "s"} this month (refunds left out)` : "", p.plan, p.billing].filter(Boolean).join(" · ")}>{label}</span>;
 }
 
 const CHOICES: { k: Reported; label: string; on: string }[] = [
@@ -320,21 +324,26 @@ export default function CoachReportPage() {
                           : <>No {monthLabel} snapshot yet (taken on the 20th) — pay line will use it once taken.</>}
                       </p>
                       {isAdmin && s.payments && (() => {
-                        const ps = s.entries.map((e) => s.payments![`${e.owner}|${e.biz}`]);
+                        // Pay-per-appointment clients are counted from their PPA line, not the sheet (same money).
+                        const ps = s.entries.filter((e) => !s.ppa?.[`${e.owner}|${e.biz}`]).map((e) => s.payments![`${e.owner}|${e.biz}`]);
                         // Partners share one sheet row ("Hong Tran (Jennifer & Natalie)") — count its money once.
                         const rows = Array.from(new Map(ps.filter((p): p is NonNullable<Pay> => !!p).map((p) => [p.sheet_name, p])).values());
                         const total = rows.reduce((t, p) => t + (p.usd ?? 0), 0);
                         const paying = ps.filter((p) => (p?.usd ?? 0) > 0).length;
                         const upfront = ps.filter((p) => p && !(p.usd ?? 0) && /upfront/i.test(p.status)).length;
                         const missing = ps.filter((p) => p === null).length;
-                        // Each PPS account counted once, like the sheet rows.
-                        const ppsRows = Array.from(new Map(Object.values(s.pps ?? {}).map((x) => [x.key, x])).values());
-                        const ppsTotal = ppsRows.reduce((t, x) => t + x.usd, 0);
+                        // Each PPA account counted once, like the sheet rows.
+                        const ppaRows = Array.from(new Map(Object.values(s.ppa ?? {}).map((x) => [x.key, x])).values());
+                        const ppaTotal = ppaRows.reduce((t, x) => t + x.dep_usd + x.fee_usd, 0);
+                        const depRows = Object.values(s.dep ?? {});
+                        const depTotal = depRows.reduce((t, x) => t + x.usd, 0);
                         return (
                           <p className="text-[#1c2b3a]">
-                            💵 Revenue on the Financing sheet ({s.fin_month ?? "latest month"}): <b>{money(total)}</b> from {paying} of {s.entries.length} clients
+                            💵 Revenue on the Financing sheet ({s.fin_month ?? "latest month"}): <b>{money(total)}</b> from {paying} of {ps.length} other clients
                             {upfront ? <> · {upfront} paid upfront earlier</> : null}
-                            {ppsRows.length ? <> · plus <b>{money(ppsTotal)}</b> PPS fees charged in {monthLabel} ({ppsRows.length} clients) = <b>{money(total + ppsTotal)}</b></> : null}
+                            {ppaRows.length ? <> · plus <b>{money(ppaTotal)}</b> PPA deposits + fees in {monthLabel} ({ppaRows.length} clients)</> : null}
+                            {depRows.length ? <> · plus <b>{money(depTotal)}</b> deposits of monthly clients ({depRows.length} clients)</> : null}
+                            {ppaRows.length || depRows.length ? <> = <b>{money(total + ppaTotal + depTotal)}</b></> : null}
                             {missing ? <> · <b className="text-[#b91c1c]">{missing} not on the sheet</b></> : null}. <span className="text-[#697a91]">Hover a client&apos;s amount for the plan note.</span>
                           </p>
                         );
@@ -413,7 +422,7 @@ export default function CoachReportPage() {
                                         gives way (… with the full name on hover); name + payment stay whole. */}
                                     <span className="shrink-0">{e.owner}</span>
                                     <span className="text-[#8595a8] truncate min-w-0" title={e.biz}>&nbsp;· {e.biz}</span>
-                                    {isAdmin && s.payments ? <span className="shrink-0"><PayNote p={s.payments[`${e.owner}|${e.biz}`]} month={s.fin_month ?? "the sheet"} pps={s.pps?.[`${e.owner}|${e.biz}`]} /></span> : null}
+                                    {isAdmin && s.payments ? <span className="shrink-0"><PayNote p={s.payments[`${e.owner}|${e.biz}`]} month={s.fin_month ?? "the sheet"} ppa={s.ppa?.[`${e.owner}|${e.biz}`]} dep={s.dep?.[`${e.owner}|${e.biz}`]} /></span> : null}
                                   </li>
                                 ))}
                               </ul>

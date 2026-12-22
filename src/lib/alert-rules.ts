@@ -88,6 +88,18 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "the live booking page is loaded and read",
   },
+  ig_link: {
+    normal: [
+      "grid switched off by a person on purpose (off-topic feed, too few PMU pictures) → no box; switched off because the account was gone → box",
+      "frozen page (A/B test) shows its saved pictures whatever Instagram does → skipped",
+      "B2B and agency demo funnels (demo-v3, pmu-bookings) → skipped",
+      "client not live → box closes",
+      "old pictures still showing while the name is gone → still a box (they never update)",
+      "protected studios (Alluring, Yeni): box only, the auto-fix never changes them",
+      "our mark is from the hourly picture job (refresh every 13 days), so a rename shows up within ~2 weeks; checked live on Instagram on day one (12/22)",
+    ],
+    live: "our Instagram reader's own answer for her saved name + the pictures her page really serves",
+  },
   fb_no_access: {
     normal: [
       "no send to her dataset in 21 days = no answer from Facebook → open box closes (12/11, Revive MED INK)",
