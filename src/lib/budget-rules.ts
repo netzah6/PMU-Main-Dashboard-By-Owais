@@ -28,8 +28,10 @@ export function budgetTargetError(old: number, next: number, s: { maxDaily: numb
 }
 
 /* Studios whose budget is never changed here (by business / ad account name family).
-   Alluring + Yeni: protected (owner). Nu U, Framed, Faces: "not connected by choice" (owner 12/17). */
-export const BUDGET_EXCLUDED = ["Alluring PMU & Aesthetics", "Permanent Make Up By Yeni", "Nu U Beauty Studio", "Framed Brow Studio", "Faces By Design"];
+   Nu U, Framed, Faces: "not connected by choice" (owner 12/17).
+   Alluring + Yeni were here as protected; owner 12/22/2026 opened them on the
+   Performance tab (same budget button and on/off as every studio). */
+export const BUDGET_EXCLUDED = ["Nu U Beauty Studio", "Framed Brow Studio", "Faces By Design"];
 const EXCLUDED_FAMS = new Set(BUDGET_EXCLUDED.map((n) => acctFamily(n)));
 export const isExcluded = (...names: unknown[]): boolean => names.some((n) => { const f = acctFamily(n); return !!f && EXCLUDED_FAMS.has(f); });
 
