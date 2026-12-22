@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { buildSalesBoard, type SalesBoard } from "@/lib/sales-board";
 import { loadDiscCalendarStats } from "@/lib/disc-calendar-stats";
+import { loadQsPicture } from "@/lib/qs-picture";
 import { SALES_ROLES, type UserRole } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -26,7 +27,8 @@ export async function GET(req: NextRequest) {
     // Discovery numbers come from the 2 discovery calendars (owner 12/17/2026);
     // saved every 30 min by /api/cron/disc-calendar-stats.
     const [board, discCal] = await Promise.all([buildSalesBoard(svc), loadDiscCalendarStats(svc).catch(() => null)]);
-    if (role === "admin") return NextResponse.json({ ...board, discCal });
+    // Quick Start picture (owner 12/22/2026): admins only.
+    if (role === "admin") return NextResponse.json({ ...board, discCal, qsPicture: await loadQsPicture(svc).catch(() => null) });
     const { data: me } = await svc.from("user_roles").select("sales_name").eq("user_id", auth.userId).maybeSingle();
     // Previewing admins have no sales name: they pick the closer to preview
     // (default = the first closer on the board).

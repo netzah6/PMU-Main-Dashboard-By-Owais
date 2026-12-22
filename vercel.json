@@ -337,6 +337,10 @@
       "schedule": "20,50 * * * *"
     },
     {
+      "path": "/api/cron/qs-picture",
+      "schedule": "5,35 * * * *"
+    },
+    {
       "path": "/api/cron/disc-unmarked-slack",
       "schedule": "0 16 * * 1-6"
     },

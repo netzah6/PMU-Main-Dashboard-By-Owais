@@ -12,6 +12,8 @@ import type { DiscCalendarState, DiscStats } from "@/lib/disc-calendar-stats";
 
 import type { OutreachNames } from "@/lib/outreach-box";
 import { QuickStartTracker } from "@/components/sales/QuickStartTracker";
+import { QsPicture } from "@/components/sales/QsPicture";
+import type { QsPicture as QsPic } from "@/lib/qs-picture";
 
 /* Sales tab clean-up (owner 12/21/2026: "seems a bit messy, clean it up"): few
    boxes, big numbers on top, everything else one click away. Nothing removed. */
@@ -329,7 +331,7 @@ function TeamTable({ b, win }: { b: Board; win: Win }) {
   );
 }
 
-type Scoped = Board & { discCal?: DiscCal; scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
+type Scoped = Board & { discCal?: DiscCal; qsPicture?: QsPic | null; scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
 
 export function SalesBoardView() {
   const [b, setB] = useState<Scoped | null>(null);
@@ -377,6 +379,7 @@ export function SalesBoardView() {
   const qs = b.discCal?.outreach?.find((o) => o.tracker)?.tracker;
   return (
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
+      {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} />}
       {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}
