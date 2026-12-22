@@ -304,11 +304,14 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
     return plans.active.some((p) => (!!email && p.email === email) || sameClient(p.name, String(d["Owner Full Name"] ?? "")));
   };
   const live: Array<Record<string, unknown>> = [];
+  const liveOrSetup: Array<Record<string, unknown>> = []; // Live or Onboarding on the Clients sheet today
   for (let off = 0; ; off += 1000) {
     const { data, error } = await svc.from("clients_master").select("data").range(off, off + 999);
     if (error) break;
     for (const r of (data ?? []) as Array<{ data: Record<string, unknown> }>) {
-      if (/^live$/i.test(String(r.data?.["col_1"] ?? "").trim())) live.push(r.data);
+      const st = String(r.data?.["col_1"] ?? "").trim();
+      if (/^live$/i.test(st)) live.push(r.data);
+      if (/^(live|onboarding)$/i.test(st)) liveOrSetup.push(r.data);
     }
     if (!data || data.length < 1000) break;
   }
@@ -364,6 +367,24 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
      client, not a new one. Square's prepaid list is today's, so it only
      vouches for the two latest months. */
   const rosters = fin.months.map((m) => monthRoster(m, coverage, recent.has(m.ym) ? plans.prepaid.map((p) => p.name) : []));
+  /* The running month (owner, 12/21/2026: the chart said 177 while Live was
+     ~139): its sheet rows include paused and offboarded clients whose $0
+     PPA / Grace row is still there. So this month counts only clients who
+     are Live or Onboarding on the Clients sheet today, plus anyone marked
+     paid this month. Past months stay as they were: the filtered roster is
+     used only for this month's count, never as an earlier month's
+     "next month" check. */
+  const isLiveOrSetup = (name: string) => liveOrSetup.some((d) => {
+    const biz = String(d["Business Name"] ?? "");
+    return sameClient(String(d["Owner Full Name"] ?? ""), name) || (biz.trim().length > 4 && sameClient(biz, name));
+  });
+  const shownRoster = (i: number): Roster => {
+    const r = rosters[i];
+    if (fin.months[i].ym !== nowYm) return r;
+    const out: Roster = { list: [], byKey: new Map() };
+    for (const e of r.list) if (e.paid || isLiveOrSetup(e.name)) { out.list.push(e); for (const k of e.keys) out.byKey.set(k, e); }
+    return out;
+  };
   const firstStatusTab = fin.months.findIndex((m) => m.rows.length > 0);
   const flows = new Map<string, GrowthMonth["flow"]>();
   rosters.forEach((cur, i) => {
@@ -378,8 +399,12 @@ export async function getRoadWithFinance(): Promise<{ road: RoadResult; finance:
       }
       for (const e of prev.list) if (!onRoster(e, prev, cur) && !onRoster(e, prev, next)) left.push(e.name);
     }
-    const activePaid = cur.list.filter((x) => x.paid).length;
-    flows.set(fin.months[i].ym, { activePaid, activeCovered: cur.list.length - activePaid, joined, back, left });
+    // The count uses the running month's filtered roster; joined / left keep
+    // the sheet's own rule (the filter would mark long-gone $0 rows as
+    // leaving this month).
+    const shown = shownRoster(i);
+    const activePaid = shown.list.filter((x) => x.paid).length;
+    flows.set(fin.months[i].ym, { activePaid, activeCovered: shown.list.length - activePaid, joined, back, left });
   });
 
   const months: GrowthMonth[] = kept
