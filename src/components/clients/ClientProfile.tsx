@@ -189,7 +189,7 @@ export function ClientProfile({
   // Does this client have a one-box funnel, and is it live? Read from the
   // onebox_active_clients view (one-box clients joined to Clients Master by
   // business name); no row = never set up (user request 2026-09-14).
-  const [onebox, setOnebox] = useState<{ status: string; slug: string } | null | undefined>(undefined);
+  const [onebox, setOnebox] = useState<{ status: string; slug: string; frozen?: boolean } | null | undefined>(undefined);
   useEffect(() => {
     setOnebox(undefined);
     let cancelled = false;
@@ -197,13 +197,27 @@ export function ClientProfile({
       try {
         const r = await fetch(`/api/onebox/status?business=${encodeURIComponent(tzBusiness)}`);
         const d = r.ok ? await r.json() : null;
-        if (!cancelled) setOnebox(d?.status ? { status: d.status, slug: d.slug } : null);
+        if (!cancelled) setOnebox(d?.status ? { status: d.status, slug: d.slug, frozen: !!d.frozen } : null);
       } catch { if (!cancelled) setOnebox(null); }
     })();
     return () => { cancelled = true; };
   }, [tzBusiness]);
 
   const rowNumber = Number(localClient._row_number ?? localClient.row_number ?? 0);
+
+  // Daily ad budget (owner 12/22/2026): the same number as the Performance
+  // tab's Daily Budget column (Facebook's nightly read). Nothing found = "—".
+  const [budget, setBudget] = useState<{ budget: number | null; source: string | null; campaigns?: number; paused?: boolean; why?: string } | undefined>(undefined);
+  useEffect(() => {
+    setBudget(undefined);
+    if (!rowNumber) { setBudget({ budget: null, source: null }); return; }
+    let cancelled = false;
+    fetch(`/api/clients/budget?row=${rowNumber}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled) setBudget(d && !d.error ? d : { budget: null, source: null }); })
+      .catch(() => { if (!cancelled) setBudget({ budget: null, source: null }); });
+    return () => { cancelled = true; };
+  }, [rowNumber]);
   /* Ad account button (owner 12/21/2026): everyone who may open the Performance
      tab (not VAs, who don't see Performance). */
   const [fbAcct, setFbAcct] = useState<ResolvedStatus | null>(null);
@@ -720,6 +734,38 @@ export function ClientProfile({
                 </strong>
               </Badge>
             )}
+            <Badge variant={budget?.budget != null ? "teal" : "gray"}>
+              Daily budget:{" "}
+              <strong className="ml-1"
+                title={budget === undefined ? "Loading…"
+                  : budget.budget == null ? `No daily budget found${budget.why ? ` — ${budget.why}` : ""}`
+                  : budget.source === "facebook"
+                    ? `From Facebook, same as the Performance tab: daily budgets of our campaigns that are Active now or spent in the last 7 days${budget.campaigns && budget.campaigns > 1 ? ` (${budget.campaigns} campaigns added up)` : ""}${budget.paused ? " — all paused now" : ""}`
+                    : "From the Google Sheet (Facebook has no budget for this client yet), same as the Performance tab"}>
+                {budget === undefined ? "…" : budget.budget == null ? "—" : `$${+budget.budget.toFixed(2)}`}
+              </strong>
+              {budget?.source === "sheet" && <span className="ml-1 font-normal opacity-70">(sheet)</span>}
+            </Badge>
+            {/* Survey and booking pages, like the Funnels tab (owner 12/22/2026).
+                Read-only previews: no lead, no visit counted, nothing booked. A V1
+                funnel has no booking page unless it is frozen. */}
+            {onebox !== undefined && (() => {
+              const chip = "text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1";
+              if (!onebox) return <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="No one-box funnel for this client, so no survey or booking page">👁 Pages: —</span>;
+              const base = `https://book.pmu-care.com/f/${onebox.slug}`;
+              const ver = String(localClient.version ?? "");
+              const v1 = /\bV1\b/i.test(ver) || isNotInterested(ver);
+              return (
+                <>
+                  <a href={`${base}?preview=survey`} target="_blank" rel="noopener" title="Open her survey page (not counted as a visit or a lead)"
+                    className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Survey page</a>
+                  {v1 && !onebox.frozen
+                    ? <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="V1 funnel: survey then thank-you only, no booking page">👁 Booking page: —</span>
+                    : <a href={`${base}?preview=booking`} target="_blank" rel="noopener" title="Open her booking page without filling the survey (no lead is created)"
+                        className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Booking page</a>}
+                </>
+              );
+            })()}
             <CloseBotBadge owner={setupOwner} business={tzBusiness}
               version={String(localClient.version ?? "")} status={String(localClient.status ?? "")} />
             {(role === "admin" || role === "editor") && <LoginAccessBadge owner={setupOwner} business={tzBusiness} />}

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (!business) return NextResponse.json({ status: null });
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const svc = createServiceClient();
-  const { data } = await svc.from("onebox_clients").select("slug, client_name, status").neq("slug", "demo-v3").neq("slug", "pmu-bookings");
+  const { data } = await svc.from("onebox_clients").select("slug, client_name, status, frozen_at").neq("slug", "demo-v3").neq("slug", "pmu-bookings");
   const hit = (data ?? []).find((r) => norm(String(r.client_name ?? "")) === norm(business));
-  return NextResponse.json(hit ? { status: hit.status, slug: hit.slug } : { status: null });
+  return NextResponse.json(hit ? { status: hit.status, slug: hit.slug, frozen: !!hit.frozen_at } : { status: null });
 }
