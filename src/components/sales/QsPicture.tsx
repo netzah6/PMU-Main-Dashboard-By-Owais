@@ -87,7 +87,7 @@ export function QsPicture({ p }: { p: Pic }) {
             <Dots parts={[[g2Ready, "m"], [g2.running, "n"], [g2NotNow, ""]]} />
             <div className="key"><span><Sw c="mag" /><em>{g2Ready}</em> ready</span><span><Sw c="navy" /><em>{g2.running}</em> in an offer now</span><span><Sw c="grey" /><em>{g2NotNow}</em> not now</span></div>
           </div>
-          <div className="foot">1 dot = 1 person · Group 2: +{hand.maybe.had} found in the maybe pile (checked by hand {hand.date}){g2.unread ? ` · ${g2.unread} not read yet` : ""}</div>
+          <div className="foot">1 dot = 1 person · Group 2: +{hand.maybe.had} found in the maybe pile (checked by hand {hand.date}){g2.byHand ? ` · ${g2.byHand} set aside by hand ${hand.date}` : ""}{g2.unread ? ` · ${g2.unread} not read yet` : ""}</div>
         </div>
 
         {/* PANEL 2 */}

@@ -39,6 +39,17 @@ export const HAND = {
   maybe: { total: 231, had: 58, hadReady: 57, missed: 29, cantTell: 144 },
 };
 
+/* Set aside BY HAND on 12/22/2026 (chats read one by one; owner wants nobody
+   offered twice). The rules can't see these, so they are stored here. */
+export const SET_ASIDE = {
+  date: "12/22/2026",
+  offeredInTypedText: ["gbxwxNtbdlzEiqaWXVb9", "PtGmsf5NqkiVXej3DRM4", "mwn3BXwlLhmd4H6PR2tN"], // Group 2: got a pay-per-appointment offer typed by hand, no label
+  saidNo: ["w3RVGUryYlUtfMtk301H", "l1WhvYajQXM8GuMhm2sA"], // Group 2: answered an old offer with a no
+  pathNo: ["mgmI4JuAuvTw3mQAYBcU", "81my8nia4rfcCfKEzHo6"], // running offer: reply read as a no by hand
+  client: ["8SkcOd86PYV27TInNn8o"], // client whose phone/email differ from the client sheet
+};
+const HAND_OFFERED = new Set(SET_ASIDE.offeredInTypedText), HAND_NO = new Set(SET_ASIDE.saidNo), HAND_PATH_NO = new Set(SET_ASIDE.pathNo), HAND_CLIENT = new Set(SET_ASIDE.client);
+
 /* ── stage names (matched by words, emojis ignored) ── */
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 export const AFTER_DEMO = ["showed didn t close", "didn t close follow up messages", "don t have money"];
@@ -129,7 +140,7 @@ export type CacheRow = { at: number; tags: string[]; phone: string; email: strin
   ns?: { kind: NsKind; movedAt: string }; path?: { offer: Offer; step: PathStep; ai: boolean } };
 export type QsPicture = {
   checkedAt: string; hand: typeof HAND;
-  g2: { live: number; ready: number; running: number; offeredBefore: number; stop: number; client: number; pastClient: number; noUs: number; unread: number };
+  g2: { live: number; ready: number; running: number; offeredBefore: number; stop: number; client: number; pastClient: number; noUs: number; unread: number; byHand: number };
   path: { wait1: number; wait2: number; last: number; answered: number; talking: number; quiet: number; no: number; aiCheckIns: number; bookedAll: number; unread: number };
   noshow: Record<"demo" | "disc", { total: number; inNow: number; ended: number; never: number; neverOld: number; stopOrClient: number; unread: number }>;
   progress: { read: number; total: number };
@@ -250,10 +261,12 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   await Promise.all(Array.from({ length: 5 }, worker));
 
   // 4. count
-  const g2 = { live: g2Ids.length, ready: 0, running: 0, offeredBefore: 0, stop: 0, client: 0, pastClient: 0, noUs: 0, unread: 0 };
+  const g2 = { live: g2Ids.length, ready: 0, running: 0, offeredBefore: 0, stop: 0, client: 0, pastClient: 0, noUs: 0, unread: 0, byHand: 0 };
   for (const id of g2Ids) {
     const c = cache[id]; if (!c) { g2.unread++; continue; }
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
+    if (k.kind === "ready" && HAND_OFFERED.has(id)) { g2.offeredBefore++; g2.byHand++; continue; }
+    if (k.kind === "ready" && HAND_NO.has(id)) { g2.stop++; g2.byHand++; continue; }
     if (k.kind === "offered") { if (k.running) g2.running++; else g2.offeredBefore++; } else g2[k.kind]++;
   }
   const path = { wait1: 0, wait2: 0, last: 0, answered: 0, talking: 0, quiet: 0, no: 0, aiCheckIns: 0, bookedAll: 0, unread: 0 };
@@ -266,12 +279,15 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
     if (k.kind !== "offered") continue; // client or stop: not on the path
     if (p.step === "wait1" || p.step === "wait2" || p.step === "last") path[p.step]++;
-    else if (p.step === "talking" || p.step === "quiet" || p.step === "no") { path.answered++; path[p.step]++; if (p.ai) path.aiCheckIns++; }
+    else if (p.step === "talking" || p.step === "quiet" || p.step === "no") {
+      const step = HAND_PATH_NO.has(id) ? "no" : p.step;
+      path.answered++; path[step]++; if (p.ai && step === "quiet") path.aiCheckIns++;
+    }
   }
   const nsCount = (ids: string[]) => {
     const o = { total: ids.length, inNow: 0, ended: 0, never: 0, neverOld: 0, stopOrClient: 0, unread: 0 };
     for (const id of ids) {
-      const k = cache[id]?.ns?.kind; if (!k) { o.unread++; continue; }
+      const k = HAND_CLIENT.has(id) ? "client" : cache[id]?.ns?.kind; if (!k) { o.unread++; continue; }
       if (k === "inNow") o.inNow++; else if (k === "ended") o.ended++;
       else if (k === "never") { o.never++; if ((movedAt.get(id) ?? "") < "2024-03-01") o.neverOld++; }
       else o.stopOrClient++;
