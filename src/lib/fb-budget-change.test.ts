@@ -73,7 +73,9 @@ describe("budget rules", () => {
     for (const e of ["aiagent@pmu-bookings.com", "nicolad@pmu-bookings.com", "", null]) assert.equal(isBudgetPerson(e), false, String(e));
   });
   it("protected and 'not connected by choice' studios are excluded", () => {
-    for (const n of ["Alluring PMU & Aesthetics.", "Permanent Make Up By Yeni", "Nu U Beauty Studio", "Framed Brow Studio", "faces by design"]) assert.equal(isExcluded(n), true, n);
+    for (const n of ["Nu U Beauty Studio", "Framed Brow Studio", "faces by design"]) assert.equal(isExcluded(n), true, n);
+    // owner 12/22/2026: Alluring + Yeni get the budget button like every studio
+    for (const n of ["Alluring PMU & Aesthetics.", "Permanent Make Up By Yeni"]) assert.equal(isExcluded(n), false, n);
     assert.equal(isExcluded("Test Studio"), false);
   });
 });
@@ -132,8 +134,8 @@ describe("change one campaign's daily budget", () => {
     }
   });
 
-  it("protected / not-connected studios: nothing sent", async () => {
-    const { svc } = fakeSvc({ client: "Permanent Make Up By Yeni" }); const fb = fakeFb();
+  it("not-connected-by-choice studios: nothing sent", async () => {
+    const { svc } = fakeSvc({ client: "Framed Brow Studio" }); const fb = fakeFb();
     const r = await changeBudget(svc, inp, { settings: ON, token: "T", fetcher: fb.fetcher });
     assert.equal(r.ok, false); assert.equal(fb.calls.length, 0);
   });
