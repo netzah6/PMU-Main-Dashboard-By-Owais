@@ -89,12 +89,12 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
           {poolOpen && <People title={`Everyone who got an offer · ${poolTiles.find((x) => x.k === poolOpen)?.label ?? "❔ Unsure"}`} list={wp.people[poolOpen]} showChat={showChat} />}
           {open === "closedAll" && su && pc && <People title={label ?? ""} list={list} showChat={showChat} />}
           {who && (<>
-            <div className="mt-2 text-[11px] font-bold text-[#1f3559]">Who they are</div>
+            <div className="mt-2 text-[11px] font-bold text-[#1f3559]">Who they are <span className="font-normal text-[#697a91]">· out of all {pc?.total} past clients on the Win-back list, safe or not. Who can get the offer now = &ldquo;Group 1 · ready&rdquo; in the box above.</span></div>
             <div className="mt-1 grid grid-cols-3 gap-1.5">
               {([
                 { k: "past", label: "👋 Past clients who left", n: who.past.length, tone: "text-[#1f3559]" },
                 { k: "leads", label: "🎥 Leads & demos", n: who.leads.length, tone: "text-[#1f3559]" },
-                { k: "noOffer", label: "⏸ Past clients with no offer yet", n: noOfferN, tone: "text-[#94a3b8]" },
+                { k: "noOffer", label: "⏸ Past clients never offered (not checked if safe)", n: noOfferN, tone: "text-[#94a3b8]" },
               ] as const).map((x) => (
                 <button key={x.k} onClick={() => setWhoOpen(whoOpen === x.k ? null : x.k)}
                   className={`rounded-lg border px-1.5 py-1.5 text-left ${whoOpen === x.k ? "border-[#0e8f88] bg-[#e9f9f8]" : "border-[#d7e3ef] bg-[#f3f7fb] hover:bg-[#eaf1f8]"}`}>
