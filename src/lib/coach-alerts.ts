@@ -18,8 +18,10 @@ type Svc = ReturnType<typeof createServiceClient>;
 /* ad_problem (owner, 12/08/2026): "It shouldn't show up on my alerts main
    menu tab ... our CSMs take care of that" — a blocked / unpaid ad account or
    a rejected ad is the coach's to fix; the Performance tab shows it too. */
-const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "ai_back_on", "rebook_sms", "still_sms", "ad_problem"]);
-const ALSO_OWNER = new Set(["funnel_words"]);
+/* paused_spend (owner, 12/21/2026): "Our ads spend for a paused client" also
+   goes to that client's coach (her pop-up), and stays on his own list too. */
+const COACH_TYPES = new Set(["status", "sms_limit", "bad_number", "funnel_words", "ai_back_on", "rebook_sms", "still_sms", "ad_problem", "paused_spend"]);
+const ALSO_OWNER = new Set(["funnel_words", "paused_spend"]);
 /* Never on the owner's own list, even when no coach is found for it: it then
    sits under "Coaches → No coach" (owner 12/08/2026, Facebook ad problems). */
 const NEVER_OWNER = new Set(["ad_problem"]);
