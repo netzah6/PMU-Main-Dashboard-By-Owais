@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { getCoachScope } from "@/lib/coach";
 import { makeFinancingMatcher } from "@/lib/financing-match";
-import { bizKey, depositsByMonth, isPpaClient, type PpaLine } from "@/lib/coach-ppa-line";
+import { bizKey, depositsByMonth, isPpaClient, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
 
 export const fetchCache = "force-no-store";
 
@@ -154,7 +154,7 @@ export async function GET(req: NextRequest) {
   }
   /* Deposits we got for each pay-per-appointment client, per month (owner,
      12/22/2026: the line = deposits + fees). Refunded deposits left out. */
-  let depBy = new Map<string, Map<string, { n: number; usd: number }>>();
+  let depBy = new Map<string, Map<string, DepTotal>>();
   if (auth.role === "admin" && (subs ?? []).length) {
     const rows: Array<{ appt_id: string | null; biz_norm: string | null; amount: string | null; deposit_date: string | null }> = [];
     for (let off = 0; ; off += 1000) {
@@ -184,7 +184,7 @@ export async function GET(req: NextRequest) {
           const sheet = payments?.[`${e.owner}|${e.biz}`];
           if (!isPpaClient(t?.n ?? 0, sheet?.status)) return [];
           const d = deps?.get(bizKey(e.biz));
-          const line: PpaLine = { dep_n: d?.n ?? 0, dep_usd: d?.usd ?? 0, fee_n: t?.n ?? 0, fee_usd: t?.usd ?? 0, key: t?.client_name ?? `${e.owner}|${e.biz}` };
+          const line: PpaLine = { dep_n: d?.n ?? 0, dep_usd: d?.usd ?? 0, dep_by: d?.by ?? [], fee_n: t?.n ?? 0, fee_usd: t?.usd ?? 0, key: t?.client_name ?? `${e.owner}|${e.biz}` };
           return [[`${e.owner}|${e.biz}`, line]];
         }))
       : undefined;

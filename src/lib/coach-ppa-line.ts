@@ -5,7 +5,9 @@
    fee money typed in by hand, so it is NOT added again (adding both showed
    the same amount twice, once as "PPA" and once as "PPS"). */
 
-export type PpaLine = { dep_n: number; dep_usd: number; fee_n: number; fee_usd: number; key: string };
+/* by: how many deposits of each amount, e.g. [[50, 2], [25, 1]]. */
+export type DepTotal = { n: number; usd: number; by: Array<[number, number]> };
+export type PpaLine = { dep_n: number; dep_usd: number; dep_by?: Array<[number, number]>; fee_n: number; fee_usd: number; key: string };
 
 /** Business name → the key the deposit list uses (letters and digits, lowercased). */
 export const bizKey = (biz: string) => biz.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -25,8 +27,8 @@ const usd = (v: unknown) => Number(String(v ?? "").replace(/[^0-9.]/g, "")) || 0
 export function depositsByMonth(
   rows: Array<{ appt_id: string | null; biz_norm: string | null; amount: string | null; deposit_date: string | null }>,
   refunded: Set<string>,
-): Map<string, Map<string, { n: number; usd: number }>> {
-  const out = new Map<string, Map<string, { n: number; usd: number }>>();
+): Map<string, Map<string, DepTotal>> {
+  const out = new Map<string, Map<string, DepTotal>>();
   const seen = new Set<string>();
   for (const r of rows) {
     if (!r.biz_norm) continue;
@@ -34,9 +36,13 @@ export function depositsByMonth(
     if (r.appt_id) seen.add(r.appt_id);
     const ym = depositMonth(r.deposit_date);
     if (!ym) continue;
-    const m = out.get(ym) ?? new Map<string, { n: number; usd: number }>();
-    const t = m.get(r.biz_norm) ?? { n: 0, usd: 0 };
-    t.n++; t.usd += usd(r.amount);
+    const m = out.get(ym) ?? new Map<string, DepTotal>();
+    const t = m.get(r.biz_norm) ?? { n: 0, usd: 0, by: [] };
+    const a = usd(r.amount);
+    t.n++; t.usd += a;
+    const g = t.by.find((x) => x[0] === a);
+    if (g) g[1]++; else t.by.push([a, 1]);
+    t.by.sort((x, y) => y[0] - x[0]);
     m.set(r.biz_norm, t); out.set(ym, m);
   }
   return out;
@@ -46,12 +52,12 @@ export function depositsByMonth(
 export const isPpaClient = (feeN: number, sheetStatus: string | null | undefined) =>
   feeN > 0 || /pp[as]|v3/i.test(String(sheetStatus ?? ""));
 
-/** The line's words: "3 deposits $150 + 2 fees $130 = $280 · PPA". */
+/** The line's words (owner, 12/22/2026), e.g. "4 X $50 = $200 + $130 = $330 PPA".
+    Mixed amounts: "2 X $50 + 1 X $25 = $125 + $130 = $255 PPA".
+    No deposits: "0 X $50 = $0 + $180 = $180 PPA". */
 export function ppaLineText(l: PpaLine): string {
   const m = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-  const parts = [
-    `${l.dep_n} deposit${l.dep_n === 1 ? "" : "s"} ${m(l.dep_usd)}`,
-    `${l.fee_n} fee${l.fee_n === 1 ? "" : "s"} ${m(l.fee_usd)}`,
-  ];
-  return `${parts.join(" + ")} = ${m(l.dep_usd + l.fee_usd)} · PPA`;
+  const by = l.dep_by?.length ? l.dep_by : [[l.dep_n ? l.dep_usd / l.dep_n : 50, l.dep_n] as [number, number]];
+  const groups = by.map(([amt, n]) => `${n} X ${m(amt)}`).join(" + ");
+  return `${groups} = ${m(l.dep_usd)} + ${m(l.fee_usd)} = ${m(l.dep_usd + l.fee_usd)} PPA`;
 }
