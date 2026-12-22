@@ -12,6 +12,7 @@ import {
 } from "@/lib/normalizers";
 import { usePayments, lookupPayment, programOf } from "@/lib/hooks/usePayments";
 import type { ClientRecord } from "@/lib/types";
+import { aliasName, buildBusinessAliases } from "@/lib/business-aliases";
 
 export default function ClientsPage() {
   const { role } = useUser();
@@ -57,10 +58,17 @@ export default function ClientsPage() {
     }
     return Array.from(byOwner.values()).flat();
   }, [rawClients]);
-  const deposits = useMemo(() => rawDeposits.map(normalizeDeposit), [rawDeposits]);
-  const bookings = useMemo(() => rawBookings.map(normalizeBooking), [rawBookings]);
-  const leads = useMemo(() => rawLeads.map(normalizeLead), [rawLeads]);
-  const calls = useMemo(() => rawCalls.map(normalizeCall), [rawCalls]);
+  /* Renamed studios (owner, 12/22/2026): rows typed under a studio's OLD
+     name are shown under its current name, when the same pay product proves
+     it is the same studio. See business-aliases.ts. */
+  const aliases = useMemo(() => buildBusinessAliases(
+    rawDeposits.map((r) => ({ business: String(r["Business Name"] ?? ""), productId: String(r["Product ID"] ?? "") })),
+    rawClients.map((c) => String(c["Business Name"] ?? "")),
+  ), [rawDeposits, rawClients]);
+  const deposits = useMemo(() => rawDeposits.map(normalizeDeposit).map((r) => ({ ...r, client_name: aliasName(aliases, r.client_name) })), [rawDeposits, aliases]);
+  const bookings = useMemo(() => rawBookings.map(normalizeBooking).map((r) => ({ ...r, client_name: aliasName(aliases, r.client_name) })), [rawBookings, aliases]);
+  const leads = useMemo(() => rawLeads.map(normalizeLead).map((r) => ({ ...r, business: aliasName(aliases, r.business) })), [rawLeads, aliases]);
+  const calls = useMemo(() => rawCalls.map(normalizeCall).map((r) => ({ ...r, client_name: aliasName(aliases, r.client_name) })), [rawCalls, aliases]);
   const performance = useMemo(() => rawPerformance.map(normalizePerformance), [rawPerformance]);
 
   const payments = usePayments();
