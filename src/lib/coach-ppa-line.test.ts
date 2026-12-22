@@ -18,8 +18,8 @@ describe("coach report PPA line", () => {
       { appt_id: "c", biz_norm: k, amount: "$50", deposit_date: "30/11/2026" },
       { appt_id: "r", biz_norm: k, amount: "$50", deposit_date: "03/12/2026" },
     ], new Set(["r"]));
-    assert.deepEqual(m.get("2026-12")?.get("studiobyann"), { n: 2, usd: 100 });
-    assert.deepEqual(m.get("2026-11")?.get("studiobyann"), { n: 1, usd: 50 });
+    assert.deepEqual(m.get("2026-12")?.get("studiobyann"), { n: 2, usd: 100, by: [[50, 2]] });
+    assert.deepEqual(m.get("2026-11")?.get("studiobyann"), { n: 1, usd: 50, by: [[50, 1]] });
   });
   it("knows a pay-per-appointment client", () => {
     assert.equal(isPpaClient(0, "PPA"), true);
@@ -27,9 +27,16 @@ describe("coach report PPA line", () => {
     assert.equal(isPpaClient(3, ""), true);
     assert.equal(isPpaClient(0, "Paid"), false);
   });
-  it("writes deposits + fees once, labelled PPA", () => {
-    const t = ppaLineText({ dep_n: 3, dep_usd: 150, fee_n: 2, fee_usd: 130, key: "x" });
-    assert.equal(t, "3 deposits $150 + 2 fees $130 = $280 · PPA");
-    assert.doesNotMatch(t, /PPS/);
+  it("writes the owner's line shapes, labelled PPA", () => {
+    const line = (dep_by: Array<[number, number]>, fee_usd: number) => {
+      const dep_n = dep_by.reduce((t, [, n]) => t + n, 0), dep_usd = dep_by.reduce((t, [a, n]) => t + a * n, 0);
+      return ppaLineText({ dep_n, dep_usd, dep_by, fee_n: fee_usd ? 1 : 0, fee_usd, key: "x" });
+    };
+    assert.equal(line([[50, 4]], 130), "4 X $50 = $200 + $130 = $330 PPA");
+    assert.equal(line([[50, 4]], 0), "4 X $50 = $200 + $0 = $200 PPA");
+    assert.equal(line([], 180), "0 X $50 = $0 + $180 = $180 PPA");
+    assert.equal(line([], 0), "0 X $50 = $0 + $0 = $0 PPA");
+    assert.equal(line([[50, 2], [25, 1]], 130), "2 X $50 + 1 X $25 = $125 + $130 = $255 PPA");
+    assert.doesNotMatch(line([[50, 1]], 45), /PPS|deposit|fee|·/);
   });
 });
