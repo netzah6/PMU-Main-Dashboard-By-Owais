@@ -188,7 +188,15 @@ export async function GET(req: NextRequest) {
           return [[`${e.owner}|${e.biz}`, line]];
         }))
       : undefined;
-    return { ...s, snapshot_live: live, salary: live === null ? null : 400 + 30 * live, payments, fin_month: finMonth, ppa };
+    // Monthly clients who also got deposits this month (owner, 12/22/2026).
+    const dep = auth.role === "admin"
+      ? Object.fromEntries(((s.entries ?? []) as { owner: string; biz: string }[]).flatMap((e) => {
+          if (ppa?.[`${e.owner}|${e.biz}`]) return [];
+          const d = deps?.get(bizKey(e.biz));
+          return d && d.n ? [[`${e.owner}|${e.biz}`, d]] : [];
+        }))
+      : undefined;
+    return { ...s, snapshot_live: live, salary: live === null ? null : 400 + 30 * live, payments, fin_month: finMonth, ppa, dep };
   });
 
   return NextResponse.json({ coach, coaches: auth.role === "admin" ? coaches : [], roster, submissions });

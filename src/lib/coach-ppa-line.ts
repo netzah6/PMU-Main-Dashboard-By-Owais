@@ -61,3 +61,12 @@ export function ppaLineText(l: PpaLine): string {
   const groups = by.map(([amt, n]) => `${n} X ${m(amt)}`).join(" + ");
   return `${groups} = ${m(l.dep_usd)} + ${m(l.fee_usd)} = ${m(l.dep_usd + l.fee_usd)} PPA`;
 }
+
+/** Monthly (not pay-per-appointment) client who also got deposits this month
+    (owner, 12/22/2026): the deposits go in front of her usual amount, in the
+    owner's own shape, e.g. "($50 * 4) + $697". Mixed amounts list each group:
+    "($50 * 2) + ($25 * 1) + $697". */
+export function depositsPrefix(by: Array<[number, number]>): string {
+  const m = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+  return by.filter(([, n]) => n > 0).map(([amt, n]) => `(${m(amt)} * ${n})`).join(" + ");
+}
