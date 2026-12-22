@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/coach-ppa-line.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bizKey, depositMonth, depositsByMonth, isPpaClient, ppaLineText } from "./coach-ppa-line";
+import { bizKey, depositMonth, depositsByMonth, depositsPrefix, isPpaClient, ppaLineText } from "./coach-ppa-line";
 
 describe("coach report PPA line", () => {
   it("reads sheet and webhook deposit dates", () => {
@@ -38,5 +38,10 @@ describe("coach report PPA line", () => {
     assert.equal(line([], 0), "0 X $50 = $0 + $0 = $0 PPA");
     assert.equal(line([[50, 2], [25, 1]], 130), "2 X $50 + 1 X $25 = $125 + $130 = $255 PPA");
     assert.doesNotMatch(line([[50, 1]], 45), /PPS|deposit|fee|·/);
+  });
+  it("puts a monthly client's deposits in the owner's shape", () => {
+    assert.equal(`${depositsPrefix([[50, 4]])} + $697`, "($50 * 4) + $697");
+    assert.equal(depositsPrefix([[50, 2], [25, 1]]), "($50 * 2) + ($25 * 1)");
+    assert.equal(depositsPrefix([]), "");
   });
 });
