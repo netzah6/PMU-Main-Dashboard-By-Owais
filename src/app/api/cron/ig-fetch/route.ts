@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { queueIgPostsSweep } from "@/lib/ig-posts-check";
 import { fileApifyLimitAlert, isApifyLimit, resolveApifyLimitAlert } from "@/lib/apify-limit-alert";
+import { healRenamedHandles } from "@/lib/ig-rename";
 import { classifyStoredFeed, dueFunnels, fetchDetails, fetchPosts, fetchProfiles, fingerprintFeeds, markFetch, refreshHeader, snapshotFunnel, stillAsked, unclassifiedFunnels, usernameFromLink, type ApifyPost } from "@/lib/ig-fetch";
 
 export const maxDuration = 300;
@@ -43,6 +44,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
     }
   }
+  /* ?rename=1[&slug=x][&dry=1] (owner, 12/22/2026): look for the new name of
+     studios whose saved Instagram name is gone (lib/ig-rename). dry = look only. */
+  if (req.nextUrl.searchParams.get("rename")) {
+    const rename = await healRenamedHandles(svc, { deadline: t0 + TIME_BUDGET_MS, max: 4, slug: req.nextUrl.searchParams.get("slug") ?? undefined, dry: !!req.nextUrl.searchParams.get("dry") });
+    return NextResponse.json({ rename, seconds: Math.round((Date.now() - t0) / 1000) });
+  }
   const limit = Math.min(12, Number(req.nextUrl.searchParams.get("limit") ?? 6) || 6);
   /* ?classify=1: look at the pictures the funnels already have (no Apify),
      up to `limit` funnels — the fleet backfill. */
@@ -71,7 +78,8 @@ export async function GET(req: NextRequest) {
     for (const s of await unclassifiedFunnels(svc, 8)) { if (Date.now() - t0 > TIME_BUDGET_MS) break; tail[s] = await classifyStoredFeed(svc, s); }
     // …and fingerprint pictures/reels the repeat check still lacks (11/03/2026).
     const fingerprints = await fingerprintFeeds(svc, t0 + TIME_BUDGET_MS).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-    return NextResponse.json({ fetched: 0, note: "nothing due", classified: Object.keys(tail).length ? tail : undefined, fingerprints });
+    const rename = await healRenamedHandles(svc, { deadline: t0 + TIME_BUDGET_MS }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    return NextResponse.json({ fetched: 0, note: "nothing due", rename, classified: Object.keys(tail).length ? tail : undefined, fingerprints });
   }
   const results: Record<string, string> = {};
   const skipped: string[] = [];
@@ -141,7 +149,10 @@ export async function GET(req: NextRequest) {
   // card each, read off the public profile page. Dedupes while queued.
   let postsCheck: { queued: number; reused: number } | undefined;
   try { postsCheck = await queueIgPostsSweep(svc, "ig-fetch cron", 10); } catch { /* next run */ }
+  /* A name found gone this hour (or earlier): look for her new name. */
+  const rename = Date.now() - t0 < TIME_BUDGET_MS ? await healRenamedHandles(svc, { deadline: t0 + TIME_BUDGET_MS }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) : undefined;
   return NextResponse.json({
+    rename,
     postsCheck,
     fetched: due.length - skipped.length,
     ok: Object.values(results).filter((v) => v.startsWith("ok")).length,
