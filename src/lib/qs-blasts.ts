@@ -1,5 +1,6 @@
 import { replyMoodLine, type TrackerPerson } from "@/lib/outreach-box";
 import { ptLocalMs } from "@/lib/ghl-local-time";
+import { normalizeOwnerKey } from "@/lib/normalizers";
 
 /* Past Quick Start / pay-per-appointment text blasts + "closed from Quick Start
    Calls" (owner 12/21/2026: "the past text blast … I want to see all the
@@ -94,7 +95,9 @@ export type QsCoach = { coach: string; booked: number; closed: number };
 export type QsClosed = { refreshedAt: string; booked: number; closed: number; people: { booked: TrackerPerson[]; closed: TrackerPerson[]; noProof: TrackerPerson[] };
   /** Same people, split by who took the call (CEO tab, owner 12/21/2026). Adds up to booked / closed. */
   byCoach?: QsCoach[] };
-export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed };
+/** New pay-per-appointment sign-ups since SIGNUPS_SINCE (owner 12/21/2026: "13 new sign-ups since 11/19 · 7 from Quick Start Calls"). */
+export type QsSignups = { refreshedAt: string; since: string; count: number; fromQs: number; people: TrackerPerson[] };
+export type QsBlastsState = { rows: Record<string, BlastRow>; tried?: Record<string, string>; closed?: QsClosed; signups?: QsSignups };
 
 const OLDEST_OFFER = Date.parse("2026-10-15T00:00:00Z");
 const ms = (s?: string) => (s ? Date.parse(s) : NaN); // messages: ISO with Z. Bookings: Pacific local, no offset → ptLocalMs
@@ -167,6 +170,27 @@ export function coachSplit(c: QsClosed, coachOf: (contactId: string) => string):
   for (const p of c.people.booked) row(p.id ?? "").booked++;
   for (const p of c.people.closed) row(p.id ?? "").closed++;
   return [...m.values()].sort((a, b) => b.booked - a.booked || a.coach.localeCompare(b.coach));
+}
+
+export const SIGNUPS_SINCE = "2026-11-19T08:00:00Z"; // 11/19 00:00 Pacific
+export const LAUNCH_CAL = "cxvzMMBnJvcp0LK6CYsy"; // 🚀 Launch Call (client calendar)
+export type SignupPerson = { id: string; name: string; convId?: string; signedAt: number | null; launches: number[] };
+/** New = on the pay-per-appointment list, signed or had her first Launch Call on/after `since`, and no Launch Call before it
+ *  (past clients and monthly clients who switched all had one). Pure: tested. */
+export function newSignups(people: SignupPerson[], qsClosedIds: Set<string>, since = Date.parse(SIGNUPS_SINCE), now = Date.now()): QsSignups {
+  const out: TrackerPerson[] = [];
+  const seen = new Set<string>();
+  for (const p of people) {
+    if (!p.id || seen.has(p.id)) continue;
+    if (p.launches.some((t) => t < since)) continue;
+    const start = [p.signedAt ?? NaN, ...p.launches].filter((t) => !Number.isNaN(t) && t >= since).sort((a, b) => a - b)[0];
+    if (start == null) continue;
+    seen.add(p.id);
+    const day = new Date(start).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" });
+    out.push({ name: p.name, id: p.id, ...(p.convId ? { convId: p.convId } : {}), note: `${p.signedAt != null && p.signedAt >= since ? "signed" : "launch call"} ${day}${qsClosedIds.has(p.id) ? " · Quick Start Call" : ""}` });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return { refreshedAt: new Date(now).toISOString(), since: new Date(since).toISOString(), count: out.length, fromQs: out.filter((x) => qsClosedIds.has(x.id)).length, people: out };
 }
 
 // ---------- live read (GHL + signed agreements) ----------
@@ -248,6 +272,59 @@ async function tagIds(tok: string, loc: string, base: string, tag: string): Prom
   return ids;
 }
 
+/** Everyone marked pay-per-appointment on the financing sheet (synced), found in Clients Master + live in GHL. */
+export async function readSignupPeople(svc: Svc, tok: string, loc: string, base: string, ghl: Ghl, proof: SignedProof, deadline: number): Promise<SignupPerson[]> {
+  const [{ data: pay }, { data: cm }] = await Promise.all([
+    svc.from("client_payments").select("client_name, owner_key, payment_status"),
+    svc.from("clients_master").select("data"),
+  ]);
+  const keys = new Set<string>();
+  for (const p of (pay ?? []) as Array<{ client_name: string; owner_key: string; payment_status: string | null }>) {
+    if (!/pp[as]/i.test(p.payment_status ?? "")) continue;
+    keys.add(p.owner_key); keys.add(normalizeOwnerKey(p.client_name));
+    for (const m of String(p.client_name ?? "").matchAll(/\(([^)]+)\)/g)) keys.add(normalizeOwnerKey(m[1]));
+  }
+  keys.delete("");
+  const rows: Array<{ name: string; contactId: string; email: string; phone: string }> = [];
+  for (const r of (cm ?? []) as Array<{ data: Record<string, unknown> }>) {
+    const raw = String(r.data?.["Owner Full Name"] ?? "");
+    const ks = [normalizeOwnerKey(raw), raw.trim().toLowerCase()];
+    for (const m of raw.matchAll(/\(([^)]+)\)/g)) ks.push(normalizeOwnerKey(m[1]));
+    if (!ks.some((k) => k && keys.has(k))) continue;
+    rows.push({ name: raw.trim(), contactId: String(r.data?.["Contact ID"] ?? "").trim(), email: String(r.data?.["Email"] ?? "").trim().toLowerCase(), phone: String(r.data?.["Phone"] ?? "") });
+  }
+  const out: SignupPerson[] = [];
+  let next = 0, late = false;
+  const worker = async () => {
+    while (next < rows.length) {
+      if (Date.now() > deadline) { late = true; return; }
+      const r = rows[next++];
+      try {
+        // Clients Master's id is sometimes from another account: fall back to email, then phone, in the agency.
+        const find = async (field: string, value: string) => {
+          if (!value) return "";
+          const s = await fetch(`${base}/contacts/search`, { method: "POST", headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json" }, body: JSON.stringify({ locationId: loc, page: 1, pageLimit: 1, filters: [{ field, operator: "eq", value }] }), cache: "no-store" });
+          return s.ok ? ((await s.json()) as { contacts?: { id: string }[] }).contacts?.[0]?.id ?? "" : "";
+        };
+        const ph = r.phone.replace(/\D/g, "");
+        let id = "", events: (BlastAppt & { calendarId?: string; startTime?: string })[] | null = null;
+        for (const pick of [async () => r.contactId, () => find("email", r.email), () => find("phone", ph.length === 10 ? `+1${ph}` : ph ? `+${ph}` : "")]) {
+          const cand = await pick();
+          if (!cand) continue;
+          try { events = (await ghl<{ events?: (BlastAppt & { calendarId?: string; startTime?: string })[] }>(tok, `/contacts/${cand}/appointments`)).events ?? []; id = cand; break; } catch { /* try the next way */ }
+        }
+        if (!id || !events) continue;
+        const launches = events.filter((e) => e.calendarId === LAUNCH_CAL && !e.deleted && !/cancel|invalid/i.test(e.appointmentStatus ?? "")).map((e) => ptLocalMs(e.startTime)).filter((t) => !Number.isNaN(t));
+        const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${loc}&contactId=${id}`);
+        out.push({ id, name: r.name, convId: conv.conversations?.[0]?.id, signedAt: proof({ id, name: r.name, email: r.email, phone: r.phone }), launches });
+      } catch { /* one person failing does not stop the count */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  if (late) throw new Error("out of time");
+  return out;
+}
+
 /** Quick Start Calls total every run, then past blast lines, oldest-tried first, while time allows. */
 type QsEvent = { contactId?: string; assignedUserId?: string; startTime?: string; appointmentStatus?: string; deleted?: boolean };
 export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: string, ghl: Ghl, prev: QsBlastsState | undefined, calEvents: () => Promise<QsEvent[]>, now = Date.now(), deadline = Date.now() + 120_000, coachName?: (userId: string) => string): Promise<QsBlastsState> {
@@ -267,6 +344,10 @@ export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: 
       closed.byCoach = coachSplit(closed, (id) => { const u = first.get(id)?.assignedUserId; return u ? coachName(u) : "Unassigned"; });
     }
   } catch { /* keep the last total */ }
+  let signups = prev?.signups;
+  try {
+    signups = newSignups(await readSignupPeople(svc, tok, loc, base, ghl, proof, deadline), new Set((closed?.people.closed ?? []).map((p) => p.id)), Date.parse(SIGNUPS_SINCE), now);
+  } catch { /* keep the last count */ }
   // Oldest-tried first; as many lines as time allows (a line that runs out of time is kept as it was, and waits its turn).
   const tried = { ...(prev?.tried ?? {}) };
   const order = [...BLASTS].sort((a, b) => ms(tried[a.key] ?? "1970-01-01") - ms(tried[b.key] ?? "1970-01-01"));
@@ -285,5 +366,5 @@ export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: 
       rows[def.key] = blastRow(def, await readPeople(tok, loc, ghl, [...new Set(ids)], proof, deadline), now);
     } catch { /* keep the last line */ }
   }
-  return { rows, tried, ...(closed ? { closed } : {}) };
+  return { rows, tried, ...(closed ? { closed } : {}), ...(signups ? { signups } : {}) };
 }
