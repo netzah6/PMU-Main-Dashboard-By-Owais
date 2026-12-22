@@ -346,7 +346,13 @@ export async function refreshQsBlasts(svc: Svc, tok: string, loc: string, base: 
   } catch { /* keep the last total */ }
   let signups = prev?.signups;
   try {
-    signups = newSignups(await readSignupPeople(svc, tok, loc, base, ghl, proof, deadline), new Set((closed?.people.closed ?? []).map((p) => p.id)), Date.parse(SIGNUPS_SINCE), now);
+    const sp = await readSignupPeople(svc, tok, loc, base, ghl, proof, deadline);
+    // "From Quick Start Calls" = she had a kept Quick Start booking, signed or not; matched by id or name
+    // (some clients have two GHL contacts: Massiel booked on one and signed on the other).
+    const qsPeople = [...(closed?.people.booked ?? [])];
+    const qsNames = new Set(qsPeople.map((p) => norm(p.name)).filter(Boolean));
+    const qsIds = new Set([...qsPeople.map((p) => p.id), ...sp.filter((p) => qsNames.has(norm(p.name))).map((p) => p.id)]);
+    signups = newSignups(sp, qsIds, Date.parse(SIGNUPS_SINCE), now);
   } catch { /* keep the last count */ }
   // Oldest-tried first; as many lines as time allows (a line that runs out of time is kept as it was, and waits its turn).
   const tried = { ...(prev?.tried ?? {}) };
