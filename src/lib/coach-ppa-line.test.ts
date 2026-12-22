@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/coach-ppa-line.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bizKey, depositMonth, depositsByMonth, depositsPrefix, isPpaClient, ppaLineText } from "./coach-ppa-line";
+import { bizKey, depositMonth, depositsByMonth, monthlyDepositLine, isPpaClient, ppaLineText } from "./coach-ppa-line";
 
 describe("coach report PPA line", () => {
   it("reads sheet and webhook deposit dates", () => {
@@ -39,9 +39,10 @@ describe("coach report PPA line", () => {
     assert.equal(line([[50, 2], [25, 1]], 130), "2 X $50 + 1 X $25 = $125 + $130 = $255 PPA");
     assert.doesNotMatch(line([[50, 1]], 45), /PPS|deposit|fee|·/);
   });
-  it("puts a monthly client's deposits in the owner's shape", () => {
-    assert.equal(`${depositsPrefix([[50, 4]])} + $697`, "($50 * 4) + $697");
-    assert.equal(depositsPrefix([[50, 2], [25, 1]]), "($50 * 2) + ($25 * 1)");
-    assert.equal(depositsPrefix([]), "");
+  it("writes a monthly client's deposits in the owner's words", () => {
+    assert.equal(monthlyDepositLine(200, 697, "Paid"), "$200 deposits + $697 = $897 · Paid");
+    assert.equal(monthlyDepositLine(50, 597, ""), "$50 deposits + $597 = $647");
+    assert.equal(monthlyDepositLine(100, 0, "Paid Upfront"), "$100 deposits + Paid Upfront");
+    assert.equal(monthlyDepositLine(125, 697, "Paid"), "$125 deposits + $697 = $822 · Paid");
   });
 });

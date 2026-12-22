@@ -63,10 +63,12 @@ export function ppaLineText(l: PpaLine): string {
 }
 
 /** Monthly (not pay-per-appointment) client who also got deposits this month
-    (owner, 12/22/2026): the deposits go in front of her usual amount, in the
-    owner's own shape, e.g. "($50 * 4) + $697". Mixed amounts list each group:
-    "($50 * 2) + ($25 * 1) + $697". */
-export function depositsPrefix(by: Array<[number, number]>): string {
+    (owner, 12/22/2026, second wording): "$200 deposits + $697 = $897 · Paid".
+    No monthly number (Paid Upfront, Grace…): "$100 deposits + Paid Upfront",
+    no sum. Mixed deposit amounts: just their total. */
+export function monthlyDepositLine(depUsd: number, usd: number, status: string): string {
   const m = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-  return by.filter(([, n]) => n > 0).map(([amt, n]) => `(${m(amt)} * ${n})`).join(" + ");
+  const st = status.trim();
+  if (usd > 0) return `${m(depUsd)} deposits + ${m(usd)} = ${m(depUsd + usd)}${st ? ` · ${st}` : ""}`;
+  return `${m(depUsd)} deposits + ${st || "$0"}`;
 }

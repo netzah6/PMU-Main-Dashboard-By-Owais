@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@/lib/hooks/useUser";
 import { ChevronDown, ChevronRight, Loader2, RefreshCw, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { depositsPrefix, ppaLineText, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
+import { monthlyDepositLine, ppaLineText, type DepTotal, type PpaLine } from "@/lib/coach-ppa-line";
 
 // Coach Report — the monthly "Managed Accounts Accountability Report",
 // submitted here instead of the old GHL form. The coach's real book is
@@ -37,7 +37,7 @@ function PayNote({ p, month, ppa, dep }: { p: Pay | undefined; month: string; pp
   const usd = p.usd ?? 0;
   const base = usd > 0 ? `${money(usd)}${p.status ? ` · ${p.status}` : ""}` : p.status || "$0";
   // Deposits we also got for a monthly client this month go in front (owner, 12/22/2026).
-  const label = dep?.n ? `${depositsPrefix(dep.by)} + ${base}` : base;
+  const label = dep?.n ? monthlyDepositLine(dep.usd, usd, p.status) : base;
   const tone = usd > 0 ? "text-[#15803d]" : /upfront|pps|ppa/i.test(p.status) ? "text-[#34568a]" : "text-[#c2410c]";
   return <span className={cn("ml-1 text-[10px] font-semibold", tone)} title={[`Sheet: ${p.sheet_name}`, dep?.n ? `${dep.n} deposit${dep.n === 1 ? "" : "s"} this month (refunds left out)` : "", p.plan, p.billing].filter(Boolean).join(" · ")}>{label}</span>;
 }
