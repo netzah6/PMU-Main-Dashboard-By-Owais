@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { AlertRow } from "@/lib/alerts";
-import { isNameBox, oneNameBox } from "@/lib/name-box";
+import { isNameBox } from "@/lib/name-box";
 import { applyAddressFix } from "@/lib/address-check";
 import { fixPayLink } from "@/lib/pay-link-alert";
 import type { AddrFields } from "@/lib/address-format";
@@ -14,9 +14,10 @@ async function splitAlerts(svc: ReturnType<typeof createServiceClient>, all: Ale
   const [who, active] = await Promise.all([loadCoachIndex(svc), loadActiveCoaches(svc)]);
   const mine: AlertRow[] = [];
   const coach: Array<AlertRow & { coach: string | null; client: string }> = [];
-  for (const a of oneNameBox(all)) {
-    /* "N contacts have a client's name" (owner 12/21/2026): team view only, never his own list. */
-    if (isNameBox(a)) { coach.push({ ...a, ...who(a), coach: null }); continue; }
+  for (const a of all) {
+    /* "N contacts have a client's name" (owner 12/21/2026, second order):
+       shown to nobody — not his list, not under Coaches. */
+    if (isNameBox(a)) continue;
     if (!isCoachAlert(a)) { mine.push(a); continue; }
     const w = who(a);
     const row = { ...a, ...w };
@@ -77,7 +78,7 @@ export async function GET(req: NextRequest) {
   const { data: resolved } = await svc
     .from("alerts").select("*").eq("status", "resolved").not("type", "in", "(discovery_no_call,high_declining,ad_problem,low_open_times)")
     .order("resolved_at", { ascending: false }).limit(50);
-  return NextResponse.json({ open, coach, resolved: (resolved ?? []) as AlertRow[], onHold: onHold.length });
+  return NextResponse.json({ open, coach, resolved: ((resolved ?? []) as AlertRow[]).filter((a) => !isNameBox(a)), onHold: onHold.length });
 }
 
 export async function POST(req: NextRequest) {
