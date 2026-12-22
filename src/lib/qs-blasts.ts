@@ -40,6 +40,40 @@ export const BLASTS: BlastDef[] = [
   { key: "nr", name: "Current campaign · no-reply follow-up", from: "2026-12-16", fp: /taking new brow clients in January/i, tag: "ppa nr text 1 sent", followTexts: 3 },
 ];
 
+/* The exact words each blast sent (owner 12/22/2026: "a little button that will open … the text that we
+   send to the client"). Read LIVE from the agency GHL chats on 12/22/2026 (20 people per blast, texts that
+   most of them got). {…} = filled in per person. Only texts that went out are listed. */
+export type BlastText = { when: string; channel: "Text" | "Email"; body: string; subject?: string; note?: string };
+export const BLAST_TEXTS: Record<string, BlastText[]> = {
+  winback: [
+    { when: "Text 1 · day 0", channel: "Text", body: "Hey {first name}, it's Nicolas from PMU Bookings On Demand 👋 Quick question — what are you charging for brows these days?" },
+    { when: "Text 2 · right after", channel: "Text", body: "Asking because we opened a few pay-per-appointment spots: no monthly fee, you only pay when a new client actually shows up. Thought of you 🙂 Want the details?" },
+    { when: "Email · about day 4–7", channel: "Email", subject: "A quick one from Nicolas (PMU Bookings On Demand)", body: "Hi {first name},\n\nWe'd love to work together again. We now have a pay-per-appointment program: when a new client books, she pays a $50 deposit — that goes to us — and you only pay $60 when she actually shows up for her first treatment. Her second treatment costs you nothing extra, upsells are 100% yours, and your social media ad spend stays as normal. Nothing upfront and no monthly retainer — you only pay when you get paid.\n\nReply to this email or text me back and I'll send you the details.\n\nNicolas\nPMU Bookings On Demand" },
+    { when: "Last text · about day 11–14", channel: "Text", body: "Last one from me, {first name} 🙌 If you ever want new brow clients again, just text me here — I'll make it easy. Wishing you a great season!" },
+  ],
+  bf1: [
+    { when: "Text · day 0", channel: "Text", note: "sent by Natassa to some, Nicolas to others", body: "Hi {first name}, it's {Natassa or Nicolas} from PMU Bookings! 🖤 Want more brow clients from Black Friday? We'll run your Black Friday ads and book the clients for you. No monthly fee, you pay only $65 when one shows up. Want in?" },
+  ],
+  bfwb: [
+    { when: "Text · day 0", channel: "Text", body: "Hi {first name}, it's Nicolas from PMU Bookings! Quick one before Black Friday 🖤 We still have a few pay-per-appointment spots: we run your ads and book the clients, no monthly fee, and you only pay when a client shows up. Want me to save one for you? I can get you live this week." },
+  ],
+  bf2: [
+    { when: "Text · day 0", channel: "Text", note: "sent by Edgar to some, Diego to others", body: "Hi {first name}, it's {Edgar or Diego} from PMU Bookings! 🖤 Want more brow clients from Black Friday? We'll run your Black Friday ads and book the clients for you. No monthly fee, you pay only $65 when one shows up. Want in?" },
+  ],
+  dec3: [
+    { when: "Version A · day 0", channel: "Text", note: "some people got A, others got B", body: "Hi {first name}, it's Nicolas from PMU Bookings 🖤 Is your January calendar full? We fill it with new brow clients. No monthly fee, you only pay $65 when a client shows up. Want details?" },
+    { when: "Version B · day 0", channel: "Text", body: "Hi {first name}, it's Nicolas from PMU Bookings! 🖤 Want more brow clients in December? We'll run your ads and book the clients for you. No monthly fee, you pay only $65 when one shows up. Want in?" },
+  ],
+  aiOffer: [
+    { when: "Version A · day 0", channel: "Text", note: "most got A (asks her price), some got B", body: "Hi {first name}, it's Stephanie from PMU Bookings 🖤 Since the monthly plan wasn't the right fit, we opened a few pay-per-appointment spots: no monthly fee, you only pay when a new client actually shows up. Quick question: how much do you charge for brows right now?" },
+    { when: "Version B · day 0", channel: "Text", body: "Hi {first name}, it's Stephanie from PMU Bookings 🖤 Since the monthly plan wasn't the right fit, we opened a few pay-per-appointment spots: no monthly fee, you only pay when a new client actually shows up. Want the details?" },
+  ],
+  nr: [
+    { when: "Text 1 · day 0", channel: "Text", body: "Hi {first name}, it's Nicolas from PMU Bookings 🙂 Are you taking new brow clients in January? We bring them to you and book them on your calendar, with no monthly fee. What do you charge for brows right now?" },
+    { when: "Text 2 · day 4", channel: "Text", body: "Hey {first name}, Nicolas here. We still have a few spots open in your area for January. Want me to send you how it works?" },
+  ],
+};
+
 export type BlastMsg = { direction?: string; messageType?: string; dateAdded: string; body?: string };
 export type BlastAppt = { calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean };
 export type BlastPerson = { id: string; name: string; convId?: string; msgs: BlastMsg[]; appts: BlastAppt[]; tags?: string[] };

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { QsTracker, TrackerPerson } from "@/lib/outreach-box";
-import { wholePool, BLASTS, type QsBlastsState, type BlastRow, type WholePool } from "@/lib/qs-blasts";
+import { wholePool, BLASTS, BLAST_TEXTS, type BlastText, type QsBlastsState, type BlastRow, type WholePool } from "@/lib/qs-blasts";
 
 /* ⚡ Offers tracker (owner yes 12/21/2026; Quick Start + Win-back merged, owner yes 12/22/2026): ONE box at the top of Sales.
    The Win-back tab keeps its texting tools, the Came back / Said no buttons and the "Had a demo, didn't close" list.
@@ -20,6 +20,7 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
   const [open, setOpen] = useState<Key | "closedAll" | "signups" | "cameBack" | null>(null);
   const [whoOpen, setWhoOpen] = useState<"past" | "leads" | "noOffer" | null>(null);
   const [blastOpen, setBlastOpen] = useState<string | null>(null);
+  const [textOpen, setTextOpen] = useState<string | null>(null);
   const [poolOpen, setPoolOpen] = useState<keyof WholePool["people"] | null>(null);
   const qc = blasts?.closed;
   const su = blasts?.signups;
@@ -106,7 +107,10 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
           </>)}
         </div>
       )}
-      <div className="mt-2.5 text-[11px] font-bold text-[#1f3559]">Current campaign <span className="font-normal text-[#697a91]">· since 12/16 · artists who did not answer earlier offers</span></div>
+      <div className="mt-2.5 flex items-baseline gap-1.5 text-[11px] font-bold text-[#1f3559]"><span>Current campaign <span className="font-normal text-[#697a91]">· since 12/16 · artists who did not answer earlier offers</span></span>
+        <button onClick={() => setTextOpen(textOpen === "nr" ? null : "nr")} title="See the exact text we sent"
+          className={`shrink-0 rounded-md border px-1 py-0.5 text-[9.5px] font-bold ${textOpen === "nr" ? "border-[#0e8f88] bg-[#e9f9f8] text-[#0e8f88]" : "border-[#9fe0dc] bg-[#effaf9] text-[#0e8f88] hover:bg-[#d9f3f1]"}`}>📄 Text</button></div>
+      {textOpen === "nr" && <Texts list={BLAST_TEXTS.nr} />}
       <div className="mt-1 grid grid-cols-4 gap-1.5">
         {tiles.map((x) => (
           <button key={x.k} onClick={() => setOpen(open === x.k ? null : x.k)}
@@ -155,13 +159,17 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
         <details className="mt-1.5 rounded-lg border border-[#e4ebf2]">
           <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] font-semibold text-[#34568a]">▸ 📜 Past Quick Start text blasts · {rows.length}{rows.length < BLAST_ORDER.length ? ` (${BLAST_ORDER.length - rows.length} still loading)` : ""}</summary>
           <div className="px-1.5 pb-1.5">
-            <div className="grid grid-cols-[1fr_repeat(6,2.1rem)] gap-x-0.5 px-1 text-[9px] font-semibold text-[#8595a8]">
-              <span /> <span className="text-right">sent</span><span className="text-right">replied</span><span className="text-right">👍</span><span className="text-right">👎</span><span className="text-right">📅 call</span><span className="text-right">✅</span>
+            <div className="flex items-baseline gap-1">
+              <div className="grid flex-1 grid-cols-[1fr_repeat(6,2.1rem)] gap-x-0.5 px-1 text-[9px] font-semibold text-[#8595a8]">
+                <span /> <span className="text-right">sent</span><span className="text-right">replied</span><span className="text-right">👍</span><span className="text-right">👎</span><span className="text-right">📅 call</span><span className="text-right">✅</span>
+              </div>
+              <span className="w-[3.1rem]" />
             </div>
             {rows.map((r) => (
               <div key={r.key}>
+                <div className="flex items-center gap-1">
                 <button onClick={() => setBlastOpen(blastOpen === r.key ? null : r.key)}
-                  className={`grid w-full grid-cols-[1fr_repeat(6,2.1rem)] items-baseline gap-x-0.5 rounded-md px-1 py-1 text-left ${blastOpen === r.key ? "bg-[#e9f9f8]" : "hover:bg-[#f6f9fc]"}`}>
+                  className={`grid flex-1 grid-cols-[1fr_repeat(6,2.1rem)] items-baseline gap-x-0.5 rounded-md px-1 py-1 text-left ${blastOpen === r.key ? "bg-[#e9f9f8]" : "hover:bg-[#f6f9fc]"}`}>
                   <span className="text-[10.5px] font-semibold leading-tight text-[#1f3559]">{r.name}<span className="font-normal text-[#8595a8]"> · {md(r.from)}</span></span>
                   <span className="text-right text-[11px] font-bold text-[#495a72]">{r.sent}</span>
                   <span className="text-right text-[11px] font-bold text-[#1f3559]">{r.replied}</span>
@@ -170,6 +178,12 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
                   <span className="text-right text-[11px] font-bold text-[#0e8f88]">{r.beforeQs ? "–" : r.booked}</span>
                   <span className="text-right text-[11px] font-bold text-[#15803d]">{r.beforeQs && !r.closed ? "–" : r.closed}</span>
                 </button>
+                {BLAST_TEXTS[r.key] ? (
+                  <button onClick={() => setTextOpen(textOpen === r.key ? null : r.key)} title="See the exact text we sent"
+                    className={`w-[3.1rem] shrink-0 rounded-md border px-1 py-0.5 text-[9.5px] font-bold ${textOpen === r.key ? "border-[#0e8f88] bg-[#e9f9f8] text-[#0e8f88]" : "border-[#9fe0dc] bg-[#effaf9] text-[#0e8f88] hover:bg-[#d9f3f1]"}`}>📄 Text</button>
+                ) : <span className="w-[3.1rem]" />}
+                </div>
+                {textOpen === r.key && BLAST_TEXTS[r.key] && <Texts list={BLAST_TEXTS[r.key]} />}
                 {blastOpen === r.key && (
                   <div className="pb-1">
                     {r.beforeQs && <div className="px-1 text-[10px] text-[#8595a8]">Sent before Quick Start Calls existed (11/26). Past clients often come back without signing again, so ✅ can miss them.</div>}
@@ -202,6 +216,26 @@ export function QuickStartTracker({ t, checkedAt, showChat = false, blasts }: { 
 
 const BLAST_ORDER = ["aiOffer", "dec3", "bf2", "bfwb", "bf1", "winback"];
 const md = (iso: string) => { const [, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}`; };
+
+// {…} = filled in per person (her name, or which teammate sent it): shown highlighted.
+function Fill({ s }: { s: string }) {
+  return <>{s.split(/(\{[^}]+\})/).map((part, i) => part.startsWith("{") ? <span key={i} className="rounded bg-[#fff1c2] px-0.5 font-semibold text-[#8a5a00]">{part}</span> : <span key={i}>{part}</span>)}</>;
+}
+
+function Texts({ list }: { list: BlastText[] }) {
+  return (
+    <div className="mb-1 mt-0.5 space-y-1 rounded-lg bg-[#f6f9fc] px-2 py-1.5">
+      {list.map((x, i) => (
+        <div key={i}>
+          <div className="text-[9.5px] font-bold text-[#34568a]">{x.channel === "Email" ? "✉️" : "💬"} {x.when}{x.note ? <span className="font-normal text-[#8595a8]"> · {x.note}</span> : null}</div>
+          {x.subject && <div className="text-[10px] text-[#495a72]"><b>Subject:</b> {x.subject}</div>}
+          <div className="whitespace-pre-line rounded-md border border-[#e4ebf2] bg-white px-2 py-1 text-[10.5px] leading-snug text-[#1f3559]"><Fill s={x.body} /></div>
+        </div>
+      ))}
+      <div className="text-[9px] text-[#8595a8]">Real words, read from the GHL chats. Yellow = filled in for each person.</div>
+    </div>
+  );
+}
 
 function People({ title, list, showChat }: { title: string; list: TrackerPerson[]; showChat: boolean }) {
   return (
