@@ -99,9 +99,9 @@ async function videoOk(url: string): Promise<boolean> {
 const daysSince = (iso: string | null | undefined) => (iso ? (Date.now() - Date.parse(iso)) / 86400_000 : Infinity);
 
 function igGap(row: Row): string | null {
-  const ex = (row.extras ?? {}) as { igWidgetOff?: boolean; igFetch?: { ok?: boolean; why?: string } };
+  const ex = (row.extras ?? {}) as { igWidgetOff?: boolean; igOffWhy?: string; igFetch?: { ok?: boolean; why?: string } };
   const link = String(row.config?.igLink ?? "").trim();
-  if (ex.igWidgetOff) return "switched off by us (off-topic feed)";
+  if (ex.igWidgetOff) return `switched off by us (${String(ex.igOffWhy ?? "").trim() || "off-topic feed"})`;
   if (!link) return "no Instagram link from the client";
   if (!usernameFromLink(link)) return "the Instagram link isn't an Instagram profile";
   const why = String(ex.igFetch?.why ?? "");

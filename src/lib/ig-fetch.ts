@@ -194,6 +194,26 @@ export async function fetchDetails(usernames: string[]): Promise<Map<string, Api
   return out;
 }
 
+/* Who owns each of these post links NOW (owner, 12/22/2026: an artist who
+   renames her Instagram keeps her posts, and their links keep working under
+   the new name). One result per link; a deleted post returns nothing.
+   → map link → current owner username (lowercase). */
+export async function fetchPostOwners(urls: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!urls.length) return out;
+  const items = await runActor<ApifyPost & { shortCode?: string }>("apify~instagram-scraper", {
+    directUrls: urls, resultsType: "posts", resultsLimit: 1, addParentData: false,
+  });
+  const code = (u: string | undefined) => String(u ?? "").match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? "";
+  for (const it of items) {
+    if (!it?.ownerUsername || it.error) continue;
+    const c = it.shortCode || code(it.url) || code(it.inputUrl);
+    const link = urls.find((u) => code(u) === c);
+    if (link) out.set(link, it.ownerUsername.toLowerCase());
+  }
+  return out;
+}
+
 /* Latest posts for a batch of usernames → map username(lower) → posts
    (newest first, as the scraper returns them). */
 export async function fetchPosts(usernames: string[]): Promise<Map<string, ApifyPost[]>> {

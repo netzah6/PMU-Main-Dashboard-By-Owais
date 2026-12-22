@@ -6,6 +6,7 @@ import { scanFirstCycleLogins } from "@/lib/first-cycle";
 import { scanServiceHealth } from "@/lib/service-health";
 import { scanHighDeclining } from "@/lib/declining-alert";
 import { scanFbNoAccess } from "@/lib/fb-access-alert";
+import { scanIgLink } from "@/lib/ig-link-alert";
 import { scanAbZero } from "@/lib/ab-zero-alert";
 import { scanLowOpenTimes } from "@/lib/open-times-alert";
 
@@ -34,6 +35,8 @@ export async function GET(req: NextRequest) {
   const highDeclining = await timed("scanHighDeclining", () => scanHighDeclining(svc));
   // 📡 Owner 12/06: a Live client whose Facebook dataset refuses our tracking copy — DB-only read.
   const fbNoAccess = await timed("scanFbNoAccess", () => scanFbNoAccess(svc));
+  // 📷 Owner 12/22: saved Instagram name gone, or no Instagram pictures on her page — DB-only read.
+  const igLink = await timed("scanIgLink", () => scanIgLink(svc));
   // 🧪 Owner 12/13 (via Max): a running A/B test with 0 leads on a side after 6 h — DB-only read.
   const abZero = await timed("scanAbZero", () => scanAbZero(svc));
   const lowOpenTimes = await timed("scanLowOpenTimes", () => scanLowOpenTimes(svc));
@@ -57,5 +60,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, abZero, lowOpenTimes });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, lowOpenTimes });
 }
