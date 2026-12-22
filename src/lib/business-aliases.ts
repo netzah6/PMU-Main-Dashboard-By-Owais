@@ -15,6 +15,29 @@ export const bizNorm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^
 
 export type AliasRow = { business: string; productId: string };
 
+/* Renames that share no pay product, proven by hand (owner order 12/22/2026,
+   display only). Each was checked live in GHL on 12/22: a lead filed under the
+   OLD name was searched for in the studio's own GHL account and found there.
+   Old name → current Business Name on the client list. */
+export const KNOWN_RENAMES: Array<[string, string]> = [
+  // One old-name lead found in this studio's own GHL account; the
+  // tracking list also shows "Wake Up Beautiful - Ad Account" for that same account.
+  ["Wake Up Beautiful", "Shera Maher Taos Brow Artistry"],
+  ["Wake Up Beautiful - Ad Account", "Shera Maher Taos Brow Artistry"],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["PMU Spot On Brows Microblading - Ad", "PMU Spot On Brows Microblading."],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["KW Artistry LLC", "KW Artistry LLC - Ad Account"],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["Leila Beauty", "Leila Beauty - Ad Account"],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["CC Styling N.", "CC Styling Studio"],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["Ink Beauty FX LLC", "Ink Beauty FX"],
+  // One old-name lead found in this studio's own GHL account (12/22).
+  ["Nu You Spa By Vicky Le PMU", "Nu You Spa By Vicky Le"],
+];
+
 /** Old business name (normalized) → the current client's business name. */
 export function buildBusinessAliases(deposits: AliasRow[], clientNames: string[]): Map<string, string> {
   const clients = new Map<string, string>();
@@ -32,6 +55,12 @@ export function buildBusinessAliases(deposits: AliasRow[], clientNames: string[]
     if (current.length !== 1) continue;
     const to = clients.get(current[0])!;
     for (const k of names) if (!clients.has(k) && !out.has(k)) out.set(k, to);
+  }
+  // Hand-proven renames: only when the old name is not a client itself and
+  // the current name is still on the client list.
+  for (const [from, to] of KNOWN_RENAMES) {
+    const k = bizNorm(from), t = clients.get(bizNorm(to));
+    if (k && t && !clients.has(k) && !out.has(k)) out.set(k, t);
   }
   return out;
 }

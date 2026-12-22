@@ -1,7 +1,7 @@
 /* Run: npx tsx --test src/lib/business-aliases.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { aliasName, buildBusinessAliases } from "./business-aliases";
+import { aliasName, buildBusinessAliases, KNOWN_RENAMES } from "./business-aliases";
 
 describe("renamed studios", () => {
   it("moves an old name to the current client when they share one pay product", () => {
@@ -33,5 +33,11 @@ describe("renamed studios", () => {
       ["Same Name"],
     );
     assert.equal(a.size, 0);
+  });
+  it("adds hand-proven renames only while the current name is a client", () => {
+    const [from, to] = KNOWN_RENAMES[0];
+    assert.equal(aliasName(buildBusinessAliases([], [to]), from), to);
+    assert.equal(aliasName(buildBusinessAliases([], []), from), from);
+    assert.equal(aliasName(buildBusinessAliases([], [to, from]), from), from);
   });
 });
