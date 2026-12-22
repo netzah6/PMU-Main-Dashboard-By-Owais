@@ -244,6 +244,14 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "billing view vs paid deposit list (database) + the copy step's own result",
   },
+  ppa_agreement: {
+    normal: [
+      "Paused, Onboarding (not started yet) and Offboarded clients are skipped",
+      "signed on the ✍️ E-Sign page as Pay Per Appointment (matched by email, phone or name) → no box",
+      "switched from the standard program (standard month on the money sheet, a $250+ payment before pay per appointment, or an older agreement) → no box (owner 12/21)",
+    ],
+    live: "billing tab client list + ✍️ E-Sign signed papers + money sheet months + cash list payments + Signed Agreements list",
+  },
   pps_billing_gap: {
     normal: [
       "Onboarding / Offboarded client: matched, hidden from the billing tab on purpose → no box",
