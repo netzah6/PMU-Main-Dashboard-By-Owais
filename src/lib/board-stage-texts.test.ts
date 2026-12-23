@@ -1,7 +1,7 @@
 /* Sales board stage details (owner 12/23/2026, INBOX #97). Run: npx tsx --test src/lib/board-stage-texts.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STAGE_TEXTS, STAGE_AI, waitDays } from "./board-stage-texts";
+import { STAGE_TEXTS, STAGE_AI, STAGE_SUM } from "./board-stage-texts";
 import { FOLLOW } from "./board-flow";
 
 test("every board stage has an entry", () => {
@@ -23,7 +23,11 @@ test("AI per stage = Chloe's live map 12/23", () => {
   assert.equal(STAGE_AI.new.ai, "Survey Discovery AI");
   for (const k of ["req", "conf", "demo", "mcan", "sdc", "dcfu", "money", "strat", "qs", "paid", "closed", "ltn", "dq"] as const) assert.equal(STAGE_AI[k].ai, null, k);
 });
-test("waits add up to days", () => {
-  assert.equal(waitDays([{ k: "wait", t: "1 day" }, { k: "sms", t: "x" }, { k: "wait", t: "36 hours" }, { k: "wait", t: "18 seconds" }]), 3);
-  assert.equal(waitDays(STAGE_TEXTS.mns[0].steps), waitDays(STAGE_TEXTS.dns[0].steps));
+test("summary = one person's longest path, not all paths added up", () => {
+  assert.equal(STAGE_SUM.qs?.sms, 4); // 3 booking texts + 1 terms text
+  assert.equal(STAGE_SUM.req?.call, 1); // warm call is a call, not a voicemail
+  assert.equal(STAGE_SUM.req?.voicemail, 0);
+  assert.equal(STAGE_SUM.ltn?.days, 101); // to the last email, not the wait after it
+  assert.equal(STAGE_SUM.closed?.sms, 1);
+  assert.equal(STAGE_SUM.paid, null);
 });

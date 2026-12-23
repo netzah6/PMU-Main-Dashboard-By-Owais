@@ -1,33 +1,33 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { StageKey } from "@/lib/board-flow";
-import { waitDays, type StageAi, type StageFlow } from "@/lib/board-stage-texts";
+import type { StageAi, StageFlow, StageSum } from "@/lib/board-stage-texts";
+
+const pl = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
 
 /* Sales board: click a stage → what its own follow-up sends, in order, and which AI answers a reply
    (owner 12/23/2026, INBOX #97). View only. The texts load only on the click. */
 
 
 export function StageInfo({ stage, open: open0 = false }: { stage: StageKey; open?: boolean }) {
-  const [d, setD] = useState<{ flows: StageFlow[]; ai: StageAi; read: string } | null>(null);
+  const [d, setD] = useState<{ flows: StageFlow[]; ai: StageAi; sum: StageSum | null; read: string } | null>(null);
   const [open, setOpen] = useState(open0);
   useEffect(() => {
     let live = true;
-    import("@/lib/board-stage-texts").then((m) => { if (live) setD({ flows: m.STAGE_TEXTS[stage], ai: m.STAGE_AI[stage], read: m.STAGE_TEXTS_READ }); });
+    import("@/lib/board-stage-texts").then((m) => { if (live) setD({ flows: m.STAGE_TEXTS[stage], ai: m.STAGE_AI[stage], sum: m.STAGE_SUM[stage], read: m.STAGE_TEXTS_READ }); });
     return () => { live = false; };
   }, [stage]);
   if (!d) return <div className="si mut">Loading what this stage sends…</div>;
-  const all = d.flows.flatMap((f) => f.steps);
-  const n = (k: string) => d.flows[0]?.alt ? Math.max(0, ...d.flows.map((f) => f.steps.filter((s) => s.k === k).length)) : all.filter((s) => s.k === k).length; // alt = she gets only one of them
-  const sms = n("sms"), em = n("email"), vm = n("voicemail");
-  const days = Math.max(0, ...d.flows.map((f) => waitDays(f.steps)));
+  const m = d.sum; // what one person gets at most (longest single path), worked out when the texts were read
+  const parts = m ? [pl(m.sms, "text", "texts"), pl(m.email, "email", "emails"), pl(m.voicemail, "voicemail", "voicemails"), pl(m.call, "phone call", "phone calls")].filter(Boolean) : [];
   return (
     <div className="si">
       <div><b>If she replies:</b> {d.ai.ai ? <><b className="ai">{d.ai.ai}</b> answers · {d.ai.what}</> : <span>no AI answers</span>}{d.ai.note ? <span className="mut"> · {d.ai.note}</span> : null}</div>
       <div>
         <b>Automatic follow-up:</b>{" "}
         {!d.flows.length ? <span>nothing starts when she enters this stage.</span>
-          : !sms && !em && !vm ? <span>no texts or emails · {d.flows[0].steps.map((s) => s.t).join(" ")}</span>
-          : <>{all.some((s) => s.br) || d.flows[0]?.alt ? "up to " : ""}{[sms && `${sms} texts`, em && `${em} emails`, vm && `${vm} voicemail`].filter(Boolean).join(", ")}{days ? ` over ~${days} days` : ""}{all.some((s) => s.br) || d.flows[0]?.alt ? " (depends on her path)" : ""}{" "}
+          : !parts.length ? <span>no texts or emails · {d.flows[0].steps.map((s) => s.t).join(" ")}</span>
+          : <>{m?.paths ? "up to " : ""}{parts.join(", ")}{m?.days ? ` over ~${m.days} days` : ""}{m?.paths ? " (depends on her path)" : ""}{" "}
             <button className="link" onClick={() => setOpen(!open)}>{open ? "hide" : "show them in order"}</button></>}
       </div>
       {open && d.flows.map((f, i) => (
@@ -36,7 +36,7 @@ export function StageInfo({ stage, open: open0 = false }: { stage: StageKey; ope
           <ol>{f.steps.flatMap((s, j) => [...(s.br && s.br !== f.steps[j - 1]?.br ? [<li key={`b${j}`} className="br">{s.br}</li>] : []), s.k === "wait" ? <li key={j} className="wait">⏱ wait {s.t}</li>
             : s.k === "sms" ? <li key={j}><b>Text:</b> “{s.t}”</li>
             : s.k === "email" ? <li key={j}><details><summary><b>Email:</b> {s.s}</summary><div className="body">{s.t}</div></details></li>
-            : <li key={j} className="mv">{s.k === "voicemail" ? "📞 " : "→ "}{s.t}</li>])}</ol>
+            : <li key={j} className="mv">{s.k === "voicemail" || s.k === "call" ? "📞 " : "→ "}{s.t}</li>])}</ol>
         </div>
       ))}
       {open && <div className="mut">Read live from GHL on {d.read}. Words in [brackets] are filled in with her own details. View only.</div>}
