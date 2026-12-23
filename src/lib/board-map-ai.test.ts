@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { AI_NAME, coverage, noReply, onReply, unknownAgents } from "./board-map-ai";
+import { AI_NAME, coverage, noReply, onReply, partCoverage, unknownAgents } from "./board-map-ai";
 import { STAGE_AI } from "./board-stage-texts";
 import { AGENTS } from "./closebot-agents";
 import { NAME } from "./board-map-layout";
@@ -22,6 +22,9 @@ describe("sales map AI lines (#122)", () => {
   });
   it("the coverage list is exactly the stages with no AI", () => {
     assert.deepEqual(coverage().map((c) => c.k).sort(), KEYS.filter((k) => !onReply(k).agent).sort());
+  });
+  it("part-only notes sit only on stages where an AI answers", () => {
+    for (const { k } of partCoverage()) assert.ok(onReply(k).agent, k);
   });
   it("every stage says what happens with no reply", () => { for (const k of KEYS) assert.ok(noReply(k).length > 5, k); });
 });

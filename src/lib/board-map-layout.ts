@@ -5,7 +5,7 @@ import type { StageKey } from "@/lib/board-flow";
 /* Boxes and turning points are written for 152 px tall boxes (OLD_BH). Since 12/23/2026
    (#122) each box also shows who answers if she replies and what happens if she does
    not, so boxes are BH tall; toY() stretches every height to match, gaps stay the same. */
-export const BW = 270, BH = 236;
+export const BW = 270, BH = 258;
 const OLD_BH = 152;
 const ROWS = [-260, 0, 270, 540, 830]; // box tops as written
 const ROWS_NEW = (() => { const out = [0]; const i0 = ROWS.indexOf(0);

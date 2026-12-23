@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardFlow as Flow, StageKey, Kind } from "@/lib/board-flow";
 import { OFFER_NAMES, type OfferKey } from "@/lib/board-flow-names";
 import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
-import { coverage, noReply, onReply } from "@/lib/board-map-ai";
+import { coverage, EMAIL_GAP, noReply, onReply, PART, partCoverage } from "@/lib/board-map-ai";
 import { BOXES, BH, BW, LINES, MAP_BOTTOM, MAP_TOP, NAME, path, routed, width } from "@/lib/board-map-layout";
 
 /* Sales tab "Sales board as a map" (owner 12/23/2026, INBOX #113): the same live
@@ -52,6 +52,7 @@ const CSS = `
 .bmp .nums button:hover,.bmp button.tot:hover{outline:2px solid var(--navy)}
 .bmp .rp,.bmp .nr{font-size:11.5px;line-height:1.3;margin-top:6px;color:#334155;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bmp .rp{background:#e6f4f2;border-radius:7px;padding:3px 6px}.bmp .rp.no{background:#fff4e5;color:#92400e}
+.bmp .pt{font-size:11px;font-weight:700;color:#b45309;margin-top:3px;line-height:1.25}
 .bmp .rp .ag{font-weight:800;color:var(--teal)}
 .bmp .nr{padding:0 2px}
 .bmp .wrapx{display:flex;gap:12px;align-items:flex-start}.bmp .wrapx>.stage{flex:1;min-width:0}
@@ -201,6 +202,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
                 </div>}
                 {(() => { const r = onReply(c.k), n = noReply(c.k); return <>
                   <div className={`rp${r.agent ? "" : " no"}`} title={r.text}>💬 <b>If she replies:</b> {r.agent ? <><span className="ag">{r.agent}</span> answers</> : r.text}</div>
+                  {PART[c.k] && <div className="pt" title={PART[c.k]!.gap}>⚠ {PART[c.k]!.box}</div>}
                   <div className="nr" title={n}>⏳ <b>No reply:</b> {n}</div></>; })()}
               </div>
             );
@@ -212,6 +214,10 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
         <h4>AI coverage check</h4>
         <div className="mut">Stages where no AI answers if she replies. For you to decide: each one says what she gets now.</div>
         <ul>{coverage().map((c) => <li key={c.k}><b>{NAME[c.k]}</b><span className="q">needed?</span><div className="mut">{c.why}</div></li>)}</ul>
+        <h4 style={{ marginTop: 12 }}>AI answers only part of them</h4>
+        <ul>{partCoverage().map((c) => <li key={c.k}><b>{NAME[c.k]}</b><span className="q">needed?</span><div className="mut">{c.why}</div></li>)}
+          <li><b>Email replies</b><span className="q">needed?</span><div className="mut">{EMAIL_GAP.replace(/^Email replies, /, "")}</div></li></ul>
+        <div className="mut" style={{ marginTop: 6 }}>Part-only counts: Chloe&apos;s live check 12/23.</div>
       </div>
       </div>
 

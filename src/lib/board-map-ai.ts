@@ -52,11 +52,24 @@ export function onReply(k: StageKey): { agent: string | null; text: string } {
   return { agent: null, text: "No AI answers" };
 }
 
+/* The AI answers only PART of the people in these stages (Chloe's live check 12/23/2026,
+   team/reports/102-ai-on-followup-replies-12-23.md). Counts are from that check. */
+export const PART: Partial<Record<StageKey, { box: string; gap: string }>> = {
+  dns: { box: "only people who entered since 12/17 (115 of 910 on 12/23)", gap: "about 795 who entered before 12/17 get no AI (no-show label missing)" },
+  mcan: { box: "only people who entered since 12/23", gap: "people who entered before 12/23 get no AI (count not checked yet)" },
+  short: { box: "27 skipped (old call / demo labels)", gap: "27 people with old call or demo labels get no AI" },
+  dcan: { box: "38 skipped (old call / demo labels)", gap: "38 people with old call or demo labels get no AI" },
+};
+/** Every stage: an email reply gets no AI answer (the AIs answer texts only). */
+export const EMAIL_GAP = "Email replies, every stage: the AIs answer texts only, so an email reply gets no AI answer";
+
 /** The "AI coverage" check: stages where no AI answers, each with a one-line reason. Facts only; the owner decides. */
 export const COVER_ORDER: StageKey[] = ["req", "conf", "demo", "strat", "qs", "sdc", "dcfu", "money", "ltn", "paid", "closed", "dq"];
 export function coverage(): { k: StageKey; why: string }[] {
   return COVER_ORDER.filter((k) => !onReply(k).agent).map((k) => ({ k, why: noReply(k) }));
 }
+/** Stages where an AI answers, but only part of the people. */
+export const partCoverage = () => (Object.keys(PART) as StageKey[]).map((k) => ({ k, why: PART[k]!.gap }));
 
 /** Every live name we show must be a real agent in the live list. */
 export const unknownAgents = () => [...new Set(Object.values(AI_NAME))].filter((n) => !AGENTS.some((a) => a.name === n));
