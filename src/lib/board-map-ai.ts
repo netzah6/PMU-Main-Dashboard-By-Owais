@@ -17,6 +17,14 @@ export const AI_NAME: Record<string, string> = {
   "PPA Closer AI": "PPA Closer",
   "Quick Start No-show AI": "Quick Start no-show → rebook",
 };
+/** Short names for the big AI band on each box (the full live name is in the hover). */
+export const AI_SHORT: Record<string, string> = {
+  "Follow-up reply → discovery call": "Follow-up reply AI",
+  "Discovery no-show → rebook": "No-show rebook AI",
+  "Demo no-show or cancelled → rebook": "Demo rebook AI",
+  "PPA Closer": "PPA Closer AI",
+  "Quick Start no-show → rebook": "Quick Start rebook AI",
+};
 export const liveAgent = (short: string | null) => (short ? AI_NAME[short] ?? null : null);
 
 const CALL_STAGES: StageKey[] = ["req", "conf", "demo", "strat", "qs"];

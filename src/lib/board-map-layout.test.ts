@@ -22,3 +22,31 @@ describe("sales board map", () => {
     assert.ok(!LINES.some(([a, b]) => a === "money" && b === "strat"));
   });
 });
+
+/* Owner 12/23/2026 (#124): when he drags a box, every line of that box must follow it. */
+import { linePath, START_POS } from "./board-map-layout";
+import type { StageKey } from "./board-flow";
+describe("dragging boxes", () => {
+  const onEdge = (p: { x: number; y: number }, k: StageKey, pos: typeof START_POS) => {
+    const b = pos[k], w = width(k), e = 1.5;
+    const inX = p.x >= b.x - e && p.x <= b.x + w + e, inY = p.y >= b.y - e && p.y <= b.y + BH + e;
+    const onSide = Math.abs(p.x - b.x) < e || Math.abs(p.x - b.x - w) < e || Math.abs(p.y - b.y) < e || Math.abs(p.y - b.y - BH) < e;
+    return inX && inY && onSide;
+  };
+  const check = (pos: typeof START_POS) => {
+    const bad: string[] = [];
+    for (const l of LINES) { const { ends } = linePath(l, pos); if (!onEdge(ends[0], l[0], pos)) bad.push(`${l[0]}→${l[1]} start`); if (!onEdge(ends[1], l[1], pos)) bad.push(`${l[0]}→${l[1]} end`); }
+    return bad;
+  };
+  it("before any drag every line ends on its two boxes", () => assert.deepEqual(check(START_POS), []));
+  it("after dragging any one box, every line still ends on its two boxes", () => {
+    for (const b of BOXES) for (const [dx, dy] of [[400, 0], [-300, 250], [0, -500], [777, 333]]) {
+      const pos = { ...START_POS, [b.k]: { x: START_POS[b.k].x + dx, y: START_POS[b.k].y + dy } };
+      assert.deepEqual(check(pos), [], `moving ${b.k} by ${dx},${dy}`);
+    }
+  });
+  it("after dragging every box, lines still end on their boxes", () => {
+    const pos = Object.fromEntries(BOXES.map((b, i) => [b.k, { x: (i % 5) * 500, y: Math.floor(i / 5) * 450 }])) as typeof START_POS;
+    assert.deepEqual(check(pos), []);
+  });
+});

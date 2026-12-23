@@ -5,7 +5,7 @@ import type { StageKey } from "@/lib/board-flow";
 /* Boxes and turning points are written for 152 px tall boxes (OLD_BH). Since 12/23/2026
    (#122) each box also shows who answers if she replies and what happens if she does
    not, so boxes are BH tall; toY() stretches every height to match, gaps stay the same. */
-export const BW = 270, BH = 258;
+export const BW = 270, BH = 296;
 const OLD_BH = 152;
 const ROWS = [-260, 0, 270, 540, 830]; // box tops as written
 const ROWS_NEW = (() => { const out = [0]; const i0 = ROWS.indexOf(0);
@@ -49,7 +49,7 @@ export const NAME = Object.fromEntries(BOXES.map((b) => [b.k, b.nm])) as Record<
 
 /* g = good step, b = bad step, e = her follow-up ends → moved on by the automation */
 /* An optional 5th item = the line's turning points (full list), so it goes AROUND the boxes. */
-type Line = [StageKey, StageKey, string, "g" | "b" | "e", { x: number; y: number }[]?];
+export type Line = [StageKey, StageKey, string, "g" | "b" | "e", { x: number; y: number }[]?];
 const LINES0: Line[] = [
   ["new", "req", "books the call", "g"], ["req", "conf", "confirms", "g"], ["conf", "demo", "books the demo", "g"], ["demo", "paid", "pays", "g"], ["paid", "closed", "signs", "g"],
   ["new", "short", "no booking", "b"], ["new", "dq", "not a fit", "b"],
@@ -109,3 +109,17 @@ export function path(a: { x: number; y: number; w: number }, b: { x: number; y: 
   return { d: `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`, mid };
 }
 
+
+/** Where each box starts (before he drags anything). */
+export const START_POS = Object.fromEntries(BOXES.map((b) => [b.k, { x: b.x, y: b.y }])) as Record<StageKey, { x: number; y: number }>;
+/** The drawn line for the boxes where they are NOW. A line with turning points keeps
+   them only while both its boxes are where they started; once he drags one of them it
+   becomes a normal curve between the two boxes, so it always ends on both boxes (#124). */
+export function linePath(l: Line, pos: Record<StageKey, { x: number; y: number }>) {
+  const [a, b, , , via] = l;
+  const A = { ...pos[a], w: width(a) }, B = { ...pos[b], w: width(b) };
+  const still = (k: StageKey) => pos[k].x === START_POS[k].x && pos[k].y === START_POS[k].y;
+  if (via && still(a) && still(b)) { const r = routed(A, B, via); return { d: r.d, mid: r.mid, ends: [r.pts[0], r.pts[r.pts.length - 1]] }; }
+  const r = path(A, B); const n = r.d.match(/-?[\d.]+/g)!.map(Number);
+  return { d: r.d, mid: r.mid, ends: [{ x: n[0], y: n[1] }, { x: n[6], y: n[7] }] };
+}
