@@ -1878,14 +1878,16 @@ export const STAGE_AI: Record<StageKey, StageAi> = {
  },
  "mns": {
   "ai": "No-show Demo AI",
-  "what": "re-books the demo"
+  "what": "re-books the demo with Diego"
  },
  "dcan": {
   "ai": "Survey Discovery AI",
   "what": "books a first call"
  },
  "mcan": {
-  "ai": null
+  "ai": "Demo Reschedule AI",
+  "what": "re-books the demo with Diego",
+  "note": "Since 12/23: only people who enter this stage from now on."
  },
  "demo": {
   "ai": null

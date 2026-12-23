@@ -20,8 +20,10 @@ test("booked-call stages show their booking reminders; no raw {{fields}} left", 
 test("AI per stage = Chloe's live map 12/23", () => {
   assert.equal(STAGE_AI.dns.ai, "No-show Discovery AI");
   assert.equal(STAGE_AI.mns.ai, "No-show Demo AI");
+  assert.equal(STAGE_AI.mcan.ai, "Demo Reschedule AI"); // #98 live 12/23
+  assert.match(STAGE_AI.mns.what ?? "", /Diego/);
   assert.equal(STAGE_AI.new.ai, "Survey Discovery AI");
-  for (const k of ["req", "conf", "demo", "mcan", "sdc", "dcfu", "money", "strat", "qs", "paid", "closed", "ltn", "dq"] as const) assert.equal(STAGE_AI[k].ai, null, k);
+  for (const k of ["req", "conf", "demo", "sdc", "dcfu", "money", "strat", "qs", "paid", "closed", "ltn", "dq"] as const) assert.equal(STAGE_AI[k].ai, null, k);
 });
 test("summary = one person's longest path, not all paths added up", () => {
   assert.equal(STAGE_SUM.qs?.sms, 4); // 3 booking texts + 1 terms text
