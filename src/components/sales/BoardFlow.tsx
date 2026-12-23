@@ -29,7 +29,7 @@ const CARDS: Card[] = [
   { k: "hot", ic: "🔥", nm: "Hot Leads", goal: "Book the first call", fu: "Old text blasts · 3 days", ai: "y", x: 40, y: 690, kind: "side" },
   { k: "ltn", ic: "⏰", nm: "Long term follow-up", goal: "Come back later", fu: "Emails only · 101 days", ai: "n", x: 400, y: 690, kind: "side" },
   { k: "dcan", ic: "❌", nm: "Cancelled first call", goal: "Rebook the call", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 760, y: 690, kind: "side" },
-  { k: "mcan", ic: "❌", nm: "Cancelled demo", goal: "Rebook the demo", fu: "Texts + emails · 5 days, then emails", ai: "n", x: 1120, y: 690, kind: "side" },
+  { k: "mcan", ic: "❌", nm: "Cancelled demo", goal: "Rebook the demo", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 1120, y: 690, kind: "side" },
   { k: "dcfu", ic: "🫠", nm: "Didn't sign · follow-up", goal: "Close the sale", fu: "Texts + emails · 43 days, then emails", ai: "q", x: 1480, y: 690, kind: "side" },
   { k: "qs", ic: "⚡", nm: "Quick Start call booked", goal: "She shows up", fu: "Reminders · missed = 3 texts · 4 days", ai: "n", x: 1840, y: 690, kind: "side" },
   { k: "dq", ic: "🛑", nm: "Disqualified", goal: "Not a fit", fu: "none (on purpose)", ai: "n", x: 2200, y: 690, kind: "out" },

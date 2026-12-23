@@ -4,17 +4,11 @@
    Loaded only when a stage is clicked. Re-read and replace when an automation changes. */
 import type { StageKey } from "./board-flow";
 
-export type StageStep = { k: "wait" | "sms" | "email" | "voicemail" | "move"; t: string; s?: string; br?: string };
+export type StageStep = { k: "wait" | "sms" | "email" | "voicemail" | "call" | "move"; t: string; s?: string; br?: string };
+/** What one person gets at most: the longest single path (not all paths added up). days = to her last message. */
+export type StageSum = { sms: number; email: number; voicemail: number; call: number; days: number; paths: boolean };
 export type StageFlow = { name: string; v: number; note?: string; steps: StageStep[]; alt?: boolean }; // alt = she gets only one of these (one per calendar / client type)
 export type StageAi = { ai: string | null; what?: string; note?: string };
-
-/** Days from the first step to the last, adding up the plain waits (not "before the call" or "for her reply"). */
-const DAY_MIN: Record<string, number> = { second: 1 / 60, minute: 1, hour: 60, day: 1440 };
-export function waitDays(steps: StageStep[]): number {
-  let m = 0; const br: string | undefined = steps.find((s) => s.br)?.br;
-  for (const s of steps) if (s.k === "wait" && (!s.br || s.br === br || !br)) { const x = /^([\d.]+)\s+(\w+?)s?$/.exec(s.t); if (x) m += Number(x[1]) * (DAY_MIN[x[2]] ?? 0); }
-  return Math.round(m / 1440);
-}
 
 export const STAGE_TEXTS_READ = "12/23/2026";
 export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
@@ -319,7 +313,7 @@ export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
     },
     {
      "br": "Text reply (normal) › Old booking",
-     "k": "voicemail",
+     "k": "call",
      "t": "Warm transfer call to her phone (1 minute before the call)"
     },
     {
@@ -485,7 +479,7 @@ export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
     },
     {
      "br": "Text reply (normal) › Old booking",
-     "k": "voicemail",
+     "k": "call",
      "t": "Warm transfer call to her phone (1 minute before the call)"
     },
     {
@@ -1884,14 +1878,16 @@ export const STAGE_AI: Record<StageKey, StageAi> = {
  },
  "mns": {
   "ai": "No-show Demo AI",
-  "what": "re-books the demo"
+  "what": "re-books the demo with Diego"
  },
  "dcan": {
   "ai": "Survey Discovery AI",
   "what": "books a first call"
  },
  "mcan": {
-  "ai": null
+  "ai": "Demo Reschedule AI",
+  "what": "re-books the demo with Diego",
+  "note": "Since 12/23: only people who enter this stage from now on."
  },
  "demo": {
   "ai": null
@@ -1926,5 +1922,153 @@ export const STAGE_AI: Record<StageKey, StageAi> = {
  },
  "ltn": {
   "ai": null
+ }
+};
+export const STAGE_SUM: Record<StageKey, StageSum | null> = {
+ "new": {
+  "sms": 4,
+  "email": 2,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": true
+ },
+ "hot": {
+  "sms": 0,
+  "email": 0,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": false
+ },
+ "short": {
+  "sms": 9,
+  "email": 5,
+  "voicemail": 0,
+  "call": 0,
+  "days": 4,
+  "paths": false
+ },
+ "req": {
+  "sms": 5,
+  "email": 3,
+  "voicemail": 0,
+  "call": 1,
+  "days": 0,
+  "paths": true
+ },
+ "conf": {
+  "sms": 5,
+  "email": 3,
+  "voicemail": 0,
+  "call": 1,
+  "days": 0,
+  "paths": true
+ },
+ "dconv": {
+  "sms": 0,
+  "email": 0,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": false
+ },
+ "dns": {
+  "sms": 4,
+  "email": 4,
+  "voicemail": 1,
+  "call": 0,
+  "days": 5,
+  "paths": false
+ },
+ "mns": {
+  "sms": 4,
+  "email": 4,
+  "voicemail": 1,
+  "call": 0,
+  "days": 5,
+  "paths": false
+ },
+ "dcan": {
+  "sms": 4,
+  "email": 4,
+  "voicemail": 0,
+  "call": 0,
+  "days": 5,
+  "paths": false
+ },
+ "mcan": {
+  "sms": 4,
+  "email": 4,
+  "voicemail": 0,
+  "call": 0,
+  "days": 5,
+  "paths": false
+ },
+ "demo": {
+  "sms": 4,
+  "email": 3,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": true
+ },
+ "sdc": {
+  "sms": 1,
+  "email": 11,
+  "voicemail": 0,
+  "call": 0,
+  "days": 33,
+  "paths": false
+ },
+ "dcfu": {
+  "sms": 10,
+  "email": 13,
+  "voicemail": 0,
+  "call": 0,
+  "days": 43,
+  "paths": false
+ },
+ "money": {
+  "sms": 0,
+  "email": 0,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": false
+ },
+ "strat": {
+  "sms": 4,
+  "email": 3,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": true
+ },
+ "qs": {
+  "sms": 4,
+  "email": 3,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": true
+ },
+ "paid": null,
+ "dq": null,
+ "closed": {
+  "sms": 1,
+  "email": 1,
+  "voicemail": 0,
+  "call": 0,
+  "days": 0,
+  "paths": true
+ },
+ "ltn": {
+  "sms": 0,
+  "email": 17,
+  "voicemail": 0,
+  "call": 0,
+  "days": 101,
+  "paths": false
  }
 };
