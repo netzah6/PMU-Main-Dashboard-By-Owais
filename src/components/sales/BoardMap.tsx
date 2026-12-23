@@ -41,7 +41,8 @@ const CSS = `
 .bmp .bx.side{border-top-color:var(--mag)}.bmp .bx.end{border-top-color:#16a34a}.bmp .bx.out{border-top-color:#9aa4b2}
 .bmp .bx.sel{outline:3px solid var(--navy)}
 .bmp .hd{display:flex;align-items:center;gap:8px;cursor:move}
-.bmp .ic{width:34px;height:34px;border-radius:50%;border:3px solid var(--teal);display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+.bmp .ic{width:34px;height:34px;box-sizing:border-box;border-radius:50%;border:3px solid var(--teal);display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1;padding:0;flex:none}
+.bmp .ic span{display:block;line-height:1;width:1em;height:1em;text-align:center}
 .bmp .side .ic{border-color:var(--mag)}.bmp .end .ic{border-color:#16a34a}.bmp .out .ic{border-color:#9aa4b2}
 .bmp .nm{font-weight:800;font-size:14.5px;flex:1;line-height:1.15}
 .bmp button.tot{font-size:26px;font-weight:800;background:none;border:0;color:var(--navy);cursor:pointer;padding:0}
@@ -222,7 +223,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
                 {(() => { const r = onReply(c.k); const part = !!PART[c.k];
                   return <div className={`band ${r.agent ? (part ? "part" : "ai") : "none"}`} title={r.text}>
                     {r.agent ? <>🤖 {AI_SHORT[r.agent] ?? r.agent}{part ? <small> · part only</small> : null}</> : <>🚫 No AI</>}</div>; })()}
-                <div className="hd"><div className="ic">{c.ic}</div><div className="nm">{c.nm}</div>
+                <div className="hd"><div className="ic"><span>{c.ic}</span></div><div className="nm">{c.nm}</div>
                   <button className="tot" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}>{s.total}</button></div>
                 <div className="goal">Goal: <b>{c.goal}</b></div>
                 {c.k === "closed" ? <div className="nums"><button className="w" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}><b>{s.total}</b><i>signed</i></button></div> : <div className="nums">

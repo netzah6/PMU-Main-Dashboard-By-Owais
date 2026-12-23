@@ -50,3 +50,16 @@ describe("dragging boxes", () => {
     assert.deepEqual(check(pos), []);
   });
 });
+
+/* Owner 12/23/2026 (#133): exact GHL stage names; Demo booked goes straight to the follow-up and No money stages. */
+import { stageKey } from "./board-flow";
+describe("#133 names and lines", () => {
+  it("every box name is the exact live GHL stage name of that box", () => {
+    for (const b of BOXES) for (const n of b.nm.split(" · ")) assert.equal(stageKey(n), b.k, `${b.k}: ${n}`);
+  });
+  it("Demo booked → Didn't Close (Follow-Up Messages) and → Don't have money; not from Showed - Didn't Close", () => {
+    const has = (a: string, b: string) => LINES.some(([x, y]) => x === a && y === b);
+    assert.ok(has("demo", "dcfu")); assert.ok(has("demo", "money")); assert.ok(has("demo", "sdc"));
+    assert.ok(!has("sdc", "dcfu")); assert.ok(!has("sdc", "money"));
+  });
+});

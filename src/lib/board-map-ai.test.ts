@@ -7,6 +7,8 @@ import { NAME } from "./board-map-layout";
 import type { StageKey } from "./board-flow";
 
 const KEYS = Object.keys(NAME) as StageKey[];
+/* The live agent list describes stages in plain words, not the GHL names shown on the boxes (#133). */
+const WORD: Partial<Record<StageKey, string>> = { new: "New Leads", hot: "Hot Leads", short: "Short term follow-up", dconv: "Call held no demo", dcan: "Cancelled discovery", dns: "Missed discovery", mns: "Missed demo", mcan: "Cancelled demo", ltn: "Long term follow-up" };
 describe("sales map AI lines (#122)", () => {
   it("every agent name shown is a real live CloseBot agent", () => assert.deepEqual(unknownAgents(), []));
   it("every stage with an AI gets its live name", () => {
@@ -17,7 +19,8 @@ describe("sales map AI lines (#122)", () => {
     for (const k of KEYS) {
       const a = onReply(k).agent; if (!a) continue;
       const who = AGENTS.find((x) => x.name === a)!.who;
-      assert.ok(loose(who).includes(loose(NAME[k]).replace(/ call$/, "")), `${NAME[k]} not in "${who}"`);
+      const w = WORD[k] ?? NAME[k];
+      assert.ok(loose(who).includes(loose(w).replace(/ call$/, "")), `${w} not in "${who}"`);
     }
   });
   it("the coverage list is exactly the stages with no AI", () => {
