@@ -13,6 +13,10 @@ test("texts and emails are never empty", () => {
     if (s.k === "email") assert.ok((s.s ?? "").trim().length > 0);
   }
 });
+test("booked-call stages show their booking reminders; no raw {{fields}} left", () => {
+  for (const k of ["req", "conf", "demo", "strat", "qs"] as const) assert.ok(STAGE_TEXTS[k].some((f) => f.steps.some((s) => s.k === "sms")), k);
+  assert.ok(!JSON.stringify(STAGE_TEXTS).includes("{{"));
+});
 test("AI per stage = Chloe's live map 12/23", () => {
   assert.equal(STAGE_AI.dns.ai, "No-show Discovery AI");
   assert.equal(STAGE_AI.mns.ai, "No-show Demo AI");
