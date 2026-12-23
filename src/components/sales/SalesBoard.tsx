@@ -17,6 +17,7 @@ import { BoardViews } from "@/components/sales/BoardViews";
 import { AiAgents } from "@/components/sales/AiAgents";
 import type { BoardFlow as BFlow } from "@/lib/board-flow";
 import type { QsPicture as QsPic } from "@/lib/qs-picture";
+import type { DailyOutreachLine } from "@/lib/daily-outreach";
 
 /* Sales tab clean-up (owner 12/21/2026: "seems a bit messy, clean it up"): few
    boxes, big numbers on top, everything else one click away. Nothing removed. */
@@ -334,7 +335,7 @@ function TeamTable({ b, win }: { b: Board; win: Win }) {
   );
 }
 
-type Scoped = Board & { discCal?: DiscCal; qsPicture?: QsPic | null; boardFlow?: BFlow | null; scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
+type Scoped = Board & { discCal?: DiscCal; qsPicture?: QsPic | null; dailyOutreach?: DailyOutreachLine | null; boardFlow?: BFlow | null; scope?: { setter: boolean; closer: boolean; myName: string; previewNames?: string[] } };
 
 export function SalesBoardView() {
   const [b, setB] = useState<Scoped | null>(null);
@@ -384,7 +385,7 @@ export function SalesBoardView() {
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
       {!b.scope && b.boardFlow && <BoardViews f={b.boardFlow} />}
       {!b.scope && <AiAgents />}
-      {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} />}
+      {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} daily={b.dailyOutreach ?? null} />}
       {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}

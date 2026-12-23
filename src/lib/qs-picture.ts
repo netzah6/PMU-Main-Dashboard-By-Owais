@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { ptLocalMs } from "@/lib/ghl-local-time";
 import type { QsBlastsState } from "@/lib/qs-blasts";
+import type { DoGroups } from "@/lib/daily-outreach";
 
 /* Sales tab "Quick Start picture" (owner 12/22/2026, INBOX #74: "Yes", put the
    3-panel picture on the Sales tab as a live page). Reads GHL, sends nothing,
@@ -146,7 +147,7 @@ export type QsPicture = {
   progress: { read: number; total: number };
   error?: string | null;
 };
-type Saved = QsPicture & { cache?: Record<string, CacheRow> };
+type Saved = QsPicture & { cache?: Record<string, CacheRow>; groups?: DoGroups };
 
 async function ghl<T>(tok: string, path: string, version = "2021-07-28"): Promise<T | null> {
   for (let i = 0; i < 5; i++) {
@@ -262,11 +263,13 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
 
   // 4. count
   const g2 = { live: g2Ids.length, ready: 0, running: 0, offeredBefore: 0, stop: 0, client: 0, pastClient: 0, noUs: 0, unread: 0, byHand: 0 };
+  const readyIds: string[] = []; // daily outreach picks from these (owner 12/23/2026)
   for (const id of g2Ids) {
     const c = cache[id]; if (!c) { g2.unread++; continue; }
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
     if (k.kind === "ready" && HAND_OFFERED.has(id)) { g2.offeredBefore++; g2.byHand++; continue; }
     if (k.kind === "ready" && HAND_NO.has(id)) { g2.stop++; g2.byHand++; continue; }
+    if (k.kind === "ready") readyIds.push(id);
     if (k.kind === "offered") { if (k.running) g2.running++; else g2.offeredBefore++; } else g2[k.kind]++;
   }
   const path = { wait1: 0, wait2: 0, last: 0, answered: 0, talking: 0, quiet: 0, no: 0, aiCheckIns: 0, bookedAll: 0, unread: 0 };
@@ -294,17 +297,19 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
     }
     return o;
   };
+  const nsPick = (ids: string[]) => ids.filter((id) => !HAND_CLIENT.has(id) && ["ended", "never"].includes(cache[id]?.ns?.kind ?? ""));
+  const groups: DoGroups = { at: new Date(now).toISOString(), g2: readyIds, demo: nsPick(demoNs), disc: nsPick(discNs) };
   const keep = new Set([...g2Ids, ...demoNs, ...discNs, ...offerOf.keys()]);
   for (const id of Object.keys(cache)) if (!keep.has(id)) delete cache[id];
   const total = keep.size, read = [...keep].filter((id) => cache[id]).length;
   const pic: QsPicture = { checkedAt: new Date(now).toISOString(), hand: HAND, g2, path, noshow: { demo: nsCount(demoNs), disc: nsCount(discNs) }, progress: { read, total }, error: null };
-  if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...pic, cache }, updated_at: new Date().toISOString() });
+  if (!opts.dry) await svc.from("app_settings").upsert({ key: STATE_KEY, value: { ...pic, cache, groups }, updated_at: new Date().toISOString() });
   return pic;
 }
 
 export async function loadQsPicture(svc: Svc): Promise<QsPicture | null> {
   const { data } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
   if (!data?.value) return null;
-  const { cache: _c, ...pic } = data.value as Saved; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { cache: _c, groups: _g, ...pic } = data.value as Saved; // eslint-disable-line @typescript-eslint/no-unused-vars
   return pic;
 }
