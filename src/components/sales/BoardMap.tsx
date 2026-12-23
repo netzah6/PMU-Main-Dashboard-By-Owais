@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardFlow as Flow, StageKey, Kind } from "@/lib/board-flow";
 import { OFFER_NAMES, type OfferKey } from "@/lib/board-flow-names";
 import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
-import { BOXES, BH, BW, LINES, NAME, path, routed, width } from "@/lib/board-map-layout";
+import { coverage, noReply, onReply } from "@/lib/board-map-ai";
+import { BOXES, BH, BW, LINES, MAP_BOTTOM, MAP_TOP, NAME, path, routed, width } from "@/lib/board-map-layout";
 
 /* Sales tab "Sales board as a map" (owner 12/23/2026, INBOX #113): the same live
    sales board (app_settings "board_flow", Ben's src/lib/board-flow.ts) drawn
@@ -28,7 +29,6 @@ import { BOXES, BH, BW, LINES, NAME, path, routed, width } from "@/lib/board-map
 
 const LOC = "SfpNMJ5YU9lBkxss47lK";
 const COL = { g: "#16a34a", b: "#dc2626", e: "#9aa4b2" };
-const AIB = { y: <span className="ai y">AI answers</span>, n: <span className="ai n">no AI</span>, q: <span className="ai q">AI only in Quick Start offer</span> };
 const KIND_NAME: Record<Kind | "all", string> = { w: "waiting", f: "in a follow-up", n: "no follow-up", all: "all" };
 
 const CSS = `
@@ -50,8 +50,16 @@ const CSS = `
 .bmp .nums b{display:block;font-size:17px;font-weight:800}.bmp .nums i{font-style:normal;font-size:9.5px;font-weight:700}
 .bmp .w{background:#e8edf5;color:#41557a}.bmp .f{background:#e6f4f2;color:var(--teal)}.bmp .n{background:#f3f4f6;color:#6b7280}
 .bmp .nums button:hover,.bmp button.tot:hover{outline:2px solid var(--navy)}
-.bmp .ai{position:absolute;right:10px;bottom:-11px;font-size:10.5px;font-weight:800;border-radius:20px;padding:2px 8px}
-.bmp .ai.y{background:var(--teal);color:#fff}.bmp .ai.n{background:#eef1f4;color:#8a94a3;border:1px solid #dfe5ec}.bmp .ai.q{background:#e6f4f2;color:var(--teal);border:1px solid #a9d9d3}
+.bmp .rp,.bmp .nr{font-size:11.5px;line-height:1.3;margin-top:6px;color:#334155;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bmp .rp{background:#e6f4f2;border-radius:7px;padding:3px 6px}.bmp .rp.no{background:#fff4e5;color:#92400e}
+.bmp .rp .ag{font-weight:800;color:var(--teal)}
+.bmp .nr{padding:0 2px}
+.bmp .wrapx{display:flex;gap:12px;align-items:flex-start}.bmp .wrapx>.stage{flex:1;min-width:0}
+.bmp .cover{width:300px;flex:none;border:1px solid #e3e8ee;border-radius:14px;background:#fff;padding:12px 14px;font-size:12.5px;max-height:78vh;overflow:auto}
+.bmp .cover h4{margin:0 0 2px;font-size:15px}.bmp .cover .mut{font-size:11.5px}
+.bmp .cover li{list-style:none;border-top:1px solid #eef1f4;padding:7px 0}.bmp .cover ul{margin:6px 0 0;padding:0}
+.bmp .cover .q{display:inline-block;font-size:10.5px;font-weight:800;color:#92400e;background:#fff4e5;border:1px solid #f5d6a8;border-radius:20px;padding:0 7px;margin-left:4px}
+@media (max-width:1023px){.bmp .wrapx{flex-direction:column}.bmp .cover{width:auto;max-height:none}}
 .bmp .tools{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:2}
 .bmp .tools button{width:38px;height:38px;border-radius:10px;border:1px solid #dfe5ec;background:#fff;font-size:18px;font-weight:800;color:var(--navy);cursor:pointer;box-shadow:0 2px 6px #0000001a}
 .bmp .legend{position:absolute;left:12px;top:12px;z-index:2;background:#ffffffee;border:1px solid #e3e8ee;border-radius:10px;padding:6px 10px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100% - 80px)}
@@ -87,12 +95,12 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
 
   const fit = useCallback(() => {
     const el = stage.current; if (!el) return;
-    const W = 2140 + 40 + 60, H = 300 + 982 + 40; // boxes + the lines that go around them
+    const W = 2140 + 40 + 60, H = MAP_BOTTOM - MAP_TOP + 40; // boxes + the lines that go around them
     // On a phone the whole board is too small to read: start at the beginning
     // of the main road at a readable size; drag / pinch to see the rest.
-    if (el.clientWidth < 640) { const z = 0.4; setView({ x: 8, y: 20 + 260 * z, z }); return; }
+    if (el.clientWidth < 640) { const z = 0.4; setView({ x: 8, y: 20 - (MAP_TOP + 40) * z, z }); return; }
     const z = Math.min(el.clientWidth / W, (el.clientHeight - 60) / H, 1);
-    setView({ x: (el.clientWidth - W * z) / 2 + 60 * z, y: 50 + 300 * z, z });
+    setView({ x: (el.clientWidth - W * z) / 2 + 60 * z, y: 50 - MAP_TOP * z, z });
   }, []);
   useEffect(() => {
     const el = stage.current; if (!el || preview?.view) return;
@@ -156,6 +164,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
     <div className="bmp">
       <style>{CSS + STAGE_INFO_CSS}</style>
       <div className="sub">Live {new Date(f.checkedAt).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" })} PT · refreshes every 30 min · click any number to see the people · read only{pending ? ` · still reading ${f.progress.total - f.progress.read} people` : ""}</div>
+      <div className="wrapx">
       <div className={`stage${grab ? " grab" : ""}`} ref={stage} style={preview?.height ? { height: preview.height } : undefined}
         onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="legend">
@@ -190,12 +199,20 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
                 {c.k === "closed" ? <div className="nums"><button className="w" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}><b>{s.total}</b><i>signed</i></button></div> : <div className="nums">
                   {(["w", "f", "n"] as Kind[]).map((k) => <button key={k} className={k} onClick={() => open({ stage: c.k, kind: k, title: `${c.nm} · ${KIND_NAME[k]}` })}><b>{s[k]}</b><i>{KIND_NAME[k]}</i></button>)}
                 </div>}
-                {AIB[c.ai]}
+                {(() => { const r = onReply(c.k), n = noReply(c.k); return <>
+                  <div className={`rp${r.agent ? "" : " no"}`} title={r.text}>💬 <b>If she replies:</b> {r.agent ? <><span className="ag">{r.agent}</span> answers</> : r.text}</div>
+                  <div className="nr" title={n}>⏳ <b>No reply:</b> {n}</div></>; })()}
               </div>
             );
           })}
         </div>
         <div className="hint">Drag to move · pinch or ＋ － to zoom · ⤢ shows it all</div>
+      </div>
+      <div className="cover">
+        <h4>AI coverage check</h4>
+        <div className="mut">Stages where no AI answers if she replies. For you to decide: each one says what she gets now.</div>
+        <ul>{coverage().map((c) => <li key={c.k}><b>{NAME[c.k]}</b><span className="q">needed?</span><div className="mut">{c.why}</div></li>)}</ul>
+      </div>
       </div>
 
       {q && (

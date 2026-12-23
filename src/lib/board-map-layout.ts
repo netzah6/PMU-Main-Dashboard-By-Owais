@@ -2,9 +2,27 @@ import type { StageKey } from "@/lib/board-flow";
 
 /* Layout of the Sales board map (src/components/sales/BoardMap.tsx): boxes, lines and line shapes. */
 
-export const BW = 270, BH = 152;
+/* Boxes and turning points are written for 152 px tall boxes (OLD_BH). Since 12/23/2026
+   (#122) each box also shows who answers if she replies and what happens if she does
+   not, so boxes are BH tall; toY() stretches every height to match, gaps stay the same. */
+export const BW = 270, BH = 236;
+const OLD_BH = 152;
+const ROWS = [-260, 0, 270, 540, 830]; // box tops as written
+const ROWS_NEW = (() => { const out = [0]; const i0 = ROWS.indexOf(0);
+  for (let i = i0 + 1; i < ROWS.length; i++) out.push(out[out.length - 1] + BH + (ROWS[i] - ROWS[i - 1] - OLD_BH));
+  const up = [] as number[]; let y = 0; for (let i = i0 - 1; i >= 0; i--) { y = y - (ROWS[i + 1] - ROWS[i] - OLD_BH) - BH; up.unshift(y); }
+  return [...up, ...out]; })();
+/** A written height → the drawn height (inside a box: stretched; in a gap: moved). */
+export function toY(y: number): number {
+  const pts: [number, number][] = [];
+  ROWS.forEach((r, i) => { pts.push([r, ROWS_NEW[i]], [r + OLD_BH, ROWS_NEW[i] + BH]); });
+  if (y <= pts[0][0]) return y + pts[0][1] - pts[0][0];
+  const last = pts[pts.length - 1]; if (y >= last[0]) return y + last[1] - last[0];
+  for (let i = 0; i < pts.length - 1; i++) { const [a, A] = pts[i], [b, B] = pts[i + 1]; if (y >= a && y <= b) return A + ((y - a) * (B - A)) / (b - a); }
+  return y;
+}
 export type Box = { k: StageKey; ic: string; nm: string; goal: string; ai: "y" | "n" | "q"; x: number; y: number; kind: "main" | "side" | "end" | "out"; wide?: boolean };
-export const BOXES: Box[] = [
+const BOXES0: Box[] = [
   { k: "new", ic: "🚨", nm: "New Leads", goal: "Book the discovery call", ai: "y", x: 0, y: 0, kind: "main" },
   { k: "req", ic: "👀", nm: "Discovery call booked", goal: "She confirms", ai: "n", x: 360, y: 0, kind: "main" },
   { k: "conf", ic: "📞", nm: "Discovery call confirmed", goal: "She shows up", ai: "n", x: 720, y: 0, kind: "main" },
@@ -26,12 +44,13 @@ export const BOXES: Box[] = [
   { k: "dq", ic: "🛑", nm: "Disqualified", goal: "Not a fit", ai: "n", x: 360, y: -260, kind: "out" },
   { k: "ltn", ic: "⏰", nm: "Long term follow-up", goal: "Come back later", ai: "n", x: 720, y: 830, kind: "side", wide: true },
 ];
+export const BOXES: Box[] = BOXES0.map((b) => ({ ...b, y: toY(b.y) }));
 export const NAME = Object.fromEntries(BOXES.map((b) => [b.k, b.nm])) as Record<StageKey, string>;
 
 /* g = good step, b = bad step, e = her follow-up ends → moved on by the automation */
 /* An optional 5th item = the line's turning points (full list), so it goes AROUND the boxes. */
 type Line = [StageKey, StageKey, string, "g" | "b" | "e", { x: number; y: number }[]?];
-export const LINES: Line[] = [
+const LINES0: Line[] = [
   ["new", "req", "books the call", "g"], ["req", "conf", "confirms", "g"], ["conf", "demo", "books the demo", "g"], ["demo", "paid", "pays", "g"], ["paid", "closed", "signs", "g"],
   ["new", "short", "no booking", "b"], ["new", "dq", "not a fit", "b"],
   ["req", "dns", "no-show", "b"], ["req", "dcan", "cancels", "b", [{ x: 360, y: 130 }, { x: 325, y: 130 }, { x: 325, y: 610 }, { x: 360, y: 610 }]], ["conf", "dconv", "no demo", "b"],
@@ -45,6 +64,9 @@ export const LINES: Line[] = [
   ["dconv", "short", "", "e", [{ x: 800, y: 422 }, { x: 800, y: 470 }, { x: 135, y: 470 }, { x: 135, y: 422 }]], ["short", "ltn", "", "e", [{ x: 0, y: 346 }, { x: -40, y: 346 }, { x: -40, y: 880 }, { x: 720, y: 880 }]], ["hot", "ltn", "3 days quiet", "e", [{ x: 135, y: 692 }, { x: 135, y: 920 }, { x: 720, y: 920 }]], ["dns", "ltn", "", "e", [{ x: 600, y: 422 }, { x: 600, y: 481 }, { x: 700, y: 481 }, { x: 700, y: 850 }, { x: 720, y: 850 }]], ["dcan", "ltn", "", "e"],
   ["mns", "ltn", "", "e", [{ x: 1100, y: 422 }, { x: 1100, y: 481 }, { x: 1010, y: 481 }, { x: 1010, y: 830 }]], ["mcan", "ltn", "", "e"], ["dcfu", "ltn", "", "e"], ["money", "ltn", "", "e", [{ x: 2070, y: 346 }, { x: 2110, y: 346 }, { x: 2110, y: 940 }, { x: 1350, y: 940 }]],
 ];
+export const LINES: Line[] = LINES0.map(([a, b, t, c, via]) => [a, b, t, c, via?.map((p) => ({ x: p.x, y: toY(p.y) }))]);
+/** Top and bottom of everything drawn (boxes + lines that go around them). */
+export const MAP_TOP = toY(-300), MAP_BOTTOM = toY(982);
 export const width = (k: StageKey) => (BOXES.find((b) => b.k === k)?.wide ? BW * 2 + 90 : BW);
 
 /** The line between two boxes: from the side that faces the other box. */

@@ -1,0 +1,62 @@
+import type { StageKey } from "@/lib/board-flow";
+import { STAGE_AI, STAGE_SUM, STAGE_TEXTS } from "@/lib/board-stage-texts";
+import { AGENTS } from "@/lib/closebot-agents";
+
+/* Sales board map (owner 12/23/2026, INBOX #122): per stage, which AI agent answers
+   if she replies (by its LIVE CloseBot name) and what happens if she does not reply.
+   Built from the stage texts Ben read live on 12/23 (STAGE_TEXTS / STAGE_SUM), Chloe's
+   AI map (STAGE_AI) and the live agent list (AGENTS). View only. */
+
+/* STAGE_AI uses short names; these are the same agents by their live CloseBot names
+   (AGENTS, read 12/23/2026; the two demo agents became one on 12/23). */
+export const AI_NAME: Record<string, string> = {
+  "Survey Discovery AI": "Follow-up reply → discovery call",
+  "No-show Discovery AI": "Discovery no-show → rebook",
+  "No-show Demo AI": "Demo no-show or cancelled → rebook",
+  "Demo Reschedule AI": "Demo no-show or cancelled → rebook",
+  "PPA Closer AI": "PPA Closer",
+  "Quick Start No-show AI": "Quick Start no-show → rebook",
+};
+export const liveAgent = (short: string | null) => (short ? AI_NAME[short] ?? null : null);
+
+const CALL_STAGES: StageKey[] = ["req", "conf", "demo", "strat", "qs"];
+const STAGE_WORD: Partial<Record<StageKey, string>> = { ltn: "Long term follow-up", short: "Short term follow-up" };
+const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
+
+/** One line: what she gets when she does NOT reply. */
+export function noReply(k: StageKey): string {
+  if (k === "hot") return "No texts here. After 3 days with no change → Long term follow-up";
+  if (k === "dconv") return "Moved to Short term follow-up (its texts and emails)";
+  if (k === "money") return "Moved to Long term follow-up (emails only)";
+  if (k === "paid") return "Nothing automatic from this stage";
+  if (k === "dq") return "Nothing (on purpose)";
+  const s = STAGE_SUM[k];
+  if (!s) return "Nothing automatic from this stage";
+  const parts = [count(s.sms, "text", "texts"), count(s.email, "email", "emails"), count(s.voicemail, "voicemail", "voicemails"), count(s.call, "call", "calls")].filter(Boolean).join(" + ");
+  if (k === "closed") return `Welcome: ${parts}`;
+  if (k === "new") return `${parts} on day 1; no booking → Short term follow-up`;
+  if (CALL_STAGES.includes(k)) return `Reminders until the call: ${parts}`;
+  const moves = (STAGE_TEXTS[k] ?? []).flatMap((f) => f.steps).filter((x) => x.k === "move").map((x) => x.t);
+  const next = (Object.keys(STAGE_WORD) as StageKey[]).find((t) => moves.some((m) => m.includes(`"${STAGE_WORD[t]!.replace(" follow-up", " follow-up")}"`) || m.toLowerCase().includes(STAGE_WORD[t]!.toLowerCase())));
+  const over = s.days ? ` over ${s.days} day${s.days === 1 ? "" : "s"}` : "";
+  return `${parts}${over}${next ? `, then ${STAGE_WORD[next]}` : k === "ltn" ? ", then nothing more" : ""}`;
+}
+
+/** One line: who answers when she DOES reply. */
+export function onReply(k: StageKey): { agent: string | null; text: string } {
+  const a = liveAgent(STAGE_AI[k]?.ai ?? null);
+  if (a) return { agent: a, text: `${a} answers (${STAGE_AI[k].what})` };
+  if (k === "sdc" || k === "dcfu" || k === "money") return { agent: null, text: "No AI. PPA Closer answers only people put in the pay-per-appointment offer by hand" };
+  if (k === "qs") return { agent: null, text: "No AI. Only a missed Quick Start call gets Quick Start no-show → rebook" };
+  if (k === "conf") return { agent: null, text: "No AI (booking the call turns the AI off)" };
+  return { agent: null, text: "No AI answers" };
+}
+
+/** The "AI coverage" check: stages where no AI answers, each with a one-line reason. Facts only; the owner decides. */
+export const COVER_ORDER: StageKey[] = ["req", "conf", "demo", "strat", "qs", "sdc", "dcfu", "money", "ltn", "paid", "closed", "dq"];
+export function coverage(): { k: StageKey; why: string }[] {
+  return COVER_ORDER.filter((k) => !onReply(k).agent).map((k) => ({ k, why: noReply(k) }));
+}
+
+/** Every live name we show must be a real agent in the live list. */
+export const unknownAgents = () => [...new Set(Object.values(AI_NAME))].filter((n) => !AGENTS.some((a) => a.name === n));
