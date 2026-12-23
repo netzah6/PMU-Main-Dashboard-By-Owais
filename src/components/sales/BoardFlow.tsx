@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BoardFlow as Flow, StageKey, Kind } from "@/lib/board-flow";
 import { OFFER_NAMES, STEP_NAMES, type OfferKey } from "@/lib/board-flow-names";
+import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
 
 /* Sales tab "Sales board in order" (owner 12/22/2026, INBOX #77 + #83 + #84).
    Same look as the 12/22 picture. Numbers refresh every 30 min. A click on any
@@ -90,7 +91,7 @@ const d8 = (s?: string | null) => (s ? new Date(s).toLocaleDateString("en-US", {
 type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string; nx?: { n: number; at: string } | null }[] };
 type Q = { stage?: StageKey; kind?: Kind | "all"; offer?: OfferKey; step?: string; title: string };
 
-export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKey; q?: Q; rows?: Row[]; scale?: number } }) {
+export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKey; q?: Q; rows?: Row[]; scale?: number; textsOpen?: boolean } }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(preview?.scale ?? 0.5);
   const [offer, setOffer] = useState<OfferKey | null>(preview?.offer ?? null);
@@ -115,7 +116,7 @@ export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKe
 
   return (
     <div className="bfl">
-      <style>{CSS}</style>
+      <style>{CSS + STAGE_INFO_CSS}</style>
       <div className="wrap" ref={wrap} style={{ height: 1250 * scale }}>
         <div className="sheet" style={{ transform: `scale(${scale})` }}>
           <h3>Sales board in order · from first contact to signed client</h3>
@@ -177,6 +178,7 @@ export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKe
       {q && (
         <div className="panel" id="bfl-list">
           <h4>{q.title} {rows && <span className="mut">· {rows.length}</span>} <button className="x" onClick={() => setQ(null)}>close</button></h4>
+          {q.stage && !q.offer && <StageInfo key={q.stage} stage={q.stage} open={preview?.textsOpen} />}
           {!rows ? <div className="mut">Loading…</div> : !rows.length ? <div className="mut">Nobody here.</div> : (
             <table><thead><tr><th>Name</th><th>Stage</th>{q.offer && <th>Offer step</th>}<th>Last text sent</th><th>Last reply</th><th>What comes next</th></tr></thead>
               <tbody>{rows.map((r) => (
