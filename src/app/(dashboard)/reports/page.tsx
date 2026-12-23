@@ -303,7 +303,7 @@ export default function ReportsPage() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.success) throw new Error(json.error || "save failed");
     setActionEdits((m) => ({ ...m, [rowNumber]: value }));
-    toast.success(json.sheetsUpdated ? "Action saved & synced to the sheet" : "Action saved");
+    toast.success("Action saved");
     refetch();
   }, [refetch]);
 
@@ -1115,7 +1115,7 @@ function ActionCell({ report, edits, onSave, cls }: {
   const [saving, setSaving] = useState(false);
 
   const change = async (next: string) => {
-    if (!rowNumber) { toast.error("No sheet row found for this report"); return; }
+    if (!rowNumber) { toast.error("This report has no number yet — refresh the page"); return; }
     if (next === value) return;
     setSaving(true);
     try {
@@ -1133,7 +1133,7 @@ function ActionCell({ report, edits, onSave, cls }: {
   return (
     <td className={cn("px-3 py-0.5 text-center min-w-[150px]", cls)}>
       <div className="inline-flex items-center gap-1">
-        <select value={value} onChange={(e) => change(e.target.value)} disabled={saving} title="Set the action (synced to the sheet)"
+        <select value={value} onChange={(e) => change(e.target.value)} disabled={saving} title="Set the action"
           className="max-w-[170px] text-xs rounded border border-[#d7e0ea] bg-white px-2 py-1 text-[#34568a] cursor-pointer focus:outline-none focus:border-[#15B7AE] disabled:opacity-60">
           <option value="">—</option>
           {options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -1180,7 +1180,7 @@ function AddReportPanel({ name, last, live, deposits, onDone }: {
       const res = await fetch("/api/reports/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: v }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.success) throw new Error(j.error || "save failed");
-      toast.success(`Report added to the sheet (row ${j.rowNumber})`);
+      toast.success("Report saved");
       onDone();
     } catch (e) {
       toast.error(`Couldn't add the report: ${(e as Error).message}`);
@@ -1200,7 +1200,7 @@ function AddReportPanel({ name, last, live, deposits, onDone }: {
     <div className="rounded-2xl border border-[#bfe9e5] bg-[#f6fdfc] p-3 space-y-2">
       <p className="text-sm font-bold text-[#1f3559]">New report for {name}</p>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2">
-        {field("Name (as on the sheet)", <input className={box} value={v["Name"]} onChange={set("Name")} />)}
+        {field("Name", <input className={box} value={v["Name"]} onChange={set("Name")} />)}
         {field("Date (MM/DD/YYYY)", <input className={box} value={v["Date"]} onChange={set("Date")} />)}
         {field("Call or Chat", pick("Call or Chat?", ["Chat", "Call"]))}
         {field("Happy?", pick("Happy?", ["Yes", "Chill", "No", "No Data"]))}
@@ -1217,7 +1217,7 @@ function AddReportPanel({ name, last, live, deposits, onDone }: {
       <div className="flex items-center gap-2">
         <button onClick={save} disabled={saving}
           className="px-3 py-1 rounded-lg text-sm font-semibold bg-[#15B7AE] text-white hover:bg-[#0e8f88] disabled:opacity-60 inline-flex items-center gap-1">
-          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{saving ? "Saving…" : "Save to sheet"}
+          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{saving ? "Saving…" : "Save report"}
         </button>
         <span className="text-[11px] text-[#697a91]">Leads & sessions are prefilled with today&apos;s live numbers — change anything before saving.</span>
       </div>

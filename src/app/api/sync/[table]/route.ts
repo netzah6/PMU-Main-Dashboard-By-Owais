@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { writeRowToSheet, getSheetEntryForTable } from "@/lib/sheets";
+import { writeRowToSheet, getSheetEntryForTable, isFrozenTable } from "@/lib/sheets";
 import { syncAssignedToGhl, type AssignSyncResult } from "@/lib/ghl-assign";
 
 export async function GET(
@@ -97,7 +97,8 @@ export async function PATCH(
   }
 
   // 2. Write back to Google Sheets
-  const sheetEntry = getSheetEntryForTable(params.table);
+  // (not for a frozen sheet: the dashboard is the only home of that data, #126)
+  const sheetEntry = isFrozenTable(params.table) ? undefined : getSheetEntryForTable(params.table);
   let sheetsUpdated = false;
   let sheetsError: string | null = null;
 

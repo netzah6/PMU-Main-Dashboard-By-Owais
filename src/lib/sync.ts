@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { readSheetValues, rowsToObjects, SHEET_MAP } from "@/lib/sheets";
+import { isFrozenTable, readSheetValues, rowsToObjects, SHEET_MAP } from "@/lib/sheets";
 import { identityKeys, identityKeysLoose, rowDate, resolveTable } from "@/lib/direct-ingest";
 
 /**
@@ -191,6 +191,12 @@ export async function syncOneSheet(
   fallbackIndex = 0
 ): Promise<SyncResult> {
   const start = Date.now();
+  // A frozen sheet must never be read into its table again: the refresh would
+  // overwrite dashboard edits and delete every report saved in the dashboard
+  // (they sit past the sheet's last row). Owner 12/23/2026 (#126).
+  if (isFrozenTable(table)) {
+    return { table, sheetName, sheetRows: 0, supabaseRowsBefore: 0, supabaseRowsAfter: 0, status: "ok", error: "frozen: kept in the dashboard, sheet not read", durationMs: 0 } as SyncResult;
+  }
   const supabase = createServiceClient();
 
   // Estimated, not exact: these counts are report-only, and an exact count
@@ -398,6 +404,7 @@ export async function syncAllSheets(): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
   for (const { spreadsheetId, sheetName, table, fallbackIndex, cronSkip } of SHEET_MAP) {
     if (cronSkip) continue; // pathologically slow sheets — sync these manually
+    if (isFrozenTable(table)) continue; // the sheet is a frozen backup (#126)
     const result = await syncOneSheet(spreadsheetId, sheetName, table, fallbackIndex);
     results.push(result);
   }
@@ -412,7 +419,8 @@ export async function validateAllSheets(): Promise<ValidationResult[]> {
   const supabase = createServiceClient();
   const results: ValidationResult[] = [];
 
-  for (const { spreadsheetId, sheetName, table, fallbackIndex } of SHEET_MAP) {
+  for (const { spreadsheetId, sheetName, table, fallbackIndex, frozen } of SHEET_MAP) {
+    if (frozen) continue; // the sheet is a frozen backup, nothing to compare (#126)
     try {
       const rawRows = await readSheetValues(spreadsheetId, sheetName, fallbackIndex);
       const sheetRows = rawRows.length; // includes header row
