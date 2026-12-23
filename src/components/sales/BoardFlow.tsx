@@ -86,25 +86,25 @@ const CSS = `
 .bfl .mut{color:var(--mut)}
 `;
 
-const d8 = (s?: string | null) => (s ? new Date(s).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", timeZone: "America/Los_Angeles" }) : "");
+const d8 = (s?: string | null) => (s ? new Date(s).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/Los_Angeles" }) : "");
 type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string }[] };
 type Q = { stage?: StageKey; kind?: Kind | "all"; offer?: OfferKey; step?: string; title: string };
 
-export function BoardFlow({ f }: { f: Flow }) {
+export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKey; q?: Q; rows?: Row[]; scale?: number } }) {
   const wrap = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.5);
-  const [offer, setOffer] = useState<OfferKey | null>(null);
-  const [q, setQ] = useState<Q | null>(null);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [scale, setScale] = useState(preview?.scale ?? 0.5);
+  const [offer, setOffer] = useState<OfferKey | null>(preview?.offer ?? null);
+  const [q, setQ] = useState<Q | null>(preview?.q ?? null); // preview = a still picture for review, no fetch
+  const [rows, setRows] = useState<Row[] | null>(preview?.rows ?? null);
   useEffect(() => {
     const el = wrap.current; if (!el) return;
     const ro = new ResizeObserver(() => setScale(el.clientWidth / W)); ro.observe(el); return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    if (!q) return; setRows(null);
+    if (!q || preview) return; setRows(null);
     const p = new URLSearchParams(); if (q.stage) p.set("stage", q.stage); if (q.kind) p.set("kind", q.kind); if (q.offer) p.set("offer", q.offer); if (q.step) p.set("step", q.step);
     fetch(`/api/sales/board-flow?${p}`).then((r) => r.json()).then((d) => setRows(d.people ?? [])).catch(() => setRows([]));
-  }, [q]);
+  }, [q, preview]);
   const open = (x: Q) => { setQ(x); setTimeout(() => document.getElementById("bfl-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
 
   const S = f.stages;
@@ -147,9 +147,9 @@ export function BoardFlow({ f }: { f: Flow }) {
                 {of && inOff > 0 && <button className="inoffer" onClick={() => open({ stage: c.k, offer: offer!, title: `${OFFER_NAMES[offer!]} · in “${c.nm}”` })}>{inOff} in this offer</button>}
                 <div className="top"><div className="ic">{c.ic}</div><div className="nm">{c.nm}</div><button className="tot" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}>{s.total}</button></div>
                 <div className="goal">Goal: <b>{c.goal}</b></div>
-                <div className="nums">
+                {c.k === "closed" ? <div className="nums"><button className="w" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}><b>{s.total}</b><i>signed · paying + pay per appointment</i></button></div> : <div className="nums">
                   {(["w", "f", "n"] as Kind[]).map((k) => <button key={k} className={`${k}${k === "n" && red ? " red" : ""}`} onClick={() => open({ stage: c.k, kind: k, title: `${c.nm} · ${KIND_NAME[k]}` })}><b>{s[k]}</b><i>{KIND_NAME[k]}</i></button>)}
-                </div>
+                </div>}
                 {s.unread > 0 && <div className="un">{s.unread} not read yet</div>}
                 <div className="tags">{c.nofu ? <span className="fu dash">NOT BUILT YET · no follow-up</span> : <span className="fu">{c.fu}</span>}{AIB[c.ai]}</div>
               </div>
@@ -178,9 +178,9 @@ export function BoardFlow({ f }: { f: Flow }) {
         <div className="panel" id="bfl-list">
           <h4>{q.title} {rows && <span className="mut">· {rows.length}</span>} <button className="x" onClick={() => setQ(null)}>close</button></h4>
           {!rows ? <div className="mut">Loading…</div> : !rows.length ? <div className="mut">Nobody here.</div> : (
-            <table><thead><tr><th>Name</th><th>Stage</th>{q.offer && <th>Offer step</th>}<th>Last text sent</th><th>Last reply</th><th>What comes next</th></tr></thead>
+            <table><thead><tr><th>Name</th><th>Stage</th>{q.offer && <th>Offer step</th>}<th>Last text sent</th><th>Last reply</th><th>What comes next (her stage)</th></tr></thead>
               <tbody>{rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={`${r.id}${r.s}`}>
                   <td><a href={`https://app.gohighlevel.com/v2/location/${LOC}/contacts/detail/${r.id}`} target="_blank" rel="noreferrer">{r.n || "(no name)"}</a></td>
                   <td>{r.s === "off" ? <span className="mut">not on the sales board</span> : NAME[r.s]}<div className="mut">{KIND_NAME[r.k]}</div></td>
                   {q.offer && <td>{STEP_NAMES[r.of?.find((x) => x.o === q.offer)?.st ?? ""] ?? r.of?.find((x) => x.o === q.offer)?.st ?? ""}</td>}

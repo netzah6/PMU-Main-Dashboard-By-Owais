@@ -109,7 +109,7 @@ export function qsnsStep(msgs: RawMsg[], movedAt: string, booked: boolean): stri
   const s = msgs.filter((m) => m.at >= from);
   if (s.some((m) => m.d === "inbound" && WRITTEN.has(m.t ?? "") && (m.b ?? "").trim())) return "answered";
   const n = s.filter((m) => m.d !== "inbound" && (m.t === "TYPE_SMS" || m.t === "SMS") && m.src === "workflow").length;
-  return n >= 3 ? "last" : n === 2 ? "wait2" : "wait1";
+  return n >= 3 ? "last" : n === 2 ? "wait2" : n === 1 ? "wait1" : "none";
 }
 
 /* ── saved state ── */
@@ -158,15 +158,15 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
   const prev = (prevRow?.value as Saved | null) ?? null;
   const cache: Record<string, CacheRow> = { ...(prev?.cache ?? {}) };
 
-  // 1. open deals on the sales board (one per person: the newest stage move wins)
+  // 1. open deals on the sales board (counted per deal, like the GHL board; a person with 2 deals shows in both stages)
   const pl = await ghl<{ pipelines: { id: string; stages: { id: string; name: string }[] }[] }>(token, `/opportunities/pipelines?locationId=${LOC}`);
   const stName = new Map((pl?.pipelines ?? []).flatMap((p) => p.stages.map((s) => [s.id, s.name] as const)));
-  const deal = new Map<string, { s: StageKey; mv: string; name: string; tags: string[] }>();
+  type D = { s: StageKey; mv: string; name: string; tags: string[] };
+  const dealsOf = new Map<string, D[]>();
   for (const o of await openDeals(token, SALES)) {
     const s = stageKey(stName.get(o.pipelineStageId) ?? ""); if (!s) continue;
     const mv = o.lastStageChangeAt ?? o.updatedAt ?? "";
-    const old = deal.get(o.contactId); if (old && old.mv >= mv) continue;
-    deal.set(o.contactId, { s, mv, name: o.contact?.name ?? o.name ?? "", tags: o.contact?.tags ?? [] });
+    dealsOf.set(o.contactId, [...(dealsOf.get(o.contactId) ?? []), { s, mv, name: o.contact?.name ?? o.name ?? "", tags: o.contact?.tags ?? [] }]);
   }
   // Quick Start no-show texts: Client Journey deals in "Quick Start No Show"
   const qsns = new Map<string, string>();
@@ -213,7 +213,8 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
   }
 
   // 5. read people: new or changed first, then the oldest reads (older than 1 day)
-  const ids = [...new Set([...deal.keys(), ...offerOf.keys()])];
+  const deal = { get: (id: string) => dealsOf.get(id)?.[0], has: (id: string) => dealsOf.has(id) };
+  const ids = [...new Set([...dealsOf.keys(), ...offerOf.keys()])];
   const need = ids.filter((id) => !cache[id] || touched.has(id) || now - cache[id].at > DAY || (offerOf.has(id) && now - cache[id].at > 6 * 3600_000))
     .sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));
   let next = 0;
@@ -252,19 +253,21 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
   const stages = Object.fromEntries((Object.keys(FOLLOW) as StageKey[]).map((k) => [k, blank()])) as BoardFlow["stages"];
   const people: Record<string, Person> = {};
   for (const id of ids) {
-    const d = deal.get(id), c = cache[id];
-    if (d) stages[d.s].total++;
-    if (!c) { if (d) stages[d.s].unread++; continue; }
-    const k = kindOf({ callAt: callAt.get(id), la: c.la, tags: c.tags }, now);
-    if (d) stages[d.s][k]++;
-    const nx = d ? nextStep(d.s, d.mv, c.li, now) : null;
-    people[id] = { n: c.name, s: d?.s ?? "off", k, ...(d?.mv ? { mv: d.mv } : {}), ...(callAt.get(id) ? { call: callAt.get(id) } : {}), ...(c.lo ? { lo: c.lo } : {}), ...(c.li ? { li: c.li, lb: c.lb } : {}), nx,
-      ...(c.steps ? { of: Object.entries(c.steps).map(([o, st]) => ({ o: o as OfferKey, st: st as string })) } : {}) };
+    const ds: (D | undefined)[] = dealsOf.get(id) ?? [undefined], c = cache[id];
+    ds.forEach((d, i) => {
+      if (d) stages[d.s].total++;
+      if (!c) { if (d) stages[d.s].unread++; return; }
+      const k = kindOf({ callAt: callAt.get(id), la: c.la, tags: c.tags }, now);
+      if (d) stages[d.s][k]++;
+      const nx = d ? nextStep(d.s, d.mv, c.li, now) : null;
+      people[i ? `${id}~${i}` : id] = { n: c.name, s: d?.s ?? "off", k, ...(d?.mv ? { mv: d.mv } : {}), ...(callAt.get(id) ? { call: callAt.get(id) } : {}), ...(c.lo ? { lo: c.lo } : {}), ...(c.li ? { li: c.li, lb: c.lb } : {}), nx,
+        ...(c.steps ? { of: Object.entries(c.steps).map(([o, st]) => ({ o: o as OfferKey, st: st as string })) } : {}) };
+    });
   }
   const offers = Object.fromEntries((Object.keys(OFFER_NAMES) as OfferKey[]).map((o) => [o, { total: 0, offBoard: 0, byStage: {}, steps: {}, unread: 0 }])) as BoardFlow["offers"];
   for (const [id, os] of offerOf) for (const o of os) {
     const x = offers[o]; x.total++;
-    const d = deal.get(id); if (d) x.byStage[d.s] = (x.byStage[d.s] ?? 0) + 1; else x.offBoard++;
+    const ds = dealsOf.get(id); if (ds) for (const s of new Set(ds.map((d) => d.s))) x.byStage[s] = (x.byStage[s] ?? 0) + 1; else x.offBoard++;
     const st = cache[id]?.steps?.[o]; if (st) x.steps[st] = (x.steps[st] ?? 0) + 1; else x.unread++;
   }
   for (const id of Object.keys(cache)) if (!deal.has(id) && !offerOf.has(id)) delete cache[id];
@@ -287,6 +290,6 @@ export async function boardPeople(svc: Svc, q: { stage?: string; kind?: string; 
   return Object.entries(people)
     .filter(([, p]) => (!q.stage || p.s === q.stage) && (!q.kind || q.kind === "all" || p.k === q.kind)
       && (!q.offer || (p.of ?? []).some((x) => x.o === q.offer && (!q.step || x.st === q.step))))
-    .map(([id, p]) => ({ id, ...p }))
+    .map(([id, p]) => ({ id: id.split("~")[0], ...p }))
     .sort((a, b) => (b.li ?? b.lo ?? "").localeCompare(a.li ?? a.lo ?? ""));
 }
