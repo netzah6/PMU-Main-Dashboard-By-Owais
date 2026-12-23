@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardFlow as Flow, StageKey, Kind } from "@/lib/board-flow";
 import { OFFER_NAMES, type OfferKey } from "@/lib/board-flow-names";
 import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
-import { coverage, EMAIL_GAP, noReply, onReply, PART, partCoverage } from "@/lib/board-map-ai";
-import { BOXES, BH, BW, LINES, MAP_BOTTOM, MAP_TOP, NAME, path, routed, width } from "@/lib/board-map-layout";
+import { AI_SHORT, coverage, EMAIL_GAP, noReply, onReply, PART, partCoverage } from "@/lib/board-map-ai";
+import { BOXES, BH, BW, LINES, MAP_BOTTOM, MAP_TOP, NAME, START_POS, linePath, width } from "@/lib/board-map-layout";
 
 /* Sales tab "Sales board as a map" (owner 12/23/2026, INBOX #113): the same live
    sales board (app_settings "board_flow", Ben's src/lib/board-flow.ts) drawn
@@ -61,6 +61,11 @@ const CSS = `
 .bmp .cover li{list-style:none;border-top:1px solid #eef1f4;padding:7px 0}.bmp .cover ul{margin:6px 0 0;padding:0}
 .bmp .cover .q{display:inline-block;font-size:10.5px;font-weight:800;color:#92400e;background:#fff4e5;border:1px solid #f5d6a8;border-radius:20px;padding:0 7px;margin-left:4px}
 @media (max-width:1023px){.bmp .wrapx{flex-direction:column}.bmp .cover{width:auto;max-height:none}}
+.bmp .bx .band{margin:-10px -12px 8px;padding:6px 12px;border-radius:8px 8px 0 0;font-size:21px;font-weight:900;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bmp .bx .band small{font-size:14px;font-weight:800}
+.bmp .band.ai{background:#0f766e;color:#fff}.bmp .band.part{background:#d97706;color:#fff}.bmp .band.none{background:#e5e7eb;color:#6b7280}
+.bmp .bx.has-ai{box-shadow:0 0 0 4px #0f766e,0 3px 10px #0000001a}.bmp .bx.has-part{box-shadow:0 0 0 4px #d97706,0 3px 10px #0000001a}
+.bmp .legend .box{display:inline-block;width:16px;height:12px;border-radius:3px}
 .bmp .tools{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:2}
 .bmp .tools button{width:38px;height:38px;border-radius:10px;border:1px solid #dfe5ec;background:#fff;font-size:18px;font-weight:800;color:var(--navy);cursor:pointer;box-shadow:0 2px 6px #0000001a}
 .bmp .legend{position:absolute;left:12px;top:12px;z-index:2;background:#ffffffee;border:1px solid #e3e8ee;border-radius:10px;padding:6px 10px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100% - 80px)}
@@ -82,10 +87,24 @@ const d8 = (s?: string | null) => (s ? new Date(s).toLocaleDateString("en-US", {
 type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string; nx?: { n: number; at: string } | null }[] };
 type Q = { stage: StageKey; kind: Kind | "all"; title: string };
 type Pos = Record<StageKey, { x: number; y: number }>;
-const START: Pos = Object.fromEntries(BOXES.map((b) => [b.k, { x: b.x, y: b.y }])) as Pos;
+const START: Pos = START_POS;
+/* His own box layout, kept in this browser (owner 12/23/2026, #124). */
+const LAYOUT_KEY = "salesMapLayout:v124";
+function savedPos(): Pos {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null") as Partial<Pos> | null;
+    if (!v) return START;
+    const out = { ...START };
+    for (const k of Object.keys(START) as StageKey[]) { const p = v[k]; if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) out[k] = { x: p.x, y: p.y }; }
+    return out;
+  } catch { return START; }
+}
 export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Row[]; view?: { x: number; y: number; z: number }; height?: number } }) {
   const stage = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Pos>(START);
+  const [moved, setMoved] = useState(false);
+  useEffect(() => { if (preview) return; const p = savedPos(); setPos(p); setMoved(p !== START); }, [preview]);
+  const keep = (p: Pos) => { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(p)); } catch { /* full or blocked: layout just is not kept */ } };
   const [view, setView] = useState(preview?.view ?? { x: 20, y: 70, z: 0.45 });
   const [grab, setGrab] = useState(false);
   const [q, setQ] = useState<Q | null>(preview?.q ?? null);
@@ -130,7 +149,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
     if ((e.target as HTMLElement).closest("button")) return; // numbers stay clickable
     e.stopPropagation();
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    stage.current?.setPointerCapture(e.pointerId);
+    try { stage.current?.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     if (pts.current.size === 2) {
       const [a, b] = [...pts.current.values()]; const r = stage.current!.getBoundingClientRect();
       pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), z: view.z, cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, vx: view.x, vy: view.y };
@@ -154,10 +173,10 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
     if (d.mode === "pan") setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
     else if (d.k) { const k = d.k; setPos((P) => ({ ...P, [k]: { x: d.ox + dx / view.z, y: d.oy + dy / view.z } })); }
   };
-  const up = (e: React.PointerEvent) => { pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; if (!pts.current.size) { drag.current = null; setGrab(false); } };
+  const up = (e: React.PointerEvent) => {
+    if (drag.current?.mode === "box" && drag.current.moved) { setMoved(true); setPos((P) => { keep(P); return P; }); } pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; if (!pts.current.size) { drag.current = null; setGrab(false); } };
 
   const S = f.stages;
-  const box = (k: StageKey) => ({ ...pos[k], w: width(k) });
   const pending = f.progress.read < f.progress.total;
   const r = stage.current?.getBoundingClientRect();
 
@@ -172,17 +191,23 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
           <span><i style={{ borderColor: COL.g }} />good step</span>
           <span><i style={{ borderColor: COL.b }} />bad step</span>
           <span><i style={{ borderColor: COL.e, borderTopStyle: "dashed" }} /><b className="long" style={{ fontWeight: 700 }}>follow-up ends, moved on by itself</b><b className="short" style={{ fontWeight: 700 }}>follow-up ends</b></span>
+          <span><i className="box" style={{ background: "#0f766e", border: 0 }} />🤖 AI answers her reply</span>
+          <span><i className="box" style={{ background: "#d97706", border: 0 }} />AI for part of them</span>
+          <span><i className="box" style={{ background: "#e5e7eb", border: 0 }} />no AI</span>
         </div>
         <div className="tools">
           <button type="button" title="Zoom in" onClick={() => zoomAt(1.25, (r?.width ?? 600) / 2, (r?.height ?? 400) / 2)}>＋</button>
           <button type="button" title="Zoom out" onClick={() => zoomAt(1 / 1.25, (r?.width ?? 600) / 2, (r?.height ?? 400) / 2)}>－</button>
-          <button type="button" title="Fit the whole board on the screen and put the boxes back" onClick={() => { setPos(START); fit(); }}>⤢</button>
+          <button type="button" title="Fit the whole board on the screen" onClick={fit}>⤢</button>
+          <button type="button" title="Reset layout: put every box back where it started" disabled={!moved} style={moved ? undefined : { opacity: 0.4 }}
+            onClick={() => { setPos(START); setMoved(false); try { localStorage.removeItem(LAYOUT_KEY); } catch { /* ignore */ } fit(); }}>↺</button>
         </div>
         <div className="paper" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.z})` }}>
           <svg width={3000} height={1200} style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}>
             <defs>{(Object.keys(COL) as (keyof typeof COL)[]).map((c) => <marker key={c} id={`bmp-${c}`} markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={COL[c]} /></marker>)}</defs>
-            {LINES.map(([a, b, t, c, via], i) => {
-              const { d, mid } = via ? routed(box(a), box(b), via) : path(box(a), box(b));
+            {LINES.map((l, i) => {
+              const [, , t, c] = l;
+              const { d, mid } = linePath(l, pos);
               return <g key={i}>
                 <path d={d} stroke={COL[c]} strokeWidth={c === "e" ? 2 : 3} strokeDasharray={c === "e" ? "7 6" : undefined} fill="none" markerEnd={`url(#bmp-${c})`} opacity={c === "e" ? 0.8 : 1} />
                 {t && <><rect x={mid.x - t.length * 3.4 - 7} y={mid.y - 10} width={t.length * 6.8 + 14} height={20} rx={10} fill="#fff" stroke={COL[c]} strokeWidth={1.5} />
@@ -193,7 +218,10 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
           {BOXES.map((c) => {
             const s = S[c.k]; const p = pos[c.k];
             return (
-              <div key={c.k} className={`bx ${c.kind}${q?.stage === c.k ? " sel" : ""}`} style={{ left: p.x, top: p.y, width: width(c.k) }} onPointerDown={(e) => down(e, c.k)}>
+              <div key={c.k} className={`bx ${c.kind}${q?.stage === c.k ? " sel" : ""} ${onReply(c.k).agent ? (PART[c.k] ? "has-part" : "has-ai") : "no-ai"}`} style={{ left: p.x, top: p.y, width: width(c.k) }} onPointerDown={(e) => down(e, c.k)}>
+                {(() => { const r = onReply(c.k); const part = !!PART[c.k];
+                  return <div className={`band ${r.agent ? (part ? "part" : "ai") : "none"}`} title={r.text}>
+                    {r.agent ? <>🤖 {AI_SHORT[r.agent] ?? r.agent}{part ? <small> · part only</small> : null}</> : <>🚫 No AI</>}</div>; })()}
                 <div className="hd"><div className="ic">{c.ic}</div><div className="nm">{c.nm}</div>
                   <button className="tot" onClick={() => open({ stage: c.k, kind: "all", title: `${c.nm} · everyone` })}>{s.total}</button></div>
                 <div className="goal">Goal: <b>{c.goal}</b></div>
@@ -208,7 +236,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
             );
           })}
         </div>
-        <div className="hint">Drag to move · pinch or ＋ － to zoom · ⤢ shows it all</div>
+        <div className="hint">Drag to move · drag a box to place it (kept after refresh) · pinch or ＋ － to zoom · ⤢ shows it all · ↺ resets the boxes</div>
       </div>
       <div className="cover">
         <h4>AI coverage check</h4>
