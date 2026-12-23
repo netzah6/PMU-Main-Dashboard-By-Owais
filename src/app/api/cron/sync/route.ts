@@ -70,6 +70,9 @@ export async function POST(req: NextRequest) {
     if (!entry) {
       return NextResponse.json({ error: `Unknown table: ${table}` }, { status: 400 });
     }
+    if (entry.frozen) {
+      return NextResponse.json({ error: `${table} is kept in the dashboard now; its sheet is a frozen backup and is not read` }, { status: 400 });
+    }
     const result = await syncOneSheet(entry.spreadsheetId, entry.sheetName, entry.table);
     return NextResponse.json({ results: [result] });
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import { isFrozenTable } from "@/lib/sheets";
 
 // Maps Google Sheet tab names → Supabase tables.
 // Includes common aliases so the Apps Script doesn't need exact names.
@@ -47,6 +48,11 @@ export async function POST(req: NextRequest) {
   const tableName = SHEET_TO_TABLE[sheetName];
   if (!tableName) {
     return NextResponse.json({ error: `Unknown sheet: ${sheetName}` }, { status: 400 });
+  }
+  // Frozen sheet (the reports tab, #126): a late edit on the old sheet must not
+  // overwrite the dashboard copy. Answer OK so the sheet script does not retry.
+  if (isFrozenTable(tableName)) {
+    return NextResponse.json({ success: true, ignored: "frozen sheet — the dashboard keeps this data now" });
   }
   if (!rowNumber || !rowData) {
     return NextResponse.json({ error: "rowNumber and rowData required" }, { status: 400 });

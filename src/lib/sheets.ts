@@ -241,6 +241,10 @@ export const SHEET_MAP: Array<{
   // rows of formulas Google recalculates on every read (~3 min for 40 rows), which
   // alone blows the serverless time limit and starves later tables.
   cronSkip?: boolean;
+  // Frozen: the sheet is only an old backup. The dashboard is the home of this
+  // data now, so nothing is read from or written to the sheet any more (no
+  // refresh, no sheet change hook, no write-back). Owner 12/23/2026 (#126).
+  frozen?: boolean;
 }> = [
   // Clients Master + V3 stay in the original master sheet (Clients Master is
   // written back to and referenced by the report tabs). The heavy data tabs were
@@ -254,7 +258,7 @@ export const SHEET_MAP: Array<{
   { spreadsheetId: process.env.SHEET_DATA_ID!, sheetName: "Signed Agreements",    table: "signed_agreements",    fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET2_ID!, sheetName: "Sheet1",                   table: "ltv_sheet1",           fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET2_ID!, sheetName: "Sheet2",                   table: "ltv_sheet2",           fallbackIndex: 1 },
-  { spreadsheetId: REPORTS_SHEET_ID, sheetName: "Add Data - Tracking",      table: "performance_tracking", fallbackIndex: 0 },
+  { spreadsheetId: REPORTS_SHEET_ID, sheetName: "Add Data - Tracking",      table: "performance_tracking", fallbackIndex: 0, frozen: true },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "7 Days CPL",               table: "cpl_7days",            fallbackIndex: 0 },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "14 Days CPL",              table: "cpl_14days",           fallbackIndex: 1 },
   { spreadsheetId: process.env.SHEET4_ID!, sheetName: "30 Days CPL",              table: "cpl_30days",           fallbackIndex: 2 },
@@ -269,6 +273,11 @@ export const SHEET_MAP: Array<{
   { spreadsheetId: SALES_SETTER_SHEET, sheetName: "Didn't Book Follow Up",        table: "sales_fu_didnt_book",   fallbackIndex: 3 },
   { spreadsheetId: SALES_CLOSER_SHEET, sheetName: "Demo No Show Follow up",       table: "sales_fu_demo_noshow",  fallbackIndex: 5 },
 ];
+
+/** True when this table lives in the dashboard only and its sheet is a frozen backup. */
+export function isFrozenTable(table: string) {
+  return !!SHEET_MAP.find((s) => s.table === table)?.frozen;
+}
 
 export function getSheetEntryForTable(table: string) {
   return SHEET_MAP.find((s) => s.table === table);
