@@ -14,6 +14,7 @@ import type { OutreachNames } from "@/lib/outreach-box";
 import { QuickStartTracker } from "@/components/sales/QuickStartTracker";
 import { QsPicture } from "@/components/sales/QsPicture";
 import { BoardFlow } from "@/components/sales/BoardFlow";
+import { AiAgents } from "@/components/sales/AiAgents";
 import type { BoardFlow as BFlow } from "@/lib/board-flow";
 import type { QsPicture as QsPic } from "@/lib/qs-picture";
 
@@ -382,6 +383,7 @@ export function SalesBoardView() {
   return (
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
       {!b.scope && b.boardFlow && <BoardFlow f={b.boardFlow} />}
+      {!b.scope && <AiAgents />}
       {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} />}
       {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       <StuckAfterCall />
