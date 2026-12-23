@@ -86,7 +86,7 @@ export function readChat(msgs: RawMsg[]) {
   const out = s.filter((m) => m.d !== "inbound" && WRITTEN.has(m.t ?? ""));
   const ins = s.filter((m) => m.d === "inbound" && WRITTEN.has(m.t ?? "") && (m.b ?? "").trim());
   const li = ins[ins.length - 1];
-  return { la: auto[auto.length - 1]?.at ?? "", lo: out[out.length - 1]?.at ?? "", li: li?.at ?? "", lb: (li?.b ?? "").replace(/\s+/g, " ").trim().slice(0, 90) };
+  return { la: auto[auto.length - 1]?.at ?? "", lo: out[out.length - 1]?.at ?? "", li: li?.at ?? "", lb: cut((li?.b ?? "").replace(/\s+/g, " ").trim(), 90) };
 }
 export function kindOf(p: { callAt?: string; la?: string; tags?: string[] }, now: number): Kind {
   if (p.callAt && Date.parse(p.callAt) > now) return "w";
@@ -185,6 +185,11 @@ async function openDeals(tok: string, pipeline: string) {
   return out;
 }
 
+/** Cut text to n characters without breaking an emoji; drops broken halves and NUL (the database refuses the whole save on them). */
+export function cut(s: string, n: number): string {
+  return Array.from(s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]|\u0000/g, "")).slice(0, n).join("");
+}
+
 export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean; budgetMs?: number; withPeople?: boolean } = {}): Promise<BoardFlow & { people?: Record<string, Person> }> {
   const now = opts.now ?? Date.now();
   const deadline = Date.now() + (opts.budgetMs ?? 230_000);
@@ -262,7 +267,7 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
         const msgs: RawMsg[] = [];
         for (const cv of conv?.conversations ?? []) {
           const r = await ghl<{ messages?: { messages?: { direction?: string; messageType?: string; dateAdded: string; body?: string; source?: string; meta?: { marketplace?: { appName?: string } } }[] } }>(token, `/conversations/${cv.id}/messages?limit=100`);
-          for (const m of r?.messages?.messages ?? []) msgs.push({ d: m.direction, t: m.messageType, at: m.dateAdded, b: (m.body ?? "").slice(0, 300), src: m.source, app: m.meta?.marketplace?.appName });
+          for (const m of r?.messages?.messages ?? []) msgs.push({ d: m.direction, t: m.messageType, at: m.dateAdded, b: cut(m.body ?? "", 300), src: m.source, app: m.meta?.marketplace?.appName });
         }
         const c = await ghl<{ contact?: { firstName?: string; lastName?: string; tags?: string[]; dnd?: boolean } }>(token, `/contacts/${id}`);
         const ch = readChat(msgs);
@@ -309,7 +314,10 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
   }
   for (const id of Object.keys(cache)) if (!deal.has(id) && !offerOf.has(id)) delete cache[id];
   const pic: BoardFlow = { checkedAt: new Date(now).toISOString(), stages, offers, progress: { read: ids.filter((id) => cache[id]).length, total: ids.length }, error: null };
-  if (!opts.dry) await svc.from("app_settings").upsert({ key: BOARD_KEY, value: { ...pic, people, cache }, updated_at: new Date().toISOString() });
+  if (!opts.dry) {
+    const { error: saveErr } = await svc.from("app_settings").upsert({ key: BOARD_KEY, value: { ...pic, people, cache }, updated_at: new Date().toISOString() });
+    if (saveErr) throw new Error(`board save refused: ${saveErr.message}`);
+  }
   return opts.withPeople ? { ...pic, people } : pic;
 }
 

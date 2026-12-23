@@ -1,7 +1,7 @@
 /* Sales tab "Sales board in order" rules (owner 12/22/2026). Run: npx tsx --test src/lib/board-flow.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stageKey, kindOf, nextStep, readChat, qsnsStep, offerNext } from "./board-flow";
+import { stageKey, kindOf, nextStep, readChat, qsnsStep, offerNext, cut } from "./board-flow";
 
 const NOW = Date.parse("2026-12-22T23:00:00Z");
 const ago = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -61,4 +61,11 @@ test("running offer: next planned text", () => {
   // far past its date: she left the automation → nothing
   assert.equal(offerNext("aiOffer", [sms("2026-12-08T18:00:00Z", "monthly plan wasn't the right fit")], "last", undefined, Date.parse("2026-12-22T00:00:00Z")), null);
   assert.deepEqual(n, { n: 3, at: "2026-12-14T18:00:00.000Z" }); // 12/13 is a Sunday → Monday 12/14
+});
+
+test("cut keeps emoji whole (database refuses broken halves)", () => {
+  const s = "ab😀cd";
+  assert.equal(cut(s, 3), "ab😀");
+  assert.equal(cut("x\ud83d", 5), "x");
+  assert.equal(cut("a\u0000b", 5), "ab");
 });
