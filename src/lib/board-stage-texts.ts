@@ -573,7 +573,7 @@ export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
  ],
  "dns": [
   {
-   "name": "2.3 Discovery & Demo No Show + Sequence - PMU · missed first call path",
+   "name": "2.3 Discovery & Demo No Show + Sequence - PMU · missed discovery call path",
    "v": 85,
    "steps": [
     {
@@ -761,7 +761,7 @@ export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
  ],
  "dcan": [
   {
-   "name": "2.2 Discovery & Demo Cancelled + Sequence - PMU · cancelled first call path",
+   "name": "2.2 Discovery & Demo Cancelled + Sequence - PMU · cancelled discovery call path",
    "v": 37,
    "steps": [
     {
@@ -1851,30 +1851,30 @@ export const STAGE_TEXTS: Record<StageKey, StageFlow[]> = {
 export const STAGE_AI: Record<StageKey, StageAi> = {
  "new": {
   "ai": "Survey Discovery AI",
-  "what": "books a first call"
+  "what": "books a discovery call"
  },
  "hot": {
   "ai": "Survey Discovery AI",
-  "what": "books a first call"
+  "what": "books a discovery call"
  },
  "short": {
   "ai": "Survey Discovery AI",
-  "what": "books a first call"
+  "what": "books a discovery call"
  },
  "req": {
   "ai": null
  },
  "conf": {
   "ai": null,
-  "note": "Booking a first call turns the AI off."
+  "note": "Booking a discovery call turns the AI off."
  },
  "dconv": {
   "ai": "Survey Discovery AI",
-  "what": "books a first call"
+  "what": "books a discovery call"
  },
  "dns": {
   "ai": "No-show Discovery AI",
-  "what": "re-books the first call"
+  "what": "re-books the discovery call"
  },
  "mns": {
   "ai": "No-show Demo AI",
@@ -1882,7 +1882,7 @@ export const STAGE_AI: Record<StageKey, StageAi> = {
  },
  "dcan": {
   "ai": "Survey Discovery AI",
-  "what": "books a first call"
+  "what": "books a discovery call"
  },
  "mcan": {
   "ai": "Demo Reschedule AI",

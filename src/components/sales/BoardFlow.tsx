@@ -13,22 +13,22 @@ const LOC = "SfpNMJ5YU9lBkxss47lK";
 const W = 2540, CH = 222;
 type Card = { k: StageKey; ic: string; nm: string; goal: string; fu: string; ai: "y" | "n" | "q"; x: number; y: number; kind: "main" | "side" | "end" | "out"; nofu?: boolean };
 const CARDS: Card[] = [
-  { k: "new", ic: "🚨", nm: "New Leads", goal: "Book the first call", fu: "Day-1 texts · 1 day", ai: "y", x: 40, y: 150, kind: "main" },
-  { k: "req", ic: "👀", nm: "First call booked", goal: "She confirms", fu: "Call reminders · until the call", ai: "n", x: 400, y: 150, kind: "main" },
-  { k: "conf", ic: "📞", nm: "First call confirmed", goal: "She shows up", fu: "Call reminders · until the call", ai: "n", x: 760, y: 150, kind: "main" },
+  { k: "new", ic: "🚨", nm: "New Leads", goal: "Book the discovery call", fu: "Day-1 texts · 1 day", ai: "y", x: 40, y: 150, kind: "main" },
+  { k: "req", ic: "👀", nm: "Discovery call booked", goal: "She confirms", fu: "Call reminders · until the call", ai: "n", x: 400, y: 150, kind: "main" },
+  { k: "conf", ic: "📞", nm: "Discovery call confirmed", goal: "She shows up", fu: "Call reminders · until the call", ai: "n", x: 760, y: 150, kind: "main" },
   { k: "demo", ic: "✅", nm: "Demo booked", goal: "She shows up", fu: "Demo reminders · until the demo", ai: "n", x: 1120, y: 150, kind: "main" },
   { k: "paid", ic: "💰", nm: "Paid deposit", goal: "She signs", fu: "", ai: "n", x: 1480, y: 150, kind: "main", nofu: true },
   { k: "closed", ic: "🎉", nm: "Signed client", goal: "Done ✔", fu: "Welcome text + email · day 0", ai: "n", x: 1840, y: 150, kind: "end" },
-  { k: "short", ic: "⏳", nm: "Short term follow-up", goal: "Book the first call", fu: "Texts + emails · 5 days, then emails to day 101", ai: "y", x: 40, y: 430, kind: "side" },
-  { k: "dns", ic: "👎", nm: "Missed first call", goal: "Rebook the call", fu: "Texts + emails · 90 days", ai: "y", x: 400, y: 430, kind: "side" },
+  { k: "short", ic: "⏳", nm: "Short term follow-up", goal: "Book the discovery call", fu: "Texts + emails · 5 days, then emails to day 101", ai: "y", x: 40, y: 430, kind: "side" },
+  { k: "dns", ic: "👎", nm: "Missed discovery call", goal: "Rebook the call", fu: "Texts + emails · 90 days", ai: "y", x: 400, y: 430, kind: "side" },
   { k: "dconv", ic: "☹️", nm: "Call held, no demo", goal: "Book the demo", fu: "Short term again · 5 days, then emails", ai: "y", x: 760, y: 430, kind: "side" },
   { k: "mns", ic: "👎", nm: "Missed demo", goal: "Rebook the demo", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 1120, y: 430, kind: "side" },
   { k: "sdc", ic: "😭", nm: "Showed, didn't sign", goal: "Close the sale", fu: "Emails · 33 days", ai: "q", x: 1480, y: 430, kind: "side" },
   { k: "money", ic: "🤷🏻‍♀️", nm: "No money now", goal: "Close later", fu: "Emails only · 101 days", ai: "q", x: 1840, y: 430, kind: "side" },
   { k: "strat", ic: "🔕", nm: "Strategy call booked", goal: "She shows up", fu: "Reminders, then emails · 101 days", ai: "n", x: 2200, y: 430, kind: "side" },
-  { k: "hot", ic: "🔥", nm: "Hot Leads", goal: "Book the first call", fu: "Old text blasts · 3 days", ai: "y", x: 40, y: 690, kind: "side" },
+  { k: "hot", ic: "🔥", nm: "Hot Leads", goal: "Book the discovery call", fu: "Old text blasts · 3 days", ai: "y", x: 40, y: 690, kind: "side" },
   { k: "ltn", ic: "⏰", nm: "Long term follow-up", goal: "Come back later", fu: "Emails only · 101 days", ai: "n", x: 400, y: 690, kind: "side" },
-  { k: "dcan", ic: "❌", nm: "Cancelled first call", goal: "Rebook the call", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 760, y: 690, kind: "side" },
+  { k: "dcan", ic: "❌", nm: "Cancelled discovery call", goal: "Rebook the call", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 760, y: 690, kind: "side" },
   { k: "mcan", ic: "❌", nm: "Cancelled demo", goal: "Rebook the demo", fu: "Texts + emails · 5 days, then emails", ai: "y", x: 1120, y: 690, kind: "side" },
   { k: "dcfu", ic: "🫠", nm: "Didn't sign · follow-up", goal: "Close the sale", fu: "Texts + emails · 43 days, then emails", ai: "q", x: 1480, y: 690, kind: "side" },
   { k: "qs", ic: "⚡", nm: "Quick Start call booked", goal: "She shows up", fu: "Reminders · missed = 3 texts · 4 days", ai: "n", x: 1840, y: 690, kind: "side" },
@@ -157,8 +157,8 @@ export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKe
             );
           })}
           <div className="key"><b>How to read the numbers</b><br /><b>waiting</b> = a call booked that is still coming<br /><b>in a follow-up</b> = no call coming, and an automatic text/email went out in the last 14 days (or she is in the 90-day missed-call texts)<br /><b>no follow-up</b> = nothing coming, nothing automatic in 14 days<br />The 3 add up to the big number.</div>
-          <div className="warn">⚠ <b>{stuckDemo + stuckFirst} people sit in a stage for a call that already passed.</b><br />Demo booked: {stuckDemo} · First call booked/confirmed: {stuckFirst}.<br />Nobody moved their stage, so <b>nothing automatic went to them in 14 days.</b></div>
-          <div className="nb" style={{ left: 880 }}><small>NOT BUILT YET</small><b>Long follow-up after a missed demo</b><br />Missed first call = texts for 90 days. Missed demo = texts stop after 5 days.</div>
+          <div className="warn">⚠ <b>{stuckDemo + stuckFirst} people sit in a stage for a call that already passed.</b><br />Demo booked: {stuckDemo} · Discovery call booked/confirmed: {stuckFirst}.<br />Nobody moved their stage, so <b>nothing automatic went to them in 14 days.</b></div>
+          <div className="nb" style={{ left: 880 }}><small>NOT BUILT YET</small><b>Long follow-up after a missed demo</b><br />Missed discovery call = texts for 90 days. Missed demo = texts stop after 5 days.</div>
           <div className="nb" style={{ left: 1440 }}><small>NOT BUILT YET</small><b>Missed demo, stage never moved</b><br />29 people found by hand on 12/22 sit in an earlier stage after a missed demo, so no missed-demo follow-up reaches them.</div>
           <div className="nb" style={{ left: 2000, width: 500 }}><small>NOT BUILT YET</small><b>Long follow-up after a missed Quick Start call</b><br />After 3 texts in 4 days, nothing more.</div>
         </div>
