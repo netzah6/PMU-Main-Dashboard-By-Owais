@@ -14,7 +14,7 @@ import type { QsBlastsState } from "@/lib/qs-blasts";
 
    Same rules for every stage:
      waiting      = she has a sales call booked that is still coming
-                    (first call, demo, Quick Start, strategy, launch calendars)
+                    (discovery call, demo, Quick Start, strategy, launch calendars)
      in follow-up = no call coming, and an automatic text or email went out to
                     her in the last 14 days (or she is in the 90-day missed-call
                     texts: label "noshow outreach start" without "done")

@@ -33,3 +33,8 @@ test("summary = one person's longest path, not all paths added up", () => {
   assert.equal(STAGE_SUM.closed?.sms, 1);
   assert.equal(STAGE_SUM.paid, null);
 });
+
+test('owner word: "discovery call", never "first call" (INBOX #102, 12/23)', () => {
+  assert.doesNotMatch(JSON.stringify(STAGE_AI), /first call/i);
+  assert.doesNotMatch(JSON.stringify(STAGE_TEXTS.dns.map((f) => f.name)), /first call/i);
+});

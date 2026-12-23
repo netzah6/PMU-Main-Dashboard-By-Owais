@@ -134,7 +134,7 @@ export function QsPicture({ p }: { p: Pic }) {
             </div>
           </div>
           <NsBox title="Missed demo" to="demo reschedule follow-up · on, sending" s={ns("demo")} rest="stop or client" notBuilt />
-          <NsBox title="Missed first call" to="discovery reschedule follow-up · on, sending" s={ns("disc")} rest="stop, client or test" />
+          <NsBox title="Missed discovery call" to="discovery reschedule follow-up · on, sending" s={ns("disc")} rest="stop, client or test" />
           <div className="foot">&quot;Never in it&quot;: {ns("demo").neverOld + ns("disc").neverOld} of the {ns("demo").never + ns("disc").never} joined before 03/2024. Why: not checked yet.</div>
         </div>
       </div>
