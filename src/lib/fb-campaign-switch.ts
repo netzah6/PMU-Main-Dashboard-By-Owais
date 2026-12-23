@@ -55,17 +55,43 @@ type FbError = { code?: number; error_subcode?: number; message?: string; error_
 type FbAnswer = Record<string, unknown> & { error?: FbError };
 export type Fetcher = (url: string, init?: { method?: string; body?: URLSearchParams }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
-/* Facebook's error → one plain line for the screen. */
-export function plainError(e: FbError | undefined, httpStatus?: number): string {
+/* Facebook's error → one plain line for the screen.
+   Owner 12/23/2026 (#130): show Facebook's REAL reason. Nakkid Skinn's Off was
+   refused with "no right" while the key did have the right on every account:
+   her ad account had an unpaid charge. So the ad account's own state (from our
+   nightly read: 3 unsettled, 8 pending settlement, 9 grace period = card
+   problem; 2 / 100 / 101 = disabled or closed) and Facebook's own words decide
+   the line, and Facebook's words + code are always kept after it. */
+export const CARD_STATES = new Set([3, 8, 9]);
+export const CLOSED_STATES = new Set([2, 100, 101]);
+const CARD_WORDS = /unpaid|unsettled|outstanding balance|balance due|payment (method|issue|failed)|billing|grace period|charge/i;
+
+/** Facebook's own words and code, short, for after the plain line and the change log. */
+export function fbWords(e: FbError | undefined): string {
+  if (!e) return "";
+  const msg = (e.error_user_msg || e.message || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const code = e.code != null ? `code ${e.code}${e.error_subcode ? `/${e.error_subcode}` : ""}` : "";
+  return [msg && `"${msg}"`, code].filter(Boolean).join(", ");
+}
+
+export function plainError(e: FbError | undefined, httpStatus?: number, accountStatus?: number | null): string {
   const code = Number(e?.code ?? 0);
-  if (code === 200 || code === 10 || code === 3 || (code >= 200 && code < 300))
-    return "Facebook refused: our switch key does not have the right to change this ad account's campaigns. Give the switch helper \"Manage campaigns\" on this ad account.";
-  if (code === 190 || code === 102) return "Facebook refused: the switch key is not valid any more (expired or removed). A new key is needed.";
+  const words = fbWords(e);
+  const tail = words ? ` Facebook said: ${words}.` : "";
+  const text = `${e?.error_user_msg ?? ""} ${e?.message ?? ""}`;
+  const noRight = code === 200 || code === 10 || code === 3 || (code >= 200 && code < 300);
+  if (code === 190 || code === 102) return `Facebook refused: the switch key is not valid any more (expired or removed). A new key is needed.${tail}`;
   if (code === 4 || code === 17 || code === 32 || code === 613 || (code >= 80000 && code <= 80014))
-    return "Facebook said: too many changes right now. Wait a few minutes and try again.";
-  if (code === 100) return `Facebook refused this change: ${e?.error_user_msg || e?.message || "bad request"}.`;
+    return `Facebook said: too many changes right now. Wait a few minutes and try again.${tail}`;
+  if (CARD_WORDS.test(text) || (accountStatus != null && CARD_STATES.has(accountStatus)))
+    return `Card problem: Facebook blocks changes until the charge is paid. Ask the client to approve the Facebook charge (💳 Ask to approve).${tail}`;
+  if (accountStatus != null && CLOSED_STATES.has(accountStatus))
+    return `This ad account is disabled or closed on Facebook, so its campaigns can't be changed here.${tail}`;
+  if (noRight)
+    return `Facebook refused: our switch key does not have the right to change this ad account's campaigns. Give the switch helper "Manage campaigns" on this ad account.${tail}`;
+  if (code === 100) return `Facebook refused this change: ${e?.error_user_msg || e?.message || "bad request"}.${e?.code != null ? ` (code ${e.code}${e.error_subcode ? `/${e.error_subcode}` : ""})` : ""}`;
   const msg = e?.error_user_msg || e?.message;
-  return msg ? `Facebook refused: ${msg}` : `Facebook did not answer properly${httpStatus ? ` (HTTP ${httpStatus})` : ""}.`;
+  return msg ? `Facebook refused: ${msg}${e?.code != null ? ` (code ${e.code}${e.error_subcode ? `/${e.error_subcode}` : ""})` : ""}` : `Facebook did not answer properly${httpStatus ? ` (HTTP ${httpStatus})` : ""}.`;
 }
 
 /* Read one campaign or ad with the first key that can see it; that key is then used to switch it. */
@@ -79,17 +105,26 @@ export async function readWithKeys(fetcher: Fetcher, url: string, keys: string[]
   return first ?? { ok: false, error: "The switch is off: Facebook has not given us the right to change campaigns yet." };
 }
 
-export async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string }> {
+export async function call(fetcher: Fetcher, url: string, token: string, body?: Record<string, string>): Promise<{ ok: true; data: FbAnswer } | { ok: false; error: string; fb?: FbError; http?: number }> {
   try {
     const r = body
       ? await fetcher(url, { method: "POST", body: new URLSearchParams({ ...body, access_token: token }) })
       : await fetcher(`${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`);
     const j = ((await r.json().catch(() => ({}))) ?? {}) as FbAnswer;
-    if (!r.ok || j.error) return { ok: false, error: plainError(j.error, r.status) };
+    if (!r.ok || j.error) return { ok: false, error: plainError(j.error, r.status), fb: j.error, http: r.status };
     return { ok: true, data: j };
   } catch {
     return { ok: false, error: "Could not reach Facebook (no answer in 20 seconds). Nothing is known to have changed; the status below is what we last read." };
   }
+}
+
+/* A refused change: the plain line again, now knowing the ad account's state
+   from our nightly read (#130). Nothing is asked from Facebook for this. */
+async function refusedLine(svc: SupabaseClient, sent: { error: string; fb?: FbError; http?: number }, accountId: string): Promise<string> {
+  if (!sent.fb) return sent.error;
+  const { data } = await svc.from("meta_ad_accounts").select("account_status").eq("account_id", accountId).maybeSingle();
+  const st = Number((data as { account_status?: unknown } | null)?.account_status);
+  return plainError(sent.fb, sent.http, Number.isFinite(st) && st > 0 ? st : null);
 }
 
 export type SwitchInput = { campaignId: string; accountId: string; to: Target; client: string; who: string; sheetRow?: number; role?: string | null };
@@ -156,8 +191,9 @@ export async function switchCampaign(svc: SupabaseClient, inp: SwitchInput, opts
   const effective = after.ok ? String(after.data.effective_status ?? "") : null;
 
   if (!sent.ok) {
-    await finish({ result: "refused", error: sent.error, read_back: now });
-    return { ok: false, error: sent.error, now: now ?? undefined, logId };
+    const line = await refusedLine(svc, sent, inp.accountId);
+    await finish({ result: "refused", error: line, read_back: now });
+    return { ok: false, error: line, now: now ?? undefined, logId };
   }
   if (!after.ok) {
     await finish({ result: "unconfirmed", error: `Sent, but the read-back failed: ${after.error}` });
@@ -253,7 +289,7 @@ export async function switchAd(svc: SupabaseClient, inp: AdSwitchInput, opts: { 
   const after = await call(fetcher, `${GRAPH}/${inp.adId}?fields=status,effective_status`, token);
   const now = after.ok ? String(after.data.status ?? "") : null;
   const effective = after.ok ? String(after.data.effective_status ?? "") : null;
-  if (!sent.ok) { await finish({ result: "refused", error: sent.error, read_back: now }); return { ok: false, error: sent.error, now: now ?? undefined, logId }; }
+  if (!sent.ok) { const line = await refusedLine(svc, sent, String(k.account_id)); await finish({ result: "refused", error: line, read_back: now }); return { ok: false, error: line, now: now ?? undefined, logId }; }
   if (!after.ok) { await finish({ result: "unconfirmed", error: `Sent, but the read-back failed: ${after.error}` }); return { ok: false, error: "Facebook accepted the change, but we could not read it back to confirm. Check again in a minute.", logId }; }
   if (now !== inp.to) { await finish({ result: "not_applied", read_back: now, error: `Facebook still says ${now}` }); return { ok: false, error: `Facebook answered OK but still shows the ad as ${now === "ACTIVE" ? "on" : now === "PAUSED" ? "off" : now?.toLowerCase()}.`, now: now ?? undefined, logId }; }
   await finish({ result: "done", read_back: effective || now });

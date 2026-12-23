@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { switchCampaign, switchTokens, plainError, type Fetcher } from "./fb-campaign-switch";
 
 /* Fake Supabase: just the calls switchCampaign makes. */
-function fakeSvc(opts: { known?: boolean; busy?: boolean; logFails?: boolean } = {}) {
+function fakeSvc(opts: { known?: boolean; busy?: boolean; logFails?: boolean; acctStatus?: number } = {}) {
   const log: Record<string, unknown>[] = [];
   const statusUpdates: Record<string, unknown>[] = [];
   const chain = (table: string) => {
@@ -11,7 +11,9 @@ function fakeSvc(opts: { known?: boolean; busy?: boolean; logFails?: boolean } =
     const self = new Proxy(q, {
       get(_t, k: string) {
         if (k === "then") {
-          const rows = table === "meta_ad_status" ? (opts.known === false ? [] : [{ campaign_name: "Brows FU" }]) : opts.busy ? [{ id: 1 }] : [];
+          const rows = table === "meta_ad_status" ? (opts.known === false ? [] : [{ campaign_name: "Brows FU" }])
+            : table === "meta_ad_accounts" ? (opts.acctStatus != null ? { account_status: opts.acctStatus } : null)
+            : opts.busy ? [{ id: 1 }] : [];
           return (res: (v: unknown) => void) => res({ data: rows, error: null });
         }
         if (k === "insert") return (row: Record<string, unknown>) => {
@@ -118,6 +120,47 @@ describe("campaign on/off switch", () => {
   it("plain errors", () => {
     assert.match(plainError({ code: 190 }), /not valid/);
     assert.match(plainError({ code: 80004 }), /too many/);
+  });
+
+  /* Owner 12/23/2026 (#130): Facebook's REAL reason, its words + code kept. */
+  describe("real reason (#130)", () => {
+    const noRight = { code: 200, message: "(#200) Permissions error" };
+    it("unpaid charge (ad account unsettled) → card problem, not 'no right'", () => {
+      const t = plainError(noRight, 400, 3);
+      assert.match(t, /^Card problem: Facebook blocks changes until the charge is paid/);
+      assert.doesNotMatch(t, /Manage campaigns/);
+      assert.match(t, /Facebook said: "\(#200\) Permissions error", code 200\./);
+    });
+    it("grace period and pending settlement are card problems too", () => {
+      assert.match(plainError(noRight, 400, 9), /^Card problem/);
+      assert.match(plainError(noRight, 400, 8), /^Card problem/);
+    });
+    it("Facebook's own words about payment → card problem even if our read is old", () => {
+      assert.match(plainError({ code: 100, error_subcode: 1359188, message: "Ad account has an unpaid balance" }, 400, 1), /^Card problem.*code 100\/1359188/);
+    });
+    it("disabled or closed ad account", () => {
+      for (const st of [2, 100, 101]) assert.match(plainError(noRight, 400, st), /disabled or closed/);
+    });
+    it("a real missing right (account fine) → the 'Manage campaigns' line + Facebook's words", () => {
+      const t = plainError(noRight, 400, 1);
+      assert.match(t, /Manage campaigns/); assert.match(t, /code 200/);
+      assert.match(plainError({ code: 10, message: "no" }), /Manage campaigns/);
+    });
+    it("expired key and too many changes keep their lines, with the code", () => {
+      assert.match(plainError({ code: 190, message: "Session expired" }, 400, 3), /not valid.*code 190/);
+      assert.match(plainError({ code: 17, message: "User request limit reached" }, 400, 3), /too many.*code 17/);
+    });
+    it("unknown → Facebook's own words and code", () => {
+      assert.equal(plainError({ code: 2446, error_subcode: 77, message: "Something new happened" }, 400, 1), "Facebook refused: Something new happened (code 2446/77)");
+      assert.equal(plainError(undefined, 502), "Facebook did not answer properly (HTTP 502).");
+    });
+    it("a refused Off on a card-problem account: screen and change log both say card problem + Facebook's words", async () => {
+      const { svc, log } = fakeSvc({ acctStatus: 3 }); const fb = fakeFb({ postError: noRight });
+      const r = await switchCampaign(svc, inp, { token: "T", fetcher: fb.fetcher });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.match(r.error, /^Card problem.*Permissions error.*code 200/);
+      assert.equal(log[0].result, "refused"); assert.match(String(log[0].error), /^Card problem.*code 200/);
+    });
   });
 });
 
