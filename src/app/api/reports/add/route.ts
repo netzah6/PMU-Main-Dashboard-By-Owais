@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getSheetsClient, getSheetEntryForTable, resolveTabName } from "@/lib/sheets";
+import { ADD_ROWS, bookingFormula, needsRows } from "@/lib/report-sheet-rows";
 
 // New coach report from the Reports tab → next empty row of "Add Data -
 // Tracking" (the same sheet the team used to type into) + the dashboard copy,
@@ -48,10 +49,29 @@ export async function POST(req: NextRequest) {
   rows.forEach((r, i) => { if (i > hIdx && String(r[nameCol] ?? "").trim()) last = i; });
   const rowNumber = last + 2; // 1-based row after the last filled one
 
+  // The tab has a fixed number of rows. When the last one is filled the sheet
+  // refuses every new save ("exceeds grid limits") — 12/23/2026 at row 2663
+  // (owner #125). Add empty rows first so coaches can always save.
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: entry.spreadsheetId, fields: "sheets(properties(sheetId,title,gridProperties(rowCount)))" });
+  const props = meta.data.sheets?.find((x) => x.properties?.title === tab)?.properties;
+  const rowCount = props?.gridProperties?.rowCount ?? 0;
+  if (props?.sheetId != null && needsRows(rowNumber, rowCount)) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: entry.spreadsheetId,
+      requestBody: { requests: [{ appendDimension: { sheetId: props.sheetId, dimension: "ROWS", length: ADD_ROWS } }] },
+    });
+  }
+  // Booking % is a formula on every row; rows we just added have none, so copy it.
+  const bookCol = headers.indexOf("Booking %"), sessCol = headers.indexOf("Sessions Done?"), leadCol = headers.indexOf("Total Leads");
+  const bookCell = bookCol >= 0 ? rows[rowNumber - 1]?.[bookCol] : "x";
+  const extra = bookCol >= 0 && sessCol >= 0 && leadCol >= 0 && !String(bookCell ?? "").trim()
+    ? [{ range: `'${tab}'!${colLetter(bookCol + 1)}${rowNumber}`, values: [[bookingFormula(colLetter(sessCol + 1), colLetter(leadCol + 1), rowNumber)]] }]
+    : [];
+
   const data = FIELDS.filter((f) => f in vals && headers.indexOf(f) >= 0).map((f) => ({
     range: `'${tab}'!${colLetter(headers.indexOf(f) + 1)}${rowNumber}`,
     values: [[vals[f]]],
-  }));
+  })).concat(extra);
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId: entry.spreadsheetId,
     requestBody: { valueInputOption: "USER_ENTERED", data },
