@@ -341,6 +341,10 @@
       "schedule": "5,35 * * * *"
     },
     {
+      "path": "/api/cron/daily-outreach",
+      "schedule": "0 16,17 * * 1-5"
+    },
+    {
       "path": "/api/cron/board-flow",
       "schedule": "15,45 * * * *"
     },

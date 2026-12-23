@@ -1,5 +1,6 @@
 "use client";
 import type { QsPicture as Pic } from "@/lib/qs-picture";
+import type { DailyOutreachLine } from "@/lib/daily-outreach";
 
 /* Sales tab "Quick Start picture" (owner 12/22/2026, INBOX #74). Same look as
    the 12/22 picture. Live numbers refresh every 30 min; numbers checked by hand
@@ -62,7 +63,7 @@ const Bar = ({ parts, total }: { parts: [number, string][]; total: number }) => 
 );
 const Hand = ({ d }: { d: string }) => <span className="hand">checked by hand {d}</span>;
 
-export function QsPicture({ p }: { p: Pic }) {
+export function QsPicture({ p, daily }: { p: Pic; daily?: DailyOutreachLine | null }) {
   const { g2, path, noshow, hand } = p;
   const g2Ready = g2.ready + hand.maybe.hadReady;
   const g2NotNow = g2.offeredBefore + g2.stop + g2.client + g2.pastClient + g2.noUs + (hand.maybe.had - hand.maybe.hadReady);
@@ -72,6 +73,7 @@ export function QsPicture({ p }: { p: Pic }) {
   return (
     <div className="qsp">
       <style>{CSS}</style>
+      {daily && <DailyLine d={daily} />}
       <div className="sheet">
         {/* PANEL 1 */}
         <div className="p">
@@ -168,6 +170,22 @@ function NsBox({ title, to, s, rest, notBuilt }: { title: string; to: string; s:
         {s.unread ? <span className="nc">{s.unread} not read yet</span> : null}
       </div>
       {notBuilt && <div style={{ marginTop: 6, fontSize: 12 }}><span className="dash">NOT BUILT YET</span> long follow-up after it ends</div>}
+    </div>
+  );
+}
+
+/* One line: daily artist outreach (owner 12/23/2026, 120 a day Mon–Fri from 01/04). */
+function DailyLine({ d }: { d: DailyOutreachLine }) {
+  const md = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+  const started = d.today >= d.start;
+  const parts = [d.byGroup.round1 ? `${d.byGroup.round1} round 1` : "", d.byGroup.g2 ? `${d.byGroup.g2} demo didn't sign` : "", d.byGroup.demo ? `${d.byGroup.demo} missed demo` : "", d.byGroup.disc ? `${d.byGroup.disc} missed call` : ""].filter(Boolean);
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e3e8ee", borderRadius: 12, padding: "8px 14px", marginBottom: 8, fontSize: 13 }}>
+      <b>Daily artist outreach</b>{" · "}
+      {d.paused ? <span style={{ color: "#b45309", fontWeight: 700 }}>paused</span>
+        : !started ? <>starts Mon {md(d.start)} · {d.perDay} a day, Mon–Fri</>
+        : <>today <b>{d.todayAdded}</b> added · <b>{d.total}</b> since {md(d.start)}{parts.length ? ` (${parts.join(" · ")})` : ""}</>}
+      {d.lastRun && <span style={{ color: "#7a8597", fontSize: 11.5 }}>{" · "}last check {fmt(d.lastRun)}</span>}
     </div>
   );
 }
