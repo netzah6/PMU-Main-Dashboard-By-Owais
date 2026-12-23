@@ -11,6 +11,9 @@ import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
    and the automation moves her on by itself. Drag the paper to move around,
    drag a box to move it (only on this screen, nothing is saved), wheel / pinch /
    + − to zoom. A click on a number lists the people, exactly like the list view.
+   12/23/2026 (#119): discovery call booked/confirmed can go to Disqualified (not a fit)
+   and straight to Quick Start (under $400); Strategy call comes only after the demo
+   (no-show there → Long term follow-up).
    VIEW ONLY: reads, sends nothing, moves nobody. The list view stays one click
    away (BoardViews below).
 
@@ -37,14 +40,14 @@ const BOXES: Box[] = [
   { k: "dconv", ic: "☹️", nm: "Call held, no demo", goal: "Book the demo", ai: "y", x: 720, y: 270, kind: "side" },
   { k: "mns", ic: "👎", nm: "Missed demo", goal: "Rebook the demo", ai: "y", x: 1080, y: 270, kind: "side" },
   { k: "sdc", ic: "😭", nm: "Showed, didn't sign", goal: "Close the sale", ai: "q", x: 1440, y: 270, kind: "side" },
-  { k: "qs", ic: "⚡", nm: "Quick Start call booked", goal: "She shows up", ai: "n", x: 2160, y: 270, kind: "side" },
+  { k: "qs", ic: "⚡", nm: "Quick Start call booked", goal: "She shows up", ai: "n", x: 1080, y: -260, kind: "side" },
   { k: "hot", ic: "🔥", nm: "Hot Leads", goal: "Book the discovery call", ai: "y", x: 0, y: 540, kind: "side" },
   { k: "dcan", ic: "❌", nm: "Cancelled discovery call", goal: "Rebook the call", ai: "y", x: 360, y: 540, kind: "side" },
   { k: "mcan", ic: "❌", nm: "Cancelled demo", goal: "Rebook the demo", ai: "y", x: 1080, y: 540, kind: "side" },
   { k: "dcfu", ic: "🫠", nm: "Didn't sign · follow-up", goal: "Close the sale", ai: "q", x: 1440, y: 540, kind: "side" },
-  { k: "money", ic: "🤷🏻‍♀️", nm: "No money now", goal: "Close later", ai: "q", x: 1800, y: 540, kind: "side" },
-  { k: "strat", ic: "🔕", nm: "Strategy call booked", goal: "She shows up", ai: "n", x: 2160, y: 540, kind: "side" },
-  { k: "dq", ic: "🛑", nm: "Disqualified", goal: "Not a fit", ai: "n", x: 0, y: -260, kind: "out" },
+  { k: "money", ic: "🤷🏻‍♀️", nm: "No money now", goal: "Close later", ai: "q", x: 1800, y: 270, kind: "side" },
+  { k: "strat", ic: "🔕", nm: "Strategy call booked", goal: "She shows up", ai: "n", x: 1440, y: -260, kind: "side" },
+  { k: "dq", ic: "🛑", nm: "Disqualified", goal: "Not a fit", ai: "n", x: 360, y: -260, kind: "out" },
   { k: "ltn", ic: "⏰", nm: "Long term follow-up", goal: "Come back later", ai: "n", x: 720, y: 830, kind: "side", wide: true },
 ];
 const NAME = Object.fromEntries(BOXES.map((b) => [b.k, b.nm])) as Record<StageKey, string>;
@@ -59,9 +62,11 @@ const LINES: Line[] = [
   ["sdc", "dcfu", "follow-up", "b"], ["sdc", "money", "no money", "b"],
   ["short", "req", "books", "g"], ["hot", "req", "books", "g"], ["dns", "req", "rebooks", "g"], ["dcan", "req", "rebooks", "g"],
   ["dconv", "demo", "books demo", "g"], ["mns", "demo", "rebooks", "g"], ["mcan", "demo", "rebooks", "g"],
-  ["money", "strat", "strategy call", "g"], ["money", "qs", "Quick Start", "g"], ["qs", "closed", "signs", "g"],
+  ["demo", "strat", "strategy call", "g"], ["strat", "paid", "pays", "g"], ["strat", "closed", "signs", "g"], ["strat", "ltn", "no-show", "b"],
+  ["req", "dq", "not a fit", "b"], ["conf", "dq", "not a fit", "b"], ["req", "qs", "under $400 → Quick Start", "g"], ["conf", "qs", "under $400 → Quick Start", "g"],
+  ["money", "qs", "Quick Start", "g"], ["qs", "closed", "signs", "g"],
   ["dconv", "short", "", "e"], ["short", "ltn", "", "e"], ["hot", "ltn", "3 days quiet", "e"], ["dns", "ltn", "", "e"], ["dcan", "ltn", "", "e"],
-  ["mns", "ltn", "", "e"], ["mcan", "ltn", "", "e"], ["dcfu", "ltn", "", "e"], ["money", "ltn", "", "e"], ["strat", "ltn", "", "e"],
+  ["mns", "ltn", "", "e"], ["mcan", "ltn", "", "e"], ["dcfu", "ltn", "", "e"], ["money", "ltn", "", "e"],
 ];
 const COL = { g: "#16a34a", b: "#dc2626", e: "#9aa4b2" };
 const AIB = { y: <span className="ai y">AI answers</span>, n: <span className="ai n">no AI</span>, q: <span className="ai q">AI only in Quick Start offer</span> };
@@ -145,7 +150,7 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
 
   const fit = useCallback(() => {
     const el = stage.current; if (!el) return;
-    const W = 2160 + BW + 40, H = 260 + 830 + BH + 40;
+    const W = 1800 + BW + 40, H = 260 + 830 + BH + 40;
     // On a phone the whole board is too small to read: start at the beginning
     // of the main road at a readable size; drag / pinch to see the rest.
     if (el.clientWidth < 640) { const z = 0.4; setView({ x: 8, y: 20 + 260 * z, z }); return; }
