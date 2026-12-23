@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardFlow as Flow, StageKey, Kind } from "@/lib/board-flow";
 import { OFFER_NAMES, type OfferKey } from "@/lib/board-flow-names";
 import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
+import { BOXES, BH, BW, LINES, NAME, path, routed, width } from "@/lib/board-map-layout";
 
 /* Sales tab "Sales board as a map" (owner 12/23/2026, INBOX #113): the same live
    sales board (app_settings "board_flow", Ben's src/lib/board-flow.ts) drawn
@@ -26,48 +27,6 @@ import { StageInfo, STAGE_INFO_CSS } from "./StageInfo";
        lines show where she goes when the goal is met. */
 
 const LOC = "SfpNMJ5YU9lBkxss47lK";
-const BW = 270, BH = 152;
-type Box = { k: StageKey; ic: string; nm: string; goal: string; ai: "y" | "n" | "q"; x: number; y: number; kind: "main" | "side" | "end" | "out"; wide?: boolean };
-const BOXES: Box[] = [
-  { k: "new", ic: "🚨", nm: "New Leads", goal: "Book the discovery call", ai: "y", x: 0, y: 0, kind: "main" },
-  { k: "req", ic: "👀", nm: "Discovery call booked", goal: "She confirms", ai: "n", x: 360, y: 0, kind: "main" },
-  { k: "conf", ic: "📞", nm: "Discovery call confirmed", goal: "She shows up", ai: "n", x: 720, y: 0, kind: "main" },
-  { k: "demo", ic: "✅", nm: "Demo booked", goal: "She shows up", ai: "n", x: 1080, y: 0, kind: "main" },
-  { k: "paid", ic: "💰", nm: "Paid deposit", goal: "She signs", ai: "n", x: 1440, y: 0, kind: "main" },
-  { k: "closed", ic: "🎉", nm: "Signed client", goal: "Done ✔", ai: "n", x: 1800, y: 0, kind: "end" },
-  { k: "short", ic: "⏳", nm: "Short term follow-up", goal: "Book the discovery call", ai: "y", x: 0, y: 270, kind: "side" },
-  { k: "dns", ic: "👎", nm: "Missed discovery call", goal: "Rebook the call", ai: "y", x: 360, y: 270, kind: "side" },
-  { k: "dconv", ic: "☹️", nm: "Call held, no demo", goal: "Book the demo", ai: "y", x: 720, y: 270, kind: "side" },
-  { k: "mns", ic: "👎", nm: "Missed demo", goal: "Rebook the demo", ai: "y", x: 1080, y: 270, kind: "side" },
-  { k: "sdc", ic: "😭", nm: "Showed, didn't sign", goal: "Close the sale", ai: "q", x: 1440, y: 270, kind: "side" },
-  { k: "qs", ic: "⚡", nm: "Quick Start call booked", goal: "She shows up", ai: "n", x: 1080, y: -260, kind: "side" },
-  { k: "hot", ic: "🔥", nm: "Hot Leads", goal: "Book the discovery call", ai: "y", x: 0, y: 540, kind: "side" },
-  { k: "dcan", ic: "❌", nm: "Cancelled discovery call", goal: "Rebook the call", ai: "y", x: 360, y: 540, kind: "side" },
-  { k: "mcan", ic: "❌", nm: "Cancelled demo", goal: "Rebook the demo", ai: "y", x: 1080, y: 540, kind: "side" },
-  { k: "dcfu", ic: "🫠", nm: "Didn't sign · follow-up", goal: "Close the sale", ai: "q", x: 1440, y: 540, kind: "side" },
-  { k: "money", ic: "🤷🏻‍♀️", nm: "No money now", goal: "Close later", ai: "q", x: 1800, y: 270, kind: "side" },
-  { k: "strat", ic: "🔕", nm: "Strategy call booked", goal: "She shows up", ai: "n", x: 1440, y: -260, kind: "side" },
-  { k: "dq", ic: "🛑", nm: "Disqualified", goal: "Not a fit", ai: "n", x: 360, y: -260, kind: "out" },
-  { k: "ltn", ic: "⏰", nm: "Long term follow-up", goal: "Come back later", ai: "n", x: 720, y: 830, kind: "side", wide: true },
-];
-const NAME = Object.fromEntries(BOXES.map((b) => [b.k, b.nm])) as Record<StageKey, string>;
-
-/* g = good step, b = bad step, e = her follow-up ends → moved on by the automation */
-type Line = [StageKey, StageKey, string, "g" | "b" | "e"];
-const LINES: Line[] = [
-  ["new", "req", "books the call", "g"], ["req", "conf", "confirms", "g"], ["conf", "demo", "books the demo", "g"], ["demo", "paid", "pays", "g"], ["paid", "closed", "signs", "g"],
-  ["new", "short", "no booking", "b"], ["new", "dq", "not a fit", "b"],
-  ["req", "dns", "no-show", "b"], ["req", "dcan", "cancels", "b"], ["conf", "dconv", "no demo", "b"],
-  ["demo", "mns", "no-show", "b"], ["demo", "mcan", "cancels", "b"], ["demo", "sdc", "showed, no sale", "b"],
-  ["sdc", "dcfu", "follow-up", "b"], ["sdc", "money", "no money", "b"],
-  ["short", "req", "books", "g"], ["hot", "req", "books", "g"], ["dns", "req", "rebooks", "g"], ["dcan", "req", "rebooks", "g"],
-  ["dconv", "demo", "books demo", "g"], ["mns", "demo", "rebooks", "g"], ["mcan", "demo", "rebooks", "g"],
-  ["demo", "strat", "strategy call", "g"], ["strat", "paid", "pays", "g"], ["strat", "closed", "signs", "g"], ["strat", "ltn", "no-show", "b"],
-  ["req", "dq", "not a fit", "b"], ["conf", "dq", "not a fit", "b"], ["req", "qs", "under $400 → Quick Start", "g"], ["conf", "qs", "under $400 → Quick Start", "g"],
-  ["money", "qs", "Quick Start", "g"], ["qs", "closed", "signs", "g"],
-  ["dconv", "short", "", "e"], ["short", "ltn", "", "e"], ["hot", "ltn", "3 days quiet", "e"], ["dns", "ltn", "", "e"], ["dcan", "ltn", "", "e"],
-  ["mns", "ltn", "", "e"], ["mcan", "ltn", "", "e"], ["dcfu", "ltn", "", "e"], ["money", "ltn", "", "e"],
-];
 const COL = { g: "#16a34a", b: "#dc2626", e: "#9aa4b2" };
 const AIB = { y: <span className="ai y">AI answers</span>, n: <span className="ai n">no AI</span>, q: <span className="ai q">AI only in Quick Start offer</span> };
 const KIND_NAME: Record<Kind | "all", string> = { w: "waiting", f: "in a follow-up", n: "no follow-up", all: "all" };
@@ -115,28 +74,6 @@ type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string;
 type Q = { stage: StageKey; kind: Kind | "all"; title: string };
 type Pos = Record<StageKey, { x: number; y: number }>;
 const START: Pos = Object.fromEntries(BOXES.map((b) => [b.k, { x: b.x, y: b.y }])) as Pos;
-const width = (k: StageKey) => (BOXES.find((b) => b.k === k)?.wide ? BW * 2 + 90 : BW);
-
-/** The line between two boxes: from the side that faces the other box. */
-function path(a: { x: number; y: number; w: number }, b: { x: number; y: number; w: number }) {
-  const ac = { x: a.x + a.w / 2, y: a.y + BH / 2 }, bc = { x: b.x + b.w / 2, y: b.y + BH / 2 };
-  const dx = bc.x - ac.x, dy = bc.y - ac.y;
-  let p1, p2, c1, c2;
-  if (Math.abs(dx) * 0.6 > Math.abs(dy)) {
-    const s = dx > 0 ? 1 : -1;
-    p1 = { x: s > 0 ? a.x + a.w : a.x, y: ac.y + (dy > 0 ? 18 : dy < 0 ? -18 : 0) }; p2 = { x: s > 0 ? b.x : b.x + b.w, y: bc.y + (dy > 0 ? -18 : dy < 0 ? 18 : 0) };
-    const m = Math.max(40, Math.abs(p2.x - p1.x) / 2); c1 = { x: p1.x + s * m, y: p1.y }; c2 = { x: p2.x - s * m, y: p2.y };
-  } else {
-    const s = dy > 0 ? 1 : -1;
-    const off = dx > 0 ? 40 : dx < 0 ? -40 : 0;
-    p1 = { x: ac.x + off, y: s > 0 ? a.y + BH : a.y }; p2 = { x: bc.x - off, y: s > 0 ? b.y : b.y + BH };
-    const m = Math.max(40, Math.abs(p2.y - p1.y) / 2); c1 = { x: p1.x, y: p1.y + s * m }; c2 = { x: p2.x, y: p2.y - s * m };
-  }
-  // point on the curve at t = 0.5 for the label
-  const mid = { x: (p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8, y: (p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8 };
-  return { d: `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`, mid };
-}
-
 export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Row[]; view?: { x: number; y: number; z: number }; height?: number } }) {
   const stage = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Pos>(START);
@@ -150,12 +87,12 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
 
   const fit = useCallback(() => {
     const el = stage.current; if (!el) return;
-    const W = 1800 + BW + 40, H = 260 + 830 + BH + 40;
+    const W = 2140 + 40 + 60, H = 300 + 982 + 40; // boxes + the lines that go around them
     // On a phone the whole board is too small to read: start at the beginning
     // of the main road at a readable size; drag / pinch to see the rest.
     if (el.clientWidth < 640) { const z = 0.4; setView({ x: 8, y: 20 + 260 * z, z }); return; }
     const z = Math.min(el.clientWidth / W, (el.clientHeight - 60) / H, 1);
-    setView({ x: (el.clientWidth - W * z) / 2 + 20 * z, y: 56 + 260 * z, z });
+    setView({ x: (el.clientWidth - W * z) / 2 + 60 * z, y: 50 + 300 * z, z });
   }, []);
   useEffect(() => {
     const el = stage.current; if (!el || preview?.view) return;
@@ -234,8 +171,8 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
         <div className="paper" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.z})` }}>
           <svg width={3000} height={1200} style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}>
             <defs>{(Object.keys(COL) as (keyof typeof COL)[]).map((c) => <marker key={c} id={`bmp-${c}`} markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={COL[c]} /></marker>)}</defs>
-            {LINES.map(([a, b, t, c], i) => {
-              const { d, mid } = path(box(a), box(b));
+            {LINES.map(([a, b, t, c, via], i) => {
+              const { d, mid } = via ? routed(box(a), box(b), via) : path(box(a), box(b));
               return <g key={i}>
                 <path d={d} stroke={COL[c]} strokeWidth={c === "e" ? 2 : 3} strokeDasharray={c === "e" ? "7 6" : undefined} fill="none" markerEnd={`url(#bmp-${c})`} opacity={c === "e" ? 0.8 : 1} />
                 {t && <><rect x={mid.x - t.length * 3.4 - 7} y={mid.y - 10} width={t.length * 6.8 + 14} height={20} rx={10} fill="#fff" stroke={COL[c]} strokeWidth={1.5} />
