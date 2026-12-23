@@ -87,7 +87,7 @@ const CSS = `
 `;
 
 const d8 = (s?: string | null) => (s ? new Date(s).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric", timeZone: "America/Los_Angeles" }) : "");
-type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string }[] };
+type Row = { id: string; n: string; s: StageKey | "off"; k: Kind; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string; nx?: { n: number; at: string } | null }[] };
 type Q = { stage?: StageKey; kind?: Kind | "all"; offer?: OfferKey; step?: string; title: string };
 
 export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKey; q?: Q; rows?: Row[]; scale?: number } }) {
@@ -178,7 +178,7 @@ export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKe
         <div className="panel" id="bfl-list">
           <h4>{q.title} {rows && <span className="mut">· {rows.length}</span>} <button className="x" onClick={() => setQ(null)}>close</button></h4>
           {!rows ? <div className="mut">Loading…</div> : !rows.length ? <div className="mut">Nobody here.</div> : (
-            <table><thead><tr><th>Name</th><th>Stage</th>{q.offer && <th>Offer step</th>}<th>Last text sent</th><th>Last reply</th><th>What comes next (her stage)</th></tr></thead>
+            <table><thead><tr><th>Name</th><th>Stage</th>{q.offer && <th>Offer step</th>}<th>Last text sent</th><th>Last reply</th><th>What comes next</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={`${r.id}${r.s}`}>
                   <td><a href={`https://app.gohighlevel.com/v2/location/${LOC}/contacts/detail/${r.id}`} target="_blank" rel="noreferrer">{r.n || "(no name)"}</a></td>
@@ -186,7 +186,10 @@ export function BoardFlow({ f, preview }: { f: Flow; preview?: { offer?: OfferKe
                   {q.offer && <td>{STEP_NAMES[r.of?.find((x) => x.o === q.offer)?.st ?? ""] ?? r.of?.find((x) => x.o === q.offer)?.st ?? ""}</td>}
                   <td>{d8(r.lo) || <span className="mut">none</span>}</td>
                   <td>{r.li ? <>{d8(r.li)} <span className="mut">“{r.lb}”</span></> : <span className="mut">never</span>}</td>
-                  <td>{r.k === "w" && r.call ? <>call on {d8(r.call)}</> : r.nx ? <>next message ~{d8(r.nx)} <span className="mut">(expected)</span></> : <span className="mut">nothing</span>}</td>
+                  <td>
+                    {(r.of ?? []).filter((x) => !q.offer || x.o === q.offer).map((x) => <div key={x.o}><b>{x.nx ? <>{OFFER_NAMES[x.o].split(" · ")[0]} text {x.nx.n} ~{d8(x.nx.at)}{Date.parse(x.nx.at) < Date.now() ? <span className="mut"> (due, not sent yet)</span> : null}</> : <span className="mut">{OFFER_NAMES[x.o].split(" · ")[0]}: no more offer texts</span>}</b></div>)}
+                    <div className={r.of?.length ? "mut" : ""}>{r.k === "w" && r.call ? <>call on {d8(r.call)}</> : r.nx ? <>stage: next message ~{d8(r.nx)} (expected)</> : <>stage: nothing</>}</div>
+                  </td>
                 </tr>))}</tbody></table>
           )}
         </div>

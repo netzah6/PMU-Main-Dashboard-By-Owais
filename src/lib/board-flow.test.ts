@@ -1,7 +1,7 @@
 /* Sales tab "Sales board in order" rules (owner 12/22/2026). Run: npx tsx --test src/lib/board-flow.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stageKey, kindOf, nextStep, readChat, qsnsStep } from "./board-flow";
+import { stageKey, kindOf, nextStep, readChat, qsnsStep, offerNext } from "./board-flow";
 
 const NOW = Date.parse("2026-12-22T23:00:00Z");
 const ago = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -45,3 +45,20 @@ test("Quick Start no-show texts step", () => {
     assert.equal(qsnsStep([t(5), { d: "inbound", t: "TYPE_SMS", at: ago(3), b: "ok" }], mv, false), "answered");
     assert.equal(qsnsStep([t(5)], mv, true), "booked");
   });
+
+test("running offer: next planned text", () => {
+  const sms = (at: string, b: string) => ({ d: "outbound", t: "TYPE_SMS", at, b, src: "workflow" });
+  // #124: text 1 on 12/21 → text 2 four days later (12/25)
+  assert.deepEqual(offerNext("t124", [sms("2026-12-21T18:00:00Z", "Hi Ana, it's Nicolas. We now work pay per appointment")], "wait1", undefined, Date.parse("2026-12-22T00:00:00Z")), { n: 2, at: "2026-12-25T18:00:00.000Z" });
+  // #107: text 2 on 12/19 → text 3 five days later
+  assert.deepEqual(offerNext("nr", [sms("2026-12-16T18:00:00Z", "Are you taking new brow clients in January?"), sms("2026-12-19T18:00:00Z", "We still have a few spots open")], "wait2", undefined, Date.parse("2026-12-22T00:00:00Z")), { n: 3, at: "2026-12-24T18:00:00.000Z" });
+  // she replied: nothing more from the offer
+  assert.equal(offerNext("nr", [sms("2026-12-16T18:00:00Z", "taking new brow clients in January")], "talking"), null);
+  // #124 after text 2: offer done
+  assert.equal(offerNext("t124", [sms("2026-12-21T18:00:00Z", "we now work pay per appointment"), sms("2026-12-25T18:00:00Z", "quick follow-up on pay per appointment")], "last"), null);
+  // Stephanie's no-reply texts only go Mon–Fri: a Saturday date moves to Monday
+  const n = offerNext("aiOffer", [sms("2026-12-08T18:00:00Z", "monthly plan wasn't the right fit"), sms("2026-12-10T18:00:00Z", "We just opened a new program")], "last", undefined, Date.parse("2026-12-12T00:00:00Z"));
+  // far past its date: she left the automation → nothing
+  assert.equal(offerNext("aiOffer", [sms("2026-12-08T18:00:00Z", "monthly plan wasn't the right fit")], "last", undefined, Date.parse("2026-12-22T00:00:00Z")), null);
+  assert.deepEqual(n, { n: 3, at: "2026-12-14T18:00:00.000Z" }); // 12/13 is a Sunday → Monday 12/14
+});

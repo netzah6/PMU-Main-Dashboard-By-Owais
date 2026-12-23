@@ -112,11 +112,47 @@ export function qsnsStep(msgs: RawMsg[], movedAt: string, booked: boolean): stri
   return n >= 3 ? "last" : n === 2 ? "wait2" : n === 1 ? "wait1" : "none";
 }
 
+/* Each running offer's planned texts: the words that mark each text, and how many days
+   after the one before it the next goes out. Read live in the GHL automations on
+   12/22/2026: "#124 Demo artists PPA 400 or less" (wait 4 days), "PPA no-reply
+   follow-up (Nicolas)" (3 then 5 days), "PPA no-reply follow-ups (day 2, 5, 10)"
+   (2, 3, 5 days, Mon–Fri 9–5) after Stephanie's offer, "Quick Start no-show → 3 texts"
+   (day 0, 1, 4). All stop when she replies or books. */
+export const OFFER_PLAN: Record<OfferKey, { texts: { re: RegExp; gap: number }[]; weekdays?: boolean }> = {
+  t124: { texts: [{ re: /we now work pay per appointment/i, gap: 0 }, { re: /quick follow-up on pay per appointment/i, gap: 4 }] },
+  nr: { texts: [{ re: /taking new brow clients in january/i, gap: 0 }, { re: /still have a few spots open/i, gap: 3 }, { re: /last one from me.{0,30}if you ever want/i, gap: 5 }] },
+  aiOffer: { weekdays: true, texts: [{ re: /monthly plan wasn'?t the right fit/i, gap: 0 }, { re: /we just opened a new program/i, gap: 2 }, { re: /quick reminder: we fill your calendar/i, gap: 3 }, { re: /once the 10 spots are taken/i, gap: 5 }] },
+  qsns: { texts: [{ re: /./, gap: 0 }, { re: /./, gap: 1 }, { re: /./, gap: 3 }] },
+};
+const STOPPED = new Set(["talking", "quiet", "no", "stop", "booked", "answered"]);
+const nextWeekday = (ms: number) => { const d = new Date(ms); const wd = new Date(d.toLocaleString("en-US", { timeZone: "America/Los_Angeles" })).getDay(); return ms + (wd === 6 ? 2 : wd === 0 ? 1 : 0) * DAY; };
+/** Her running offer's next planned text: { n: text number, at: expected date } or null (offer done, or she replied / booked / stopped). */
+export function offerNext(o: OfferKey, msgs: RawMsg[], step: string, movedAt?: string, now = Date.now()): { n: number; at: string } | null {
+  if (STOPPED.has(step)) return null;
+  const plan = OFFER_PLAN[o];
+  const ours = msgs.filter((m) => m.d !== "inbound" && (m.t === "TYPE_SMS" || m.t === "SMS")).sort((a, b) => a.at.localeCompare(b.at));
+  let lastIdx = -1, lastAt = "";
+  if (o === "qsns") {
+    const from = new Date((Date.parse(movedAt ?? "") || 0) - 60_000).toISOString();
+    const sent = ours.filter((m) => m.src === "workflow" && m.at >= from);
+    lastIdx = Math.min(sent.length, plan.texts.length) - 1; lastAt = sent[lastIdx]?.at ?? "";
+  } else {
+    plan.texts.forEach((t, i) => { const hit = ours.filter((m) => t.re.test(m.b ?? "")).pop(); if (hit) { lastIdx = i; lastAt = hit.at; } });
+  }
+  if (lastIdx < 0 || lastIdx + 1 >= plan.texts.length || !lastAt) return null;
+  let at = Date.parse(lastAt) + plan.texts[lastIdx + 1].gap * DAY;
+  if (plan.weekdays) at = nextWeekday(at);
+  // More than 2 days late = she has left that automation (checked live 12/22: all 19 such people had
+  // finished it or were never in it). Show nothing rather than a wrong date.
+  if (at < now - 2 * DAY) return null;
+  return { n: lastIdx + 2, at: new Date(at).toISOString() };
+}
+
 /* ── saved state ── */
 import { OFFER_NAMES, type OfferKey } from "@/lib/board-flow-names";
 export { OFFER_NAMES, STEP_NAMES, type OfferKey } from "@/lib/board-flow-names";
-export type Person = { n: string; s: StageKey | "off"; k: Kind; mv?: string; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string }[] };
-type CacheRow = { at: number; seen: number; la: string; lo: string; li: string; lb: string; tags: string[]; name: string; steps?: Partial<Record<OfferKey, string>> };
+export type Person = { n: string; s: StageKey | "off"; k: Kind; mv?: string; call?: string; lo?: string; li?: string; lb?: string; nx?: string | null; of?: { o: OfferKey; st: string; nx?: { n: number; at: string } | null }[] };
+type CacheRow = { at: number; seen: number; la: string; lo: string; li: string; lb: string; tags: string[]; name: string; steps?: Partial<Record<OfferKey, string>>; onx?: Partial<Record<OfferKey, { n: number; at: string } | null>> };
 export type BoardFlow = {
   checkedAt: string;
   stages: Record<StageKey, { total: number; w: number; f: number; n: number; unread: number }>;
@@ -233,12 +269,13 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
         const row: CacheRow = { at: now, seen: now, ...ch, tags: c?.contact?.tags ?? deal.get(id)?.tags ?? [], name: `${c?.contact?.firstName ?? ""} ${c?.contact?.lastName ?? ""}`.trim() || deal.get(id)?.name || "" };
         const offs = offerOf.get(id) ?? [];
         if (offs.length) {
-          row.steps = {};
+          row.steps = {}; row.onx = {};
           for (const o of offs) {
-            if (o === "qsns") row.steps.qsns = qsnsStep(msgs, qsns.get(id) ?? "", (qsBooked.get(id) ?? "") > (qsns.get(id) ?? "9"));
+            if (o === "qsns") { row.steps.qsns = qsnsStep(msgs, qsns.get(id) ?? "", (qsBooked.get(id) ?? "") > (qsns.get(id) ?? "9")); row.onx.qsns = offerNext("qsns", msgs, row.steps.qsns, qsns.get(id), now); }
             else {
               const ap = await ghl<{ events?: { calendarId?: string; appointmentStatus?: string; dateAdded?: string; deleted?: boolean }[] }>(token, `/contacts/${id}/appointments`);
               row.steps[o] = pathStep(o, msgs, (ap?.events ?? []).map((e) => ({ cal: e.calendarId, st: e.appointmentStatus, add: e.dateAdded, del: e.deleted })), !!c?.contact?.dnd, now).step;
+              row.onx[o] = offerNext(o, msgs, row.steps[o]!, undefined, now);
             }
           }
         }
@@ -261,7 +298,7 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
       if (d) stages[d.s][k]++;
       const nx = d ? nextStep(d.s, d.mv, c.li, now) : null;
       people[i ? `${id}~${i}` : id] = { n: c.name, s: d?.s ?? "off", k, ...(d?.mv ? { mv: d.mv } : {}), ...(callAt.get(id) ? { call: callAt.get(id) } : {}), ...(c.lo ? { lo: c.lo } : {}), ...(c.li ? { li: c.li, lb: c.lb } : {}), nx,
-        ...(c.steps ? { of: Object.entries(c.steps).map(([o, st]) => ({ o: o as OfferKey, st: st as string })) } : {}) };
+        ...(c.steps ? { of: Object.entries(c.steps).map(([o, st]) => ({ o: o as OfferKey, st: st as string, nx: c.onx?.[o as OfferKey] ?? null })) } : {}) };
     });
   }
   const offers = Object.fromEntries((Object.keys(OFFER_NAMES) as OfferKey[]).map((o) => [o, { total: 0, offBoard: 0, byStage: {}, steps: {}, unread: 0 }])) as BoardFlow["offers"];
