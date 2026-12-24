@@ -14,7 +14,7 @@ export const maxDuration = 30;
 const GHL = "https://services.leadconnectorhq.com";
 const AREA_FIELD = "uh5NgGMi7u4iFa6OQino"; // contact.what_area_do_you_serve
 
-type Contact = { assignedTo?: string; state?: string; customFields?: { id: string; value?: unknown }[] };
+type Contact = { firstName?: string; lastName?: string; contactName?: string; assignedTo?: string; state?: string; customFields?: { id: string; value?: unknown }[] };
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -29,7 +29,9 @@ export async function POST(req: NextRequest) {
   if (!c) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const user = c.assignedTo ? ((await get(`/users/${c.assignedTo}`)) as { firstName?: string; name?: string } | null) : null;
-  const sender = outreachSender(user?.firstName || user?.name);
+  // Test leads ("Test Ignore") always sign as "Test" (owner rule 12/16), never a real name.
+  const isTest = /test ignore/i.test(c.contactName || [c.firstName, c.lastName].filter(Boolean).join(" "));
+  const sender = isTest ? "Test" : outreachSender(user?.firstName || user?.name);
   const area = c.customFields?.find((f) => f.id === AREA_FIELD)?.value;
   const place = outreachPlace(typeof area === "string" ? area : "", c.state);
   const month = outreachMonth();
