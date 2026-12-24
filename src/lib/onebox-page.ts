@@ -167,6 +167,19 @@ export function funnelLogo(raw: string): string {
     : logoFast;
 }
 
+/** The name in the phone tab and the link-share title (owner, 12/23/2026,
+ *  #139): the business name the page itself shows ("CC - Business Name"),
+ *  so a studio that renames shows the new name there too. Our own page
+ *  name (client_name) is only the fallback: it is the dashboard's match key
+ *  and never changes by itself. An empty or template placeholder ("Business
+ *  Name") is skipped. Frozen
+ *  pages keep their saved title (lockFunnelPage). */
+export function pageTitleName(clientName: unknown, biz: unknown): string {
+  const b = String(biz ?? "").trim();
+  if (b && !/^\W*business name\W*$/i.test(b)) return b;
+  return String(clientName ?? "").trim() || "Book";
+}
+
 export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: string; isPay: boolean }): FunnelPage {
   const { expId, expVkey, isPay } = req;
   const cfg: Record<string, string> = {
@@ -235,7 +248,7 @@ export function buildFunnelPage(row: OneboxRow, req: { expId: string; expVkey: s
   delete cfg.fanbasisHookUrl;
   const logoPreload = funnelLogo(cfg.logo || "");
   if (logoPreload) cfg.logo = logoPreload;
-  const title = `${row.client_name || cfg.biz || "Book"} — Claim Your Offer`;
+  const title = `${pageTitleName(row.client_name, cfg.biz)} — Claim Your Offer`;
   // </script> inside the JSON payloads must not terminate the script tag.
   // Fanbasis block, in order of preference:
   //   1. product id  (the simple way — CC - Fanbasis Product ID)
