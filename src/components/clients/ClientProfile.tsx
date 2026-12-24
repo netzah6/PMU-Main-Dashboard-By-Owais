@@ -508,7 +508,7 @@ export function ClientProfile({
                 Read-only previews: no lead, no visit counted, nothing booked. A V1
                 funnel has no booking page unless it is frozen. */}
             {onebox !== undefined && (() => {
-              const chip = "text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1";
+              const chip = "text-[11px] font-semibold rounded-full px-1.5 py-0.5 whitespace-nowrap border inline-flex items-center gap-1";
               if (!onebox) return <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="No one-box funnel for this client, so no survey or booking page">👁 Pages: —</span>;
               const base = `https://book.pmu-care.com/f/${onebox.slug}`;
               const ver = String(localClient.version ?? "");
@@ -516,11 +516,11 @@ export function ClientProfile({
               return (
                 <>
                   <a href={`${base}?preview=survey`} target="_blank" rel="noopener" title="Open her survey page (not counted as a visit or a lead)"
-                    className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Survey page</a>
+                    className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Survey</a>
                   {v1 && !onebox.frozen
-                    ? <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="V1 funnel: survey then thank-you only, no booking page">👁 Booking page: —</span>
+                    ? <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="V1 funnel: survey then thank-you only, no booking page">👁 Booking: —</span>
                     : <a href={`${base}?preview=booking`} target="_blank" rel="noopener" title="Open her booking page without filling the survey (no lead is created)"
-                        className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Booking page</a>}
+                        className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Booking</a>}
                 </>
               );
             })()}
@@ -529,9 +529,9 @@ export function ClientProfile({
             {subLoc !== undefined && (subLoc
               ? <a href={`https://app.gohighlevel.com/v2/location/${subLoc}/conversations/conversations`} target="_blank" rel="noopener"
                   title="Open the chats in her own GoHighLevel sub-account"
-                  className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">💬 Her chats</a>
-              : <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]"
-                  title="No GoHighLevel sub-account found for this business name">💬 Her chats: —</span>)}
+                  className="text-[11px] font-semibold rounded-full px-1.5 py-0.5 whitespace-nowrap border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">💬 Chats</a>
+              : <span className="text-[11px] font-semibold rounded-full px-1.5 py-0.5 whitespace-nowrap border inline-flex items-center gap-1 bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]"
+                  title="No GoHighLevel sub-account found for this business name">💬 Chats: —</span>)}
     </>
   );
 
@@ -548,9 +548,9 @@ export function ClientProfile({
                 phone, not 5). The ad-account name used to follow — nearly
                 always the business name again, so it's gone (2026-09-13). */}
             <div className="flex items-center gap-1.5 min-w-0">
-              <h2 className="text-xl font-bold text-[#1f3559] truncate">{localClient.business_name || "—"}</h2>
+              <h2 className="text-xl font-bold text-[#1f3559] truncate min-w-[6rem]">{localClient.business_name || "—"}</h2>
               {localClient.business_name && <span className="shrink-0"><CopyButton value={String(localClient.business_name)} title="Copy business name" /></span>}
-              <div className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1 ml-2 min-w-0">
+              <div className="hidden md:flex flex-wrap min-[1400px]:flex-nowrap min-[1400px]:shrink-0 items-center gap-x-1.5 gap-y-1 ml-2 min-w-0">
           <span className="text-sm text-[#697a91] inline-flex items-center gap-1.5 min-w-0 max-w-full">
             <span className="truncate">{localClient.owner_name || "—"}</span>
             {localClient.owner_name && <span className="shrink-0"><CopyButton value={String(localClient.owner_name)} title="Copy client full name" /></span>}
