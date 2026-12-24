@@ -27,7 +27,7 @@ const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) 
 /* Our own US date field (owner 12/18/2026, Task 139): the browser's date box
    draws dd/mm/yyyy on a computer set to another language, so month / day /
    year are three plain lists, always in US order. Value stays YYYY-MM-DD. */
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n: number) => String(n).padStart(2, "0");
 function UsDate({ value, onChange, min, label }: { value: string; onChange: (v: string) => void; min?: string; label: string }) {
   const y0 = Number((min || new Date().toISOString()).slice(0, 4));
@@ -43,7 +43,7 @@ function UsDate({ value, onChange, min, label }: { value: string; onChange: (v: 
     <div className="flex gap-1.5" role="group" aria-label={label}>
       <select aria-label={`${label}: month`} value={m || ""} onChange={(e) => set(y, Number(e.target.value), d || 1)} className={cn(cls, "flex-[2]")}>
         <option value="">Month</option>
-        {MONTHS.map((mn, i) => <option key={mn} value={i + 1}>{pad(i + 1)} · {mn}</option>)}
+        {MONTHS.map((mn, i) => <option key={mn} value={i + 1}>{mn}</option>)}
       </select>
       <select aria-label={`${label}: day`} value={d || ""} onChange={(e) => set(y, m || 1, Number(e.target.value))} className={cn(cls, "flex-1")}>
         <option value="">Day</option>

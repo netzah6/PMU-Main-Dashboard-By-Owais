@@ -6,7 +6,7 @@ import { resolveLocationId } from "@/lib/onboarding-verify";
 // The client's time zone, read from THEIR sub-account (every GHL location has
 // one) — far more reliable than the agency-side contact's timezone field,
 // which is rarely set. Cached in-process for 6h per business.
-const cache = new Map<string, { ts: number; tz: string | null }>();
+const cache = new Map<string, { ts: number; tz: string | null; locationId: string | null }>();
 
 export async function GET(req: NextRequest) {
   const supabase = createClient();
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   const key = business.toLowerCase();
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return NextResponse.json({ timezone: hit.tz });
+  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) return NextResponse.json({ timezone: hit.tz, locationId: hit.locationId });
 
   try {
     let tz: string | null = null;
@@ -33,9 +33,10 @@ export async function GET(req: NextRequest) {
         tz = j.location?.timezone ?? j.timezone ?? null;
       }
     }
-    cache.set(key, { ts: Date.now(), tz });
-    return NextResponse.json({ timezone: tz });
+    cache.set(key, { ts: Date.now(), tz, locationId: locationId ?? null });
+    // locationId also feeds the Clients tab "Her chats" button (owner 12/24, INBOX #200).
+    return NextResponse.json({ timezone: tz, locationId: locationId ?? null });
   } catch {
-    return NextResponse.json({ timezone: null });
+    return NextResponse.json({ timezone: null, locationId: null });
   }
 }

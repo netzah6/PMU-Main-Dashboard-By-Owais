@@ -159,18 +159,23 @@ export function ClientProfile({
   // GHL SUB-ACCOUNT's timezone (every location has one). Fallback: the
   // agency-side contact's timezone field (rarely set).
   const [tz, setTz] = useState<string | null>(null);
+  // Her own GHL sub-account (same lookup as the time zone); undefined = loading, null = none.
+  const [subLoc, setSubLoc] = useState<string | null | undefined>(undefined);
   const tzBusiness = String(localClient.business_name ?? "").trim();
   useEffect(() => {
     setTz(null);
+    setSubLoc(undefined);
     let cancelled = false;
     (async () => {
+      if (!tzBusiness) setSubLoc(null);
       if (tzBusiness) {
         try {
           const r = await fetch(`/api/ghl/location-tz?business=${encodeURIComponent(tzBusiness)}`);
           const d = r.ok ? await r.json() : null;
           if (cancelled) return;
+          setSubLoc(d?.locationId ?? null);
           if (d?.timezone) { setTz(d.timezone); return; }
-        } catch { /* fall through to contact */ }
+        } catch { if (!cancelled) setSubLoc(null); /* fall through to contact */ }
       }
       if (!ghlContactId || cancelled) return;
       try {
@@ -766,6 +771,14 @@ export function ClientProfile({
                 </>
               );
             })()}
+            {/* Her sub-account chats (owner 12/24/2026, INBOX #200): opens the
+                Conversations screen of HER GHL sub-account. Grey when none found. */}
+            {subLoc !== undefined && (subLoc
+              ? <a href={`https://app.gohighlevel.com/v2/location/${subLoc}/conversations/conversations`} target="_blank" rel="noopener"
+                  title="Open the chats in her own GoHighLevel sub-account"
+                  className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">💬 Her chats</a>
+              : <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]"
+                  title="No GoHighLevel sub-account found for this business name">💬 Her chats: —</span>)}
             <CloseBotBadge owner={setupOwner} business={tzBusiness}
               version={String(localClient.version ?? "")} status={String(localClient.status ?? "")} />
             {(role === "admin" || role === "editor") && <LoginAccessBadge owner={setupOwner} business={tzBusiness} />}
