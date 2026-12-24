@@ -500,6 +500,41 @@ export function ClientProfile({
     }
   }, [rowNumber, localClient, client, onUpdate]);
 
+  /* Survey page, Booking page, Her chats: on the FIRST header line, right after
+     "Ad account" (owner 12/24/2026, INBOX #202). */
+  const pageButtons = (
+    <>
+            {/* Survey and booking pages, like the Funnels tab (owner 12/22/2026).
+                Read-only previews: no lead, no visit counted, nothing booked. A V1
+                funnel has no booking page unless it is frozen. */}
+            {onebox !== undefined && (() => {
+              const chip = "text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1";
+              if (!onebox) return <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="No one-box funnel for this client, so no survey or booking page">👁 Pages: —</span>;
+              const base = `https://book.pmu-care.com/f/${onebox.slug}`;
+              const ver = String(localClient.version ?? "");
+              const v1 = /\bV1\b/i.test(ver) || isNotInterested(ver);
+              return (
+                <>
+                  <a href={`${base}?preview=survey`} target="_blank" rel="noopener" title="Open her survey page (not counted as a visit or a lead)"
+                    className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Survey page</a>
+                  {v1 && !onebox.frozen
+                    ? <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="V1 funnel: survey then thank-you only, no booking page">👁 Booking page: —</span>
+                    : <a href={`${base}?preview=booking`} target="_blank" rel="noopener" title="Open her booking page without filling the survey (no lead is created)"
+                        className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Booking page</a>}
+                </>
+              );
+            })()}
+            {/* Her sub-account chats (owner 12/24/2026, INBOX #200): opens the
+                Conversations screen of HER GHL sub-account. Grey when none found. */}
+            {subLoc !== undefined && (subLoc
+              ? <a href={`https://app.gohighlevel.com/v2/location/${subLoc}/conversations/conversations`} target="_blank" rel="noopener"
+                  title="Open the chats in her own GoHighLevel sub-account"
+                  className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">💬 Her chats</a>
+              : <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]"
+                  title="No GoHighLevel sub-account found for this business name">💬 Her chats: —</span>)}
+    </>
+  );
+
   // ── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="h-full overflow-y-auto">
@@ -515,7 +550,7 @@ export function ClientProfile({
             <div className="flex items-center gap-1.5 min-w-0">
               <h2 className="text-xl font-bold text-[#1f3559] truncate">{localClient.business_name || "—"}</h2>
               {localClient.business_name && <span className="shrink-0"><CopyButton value={String(localClient.business_name)} title="Copy business name" /></span>}
-              <div className="hidden md:flex items-center gap-x-2 ml-2 min-w-0">
+              <div className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1 ml-2 min-w-0">
           <span className="text-sm text-[#697a91] inline-flex items-center gap-1.5 min-w-0 max-w-full">
             <span className="truncate">{localClient.owner_name || "—"}</span>
             {localClient.owner_name && <span className="shrink-0"><CopyButton value={String(localClient.owner_name)} title="Copy client full name" /></span>}
@@ -530,6 +565,7 @@ export function ClientProfile({
             </span>
           )}
           <AdAccountLink info={fbAcct} />
+          {pageButtons}
               </div>
             </div>
           </div>
@@ -591,6 +627,7 @@ export function ClientProfile({
             </span>
           )}
           <AdAccountLink info={fbAcct} />
+          {pageButtons}
         </div>
 
         {/* Status badges row — or edit panel */}
@@ -751,34 +788,6 @@ export function ClientProfile({
               </strong>
               {budget?.source === "sheet" && <span className="ml-1 font-normal opacity-70">(sheet)</span>}
             </Badge>
-            {/* Survey and booking pages, like the Funnels tab (owner 12/22/2026).
-                Read-only previews: no lead, no visit counted, nothing booked. A V1
-                funnel has no booking page unless it is frozen. */}
-            {onebox !== undefined && (() => {
-              const chip = "text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1";
-              if (!onebox) return <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="No one-box funnel for this client, so no survey or booking page">👁 Pages: —</span>;
-              const base = `https://book.pmu-care.com/f/${onebox.slug}`;
-              const ver = String(localClient.version ?? "");
-              const v1 = /\bV1\b/i.test(ver) || isNotInterested(ver);
-              return (
-                <>
-                  <a href={`${base}?preview=survey`} target="_blank" rel="noopener" title="Open her survey page (not counted as a visit or a lead)"
-                    className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Survey page</a>
-                  {v1 && !onebox.frozen
-                    ? <span className={`${chip} bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]`} title="V1 funnel: survey then thank-you only, no booking page">👁 Booking page: —</span>
-                    : <a href={`${base}?preview=booking`} target="_blank" rel="noopener" title="Open her booking page without filling the survey (no lead is created)"
-                        className={`${chip} bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]`}>👁 Booking page</a>}
-                </>
-              );
-            })()}
-            {/* Her sub-account chats (owner 12/24/2026, INBOX #200): opens the
-                Conversations screen of HER GHL sub-account. Grey when none found. */}
-            {subLoc !== undefined && (subLoc
-              ? <a href={`https://app.gohighlevel.com/v2/location/${subLoc}/conversations/conversations`} target="_blank" rel="noopener"
-                  title="Open the chats in her own GoHighLevel sub-account"
-                  className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-white text-[#34568a] border-[#cbd5e1] hover:bg-[#f1f5f9]">💬 Her chats</a>
-              : <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border inline-flex items-center gap-1 bg-[#f1f5f9] text-[#94a3b8] border-[#e2e8f0]"
-                  title="No GoHighLevel sub-account found for this business name">💬 Her chats: —</span>)}
             <CloseBotBadge owner={setupOwner} business={tzBusiness}
               version={String(localClient.version ?? "")} status={String(localClient.status ?? "")} />
             {(role === "admin" || role === "editor") && <LoginAccessBadge owner={setupOwner} business={tzBusiness} />}
