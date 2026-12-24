@@ -24,7 +24,18 @@ const DEAD = new Set(["cancelled", "canceled", "invalid", "noshow", "no_show"]);
 const MARK = "calling you in 5 minutes";
 
 type Appt = { calendarId?: string; appointmentStatus?: string; startTime?: string };
-const when = (s?: string) => Date.parse(String(s ?? "").replace(" ", "T")) || 0;
+/** GHL gives booking times in the account's own time zone with no offset ("2026-12-24 12:38:00"). */
+function whenIn(s: string | undefined, tz: string): number {
+  const raw = String(s ?? "").trim();
+  if (!raw) return 0;
+  if (/[zZ]|[+-]\d\d:?\d\d$/.test(raw)) return Date.parse(raw) || 0;
+  const asUtc = Date.parse(raw.replace(" ", "T") + "Z");
+  if (!asUtc) return 0;
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(asUtc));
+  const n = (t: string) => Number(p.find((x) => x.type === t)?.value);
+  const offset = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - asUtc;
+  return asUtc - offset;
+}
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -42,6 +53,8 @@ export async function POST(req: NextRequest) {
   if (!c) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (c.dnd) return NextResponse.json({ ok: true, skipped: "do not disturb" });
 
+  const tz = String(((await get(`/locations/${MAIN_LOC}`))?.location as { timezone?: string } | undefined)?.timezone || "America/Los_Angeles");
+  const when = (x?: string) => whenIn(x, tz);
   const now = Date.now();
   const appts = ((await get(`/contacts/${contactId}/appointments`))?.events ?? []) as Appt[];
   const call = appts.find(
