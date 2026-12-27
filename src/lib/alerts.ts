@@ -1378,6 +1378,8 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
   const troubled = new Set<string>(); // accounts not fully read this sweep
   const okIds = new Set<string>();    // leads known fine this sweep (texted or opted out)
   const silentNow = new Set<string>(); // leads seen silent this sweep
+  const lastTextedAt = new Map<string, number>(); // per account: newest lead found texted
+  const sawTexted = (slug: string, l: LeadRef) => { const t = Date.parse(l.created_at); if (t > (lastTextedAt.get(slug) ?? 0)) lastTextedAt.set(slug, t); };
   const budget = { retries: 6 }; // worst case ~24s of waiting per sweep; the whole alerts cron has 300s
   type Unchecked = { since: string; slug: string; name: string; err: string };
   const { data: prevRow, error: prevErr } = await svc.from("app_settings").select("value").eq("key", UNCHECKED_KEY).maybeSingle();
@@ -1416,10 +1418,10 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
     const silent: Lead[] = [];
     for (const l of eligible) {
       checked++;
-      if (texted[l.ghl_contact_id]) { okIds.add(l.ghl_contact_id); continue; }
+      if (texted[l.ghl_contact_id]) { okIds.add(l.ghl_contact_id); sawTexted(slug, l); continue; }
       try {
         const st = await leadTextStatus(svc, c.location_id as string, l, h, budget);
-        if (st === "texted") remember(l);
+        if (st === "texted") { remember(l); sawTexted(slug, l); }
         if (st !== "silent") { okIds.add(l.ghl_contact_id); continue; }
         if (!isTestName(l)) silent.push(l);
       } catch (e) {
@@ -1471,11 +1473,11 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
     });
     if (ok) filed++;
   }
-  const { data: open, error: openErr } = await svc.from("alerts").select("id, source_key, meta").eq("type", "silent_leads").eq("status", "open");
+  const { data: open, error: openErr } = await svc.from("alerts").select("id, source_key, meta, created_at").eq("type", "silent_leads").eq("status", "open");
   if (openErr) return { checked, filed, resolved, kept, unchecked: Object.keys(unchecked).length, error: `open alerts: ${openErr.message}` };
   const notFlagged = (open ?? []).filter((o) => !flagged.has(String(o.source_key)));
   const closeUnchecked = notFlagged.filter((o) => String(o.source_key).startsWith("silent-leads-unchecked:")).map((o) => o.id);
-  const closeTexted: string[] = [], closeNotLive: string[] = [];
+  const closeTexted: string[] = [], closeNotLive: string[] = [], closeNewer: string[] = [];
   /* Boxes with lead ids are judged on THEIR OWN leads only, flagged account
      or not: a lead a person already dismissed may keep the account flagged,
      but must not hold open a box whose own leads all got their texts. */
@@ -1494,6 +1496,12 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
     if ((ids as string[]).some((id) => silentNow.has(id))) continue; // one of its own leads is silent right now
     const c = locBySlug.get(slug);
     if (!c) { closeNotLive.push(o.id); continue; }
+    /* Newer leads at this studio got their texts (owner, 12/27/2026, INBOX
+       #287 — Blossom Beauty: Laverne Taylor's box stayed 19 days while every
+       newer lead was texted). The studio works; the old lead was a one-off,
+       so the box closes. Its own leads are already out of the 26 h window
+       here (a lead still in it is checked above and keeps the box open). */
+    if ((lastTextedAt.get(slug) ?? 0) > Date.parse(String((o as { created_at?: string }).created_at ?? ""))) { closeNewer.push(o.id); continue; }
     /* Its own leads: those this sweep did not see as fine (account not read,
        lookup failed, aged out of the window, not ready yet) are checked now;
        any one still silent or unreadable keeps the box open. */
@@ -1515,6 +1523,7 @@ export async function scanSilentLeads(svc: Svc): Promise<{ checked: number; file
   }
   for (const [ids, why] of [
     [closeTexted, "system (its leads got texts — checked again)"],
+    [closeNewer, "system (newer leads at this studio got texts)"],
     [closeNotLive, "system (funnel no longer live)"],
     [closeUnchecked, "system (GHL answers again — leads checked)"],
   ] as const) {
