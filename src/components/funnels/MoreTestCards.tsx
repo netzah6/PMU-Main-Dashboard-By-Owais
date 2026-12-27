@@ -82,7 +82,7 @@ export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split
         aName="A — gets the emails" aNote="“Finish your deposit” email, twice at most"
         bName="B — no email" bNote="Nothing extra is sent" />
     ))}
-    {rebook && ("error" in rebook ? failed("Your-time-has-passed text test", rebook) : (
+    {rebook && ("error" in rebook ? failed("Your-time-has-passed text test", rebook) : rebook.endedAt ? null : (
       <SplitCard x={rebook}
         title="Your-time-has-passed text — 50/50 by phone"
         what="A lead picked a time, did not pay, and the time went by. Half get one text the next day offering a new time."
@@ -98,7 +98,7 @@ export function MoreActiveTestCards({ pick, email, rebook, lfu }: { pick?: Split
           {lfu.since && <span className="text-xs text-[#697a91]">since {usDate(lfu.since)}</span>}
           <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">Pilot — not a 50/50</span>
         </div>
-        <div className="mb-1 text-xs text-[#4a5a6e]">Older leads who never answered get a few more texts, up to day 100. No second side: we watch answers and complaints.</div>
+        <div className="mb-1 text-xs text-[#4a5a6e]">Older leads who never answered get a few more texts, up to day 100. No second side: we watch answers and complaints. Since 12/17/2026 half of these leads get a new first text (an even split inside each studio’s automation, Task 112); the two halves are not counted apart here yet.</div>
         <div className="text-xs text-[#1c2b3a]"><b>{n(lfu.texted)}</b> leads texted · <b>{n(lfu.answered)}</b> answered · {n(lfu.waiting)} still waiting for their day</div>
         <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on answers that turn into bookings, with no complaints.</div>
       </div>
@@ -203,6 +203,174 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
         </tbody>
       </table>
       <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge each group on paid per 100 leads. A fair answer needs about 2,000 leads a side per group (about 2–3 months; group A is the slowest).</div>
+    </div>
+  );
+}
+
+/** "Trust box on the pay page" (lib/trust-box, owner 12/19/2026): one 50/50 per lead (her phone). Card added 12/27/2026 (Task 271). */
+export type TrustSide = { leads: number; picked: number; paid: number };
+export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide };
+export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): ReactNode {
+  if ("error" in trust) return failed("Trust box on the pay page", trust);
+  const per100 = (s: TrustSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
+  const status = trust.on
+    ? <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">Running</span>
+    : <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">{trust.since ? "Stopped" : "Ready, switched off"}</span>;
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Trust box on the pay page — 50/50</span>
+        {trust.since && <span className="text-xs text-[#697a91]">since {usDate(trust.since)}{trust.endedAt ? ` – ${usDate(trust.endedAt)}` : ""}</span>}
+        {status}
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Half of the leads see a small box above the card box on the deposit step: the studio’s photo, name, Google rating and address. The other half see today’s deposit step. (V1), form-only pages, Alluring, Yeni and the other kept-out studios are not in it.</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads × 100, so far">Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {([["B — with trust box", trust.b], ["A — without (today’s step)", trust.a]] as [string, TrustSide][]).map(([side, s]) => (
+            <tr key={side} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2 text-[#4a5a6e]`}>{side}</td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.picked)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Demo pages are left out.</div>
+    </div>
+  );
+}
+
+const STATUS_ON = "text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5";
+const STATUS_OFF = "text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5";
+const per100 = (paid: number, leads: number) => (leads > 0 ? String(Math.round((paid / leads) * 1000) / 10) : "—");
+
+/** "Later" leads check-back (lib/later-leads): half get one text on the day they named, half nothing. Card added 12/27/2026 (Task 272). */
+export type LaterSide = { leads: number; due: number; paid: number };
+export type LaterTest = { since: string | null; on: boolean; text: LaterSide; hold: LaterSide };
+export function LaterLeadsCard({ later }: { later: LaterTest | Failed }): ReactNode {
+  if ("error" in later) return failed("“Later” leads check-back", later);
+  const rows: [string, string, LaterSide][] = [
+    ["A — gets the check-back text", "One text on the day she named (11 AM her time), one last nudge 3 weeks later", later.text],
+    ["B — no text", "Only recorded, nothing is sent", later.hold],
+  ];
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 “Later” leads check-back text — 50/50 by phone</span>
+        {later.since && <span className="text-xs text-[#697a91]">since {usDate(later.since)}</span>}
+        <span className={later.on ? STATUS_ON : STATUS_OFF}>{later.on ? "Running" : "Stopped"}</span>
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Leads who told the AI “later” (after the holidays, saving money, need to think). Half get one check-back text on that day, half get nothing. Leads where the AI already had a check-in planned are left out on both sides. Not in Alluring and Yeni.</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH} title="Her check-back day has come">Day reached</th><th className={TH} title="Paid on the funnel after she was picked">Paid after</th><th className={TH}>Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, note, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.due)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s.paid, s.leads)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid after the check-back day. Many leads named a day in January or later, so most results come in 2027.</div>
+    </div>
+  );
+}
+
+/** Win-back offer texts to old leads (lib/old-lead-offer): pilot, no second side. Card added 12/27/2026 (Task 272). */
+export type WinbackPilot = { since: string | null; studiosOn: number; text1: number; text2: number; booked: number; paid: number };
+export function WinbackPilotCard({ winback }: { winback: WinbackPilot | Failed }): ReactNode {
+  if ("error" in winback) return failed("Win-back offer pilot", winback);
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Win-back offer to old leads — pilot in {winback.studiosOn} studio{winback.studiosOn === 1 ? "" : "s"}</span>
+        {winback.since && <span className="text-xs text-[#697a91]">since {usDate(winback.since)}</span>}
+        <span className={winback.studiosOn ? STATUS_ON : STATUS_OFF}>{winback.studiosOn ? "Pilot — not a 50/50" : "Stopped"}</span>
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Leads from 30–365 days ago who never booked get one text with the studio’s offer (“Reply YES in the next 48 hours”), and one reminder the next studio day if they do not answer. On now: Belisima Brows Orlando (Sima). No second side.</div>
+      <div className="text-xs text-[#1c2b3a]"><b>{n(winback.text1)}</b> got the first text · <b>{n(winback.text2)}</b> got the reminder · <b>{n(winback.booked)}</b> booked after · <b>{n(winback.paid)}</b> paid after</div>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on bookings with a deposit, with no complaints. Booked = an appointment added after her first text.</div>
+    </div>
+  );
+}
+
+/** "3 times" AI test (Task 113, live 12/20/2026): side B gets 3 open times right away. Card added 12/27/2026 (Task 272). */
+export type TimesSide = { leads: number; offer: number; booked: number; paid: number };
+export type TimesTest = { since: string; a: TimesSide; b: TimesSide };
+export function TimesTestCard({ times }: { times: TimesTest | Failed }): ReactNode {
+  if ("error" in times) return failed("3 times test (AI)", times);
+  const rows: [string, string, TimesSide][] = [
+    ["A — today’s way", "The AI asks morning or afternoon first, then offers times", times.a],
+    ["B — 3 times right away", "The AI offers 3 open times at once; after her pick, the pay link with her time filled in", times.b],
+  ];
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 AI offers 3 times right away vs today’s way — main AI, 50/50</span>
+        <span className="text-xs text-[#697a91]">since {usDate(times.since)}</span>
+        <span className={STATUS_ON}>Running</span>
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Split by the lead’s record (first character), so it never clashes with the sales-words test. Counted on the same leads as the sales-words card.</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Offered times</th><th className={TH}>Booked</th><th className={TH}>Paid</th><th className={TH}>Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, note, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2`}><b className="text-[#1c2b3a]">{name}</b><div className="text-[#8595a8] max-w-[380px]">{note}</div></td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.offer)}</td><td className={TD}>{n(s.booked)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s.paid, s.leads)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Planned read: 01/19/2027. Recent leads still have days left to pay.</div>
+    </div>
+  );
+}
+
+/** Your-time-has-passed text: switched off 12/19/2026. Row in the Ended box with its final numbers. */
+export function RebookEndedRow({ rebook }: { rebook: Split }): ReactNode {
+  const rows: [string, TwoSide][] = [["A — gets the text", rebook.a], ["B — no text", rebook.b]];
+  return (
+    <div className="border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5">
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Your-time-has-passed text — 50/50 by phone</span>
+        <span className="text-xs text-[#697a91]">ENDED · {rebook.since ? usDate(rebook.since) : ""} – {rebook.endedAt ? usDate(rebook.endedAt) : ""}</span>
+        <span className={STATUS_OFF}>Stopped by the owner 12/19/2026</span>
+      </div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Opened the link</th><th className={TH}>Paid</th><th className={TH}>Paid %</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2 text-[#1c2b3a]`}>{name}</td>
+              <td className={TD}>{n(s.people)}</td><td className={TD}>{s.opened == null ? "—" : n(s.opened)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{pctOf(s.paid, s.people)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** "Deposit" vs "reservation fee" word test (Task 116): ran 12/20/2026 15:13–22:40 UTC; owner ended it the same day. No clean numbers. */
+export function FeeWordEndedRow(): ReactNode {
+  return (
+    <div className="border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 “Deposit” vs “reservation fee” word (AI) — 50/50</span>
+        <span className="text-xs text-[#697a91]">ENDED · 12/20/2026 – 12/20/2026</span>
+        <span className={STATUS_OFF}>Ended by the owner — “reservation fee” for everyone</span>
+      </div>
+      <div className="mt-1 text-[11px] text-[#8595a8]">Stopped after about 7 hours: the “reservation fee” half sometimes got “deposit”, so the numbers are not clean and are not shown.</div>
     </div>
   );
 }
