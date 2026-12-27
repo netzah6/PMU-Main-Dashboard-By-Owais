@@ -271,6 +271,31 @@
     return trustArm(state.answers.phone);
   }
 
+  /* A/B #8 — "Total price on the pay page" (owner, 12/19/2026; see
+     src/lib/total-price.ts). Side t adds one short line above the card box:
+     her total for the area she picked and that the deposit comes off it.
+     Per LEAD (her phone, own salt), saved as answers.total; only when the
+     page knows a price for her area. Runs only while the server says so
+     (C.totalTest). Same keep-outs as the trust box. Team ?preview= links
+     never count: &total=t shows side t. */
+  var TOTAL_ON = String(C.totalTest || "") === "1" && !FLOW_V1 && !FREE && !VIDEO && !C.noSoon;
+  /* Same sum as totalArm() in src/lib/total-price.ts — keep the two equal. */
+  function totalArm(phone) {
+    var d = String(phone || "").replace(/\D/g, "").slice(-10);
+    if (d.length < 10) return "";
+    var s = "total-v1:" + d, h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12; h = Math.imul(h, 0x297a2d39) >>> 0; h ^= h >>> 15;
+    return h & 1 ? "t" : "a";
+  }
+  var TOTAL_PAY_V = null;
+  function totalSide() {
+    if (PREVIEW_MODE) return /[?&]total=t/.test(location.search) ? "t" : "";
+    if (!TOTAL_ON) return "";
+    if (TOTAL_PAY_V !== null) return TOTAL_PAY_V;
+    return totalArm(state.answers.phone);
+  }
+
   /* Fonts: real Google Fonts on GHL (no CSP here). */
   var fl = document.createElement("link");
   fl.rel = "stylesheet";
@@ -438,6 +463,9 @@
     "#onebox-root .trustbox .tstars b{color:#f5a623;font-weight:400}" +
     "#onebox-root .trustbox .tstars,#onebox-root .trustbox .taddr,#onebox-root .trustbox .tref{margin:1px 0 0;font-size:12px;line-height:1.35;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     "#onebox-root .trustbox .tref{color:var(--mint-ink);white-space:normal}" +
+    "#onebox-root .totline{margin:8px 0 10px;padding:8px 12px;border-radius:12px;background:#f4f7ff;border:1px solid #dbe3f5;font-family:var(--form);font-size:14px;line-height:1.4;color:var(--ink);text-align:left}" +
+    "#onebox-root .totline b{font-weight:700}" +
+    "#onebox-root .totline span{display:block;color:var(--ink-soft);font-size:13px;margin-top:1px}" +
     "#onebox-root h2.phead.v2dephead{margin-bottom:8px;font-size:clamp(19px,5.6vw,26px);line-height:1.25;overflow-wrap:break-word;white-space:normal}" +
     "#onebox-root .v2deprow{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 10px;padding:9px 12px;border:1px solid #cdeae4;border-radius:10px;background:#f2fbf8;font-size:13px;color:#116b52;font-weight:600;text-align:center}" +
     "#onebox-root .v2deprow.depb{border-color:#9ed9b5;background:#e2f6e9;color:#0d6b3f;box-shadow:0 1px 2px rgba(13,107,63,.08)}" +
@@ -768,6 +796,7 @@
       price: PRICE_V === "a" || PRICE_V === "p" ? PRICE_V : "",
       priceGrp: PRICE_V === "a" || PRICE_V === "p" ? PRICE_GRP : "",
       trust: TRUST_ON && !PREVIEW_MODE ? trustArm(a.phone) : "",
+      total: TOTAL_ON && !PREVIEW_MODE && priceRows().length ? totalArm(a.phone) : "",
       source: "onebox"
     };
     /* Genuinely new custom-survey questions ride along too — anything in
@@ -1534,6 +1563,17 @@
       "</div></div>" +
       "</div>";
   }
+  function totalLine() {
+    if (totalSide() !== "t") return "";
+    var rows = priceRows();
+    if (!rows.length) return "";
+    var sum = 0, names = [];
+    rows.forEach(function (r) { sum += r.d; names.push(r.l); });
+    var dep = priceMoney(DEPOSIT) || 50, rest = Math.max(0, sum - dep);
+    return '<div class="totline">Your total for ' + esc(names.join(" + ")) + ": <b>" + priceFmt(sum) + "</b> &mdash; your " +
+      priceFmt(dep) + " deposit comes off it." +
+      (rest ? "<span>You pay " + priceFmt(rest) + " at your appointment.</span>" : "") + "</div>";
+  }
   function slideDeposit() {
     /* V2: everything above the checkout compresses into two short rows —
        the payment box lands (nearly) above the fold, the countdown moves
@@ -1552,7 +1592,7 @@
                 ? "<b>&#63743;&nbsp;Pay</b> &amp; <b>Cash&nbsp;App</b>"
                 : "<b>G&nbsp;Pay</b> &amp; <b>Cash&nbsp;App</b>") +
               " accepted &mdash; tap &ldquo;More&rdquo;") + "</span>" +
-        "</div>" + whnBox() + trustBox();
+        "</div>" + whnBox() + trustBox() + totalLine();
     }
     return '<h2 class="phead dephead">' + (C.depositHead ? esc(C.depositHead)
       : esc(DEPOSIT) + " Refundable Reservation Fee") + "</h2>" +
@@ -1561,7 +1601,7 @@
       '<div class="depsafe">' +
         '<strong>&#10004; 100% Guaranteed &mdash; Fully Refundable</strong>' +
         "<p>After your free consultation, we&rsquo;ll apply your fee to your service &mdash; or refund it in full. Either way, you&rsquo;re 100% covered.</p>" +
-      "</div>" + whnBox() + trustBox() +
+      "</div>" + whnBox() + trustBox() + totalLine() +
       '<p class="vlabel">&#9203; Your spot is held for:</p>' +
       '<div class="chips" id="ob-clock"></div>';
   }
@@ -1942,7 +1982,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "147";
+  var ENGINE_V = "148";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
@@ -2408,6 +2448,8 @@
           PRICE_V = PRICE_ON && (j.price === "a" || j.price === "p") ? j.price : "";
           /* Trust box test: only a lead saved in the test sees a side. */
           TRUST_PAY_V = TRUST_ON && (j.trust === "a" || j.trust === "b") ? j.trust : "";
+          /* Total price test: only a lead saved in the test sees a side. */
+          TOTAL_PAY_V = TOTAL_ON && (j.total === "a" || j.total === "t") ? j.total : "";
           if (j.area && !state.answers.area) state.answers.area = j.area;
           if (j.hadPmu && !state.answers.had_pmu) state.answers.had_pmu = j.hadPmu;
         }
