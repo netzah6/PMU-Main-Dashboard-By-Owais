@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { queueIgPostsSweep } from "@/lib/ig-posts-check";
 import { fileApifyLimitAlert, isApifyLimit, resolveApifyLimitAlert } from "@/lib/apify-limit-alert";
 import { healRenamedHandles } from "@/lib/ig-rename";
+import { queueMiniFeed } from "@/lib/ig-mini-feed";
 import { classifyStoredFeed, dueFunnels, fetchDetails, fetchPosts, fetchProfiles, fingerprintFeeds, markFetch, refreshHeader, snapshotFunnel, stillAsked, unclassifiedFunnels, usernameFromLink, type ApifyPost } from "@/lib/ig-fetch";
 
 export const maxDuration = 300;
@@ -149,11 +150,16 @@ export async function GET(req: NextRequest) {
   // card each, read off the public profile page. Dedupes while queued.
   let postsCheck: { queued: number; reused: number } | undefined;
   try { postsCheck = await queueIgPostsSweep(svc, "ig-fetch cron", 10); } catch { /* next run */ }
+  /* Studios our reader is refused by: the Mac Mini reads them signed in
+     (one read-only card a day at most — lib/ig-mini-feed). */
+  let miniFeed: Awaited<ReturnType<typeof queueMiniFeed>> | undefined;
+  try { miniFeed = await queueMiniFeed(svc, "ig-fetch cron"); } catch { /* next run */ }
   /* A name found gone this hour (or earlier): look for her new name. */
   const rename = Date.now() - t0 < TIME_BUDGET_MS ? await healRenamedHandles(svc, { deadline: t0 + TIME_BUDGET_MS }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) : undefined;
   return NextResponse.json({
     rename,
     postsCheck,
+    miniFeed,
     fetched: due.length - skipped.length,
     ok: Object.values(results).filter((v) => v.startsWith("ok")).length,
     skipped: skipped.length ? skipped : undefined,
