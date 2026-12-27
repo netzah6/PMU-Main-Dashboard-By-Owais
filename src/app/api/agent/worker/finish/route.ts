@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { finishTask, workerAuthorized, type FinishInput } from "@/lib/agent-worker";
 
-export const maxDuration = 60; // screenshot uploads + the owner's text
+export const maxDuration = 300; // screenshot uploads + the owner's text; Instagram pictures read by the Mini are copied here (6 studios × 24 pictures)
 
 // The Mac Mini reports how a task went, with its screenshots.
 export async function POST(req: NextRequest) {
