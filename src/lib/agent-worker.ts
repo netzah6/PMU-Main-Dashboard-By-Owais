@@ -15,6 +15,7 @@ import { onIgPostsClosed, parseIgPostsConvId } from "@/lib/ig-posts-check";
 import { isCloseBotCheck, onCloseBotCheckClosed } from "@/lib/closebot-coverage";
 import { isLaterTask } from "@/lib/later-leads-book";
 import { isIgEngageTask, onIgEngageClosed } from "@/lib/ig-engage";
+import { isIgMiniFeedTask, onIgMiniFeedClosed } from "@/lib/ig-mini-feed";
 
 // ── AI agent, browser worker (owner, 2026-10-10) ─────────────────────────────
 // Every approved account change is done in a real Chrome on the Mac Mini, on
@@ -51,7 +52,7 @@ export type WorkerTask = {
    1 = approved client account changes, 2 = background pool / CloseBot checks. */
 function queueLane(conversationId: string | null | undefined): 0 | 1 | 2 {
   if (parseSetupConvId(conversationId) || parseSnapshotConvId(conversationId)) return 0;
-  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseLeftoversConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || isLaterTask(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId)) return 2;
+  if (parseA2pConvId(conversationId) || parseCnamConvId(conversationId) || parseLeftoversConvId(conversationId) || parseCbOffConvId(conversationId) || isCloseBotCheck(conversationId) || isLaterTask(conversationId) || parseIgPostsConvId(conversationId) || isIgEngageTask(conversationId) || isIgMiniFeedTask(conversationId)) return 2;
   return 1;
 }
 
@@ -133,7 +134,7 @@ export async function claimNext(svc: Svc, host: string, recover = false): Promis
   // Setup-run and pool-snapshot cards carry their location; "Clean New
   // Account N" is not a client and has no Clients Master row to resolve.
   const setupRef = parseSetupConvId(p.conversation_id) ?? parseSnapshotConvId(p.conversation_id) ?? parseA2pConvId(p.conversation_id) ?? parseCnamConvId(p.conversation_id) ?? parseLeftoversConvId(p.conversation_id) ?? parseCbOffConvId(p.conversation_id) ?? parseCbConnectConvId(p.conversation_id) ?? parseAccessConvId(p.conversation_id);
-  const loc = setupRef || isCloseBotCheck(p.conversation_id) || isLaterTask(p.conversation_id) || parseIgPostsConvId(p.conversation_id) || isIgEngageTask(p.conversation_id) ? null : await resolveClientLocation(svc, p.contact_id, p.contact_name).catch(() => null);
+  const loc = setupRef || isCloseBotCheck(p.conversation_id) || isLaterTask(p.conversation_id) || parseIgPostsConvId(p.conversation_id) || isIgEngageTask(p.conversation_id) || isIgMiniFeedTask(p.conversation_id) ? null : await resolveClientLocation(svc, p.contact_id, p.contact_name).catch(() => null);
   if (loc) { locationId = locationId || loc.locationId; business = loc.businessName || null; }
   if (!locationId) {
     await svc.from("agent_proposals").update({
@@ -303,6 +304,14 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
   if (isIgEngageTask(p.conversation_id)) {
     try { await onIgEngageClosed(svc, { id: p.id, status: input.status, summary: input.summary, data: input.data }); }
     catch { /* the card keeps the summary; tomorrow's run picks up the rest */ }
+    return { ok: true };
+  }
+
+  /* Instagram pictures read by the Mini (owner 12/27/2026): the studios'
+     pages are the report — no owner text. */
+  if (isIgMiniFeedTask(p.conversation_id)) {
+    try { await onIgMiniFeedClosed(svc, { id: p.id, status: input.status, summary: input.summary, data: input.data }); }
+    catch { /* the next daily sweep tries again */ }
     return { ok: true };
   }
 

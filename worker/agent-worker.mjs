@@ -80,7 +80,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 //    shutdown, never a kill);
 //  • Chrome-level Google sign-in is switched off in the profile (web Gmail still
 //    works), so Chrome's account reconcilor can never log the mailbox out.
-const WORKER_VERSION = 14; // self-update refuses to downgrade below this
+const WORKER_VERSION = 15; // self-update refuses to downgrade below this
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const LOGIN_LOCK = join(HOME, "login.lock");
 // --profile-directory=Default: without it Chrome may open the "Who's using
@@ -300,7 +300,37 @@ When finished, reply with ONLY this JSON (no other text):
 ("followed" = we follow them at the end of the visit, also when we already did. "comment_posted" = {"post_url","text"} only when you posted your own comment.)`;
 }
 
+// Studio Instagram pictures (location "instagram-feed", owner 12/27/2026):
+// our picture reader is refused by some studios; the signed-in agency account
+// READS their grid. Read only — the dashboard builds the page feed from the
+// "ig" object of the report (lib/ig-mini-feed.ts).
+function instagramFeedPrompt(t) {
+  const READ_JS = `() => { const out=[]; for (const a of document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]')) { const img=a.querySelector('img'); if (!img) continue; out.push({url:a.getAttribute('href'), img:img.currentSrc||img.src, alt:(img.alt||'').slice(0,300)}); if (out.length>=24) break; } const txt=document.body.innerText; return {posts: out, private: /This account is private/i.test(txt), not_found: /isn.t available|page could not be found/i.test(txt), we_follow: /\\bFollowing\\b/.test(txt) ? true : /\\bFollow\\b/.test(txt) ? false : null}; }`;
+  return `You are the social media assistant of PMU Bookings On Demand. You are using Instagram in this Chrome, signed in as our agency account @pmubookings.ondemand. Today you only LOOK at a few of our clients' Instagram profiles and copy what their picture grid shows. You change nothing.
+
+TODAY'S RUN — in order:
+${t.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+
+READ (for each profile): after the grid shows, run browser_evaluate with exactly this function and keep its result for that username:
+${READ_JS}
+
+HOW TO ACT (Instagram must never think this is a bot — losing this account is the worst outcome):
+- Go slowly: wait a random 4–12 seconds (browser_wait_for with a time) before and after each profile.
+- READ ONLY. Never click Follow, Follow Back, Message, the heart, a story, a post or any button on these profiles. Never request to follow. Never type anything.
+- A private account we don't follow shows no grid: just report it as private. Profile not found: report not_found.
+
+STOP RULES:
+- If Instagram shows a login page: type nothing, stop, status "needs_teammate", summary "Mac Mini is not signed in to Instagram".
+- If Instagram shows "Try Again Later", "Action Blocked", "We restrict certain activity", "suspicious activity", a CAPTCHA, a phone/email confirmation or ANY warning: stop immediately, do nothing more, status "needs_teammate", summary starting with "IG_BLOCKED:" and what it said, and set "blocked": true.
+
+PROOF: one screenshot of the first profile's grid (grid-1.png).
+
+When finished, reply with ONLY this JSON (no other text):
+{"status":"done" | "failed" | "needs_teammate","summary":"<one plain sentence>","steps":["@username: read 24 posts"],"screenshots":[{"file":"grid-1.png","name":"Instagram: <whose grid>"}],"files":[],"ig":{"blocked":false,"feeds":[{"username":"<handle>","private":false,"we_follow":true|false|null,"not_found":false,"error":null,"posts":[{"url":"/<handle>/p/<code>/","img":"<the picture link exactly as read>","alt":"<text>"}]}]}}`;
+}
+
 function promptFor(t) {
+  if (t.location_id === "instagram-feed") return instagramFeedPrompt(t);
   if (t.location_id === "closebot") return closebotPrompt(t);
   if (t.location_id === "closebot-later") return laterPrompt(t);
   if (t.location_id === "instagram") return instagramPrompt(t);
