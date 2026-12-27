@@ -80,7 +80,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 //    shutdown, never a kill);
 //  • Chrome-level Google sign-in is switched off in the profile (web Gmail still
 //    works), so Chrome's account reconcilor can never log the mailbox out.
-const WORKER_VERSION = 15; // self-update refuses to downgrade below this
+const WORKER_VERSION = 16; // self-update refuses to downgrade below this
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const LOGIN_LOCK = join(HOME, "login.lock");
 // --profile-directory=Default: without it Chrome may open the "Who's using
@@ -305,7 +305,7 @@ When finished, reply with ONLY this JSON (no other text):
 // READS their grid. Read only — the dashboard builds the page feed from the
 // "ig" object of the report (lib/ig-mini-feed.ts).
 function instagramFeedPrompt(t) {
-  const READ_JS = `() => { const out=[]; for (const a of document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]')) { const img=a.querySelector('img'); if (!img) continue; out.push({url:a.getAttribute('href'), img:img.currentSrc||img.src, alt:(img.alt||'').slice(0,300)}); if (out.length>=24) break; } const txt=document.body.innerText; return {posts: out, private: /This account is private/i.test(txt), not_found: /isn.t available|page could not be found/i.test(txt), we_follow: /\\bFollowing\\b/.test(txt) ? true : /\\bFollow\\b/.test(txt) ? false : null}; }`;
+  const READ_JS = `() => { const out=[]; for (const a of document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]')) { const img=a.querySelector('img'); if (!img) continue; out.push({url:a.getAttribute('href'), img:img.currentSrc||img.src, alt:(img.alt||'').slice(0,300)}); if (out.length>=24) break; } const pi=document.querySelector('header img[alt*="profile picture" i]'); const txt=document.body.innerText; return {profile_pic: pi ? (pi.currentSrc||pi.src) : null, posts: out, private: /This account is private/i.test(txt), not_found: /isn.t available|page could not be found/i.test(txt), we_follow: /\\bFollowing\\b/.test(txt) ? true : /\\bFollow\\b/.test(txt) ? false : null}; }`;
   return `You are the social media assistant of PMU Bookings On Demand. You are using Instagram in this Chrome, signed in as our agency account @pmubookings.ondemand. Today you only LOOK at a few of our clients' Instagram profiles and copy what their picture grid shows. You change nothing.
 
 TODAY'S RUN — in order:
@@ -326,7 +326,7 @@ STOP RULES:
 PROOF: one screenshot of the first profile's grid (grid-1.png).
 
 When finished, reply with ONLY this JSON (no other text):
-{"status":"done" | "failed" | "needs_teammate","summary":"<one plain sentence>","steps":["@username: read 24 posts"],"screenshots":[{"file":"grid-1.png","name":"Instagram: <whose grid>"}],"files":[],"ig":{"blocked":false,"feeds":[{"username":"<handle>","private":false,"we_follow":true|false|null,"not_found":false,"error":null,"posts":[{"url":"/<handle>/p/<code>/","img":"<the picture link exactly as read>","alt":"<text>"}]}]}}`;
+{"status":"done" | "failed" | "needs_teammate","summary":"<one plain sentence>","steps":["@username: read 24 posts"],"screenshots":[{"file":"grid-1.png","name":"Instagram: <whose grid>"}],"files":[],"ig":{"blocked":false,"feeds":[{"username":"<handle>","profile_pic":"<link as read or null>","private":false,"we_follow":true|false|null,"not_found":false,"error":null,"posts":[{"url":"/<handle>/p/<code>/","img":"<the picture link exactly as read>","alt":"<text>"}]}]}}`;
 }
 
 function promptFor(t) {

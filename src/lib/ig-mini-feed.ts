@@ -98,7 +98,7 @@ export async function queueMiniFeed(svc: Svc, by: string, onlySlugs?: string[]):
 /* ── The Mini's report ─────────────────────────────────────────────────── */
 export type MiniFeedReport = {
   blocked?: boolean;
-  feeds?: Array<{ username: string; private?: boolean; we_follow?: boolean | null; not_found?: boolean; error?: string | null;
+  feeds?: Array<{ username: string; profile_pic?: string | null; private?: boolean; we_follow?: boolean | null; not_found?: boolean; error?: string | null;
     posts?: Array<{ url?: string; img?: string; alt?: string }> }>;
 };
 
@@ -145,7 +145,10 @@ export async function onIgMiniFeedClosed(svc: Svc, p: { id: string; status: stri
     if (f.not_found) why = "Mac Mini: profile not found";
     else if (posts.length < 3) why = f.private && !f.we_follow ? "Mac Mini: private account we don't follow" : f.error ? `Mac Mini: ${f.error}` : `Mac Mini: only ${posts.length} posts read`;
     else {
-      const r = await snapshotFunnel(svc, hit.slug, undefined, posts, hit.igLink);
+      /* Her round profile photo, read from the same page (our picture links only). */
+      const pic = String(f.profile_pic ?? "");
+      const prof = /^https:\/\/[^/]*(cdninstagram\.com|fbcdn\.net)\//.test(pic) ? { username: user, profilePicUrl: pic } : undefined;
+      const r = await snapshotFunnel(svc, hit.slug, prof, posts, hit.igLink);
       if (r.ok) saved.push(hit.slug); else why = `Mac Mini: ${r.why}`;
     }
     if (why) failed[hit.slug] = why;
