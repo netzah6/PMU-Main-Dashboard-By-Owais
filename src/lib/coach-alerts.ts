@@ -3,6 +3,11 @@ import type { createServiceClient } from "@/lib/supabase/server";
 import { loadTeamLookup } from "@/lib/alerts";
 
 type Svc = ReturnType<typeof createServiceClient>;
+/* Our own agency GHL account: a contact there is a client (or a sales lead). */
+const AGENCY_LOC = process.env.GHL_LOCATION_ID || "SfpNMJ5YU9lBkxss47lK";
+/* Box types about a CLIENT as a person on that account. Sales boxes (a lead
+   who may be a former client coming back) are left out on purpose. */
+const PERSON_TYPES = new Set(["bad_number", "onboarding", "upset_client"]);
 
 /* Which alerts belong to the Client Success Coaches (owner, 12/04/2026:
    "those things should only alert the client success coaches, not me").
@@ -98,7 +103,8 @@ export const ABOUT_PAUSED = new Set(["paused_spend"]);
 
 /** The client's status on the Clients sheet for one alert ("Live",
  *  "Paused", "Offboarded", …), or "" when the alert names no known client. */
-export async function loadClientStatusOf(svc: Svc): Promise<(a: AlertLike) => string> {
+export type StatusOf = (a: AlertLike, opts?: { byPerson?: boolean }) => string;
+export async function loadClientStatusOf(svc: Svc): Promise<StatusOf> {
   const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
   const rows = (data ?? []) as ProgramRow[];
   const ownerStatus = new Map<string, string>();
@@ -106,20 +112,32 @@ export async function loadClientStatusOf(svc: Svc): Promise<(a: AlertLike) => st
     const k = normBiz(String(r.owner_name ?? ""));
     if (k.length >= 6) ownerStatus.set(k, String(r.client_status ?? "").trim());
   }
-  return (a) => {
+  return (a, opts) => {
     const m = (a.meta ?? {}) as Record<string, unknown>;
     const prefix = /^([^:]{2,70}):/.exec(str(a.title))?.[1]?.trim() ?? "";
-    for (const n of [str(m.business), str(m.client_name), prefix.replace(/\s*\([^)]*\)\s*$/, ""), prefix]) {
+    /* "Vy Tatlock (VY Tatlock Beauty Studio) sounds unhappy" — the studio in brackets. */
+    const bracket = opts?.byPerson ? /^[^(:]{2,60}\(([^)]{3,80})\)/.exec(str(a.title))?.[1]?.trim() ?? "" : "";
+    for (const n of [str(m.business), str(m.client_name), prefix.replace(/\s*\([^)]*\)\s*$/, ""), prefix, bracket]) {
       if (!n) continue;
       const hit = findClientProgram(rows, n);
       if (hit) return hit.status ?? "";
     }
     const own = normBiz(str(m.owner));
-    return own.length >= 6 ? ownerStatus.get(own) ?? "" : "";
+    if (own.length >= 6) return ownerStatus.get(own) ?? "";
+    /* Boxes tied to the client as a PERSON (owner 12/27/2026, INBOX #286:
+       "Arnice Cox: texts are not arriving"): the contact sits on OUR agency
+       account, where a contact is a client, so her own name is the match. */
+    if (opts?.byPerson && PERSON_TYPES.has(a.type) && str(m.link).includes(`/location/${AGENCY_LOC}/`)) {
+      for (const n of [str(m.contact_name), prefix]) {
+        const k = normBiz(n);
+        if (k.length >= 6 && ownerStatus.has(k)) return ownerStatus.get(k) ?? "";
+      }
+    }
+    return "";
   };
 }
 
-export function pausedCheck(statusOf: (a: AlertLike) => string): (a: AlertLike) => boolean {
+export function pausedCheck(statusOf: StatusOf): (a: AlertLike) => boolean {
   return (a) => {
     if (a.type === "status") return false;
     /* Boxes ABOUT a paused client must show while she is paused (owner,
@@ -139,9 +157,9 @@ export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boole
    counted as "on hold": they are simply not shown. The boxes whose whole
    point is that an off client still gets leads or ad spend ("status",
    paused_spend) still show. */
-export function offboardedCheck(statusOf: (a: AlertLike) => string): (a: AlertLike) => boolean {
+export function offboardedCheck(statusOf: StatusOf): (a: AlertLike) => boolean {
   return (a) => {
     if (a.type === "status" || ABOUT_PAUSED.has(a.type)) return false;
-    return statusOf(a) === "Offboarded";
+    return statusOf(a, { byPerson: true }) === "Offboarded";
   };
 }
