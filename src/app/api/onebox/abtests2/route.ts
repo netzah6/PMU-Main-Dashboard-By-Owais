@@ -12,6 +12,7 @@ import { rebookSmsSummary } from "@/lib/rebook-sms";
 import { getLfuSettings } from "@/lib/lfu-backfill";
 import { SOON_TEST_ENDED } from "@/lib/onebox-engine";
 import { priceHeadSummary, type PriceSummary } from "@/lib/price-head";
+import { trustBoxSummary, type TrustSummary } from "@/lib/trust-box";
 
 export const fetchCache = "force-no-store";
 
@@ -306,6 +307,9 @@ export async function GET() {
        off too, so the owner sees it is ready and waiting for his yes. */
     let price: PriceSummary | { error: string };
     try { price = await priceHeadSummary(sb); } catch (e) { price = errText(e); }
+    /* "Trust box on the pay page" (lib/trust-box, owner 12/19/2026; card added 12/27, Task 271). */
+    let trust: TrustSummary | { error: string };
+    try { trust = await trustBoxSummary(sb); } catch (e) { trust = errText(e); }
     return NextResponse.json({
       since: TEST_START,
       started: true,
@@ -326,6 +330,7 @@ export async function GET() {
       rebook,
       lfu,
       price,
+      trust,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });

@@ -206,3 +206,38 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
     </div>
   );
 }
+
+/** "Trust box on the pay page" (lib/trust-box, owner 12/19/2026): one 50/50 per lead (her phone). Card added 12/27/2026 (Task 271). */
+export type TrustSide = { leads: number; picked: number; paid: number };
+export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide };
+export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): ReactNode {
+  if ("error" in trust) return failed("Trust box on the pay page", trust);
+  const per100 = (s: TrustSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
+  const status = trust.on
+    ? <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">Running</span>
+    : <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">{trust.since ? "Stopped" : "Ready, switched off"}</span>;
+  return (
+    <div className={CARD}>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 Trust box on the pay page — 50/50</span>
+        {trust.since && <span className="text-xs text-[#697a91]">since {usDate(trust.since)}{trust.endedAt ? ` – ${usDate(trust.endedAt)}` : ""}</span>}
+        {status}
+      </div>
+      <div className="mb-1 text-xs text-[#4a5a6e]">Half of the leads see a small box above the card box on the deposit step: the studio’s photo, name, Google rating and address. The other half see today’s deposit step. (V1), form-only pages, Alluring, Yeni and the other kept-out studios are not in it.</div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads × 100, so far">Paid per 100 leads</th>
+        </tr></thead>
+        <tbody>
+          {([["B — with trust box", trust.b], ["A — without (today’s step)", trust.a]] as [string, TrustSide][]).map(([side, s]) => (
+            <tr key={side} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2 text-[#4a5a6e]`}>{side}</td>
+              <td className={TD}>{n(s.leads)}</td><td className={TD}>{n(s.picked)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{per100(s)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Demo pages are left out.</div>
+    </div>
+  );
+}
