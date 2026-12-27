@@ -24,3 +24,12 @@ test("paused check unchanged", () => {
   assert.equal(isPaused({ type: "status", title: "Tali: x" }), false);
   assert.equal(isPaused({ type: "ig_link", title: "iBrow.Inc: x" }), false);
 });
+
+test("person boxes: matched by the client's own name on our agency account (Arnice Cox)", () => {
+  const link = "https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/x";
+  const statusOf = (a: { type: string; meta?: Record<string, unknown> | null }, opts?: { byPerson?: boolean }) =>
+    opts?.byPerson && a.type === "bad_number" && String(a.meta?.link ?? "").includes("SfpNMJ5YU9lBkxss47lK") ? "Offboarded" : "";
+  const isOff = offboardedCheck(statusOf);
+  assert.equal(isOff({ type: "bad_number", title: "Arnice Cox: texts are not arriving", meta: { contact_name: "Arnice Cox", link } }), true);
+  assert.equal(pausedCheck(statusOf)({ type: "bad_number", title: "Arnice Cox: x", meta: { link } }), false);
+});
