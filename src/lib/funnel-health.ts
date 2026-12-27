@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
+import { igChoiceOf } from "@/lib/ig-choice";
 import { usernameFromLink } from "@/lib/ig-fetch";
 import { loadNormalRules } from "@/lib/alert-rules";
 
@@ -247,7 +248,8 @@ export async function runFunnelHealth(svc: Svc, opts: { dry?: boolean; slug?: st
            and the page keeps the last pictures. Say that, not "job stopped". */
         const igLink = String((c.config as Record<string, string> | null)?.igLink ?? "").trim();
         const noHandle = !usernameFromLink(igLink);
-        issues.push({ code: "ig_stale", severity: "medium",
+        /* "No Instagram on her page" chosen (owner 12/27/2026): no alert. */
+        if (igChoiceOf(igLink, ex as { igChoice?: unknown }) === "yes") issues.push({ code: "ig_stale", severity: "medium",
           text: `The Instagram pictures on the page are ${Math.round(daysSince(ex.igFetch?.at ?? ex.igFeed?.at))} days old (they should refresh every 13). The pictures still show.`,
           fix: noHandle
             ? `The Instagram link on her account says “${igLink.slice(0, 60) || "nothing"}”, not a link, so the refresh skips her. Put her real Instagram link in, or turn her Instagram section off.`

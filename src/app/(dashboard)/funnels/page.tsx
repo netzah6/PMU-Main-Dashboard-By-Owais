@@ -56,6 +56,9 @@ type Funnel = {
   hasCalendar: boolean; hasFanbasis: boolean; hasWidget: boolean; hasPixel: boolean; pixelId?: string;
   oldFunnelUrl: string;
   adRedirect: "" | "yes" | "no";
+  /** "Instagram on her page?" — saved, or worked out from the link (lib/ig-choice). */
+  igChoice?: "yes" | "no";
+  igChoiceSaved?: boolean;
   redirectVerifiedAt: string | null;
   /** Last "Run checks" result, kept on the funnel so the marks show on the box. */
   lastCheck: { at: string; ok: boolean; checks: HealthCheck[] } | null;
@@ -3270,7 +3273,25 @@ export default function FunnelsPage() {
                       <div className="border border-[#bfe6e2] rounded-xl p-3 bg-[#f7fdfc] grid md:grid-cols-2 gap-2">
                         {H("Owner & links")}
                         {T("ownerName", "Owner's name")}
-                        {T("igLink", "Instagram page link (we build the grid from it)", "https://www.instagram.com/…")}
+                        {/* Owner 12/27/2026: "if we click yes we want to add an Instagram … and on the other side … we can just click on no".
+                            No = the team chose no Instagram for her: the link box hides and no Instagram alert ever shows. */}
+                        <div className="grid gap-1 md:col-span-2">
+                          <span className="text-[10px] font-medium text-[#697a91]">
+                            Instagram on her page?{!f.igChoiceSaved && <span className="text-[#94a3b8]"> (not picked yet — {f.igChoice === "yes" ? "a link is saved, so Yes" : "no link saved, so No"})</span>}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(["yes", "no"] as const).map((v) => (
+                              <button key={v} type="button" disabled={busy === `extras:${f.slug}`}
+                                onClick={() => { if (!(f.igChoiceSaved && f.igChoice === v)) void act("extras", f.slug, { igChoice: v }); }}
+                                className={cn("text-xs rounded-lg px-3 py-1.5 border font-medium disabled:opacity-60",
+                                  (f.igChoice ?? "no") === v ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "border-[#e4ebf2] bg-white hover:bg-[#f6f9fc] text-[#1c2b3a]")}>
+                                {v === "yes" ? "Yes — show her Instagram" : "No — no Instagram for her"}
+                              </button>
+                            ))}
+                          </div>
+                          {f.igChoice === "no" && <span className="text-[10px] text-[#697a91]">No Instagram alerts for this studio.</span>}
+                        </div>
+                        {f.igChoice === "yes" && T("igLink", "Instagram page link (we build the grid from it)", "https://www.instagram.com/…")}
                         {T("fbLink", "Facebook page link", "https://www.facebook.com/…")}
                         {T("gmbLink", "Google Business link (we build the reviews from it)", "review link, g.page or maps link")}
                         {ver === "V3" && (<>

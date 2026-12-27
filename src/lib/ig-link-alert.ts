@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { arrangeFeed, type IgFeed, type IgPicks } from "@/lib/ig-arrange";
 import { usernameFromLink, SKIP_SLUGS, type IgFetchMark } from "@/lib/ig-fetch";
 import { isProtected, nameGone, OFF_GONE_RE, type RenameMark } from "@/lib/ig-rename";
+import { igChoiceOf } from "@/lib/ig-choice";
 
 /* ── 📷 "Instagram link broken" (owner, 12/22/2026) ───────────────────────────
    "Let me know on the alerts main menu tab if we have a situation like that"
@@ -20,7 +21,7 @@ import { isProtected, nameGone, OFF_GONE_RE, type RenameMark } from "@/lib/ig-re
 const TYPE = "ig_link";
 
 type Row = { slug: string; client_name: string | null; status: string; config: Record<string, string> | null; frozen_engine: unknown;
-  extras: { template?: string; igWidgetOff?: boolean; igOffWhy?: string; igFeed?: IgFeed; igPicks?: IgPicks; igFrozen?: boolean; igSnapshot?: { imgs?: string[] }; igFetch?: IgFetchMark; igRename?: RenameMark } | null };
+  extras: { template?: string; igChoice?: string; igWidgetOff?: boolean; igOffWhy?: string; igFeed?: IgFeed; igPicks?: IgPicks; igFrozen?: boolean; igSnapshot?: { imgs?: string[] }; igFetch?: IgFetchMark; igRename?: RenameMark } | null };
 
 export type IgLinkProblem = { kind: "gone" | "no_photos"; severity: "high" | "medium"; title: string; detail: string };
 
@@ -39,6 +40,8 @@ export function igLinkProblem(r: Row): IgLinkProblem | null {
   if (r.frozen_engine != null) return null;
   const name = String(r.client_name || r.slug);
   const link = String(r.config?.igLink ?? "").trim();
+  /* The team chose no Instagram for her (owner 12/27/2026) → never a box. */
+  if (igChoiceOf(link, ex) === "no") return null;
   const handle = usernameFromLink(link);
   const shown = shownTiles(ex);
   const fix = "Fix: get her new Instagram name and put it in “Instagram link” on the Funnels tab. Her pictures are pulled again right away, and this box closes by itself.";
