@@ -13,6 +13,7 @@ import { getLfuSettings } from "@/lib/lfu-backfill";
 import { SOON_TEST_ENDED } from "@/lib/onebox-engine";
 import { priceHeadSummary, type PriceSummary } from "@/lib/price-head";
 import { trustBoxSummary, type TrustSummary } from "@/lib/trust-box";
+import { laterLeadsSummary, timesAbSummary, winbackPilotSummary, type LaterSummary, type TimesSummary, type WinbackSummary } from "@/lib/more-tests-summary";
 
 export const fetchCache = "force-no-store";
 
@@ -42,6 +43,7 @@ const IGW_END = "2026-10-27T06:30:00Z";
    everyone. Leads after the lock carry "a" by default, so both readouts
    stop at engine v127's deploy. */
 const SHORTQ_END = "2026-11-02T12:00:00Z";
+const REBOOK_END = "2026-12-19T15:53:00Z"; // re-book text switched off (app_settings rebook_sms, owner yes 12/19)
 const OFFER_END = "2026-11-02T12:00:00Z";
 
 const PAID = ["booked", "paid", "paid-not-booked", "paid-followup"];
@@ -277,10 +279,12 @@ export async function GET() {
     let rebook: Split | { error: string } | undefined;
     try {
       const s = await rebookSmsSummary(sb);
-      if (s.settings.enabled && !s.tableMissing) rebook = {
+      if (s.settings.startAt && !s.tableMissing) rebook = {
         since: s.settings.startAt, sent: s.sides.sms.sent, needPerSide: s.gate.minPerSide,
         a: { people: s.sides.sms.decided, paid: s.sides.sms.paid, opened: s.sides.sms.clicked },
         b: { people: s.sides.hold.decided, paid: s.sides.hold.paid, opened: null },
+        /* Switched off 12/19/2026 (owner yes via Max: stop the re-book text) → Ended box (Task 272). */
+        ...(s.settings.enabled ? {} : { endedAt: REBOOK_END }),
       };
     } catch (e) { rebook = errText(e); }
     let lfu: { since: string | null; studios: number; texted: number; answered: number; waiting: number } | { error: string } | undefined;
@@ -308,6 +312,13 @@ export async function GET() {
     let price: PriceSummary | { error: string };
     try { price = await priceHeadSummary(sb); } catch (e) { price = errText(e); }
     /* "Trust box on the pay page" (lib/trust-box, owner 12/19/2026; card added 12/27, Task 271). */
+    /* The running tests that still had no card (owner 12/27/2026, INBOX #272). Each read stands alone. */
+    let later: LaterSummary | { error: string };
+    try { later = await laterLeadsSummary(sb); } catch (e) { later = errText(e); }
+    let winback: WinbackSummary | { error: string };
+    try { winback = await winbackPilotSummary(sb); } catch (e) { winback = errText(e); }
+    let times: TimesSummary | { error: string };
+    try { times = await timesAbSummary(sb); } catch (e) { times = errText(e); }
     let trust: TrustSummary | { error: string };
     try { trust = await trustBoxSummary(sb); } catch (e) { trust = errText(e); }
     return NextResponse.json({
@@ -331,6 +342,9 @@ export async function GET() {
       lfu,
       price,
       trust,
+      later,
+      winback,
+      times,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e).slice(0, 200) }, { status: 500 });
