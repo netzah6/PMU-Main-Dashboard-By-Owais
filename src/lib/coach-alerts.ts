@@ -96,27 +96,52 @@ export async function loadCoachIndex(svc: Svc): Promise<(a: AlertLike) => { coac
 /** Alert types whose whole point is a paused / off client: never held back. */
 export const ABOUT_PAUSED = new Set(["paused_spend"]);
 
-export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boolean> {
+/** The client's status on the Clients sheet for one alert ("Live",
+ *  "Paused", "Offboarded", …), or "" when the alert names no known client. */
+export async function loadClientStatusOf(svc: Svc): Promise<(a: AlertLike) => string> {
   const { data } = await svc.from("client_program_rows").select("sheet_row, business_name, version, owner_name, client_status");
   const rows = (data ?? []) as ProgramRow[];
-  const ownerPaused = new Map<string, string>();
+  const ownerStatus = new Map<string, string>();
   for (const r of [...rows].sort((a, b) => a.sheet_row - b.sheet_row)) {
     const k = normBiz(String(r.owner_name ?? ""));
-    if (k.length >= 6) ownerPaused.set(k, String(r.client_status ?? "").trim());
+    if (k.length >= 6) ownerStatus.set(k, String(r.client_status ?? "").trim());
   }
   return (a) => {
-    if (a.type === "status") return false;
-    /* Boxes ABOUT a paused client must show while she is paused (owner,
-       12/19/2026: "You should bring it to my alerts main menu tab"). */
-    if (ABOUT_PAUSED.has(a.type)) return false;
     const m = (a.meta ?? {}) as Record<string, unknown>;
     const prefix = /^([^:]{2,70}):/.exec(str(a.title))?.[1]?.trim() ?? "";
     for (const n of [str(m.business), str(m.client_name), prefix.replace(/\s*\([^)]*\)\s*$/, ""), prefix]) {
       if (!n) continue;
       const hit = findClientProgram(rows, n);
-      if (hit) return hit.status === "Paused";
+      if (hit) return hit.status ?? "";
     }
     const own = normBiz(str(m.owner));
-    return own.length >= 6 && ownerPaused.get(own) === "Paused";
+    return own.length >= 6 ? ownerStatus.get(own) ?? "" : "";
+  };
+}
+
+export function pausedCheck(statusOf: (a: AlertLike) => string): (a: AlertLike) => boolean {
+  return (a) => {
+    if (a.type === "status") return false;
+    /* Boxes ABOUT a paused client must show while she is paused (owner,
+       12/19/2026: "You should bring it to my alerts main menu tab"). */
+    if (ABOUT_PAUSED.has(a.type)) return false;
+    return statusOf(a) === "Paused";
+  };
+}
+export async function loadPausedCheck(svc: Svc): Promise<(a: AlertLike) => boolean> {
+  return pausedCheck(await loadClientStatusOf(svc));
+}
+
+/* Offboarded clients (owner, 12/27/2026, INBOX #273: "I don't want to see
+   that kind of errors about offboarded clients"): no client-problem box for a
+   client the Clients sheet calls Offboarded — not on his list, not under
+   Coaches, not in a coach's pop-up. Unlike paused clients they are not
+   counted as "on hold": they are simply not shown. The boxes whose whole
+   point is that an off client still gets leads or ad spend ("status",
+   paused_spend) still show. */
+export function offboardedCheck(statusOf: (a: AlertLike) => string): (a: AlertLike) => boolean {
+  return (a) => {
+    if (a.type === "status" || ABOUT_PAUSED.has(a.type)) return false;
+    return statusOf(a) === "Offboarded";
   };
 }
