@@ -1,4 +1,5 @@
 import { surveyWithAreas } from "@/lib/treated-area";
+import { igChoiceOf } from "@/lib/ig-choice";
 import { recordPageEdit } from "@/lib/account-changes";
 import { offerOnly } from "@/lib/offer-text";
 import { NextRequest, NextResponse } from "next/server";
@@ -53,6 +54,9 @@ type Extras = {
      one-box link directly. redirectVerifiedAt is set by verifyRedirect. */
   adRedirect?: "yes" | "no";
   redirectVerifiedAt?: string;
+  /* "Instagram on her page?" (owner 12/27/2026) — lib/ig-choice. Saved only
+     when someone clicks; until then worked out from the saved link. */
+  igChoice?: "yes" | "no";
   /* Dashboard payment routing (replacing the client's Make route):
      fanbasisHookUrl = the client's own "FanBasis to GHL workflow" inbound
      webhook; paymentRouter "yes" = payments hitting /api/webhooks are
@@ -288,6 +292,8 @@ export async function GET(req: NextRequest) {
       b2b,
       oldFunnelUrl: extras.oldFunnelUrl ?? "",
       adRedirect: extras.adRedirect ?? "",
+      igChoice: igChoiceOf(config.igLink, extras),
+      igChoiceSaved: extras.igChoice === "yes" || extras.igChoice === "no",
       redirectVerifiedAt: extras.redirectVerifiedAt ?? null,
       lastCheck: (extras as { lastCheck?: unknown }).lastCheck ?? null,
       template: extras.template ?? "",
@@ -522,6 +528,10 @@ const COACH_ACTIONS = new Set(["add", "cvs", "extras", "status", "health", "veri
     if (body.adRedirect !== undefined) {
       const v = String(body.adRedirect);
       if (v === "yes" || v === "no") extras.adRedirect = v; else delete extras.adRedirect;
+    }
+    if (body.igChoice !== undefined) {
+      const v = String(body.igChoice);
+      if (v === "yes" || v === "no") extras.igChoice = v; else delete extras.igChoice;
     }
     /* B2B Start Setup: the page reads pixel, calendar and tag from
        extras.b2b (admin only — B2B rows 403 everyone else above). Blank

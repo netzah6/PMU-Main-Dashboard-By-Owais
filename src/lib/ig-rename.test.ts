@@ -91,10 +91,18 @@ test("alert: switched off on purpose → no box; off because account gone → bo
 
 test("alert: no photos for a restricted account / no link; 3+ photos → no box; frozen, b2b, not live → no box", () => {
   assert.equal(igLinkProblem(row({ extras: { igFetch: { at: "x", ok: false, why: "scraper: Restricted profile" } } }))?.kind, "no_photos");
-  assert.equal(igLinkProblem(row({ config: { igLink: "" } }))?.kind, "no_photos");
+  /* No link saved → "No Instagram for her" by default (owner 12/27/2026): no box,
+     unless the team clicked Yes. */
+  assert.equal(igLinkProblem(row({ config: { igLink: "" } })), null);
+  assert.equal(igLinkProblem(row({ config: { igLink: "" }, extras: { igChoice: "yes" } }))?.kind, "no_photos");
   assert.equal(igLinkProblem(row({ extras: { igFetch: { at: "x", ok: true }, igFeed: feed(6) } })), null);
   assert.equal(igLinkProblem(row({ frozen_engine: "v1" })), null);
   assert.equal(igLinkProblem(row({ extras: { template: "b2b" } })), null);
   assert.equal(igLinkProblem(row({ status: "paused" })), null);
   assert.equal(igLinkProblem(row({ slug: "demo-v3" })), null);
+});
+
+test("Instagram on her page? No → never a box, even for a gone name or no pictures", () => {
+  assert.equal(igLinkProblem(row({ extras: { igChoice: "no", igFetch: { at: "x", ok: false, why: "scraper: Restricted profile" } } })), null);
+  assert.equal(igLinkProblem(row({ extras: { ...gone, igChoice: "no", igFeed: feed(12) } })), null);
 });
