@@ -192,6 +192,10 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["no date needed for this program", "not Live → closes"],
     live: "Clients Master",
   },
+  ltv_guard: {
+    normal: ["paid upfront / Grace / paused / need more bookings / pay-per-visit → no monthly payment due, skipped", "test rows skipped", "paid by Zelle, PayPal or Fanbasis → not read live, said in the box", "Square payer under another name or email → listed as a payment on no client"],
+    live: "live Square (LTV tab) + Clients Master + Financing sheet",
+  },
   status: {
     normal: ["getting leads while PAUSED is the point of this alert; ads may still be finishing"],
     live: "lead counts + Clients Master status",
