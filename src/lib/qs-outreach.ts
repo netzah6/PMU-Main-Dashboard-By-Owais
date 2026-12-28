@@ -159,16 +159,26 @@ export const OFF_AUTOMATIONS = [
   { name: "PPA AI: didn't close → pay per appointment", note: "Named \"OFF until approved\" in GHL; has no start, nobody enters it." },
 ];
 
+/** The last message she got from us (any automation or person), read in her GHL chat. */
+export type LastMsg = { at: string; ch: "text" | "email" | "other"; text: string; status: string; ok: "delivered" | "failed" | "sent" };
+export type Person = { id: string; name: string; last: LastMsg | null; replied: boolean | null; booked: boolean; note?: string };
+export type ListKey = "inNow" | "waiting" | "started" | "finished" | "replied" | "booked";
+
 export type Card = {
   key: string; name: string; state: Def["state"]; stateNote: string; messages: Msg[]; branchNote?: string;
   versionOk: boolean | null; ghlStatus: string[];
   groups: Group[];
   inNow: number | null; inNowNote?: string; waiting: number | null; waitingNote?: string;
   started: number | null; finished: number | null; replied: number | null; booked: number | null; notFound: number;
+  /** The names behind each number (owner order #292). */
+  lists: Partial<Record<ListKey, Person[]>>;
+  /** "10 spots" ready list: these names load on click (too many to read every time). */
+  waitingMore?: number;
 };
 export type QsOutreach = { checkedAt: string; cards: Card[]; off: typeof OFF_AUTOMATIONS; errors: string[] };
 
-type Contact = { id: string; tags?: string[]; dnd?: boolean };
+type Contact = { id: string; tags?: string[]; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined>; firstName?: string; lastName?: string; contactName?: string; email?: string; name?: string };
+const nameOf = (c: Contact) => ([c.firstName, c.lastName].filter(Boolean).join(" ") || c.name || c.contactName || c.email || "(no name)").trim();
 
 async function ghl<T>(tok: string, path: string, init?: RequestInit): Promise<T | null> {
   for (let i = 0; i < 5; i++) {
@@ -193,18 +203,51 @@ async function byLabel(tok: string, label: string): Promise<Contact[]> {
   return out;
 }
 
+/** Opted out: all channels off, or texts turned off (she wrote STOP). */
+const optedOut = (c: Contact) => !!c.dnd || Object.values(c.dndSettings ?? {}).some((x) => !!x?.status && x.status !== "inactive");
 const low = (c: Contact) => (c.tags ?? []).map((t) => t.toLowerCase());
 
+type RawMsg = { direction?: string; dateAdded: string; body?: string; messageType?: string; status?: string };
+type Chats = Map<string, Promise<RawMsg[] | null>>;
+/** Her whole GHL chat (newest 100), read once per load even if she is in two automations. */
+function chatOf(tok: string, chats: Chats, contactId: string): Promise<RawMsg[] | null> {
+  let p = chats.get(contactId);
+  if (!p) {
+    p = (async () => {
+      const s = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${contactId}`);
+      const cv = s?.conversations?.[0];
+      if (!cv) return null;
+      const m = await ghl<{ messages?: { messages?: RawMsg[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`);
+      return m?.messages?.messages ?? [];
+    })();
+    chats.set(contactId, p);
+  }
+  return p;
+}
+
 /** Did she reply after our first text? null = our first text not found in her chat. */
-async function replied(tok: string, contactId: string, match: RegExp[], since?: string): Promise<boolean | null> {
-  const s = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${contactId}`);
-  const cv = s?.conversations?.[0];
-  if (!cv) return null;
-  const m = await ghl<{ messages?: { messages?: { direction?: string; dateAdded: string; body?: string }[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`);
-  const msgs = m?.messages?.messages ?? [];
+function repliedIn(msgs: RawMsg[] | null, match: RegExp[], since?: string): boolean | null {
+  if (!msgs) return null;
   const ours = msgs.filter((x) => x.direction === "outbound" && match.some((re) => re.test(x.body ?? "")) && (!since || x.dateAdded >= since)).map((x) => x.dateAdded).sort();
   if (!ours.length) return null;
   return msgs.some((x) => x.direction === "inbound" && x.dateAdded > ours[0]);
+}
+
+const FAILED = ["failed", "undelivered", "bounced", "rejected", "error"];
+const DELIVERED = ["delivered", "read", "opened", "clicked", "replied"];
+function lastOut(msgs: RawMsg[] | null): LastMsg | null {
+  const out = (msgs ?? []).filter((x) => x.direction === "outbound" && x.messageType && x.messageType !== "TYPE_CALL" && !x.messageType.includes("ACTIVITY"))
+    .sort((a, b) => b.dateAdded.localeCompare(a.dateAdded))[0];
+  if (!out) return null;
+  const st = (out.status ?? "").toLowerCase();
+  const text = (out.body ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  return {
+    at: out.dateAdded,
+    ch: out.messageType === "TYPE_SMS" ? "text" : out.messageType === "TYPE_EMAIL" ? "email" : "other",
+    text: text.length > 160 ? text.slice(0, 157) + "…" : text,
+    status: st || "unknown",
+    ok: FAILED.includes(st) ? "failed" : DELIVERED.includes(st) ? "delivered" : "sent",
+  };
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -214,12 +257,14 @@ async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Prom
   return out;
 }
 
-async function replyCounts(tok: string, people: Contact[], match: RegExp[], since?: string) {
-  const res = await pool(people, 8, (c) => replied(tok, c.id, match, since));
-  return { replied: res.filter((x) => x === true).length, notFound: res.filter((x) => x === null).length, ids: new Set(people.filter((_, i) => res[i] === true).map((c) => c.id)) };
+async function toPeople(tok: string, chats: Chats, cs: Contact[], match: RegExp[], since: string | undefined, booked: Set<string>): Promise<Person[]> {
+  return pool(cs, 8, async (c) => {
+    const msgs = await chatOf(tok, chats, c.id);
+    return { id: c.id, name: nameOf(c), last: lastOut(msgs), replied: repliedIn(msgs, match, since), booked: booked.has(c.id) || low(c).includes(BOOKED), note: optedOut(c) ? "opted out (texts off)" : undefined };
+  });
 }
 
-type Opp = { contactId?: string; contact?: { id?: string; tags?: string[] }; lastStageChangeAt?: string; createdAt?: string; pipelineStageId?: string };
+type Opp = { contactId?: string; contact?: { id?: string; tags?: string[]; name?: string }; lastStageChangeAt?: string; createdAt?: string; pipelineStageId?: string };
 /** When she came into the box (made right in the box = no stage change date). */
 const movedAt = (o: Opp) => o.lastStageChangeAt ?? o.createdAt ?? "";
 async function oppsInStage(tok: string, stageId: string): Promise<Opp[]> {
@@ -258,52 +303,61 @@ export async function loadQsOutreach(svc: SupabaseClient, now = Date.now()): Pro
   const bookedIds = new Set((labels.get(BOOKED) ?? []).map((c) => c.id));
 
   const cards: Card[] = [];
-  const repliedIds: Record<string, Set<string>> = {};
+  const chats: Chats = new Map();
+  const byKey: Record<string, Person[]> = {};
   for (const a of AUTOMATIONS) {
     const versionOk = wl ? a.workflowIds.every((id) => live.get(id)?.version === a.version[id]) : null;
     const ghlStatus = a.workflowIds.map((id) => live.get(id)?.status ?? "not found");
-    const card: Card = { key: a.key, name: a.name, state: a.state, stateNote: a.stateNote, messages: a.messages, branchNote: a.branchNote, versionOk, ghlStatus, groups: [], inNow: null, waiting: null, started: null, finished: null, replied: null, booked: null, notFound: 0 };
+    const card: Card = { key: a.key, name: a.name, state: a.state, stateNote: a.stateNote, messages: a.messages, branchNote: a.branchNote, versionOk, ghlStatus, groups: [], inNow: null, waiting: null, started: null, finished: null, replied: null, booked: null, notFound: 0, lists: {} };
 
     let people: Contact[] = [];
+    let doneIds = new Set<string>();
+    let inNowIds: Set<string> | null = null;
     if (a.startLabel) {
       people = labels.get(a.startLabel) ?? [];
-      const doneIds = new Set((labels.get(a.doneLabel ?? "") ?? []).map((c) => c.id));
-      card.started = people.length;
-      card.finished = a.doneLabel ? people.filter((c) => doneIds.has(c.id)).length : null;
-      card.inNow = a.doneLabel ? people.length - (card.finished ?? 0) : null;
+      doneIds = new Set((labels.get(a.doneLabel ?? "") ?? []).map((c) => c.id));
+      if (a.doneLabel) inNowIds = new Set(people.filter((c) => !doneIds.has(c.id)).map((c) => c.id));
     } else if (a.stages) {
       // Started = moved into a start box since the series began; "in it" = moved in the last N days.
       const since = a.stageSince ?? "2026-12-24T00:00:00Z";
       const opps = (await pool(a.stages, 3, (s) => oppsInStage(token, s.id))).flat();
       const started = opps.filter((o) => movedAt(o) >= since);
       const cutoff = new Date(now - (a.seriesDays ?? 23) * 86_400_000).toISOString();
-      card.started = started.length;
-      card.inNow = started.filter((o) => movedAt(o) >= cutoff).length;
+      people = started.map((o) => ({ id: o.contactId ?? o.contact?.id ?? "", tags: o.contact?.tags, name: o.contact?.name })).filter((c) => c.id);
+      inNowIds = new Set(started.filter((o) => movedAt(o) >= cutoff).map((o) => o.contactId ?? o.contact?.id ?? ""));
+      doneIds = new Set(people.filter((c) => !inNowIds!.has(c.id)).map((c) => c.id));
       card.inNowNote = `moved into a start box in the last ${a.seriesDays} days and still there`;
-      card.finished = card.started - card.inNow;
-      people = started.map((o) => ({ id: o.contactId ?? o.contact?.id ?? "", tags: o.contact?.tags })).filter((c) => c.id);
     }
 
+    let extra: Contact[] = [];
     if (a.key === "qs-noshow") {
       // No "done" label: still in the no-show box = in it now.
       const opps = await oppsInStage(token, a.stages![0].id);
-      card.inNow = opps.length;
+      extra = opps.map((o) => ({ id: o.contactId ?? o.contact?.id ?? "", tags: o.contact?.tags, name: o.contact?.name })).filter((c) => c.id && !people.some((p) => p.id === c.id));
+      inNowIds = new Set(opps.map((o) => o.contactId ?? o.contact?.id ?? "").filter(Boolean));
       card.inNowNote = "still in the Quick Start No Show box";
-      card.finished = null;
     }
 
-    if (people.length) {
-      const r = await replyCounts(token, people, a.firstTextMatch, a.stages ? a.stageSince : undefined);
-      card.replied = r.replied;
-      card.notFound = r.notFound;
-      repliedIds[a.key] = r.ids;
-      card.booked = people.filter((c) => bookedIds.has(c.id) || low(c).includes(BOOKED)).length;
-      // No-show artists all had a Quick Start booked before they missed it, so the label says nothing here.
-      if (a.key === "qs-noshow") card.booked = null;
-    } else if (card.started === 0) { card.replied = 0; card.booked = 0; }
-
+    const ps = await toPeople(token, chats, people, a.firstTextMatch, a.stages ? a.stageSince : undefined, bookedIds);
+    const extraPs = await toPeople(token, chats, extra, a.firstTextMatch, undefined, bookedIds);
+    // No-show artists all had a Quick Start booked before they missed it, so the label says nothing there.
+    if (a.key === "qs-noshow") for (const p of [...ps, ...extraPs]) p.booked = false;
+    byKey[a.key] = ps;
+    const stopped = a.state === "stopped";
+    const L = card.lists;
+    L.started = ps;
     // Stopped by the owner: nobody gets another text from it, so nobody is "in it".
-    if (a.state === "stopped" && card.started !== null) { card.inNow = 0; card.finished = card.started; }
+    L.inNow = stopped ? [] : inNowIds ? [...ps, ...extraPs].filter((p) => inNowIds!.has(p.id)) : undefined;
+    L.finished = stopped ? ps : a.key === "qs-noshow" ? undefined : (a.doneLabel || a.stages) ? ps.filter((p) => doneIds.has(p.id)) : undefined;
+    L.replied = ps.filter((p) => p.replied === true);
+    L.booked = a.key === "qs-noshow" ? undefined : ps.filter((p) => p.booked);
+
+    card.started = ps.length;
+    card.inNow = L.inNow ? L.inNow.length : null;
+    card.finished = L.finished ? L.finished.length : null;
+    card.replied = L.replied.length;
+    card.booked = L.booked ? L.booked.length : null;
+    card.notFound = ps.filter((p) => p.replied === null).length;
 
     // Who gets it + when + waiting.
     fillGroups(a, card);
@@ -311,20 +365,21 @@ export async function loadQsOutreach(svc: SupabaseClient, now = Date.now()): Pro
   }
   {
     const card = cards.find((c) => c.key === "t148")!;
-    const ok = (c: Contact, key: string) => !sent[c.id] && !c.dnd && !STOP_LABELS.some((t) => low(c).includes(t)) && !bookedIds.has(c.id) && !repliedIds[key]?.has(c.id);
-    const r1Ready = (labels.get("t135 text 1 sent") ?? []).filter((c) => ok(c, "t135")).length;
+    const byId = new Map((labels.get("t135 text 1 sent") ?? []).concat(labels.get("t124 text 1 sent") ?? []).map((c) => [c.id, c]));
+    const ok = (p: Person) => { const c = byId.get(p.id)!; return !sent[p.id] && !c.dnd && !STOP_LABELS.some((t) => low(c).includes(t)) && !bookedIds.has(p.id) && p.replied !== true; };
+    const r1 = (byKey["t135"] ?? []).filter(ok).map((p) => ({ ...p, note: [p.note, "round 1 (texted 12/23)"].filter(Boolean).join(" · ") }));
     const t124Done = new Set((labels.get("t124 done") ?? []).map((c) => c.id));
-    const hold = (labels.get("t124 text 1 sent") ?? []).filter((c) => !t124Done.has(c.id) && ok(c, "t124")).length;
+    const hold = (byKey["t124"] ?? []).filter((p) => !t124Done.has(p.id) && ok(p)).map((p) => ({ ...p, note: [p.note, "hold step (texted 12/21)"].filter(Boolean).join(" · ") }));
     const g2Left = (g2.g2 ?? []).filter((id) => !sent[id]).length;
-    {
-      card.groups = [
-        { who: "Demo artists who didn't sign, texted 12/23 (round 1)", when: "Mon 01/04, 12 PM her time", count: r1Ready, note: "not counting the ones who replied, booked or said stop" },
-        { who: "Demo artists $400 or less from 12/21 (waiting in the hold step)", when: "Mon 01/04, 12 PM her time", count: hold, note: "did not reply or book" },
-        { who: "Other demo artists who didn't sign (ready list)", when: "From Tue 01/05, up to 120 a day, Mon–Fri", count: g2Left, note: g2.at ? `list refreshed ${new Date(g2.at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` : undefined },
-      ];
-      card.waiting = r1Ready + hold + g2Left;
-      card.waitingNote = "each person is checked again on the day she is added";
-    }
+    card.groups = [
+      { who: "Demo artists who didn't sign, texted 12/23 (round 1)", when: "Mon 01/04, 12 PM her time", count: r1.length, note: "not counting the ones who replied, booked or said stop" },
+      { who: "Demo artists $400 or less from 12/21 (waiting in the hold step)", when: "Mon 01/04, 12 PM her time", count: hold.length, note: "did not reply or book" },
+      { who: "Other demo artists who didn't sign (ready list)", when: "From Tue 01/05, up to 120 a day, Mon–Fri", count: g2Left, note: g2.at ? `list refreshed ${new Date(g2.at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` : undefined },
+    ];
+    card.lists.waiting = [...r1, ...hold];
+    card.waitingMore = g2Left;
+    card.waiting = r1.length + hold.length + g2Left;
+    card.waitingNote = "each person is checked again on the day she is added";
   }
   return { checkedAt: new Date(now).toISOString(), cards, off: OFF_AUTOMATIONS, errors };
 }
@@ -349,4 +404,24 @@ function fillGroups(a: Def, card: Card) {
       card.waiting = 0; card.waitingNote = "on hold by the owner";
       card.inNowNote = "0, because the owner put it on hold";
     }
+}
+
+/** The "10 spots" ready list by name (loads on click: ~300 chats). View only. */
+export async function loadReadyList(svc: SupabaseClient): Promise<Person[]> {
+  const { token, error } = await getAppLocationToken(LOC, true);
+  if (!token) throw new Error(error ?? "no GHL token");
+  const [{ data: doRow }, { data: qsRow }] = await Promise.all([
+    svc.from("app_settings").select("value").eq("key", DO_KEY).maybeSingle(),
+    svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle(),
+  ]);
+  const sent = ((doRow?.value as { sent?: Record<string, unknown> } | null)?.sent) ?? {};
+  const ids = (((qsRow?.value as { groups?: { g2?: string[] } } | null)?.groups?.g2) ?? []).filter((id) => !sent[id]);
+  const chats: Chats = new Map();
+  return pool(ids, 8, async (id) => {
+    const r = await ghl<{ contact?: Contact }>(token, `/contacts/${id}`);
+    const c: Contact = r?.contact ?? { id };
+    const msgs = await chatOf(token, chats, id);
+    const stop = optedOut(c) ? "opted out (will be skipped)" : STOP_LABELS.some((t) => low(c).includes(t)) ? "has a stop label (will be skipped)" : undefined;
+    return { id, name: r?.contact ? nameOf(c) : "(not found in GHL)", last: lastOut(msgs), replied: null, booked: low(c).includes(BOOKED), note: stop ?? "ready list" };
+  });
 }

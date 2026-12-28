@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
-import type { Card, QsOutreach as Data } from "@/lib/qs-outreach";
+import type { Card, ListKey, Person, QsOutreach as Data } from "@/lib/qs-outreach";
 
 /* Sales tab (owner order #282, 12/27/2026): every outreach automation that
    leads to a Quick Start call — the texts in order, who gets it and when, and
@@ -16,17 +16,86 @@ const STATE: Record<Card["state"], [string, string]> = {
 };
 const n = (x: number | null | undefined) => (x === null || x === undefined ? "—" : x.toLocaleString("en-US"));
 
-function Stat({ label, value, note }: { label: string; value: number | null; note?: string }) {
-  return (
-    <div className="min-w-[78px] rounded-md bg-[#f6f9fc] px-2 py-1" title={note}>
+const GHL_CONTACT = "https://app.gohighlevel.com/v2/location/SfpNMJ5YU9lBkxss47lK/contacts/detail/";
+const OK: Record<string, [string, string, string]> = {
+  delivered: ["#e7f6ec", "#15803d", "✓ delivered"],
+  failed: ["#fde8ee", "#be123c", "✕ failed"],
+  sent: ["#f1f5f9", "#64748b", "sent · no delivery report"],
+};
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+
+function Stat({ label, value, note, open, onClick }: { label: string; value: number | null; note?: string; open?: boolean; onClick?: () => void }) {
+  const inner = (
+    <>
       <div className="text-[15px] font-bold text-[#1f3559]">{n(value)}</div>
-      <div className="text-[10px] leading-tight text-[#697a91]">{label}</div>
+      <div className="text-[10px] leading-tight text-[#697a91]">{label}{onClick && <span className="text-[#34568a]"> {open ? "▾" : "▸"} names</span>}</div>
+    </>
+  );
+  if (!onClick) return <div className="min-w-[78px] rounded-md bg-[#f6f9fc] px-2 py-1" title={note}>{inner}</div>;
+  return (
+    <button onClick={onClick} title={note} className={`min-w-[78px] rounded-md px-2 py-1 text-left ring-1 transition ${open ? "bg-[#e8f0fb] ring-[#9db8de]" : "bg-[#f6f9fc] ring-transparent hover:ring-[#c9d8ec]"}`}>{inner}</button>
+  );
+}
+
+/** The names behind one number, with the last message each one got (owner order #292). */
+export function People({ title, people }: { title: string; people: Person[] }) {
+  const rank = (p: Person) => (p.last?.ok === "failed" ? 0 : p.last ? 1 : 2);
+  const list = [...people].sort((a, b) => rank(a) - rank(b) || (b.last?.at ?? "").localeCompare(a.last?.at ?? ""));
+  const c = { delivered: 0, failed: 0, sent: 0, none: 0 };
+  for (const p of people) { if (!p.last) c.none++; else c[p.last.ok]++; }
+  return (
+    <div className="rounded-md border border-[#dbe5f1] bg-white">
+      <div className="border-b border-[#eef2f7] px-2 py-1 text-[10px] text-[#697a91]">
+        <span className="font-bold uppercase tracking-wide text-[#34568a]">{title} · {people.length}</span>
+        {" "}· last message she got: {c.delivered} delivered · <span className={c.failed ? "font-semibold text-[#be123c]" : ""}>{c.failed} failed</span> · {c.sent} no delivery report{c.none ? ` · ${c.none} no message yet` : ""}
+      </div>
+      {list.length === 0 ? <div className="px-2 py-1.5 text-[#8a99ab]">Nobody right now.</div> : (
+        <div className="max-h-[320px] divide-y divide-[#f1f4f8] overflow-y-auto">
+          {list.map((p) => {
+            const st = p.last ? OK[p.last.ok] : null;
+            return (
+              <div key={p.id + (p.note ?? "")} className="flex gap-2 px-2 py-1">
+                <div className="w-[150px] shrink-0">
+                  <a href={GHL_CONTACT + p.id} target="_blank" rel="noreferrer" className="font-semibold text-[#1f3559] hover:underline">{p.name}</a>
+                  <div className="flex flex-wrap gap-1 text-[9px]">
+                    {p.note && <span className="text-[#8a99ab]">{p.note}</span>}
+                    {p.replied && <span className="rounded bg-[#e0f2fe] px-1 text-[#0369a1]">replied</span>}
+                    {p.booked && <span className="rounded bg-[#ede9fe] px-1 text-[#6d28d9]">QS booked</span>}
+                  </div>
+                </div>
+                {p.last && st ? (
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="rounded px-1 font-semibold" style={{ background: st[0], color: st[1] }} title={`GHL status: ${p.last.status}`}>{st[2]}</span>
+                      <span className="text-[#697a91]">{p.last.ch === "email" ? "✉ email" : p.last.ch === "text" ? "💬 text" : "message"} · {when(p.last.at)}</span>
+                    </div>
+                    <div className="truncate text-[#46607f]" title={p.last.text}>{p.last.text || "(no text)"}</div>
+                  </div>
+                ) : <div className="flex-1 text-[#8a99ab]">No message from us in her chat yet.</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
+const LABEL: Record<ListKey, string> = { inNow: "In it now", waiting: "Waiting to go in", started: "Started", finished: "Finished", replied: "Replied", booked: "Booked a QS call" };
+
 function CardView({ c }: { c: Card }) {
   const [col, word] = STATE[c.state];
+  const [open, setOpen] = useState<ListKey | null>(null);
+  const [more, setMore] = useState<Person[] | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreErr, setMoreErr] = useState<string | null>(null);
+  const loadMore = async () => {
+    setMoreBusy(true); setMoreErr(null);
+    try { const r = await fetch("/api/sales/qs-outreach?list=ready"); const j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); setMore(j.people); }
+    catch (e) { setMoreErr(e instanceof Error ? e.message : "failed"); } finally { setMoreBusy(false); }
+  };
+  const can = (k: ListKey) => !!c.lists[k] && ((c[k] ?? 0) > 0 || (k === "waiting" && !!c.waitingMore));
+  const click = (k: ListKey) => (can(k) ? () => setOpen(open === k ? null : k) : undefined);
   return (
     <details className="border-b border-[#eef2f7] last:border-0">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1.5 text-[12px] text-[#1f3559]">
@@ -42,13 +111,24 @@ function CardView({ c }: { c: Card }) {
         {c.ghlStatus.some((s) => s !== "published") && <div className="text-[#a3616b]">GHL status: {c.ghlStatus.join(", ")}</div>}
 
         <div className="flex flex-wrap gap-1.5">
-          <Stat label="in it now" value={c.inNow} note={c.inNowNote} />
-          <Stat label="waiting to go in" value={c.waiting} note={c.waitingNote} />
-          <Stat label="started" value={c.started} />
-          <Stat label="finished" value={c.finished} />
-          <Stat label="replied" value={c.replied} note="wrote back after our first text (read in her chat)" />
-          <Stat label="booked a QS call" value={c.booked} note="has the 'quick start booked' label" />
+          <Stat label="in it now" value={c.inNow} note={c.inNowNote} open={open === "inNow"} onClick={click("inNow")} />
+          <Stat label="waiting to go in" value={c.waiting} note={c.waitingNote} open={open === "waiting"} onClick={click("waiting")} />
+          <Stat label="started" value={c.started} open={open === "started"} onClick={click("started")} />
+          <Stat label="finished" value={c.finished} open={open === "finished"} onClick={click("finished")} />
+          <Stat label="replied" value={c.replied} note="wrote back after our first text (read in her chat)" open={open === "replied"} onClick={click("replied")} />
+          <Stat label="booked a QS call" value={c.booked} note="has the 'quick start booked' label" open={open === "booked"} onClick={click("booked")} />
         </div>
+        {open && c.lists[open] && (
+          <div className="space-y-1">
+            <People title={LABEL[open]} people={open === "waiting" && more ? [...c.lists[open]!, ...more] : c.lists[open]!} />
+            {open === "waiting" && !!c.waitingMore && !more && (
+              <button onClick={loadMore} disabled={moreBusy} className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#34568a] disabled:opacity-60">
+                {moreBusy ? <><Loader2 size={10} className="animate-spin" /> Reading {c.waitingMore} chats live from GHL…</> : <>＋ Show the {c.waitingMore} on the ready list (from Tue 01/05)</>}
+              </button>
+            )}
+            {moreErr && <div className="text-[10px] text-[#be123c]">{moreErr}</div>}
+          </div>
+        )}
         {(c.inNowNote || c.waitingNote || c.notFound > 0) && (
           <div className="text-[10px] text-[#8a99ab]">
             {c.inNowNote && <>In it now = {c.inNowNote}. </>}
