@@ -15,6 +15,9 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { makeFinancingMatcher } from "@/lib/financing-match";
 import { parseSheetDate, type LtvRow } from "@/lib/ltv-live";
+import { depositsByBusiness } from "@/lib/ltv-deposits";
+import { bizKey } from "@/lib/ltv-keys";
+import { fetchAllRows } from "@/lib/onebox-insights";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -23,7 +26,11 @@ const PPS = /\bpp[sa]\b/i;
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const compact = (s: string) => plain(s).toLowerCase().replace(/[^a-z]/g, "");
 
-export type PpaStart = { name: string; since: string };
+/* Owner 12/28/2026 (INBOX #315): "make sure that we include also the
+   deposits". dep = lead deposits we collected for her business(es), minus
+   refunded ones — the same money as the purple number on the LTV tab. Visit
+   fees are separate charges to the artist, so nothing is counted twice. */
+export type PpaStart = { name: string; since: string; dep?: { deposits: number; refunds: number; count: number; businesses: string[] } };
 
 export async function ppaFromStart(svc: Svc, rows: LtvRow[]): Promise<{ byName: Map<string, PpaStart>; noPayment: PpaStart[] }> {
   const { data } = await svc.from("payment_check_cache").select("month, payload");
@@ -83,14 +90,41 @@ export async function ppaFromStart(svc: Svc, rows: LtvRow[]): Promise<{ byName: 
   const twin = (st: (typeof starters)[number]) =>
     !byClient.has(st) && starters.some((o) => o !== st && [...words(st)].every((w) => words(o).has(w)));
 
+  // Her business on Clients Master → its deposits.
+  const [master, depByBiz] = await Promise.all([
+    fetchAllRows<{ data: Record<string, unknown> }>((a, b) => svc.from("clients_master").select("data").order("id").range(a, b)),
+    depositsByBusiness(),
+  ]);
+  const owners = master.map((m) => ({ client_name: plain(String(m.data?.["Owner Full Name"] ?? "")), business: String(m.data?.["Business Name"] ?? "") }))
+    .filter((o) => o.client_name.trim());
+  const ownerOf = makeFinancingMatcher(owners);
+  const usedBiz = new Set<string>();
+  const depFor = (st: (typeof starters)[number]): PpaStart["dep"] => {
+    const bizs = new Set<string>();
+    for (const n of st.names) {
+      const o = ownerOf(n, "");
+      if (o) for (const x of owners.filter((y) => y.client_name === o.client_name)) if (x.business) bizs.add(x.business);
+    }
+    const dep = { deposits: 0, refunds: 0, count: 0, businesses: [] as string[] };
+    for (const label of bizs) {
+      const k = bizKey(label), d = depByBiz.get(k);
+      if (!d || usedBiz.has(k)) continue; // one business counts for one client only
+      usedBiz.add(k);
+      dep.deposits += d.deposits; dep.refunds += d.refunds; dep.count += d.count; dep.businesses.push(label);
+    }
+    return dep.count || dep.refunds ? dep : undefined;
+  };
+
   const byName = new Map<string, PpaStart>(); // LTV payment name → group info
   const noPayment: PpaStart[] = [];
   for (const s of starters) {
     if (paidBefore.has(s) || twin(s)) continue;
     const names = byClient.get(s) ?? [];
     const shown = [...s.names][0] ?? s.client_name;
-    if (!names.length) noPayment.push({ name: shown, since: s.first });
-    for (const n of names) byName.set(n, { name: shown, since: s.first });
+    const dep = depFor(s);
+    if (!names.length) noPayment.push({ name: shown, since: s.first, dep });
+    // Deposits ride on her first payment name only, so two spellings don't double them.
+    names.forEach((n, i) => byName.set(n, { name: shown, since: s.first, ...(i === 0 && dep ? { dep } : {}) }));
   }
   return { byName, noPayment };
 }

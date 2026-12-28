@@ -42,7 +42,7 @@ type LiveResp = {
   total: number; oldTotal: number;
   compare: Array<{ month: string; old: number; real: number }>;
   inputs: { goal?: unknown; adSpent?: unknown };
-  ppaStart?: { byName: Record<string, { name: string; since: string }>; noPayment: Array<{ name: string; since: string }> };
+  ppaStart?: { byName: Record<string, { name: string; since: string; dep?: Dep }>; noPayment: Array<{ name: string; since: string; dep?: Dep }> };
 };
 
 export default function LtvPage() {
@@ -156,10 +156,11 @@ export default function LtvPage() {
 
   const clients = useMemo<ClientLtv[]>(() => {
     const list = (live?.clients ?? [])
-      .map((c) => ({ name: c.name, signed: c.signed, ltv: Math.round(c.ltv * 100) / 100, dep: deps[c.name], since: ppaBy[c.name]?.since }))
+      // In the pay-per-appointment group the deposits come from her own business (owner 12/28/2026, INBOX #315).
+      .map((c) => ({ name: c.name, signed: c.signed, ltv: Math.round(c.ltv * 100) / 100, dep: ppaOnly ? ppaBy[c.name]?.dep : deps[c.name], since: ppaBy[c.name]?.since }))
       .filter((c) => c.name && !isNaN(c.ltv) && (!ppaOnly || !!c.since));
     // Pay-per-appointment starters with no payment yet still belong in the group, at $0.
-    if (ppaOnly) for (const n of live?.ppaStart?.noPayment ?? []) list.push({ name: n.name, signed: "", ltv: 0, dep: deps[n.name], since: n.since });
+    if (ppaOnly) for (const n of live?.ppaStart?.noPayment ?? []) list.push({ name: n.name, signed: "", ltv: 0, dep: n.dep, since: n.since });
     return list.sort((a, b) => b.ltv - a.ltv);
   }, [live, deps, ppaOnly, ppaBy]);
 
@@ -170,6 +171,8 @@ export default function LtvPage() {
   }, [clients, search]);
 
   const filteredTotal = useMemo(() => filteredClients.reduce((s, c) => s + c.ltv, 0), [filteredClients]);
+  const netDep = (d?: Dep) => (d ? Math.max(0, d.deposits - d.refunds) : 0);
+  const filteredDeposits = useMemo(() => filteredClients.reduce((s, c) => s + netDep(c.dep), 0), [filteredClients]);
 
   const clientCols = useMemo<Column<Record<string, unknown>>[]>(() => [
     { key: "name", header: "Name (On Payment)", render: (r) => <span className="font-medium text-[#1f3559]">{String(r.name)}</span> },
@@ -235,7 +238,7 @@ export default function LtvPage() {
       )}
 
       {ppaOnly && (
-        <p className="text-xs text-[#34568a]">Started as pay per appointment = the Financing sheet marks her pay per appointment, and no month or payment before that shows the standard program (visit fees do not count). Clients who switched later are left out.</p>
+        <p className="text-xs text-[#34568a]">Started as pay per appointment = the Financing sheet marks her pay per appointment, and no month or payment before that shows the standard program (visit fees do not count). Clients who switched later are left out. Purple = $50 lead deposits we collected for her business, minus refunds; in this view they count in her total. On the main view deposits stay apart.</p>
       )}
 
       {activeTab === "payments" ? (
@@ -278,7 +281,7 @@ export default function LtvPage() {
           )}
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#34568a]">Client Lifetime Value</h2>
-            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal)}</strong>{ppaOnly && filteredClients.length > 0 && <> · average <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal / filteredClients.length)}</strong></>}</span>
+            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal)}</strong>{ppaOnly && <> <strong className="text-[#6d28d9]">+ {formatCurrency(filteredDeposits)} deposits</strong> = <strong className="text-[#1f3559]">{formatCurrency(filteredTotal + filteredDeposits)}</strong></>}{ppaOnly && filteredClients.length > 0 && <> · average <strong className="text-[#1f3559]">{formatCurrency((filteredTotal + filteredDeposits) / filteredClients.length)}</strong></>}</span>
           </div>
           <DataTable columns={clientCols} data={filteredClients as unknown as Record<string, unknown>[]} loading={ls} error={es} exportFilename="ltv-summary.csv" emptyMessage="No client LTV data" />
         </div>

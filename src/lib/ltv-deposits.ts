@@ -83,6 +83,37 @@ const dayNo = (v: unknown): number | null => {
 };
 const monthOfDay = (d: number) => { const x = new Date(d * 864e5); return x.getUTCFullYear() * 12 + x.getUTCMonth(); };
 
+/* Lead deposits per business (normalized name): same de-duplication as the
+   LTV purple number — VOID rows skipped, same business + same person + same
+   day = one — and refunded deposits per business. Shared with the
+   "Started as pay per appointment" group (owner 12/28/2026, INBOX #315). */
+export async function depositsByBusiness(): Promise<Map<string, { deposits: number; refunds: number; count: number }>> {
+  const svc = createServiceClient();
+  const [deps, refunds] = await Promise.all([
+    fetchAllRows<Row>((a, b) => svc.from("deposits").select("data").order("id").range(a, b)),
+    fetchAllRows<{ business: string | null; amount: string | null }>((a, b) =>
+      svc.from("deposit_refunds").select("business, amount").eq("status", "refunded").order("id").range(a, b)),
+  ]);
+  const out = new Map<string, { deposits: number; refunds: number; count: number }>();
+  const get = (b: string) => out.get(b) ?? out.set(b, { deposits: 0, refunds: 0, count: 0 }).get(b)!;
+  const seen = new Set<string>();
+  for (const { data: d } of deps) {
+    if (/void/i.test(s(d["Date"])) || /void/i.test(s(d["Business Name"]))) continue;
+    const b = biz(d["Business Name"]), date = s(d["Date"]);
+    if (!b || !date) continue;
+    const who = s(d["Email"]).toLowerCase() || s(d["Full Name"]).toLowerCase();
+    const key = `${b}|${who}|${date}`;
+    if (who && seen.has(key)) continue;
+    seen.add(key);
+    // $1 setup checks ("Router Test", "Nicolas Test") are not real deposits.
+    const amt = money(d["Amount"]) || 50;
+    if (amt < 5 || /\btest\b/i.test(s(d["Full Name"]))) continue;
+    const x = get(b); x.deposits += amt; x.count++;
+  }
+  for (const r of refunds) { const b = biz(r.business); if (b) get(b).refunds += money(r.amount) || 50; }
+  return out;
+}
+
 export async function getLtvDeposits(): Promise<Record<string, LtvDeposit>> {
   return (await getLtvData()).byName;
 }
