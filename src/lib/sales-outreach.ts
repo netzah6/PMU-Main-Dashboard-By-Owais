@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { SET_ASIDE } from "@/lib/qs-picture";
 
 /* Sales tab "Send texts" (owner orders 297 + 298, 12/28/2026): "I will decide who to
    send, which group ... I will manage it from there" / "Yes, add it".
@@ -158,6 +159,7 @@ export async function stageOptions(tok?: string): Promise<StageOpt[]> {
 
 async function clientSets(svc: SupabaseClient, tok: string, stages: StageOpt[]): Promise<ClientSets> {
   const cl: ClientSets = { ids: new Set(), phones: new Set(), emails: new Set(), dq: new Set() };
+  for (const id of SET_ASIDE.client) cl.ids.add(id); // clients the team set aside by hand (same list as the Quick Start picture)
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
   const clientStages = stages.filter((s) => CLIENT_STAGE_NAMES.includes(norm(s.name)));
   const dqStage = stages.find((s) => norm(s.name) === "disqualified");
