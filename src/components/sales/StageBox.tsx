@@ -63,8 +63,8 @@ export function StageBox({ initial = null, openSeries = null }: { initial?: Data
               <thead>
                 <tr className="border-b border-[#e4ebf2]">
                   <th className={th}>Stage</th><th className={`${th} text-right`}>People</th><th className={th}>Messages they get</th>
-                  <th className={`${th} text-right`}>In it now</th><th className={`${th} text-right`}>Waiting</th>
-                  <th className={`${th} text-right`}>Signed up</th><th className={`${th} text-right`}>Did not sign</th>
+                  <th className={`${th} text-right`}>Getting the messages now</th><th className={`${th} text-right`}>On the list, not started yet</th>
+                  <th className={`${th} text-right`}>Booked a Quick Start call</th><th className={`${th} text-right`}>Ended, no call booked</th>
                 </tr>
               </thead>
               <tbody>
