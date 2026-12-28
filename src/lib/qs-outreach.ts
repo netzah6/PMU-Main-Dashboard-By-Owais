@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { DO_KEY, STOP_LABELS } from "@/lib/daily-outreach";
+import { BLASTS } from "@/lib/qs-blasts";
+import { g2Kind, phone10, SET_ASIDE, STATE_KEY as PIC_KEY, type ClientRec } from "@/lib/qs-picture";
 
 /* Sales tab: every outreach automation that leads to a Quick Start call
    (owner order #282, 12/27/2026). VIEW ONLY: this file reads GHL, it never
@@ -26,7 +28,7 @@ type Def = {
   name: string;
   workflowIds: string[];
   version: Record<string, number>;
-  state: "running" | "waiting" | "finished" | "stopped" | "off";
+  state: "running" | "waiting" | "paused" | "finished" | "stopped" | "off";
   stateNote: string;
   startLabel?: string;
   doneLabel?: string;
@@ -46,9 +48,10 @@ export const AUTOMATIONS: Def[] = [
     key: "t148",
     name: "\"10 spots\" pay-per-appointment outreach",
     workflowIds: ["c5e7d2dd-953d-4526-b244-bdb154bbff55", "4f9e9412-86b0-48e0-bcbe-233905779640"],
-    version: { "c5e7d2dd-953d-4526-b244-bdb154bbff55": 4, "4f9e9412-86b0-48e0-bcbe-233905779640": 3 },
-    state: "waiting",
-    stateNote: "Starts by itself Mon 01/04 (owner: no holiday texts). Stops when she replies, books, opts out or is closed.",
+    // v5 = the same steps, switched to draft on 12/28 (owner #293: new words first).
+    version: { "c5e7d2dd-953d-4526-b244-bdb154bbff55": 5, "4f9e9412-86b0-48e0-bcbe-233905779640": 3 },
+    state: "paused",
+    stateNote: "Paused 12/28 by the owner: he does not agree with these 4 texts and will give new words. Nothing goes out on 01/04 until he OKs the new texts.",
     startLabel: "t148 text 1 sent",
     doneLabel: "t148 done",
     firstTextMatch: [/testing something new for the month/i],
@@ -174,7 +177,10 @@ export type Card = {
   lists: Partial<Record<ListKey, Person[]>>;
   /** "10 spots" ready list: these names load on click (too many to read every time). */
   waitingMore?: number;
+  /** One clear total (owner #293): how many can get it in all, who is left out and why. */
+  pool?: Pool;
 };
+export type Pool = { canGet: number; canGetNote: string; leftOut: { why: string; count: number }[]; from?: string; asOf?: string };
 export type QsOutreach = { checkedAt: string; cards: Card[]; off: typeof OFF_AUTOMATIONS; errors: string[] };
 
 type Contact = { id: string; tags?: string[]; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined>; firstName?: string; lastName?: string; contactName?: string; email?: string; name?: string };
@@ -372,15 +378,24 @@ export async function loadQsOutreach(svc: SupabaseClient, now = Date.now()): Pro
     const hold = (byKey["t124"] ?? []).filter((p) => !t124Done.has(p.id) && ok(p)).map((p) => ({ ...p, note: [p.note, "hold step (texted 12/21)"].filter(Boolean).join(" · ") }));
     const g2Left = (g2.g2 ?? []).filter((id) => !sent[id]).length;
     card.groups = [
-      { who: "Demo artists who didn't sign, texted 12/23 (round 1)", when: "Mon 01/04, 12 PM her time", count: r1.length, note: "not counting the ones who replied, booked or said stop" },
-      { who: "Demo artists $400 or less from 12/21 (waiting in the hold step)", when: "Mon 01/04, 12 PM her time", count: hold.length, note: "did not reply or book" },
-      { who: "Other demo artists who didn't sign (ready list)", when: "From Tue 01/05, up to 120 a day, Mon–Fri", count: g2Left, note: g2.at ? `list refreshed ${new Date(g2.at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` : undefined },
+      { who: "Demo artists who didn't sign, texted 12/23 (round 1)", when: "Paused (was Mon 01/04)", count: r1.length, note: "not counting the ones who replied, booked or said stop" },
+      { who: "Demo artists $400 or less from 12/21 (waiting in the hold step)", when: "Paused (was Mon 01/04)", count: hold.length, note: "did not reply or book" },
+      { who: "Other demo artists who didn't sign (ready list)", when: "Paused (was from Tue 01/05, 120 a day)", count: g2Left, note: g2.at ? `list refreshed ${new Date(g2.at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}` : undefined },
     ];
     card.lists.waiting = [...r1, ...hold];
     card.waitingMore = g2Left;
     card.waiting = r1.length + hold.length + g2Left;
     card.waitingNote = "each person is checked again on the day she is added";
+
+    // One clear total (owner #293): everyone in the 3 after-demo boxes, one reason each.
+    const waitIds = new Map<string, string>();
+    for (const p of r1) waitIds.set(p.id, "round 1");
+    for (const p of hold) waitIds.set(p.id, "hold step");
+    for (const id of g2.g2 ?? []) if (!sent[id] && !waitIds.has(id)) waitIds.set(id, "ready list");
+    try { card.pool = await tenSpotsPool(svc, token, waitIds, byKey, sent); }
+    catch (e) { errors.push(`Could not count who is left out: ${e instanceof Error ? e.message : e}`); }
   }
+  for (const c of cards) if (!c.pool) c.pool = simplePool(c, cards.find((x) => x.key === "t148")?.pool);
   return { checkedAt: new Date(now).toISOString(), cards, off: OFF_AUTOMATIONS, errors };
 }
 
@@ -424,4 +439,112 @@ export async function loadReadyList(svc: SupabaseClient): Promise<Person[]> {
     const stop = optedOut(c) ? "opted out (will be skipped)" : STOP_LABELS.some((t) => low(c).includes(t)) ? "has a stop label (will be skipped)" : undefined;
     return { id, name: r?.contact ? nameOf(c) : "(not found in GHL)", last: lastOut(msgs), replied: null, booked: low(c).includes(BOOKED), note: stop ?? "ready list" };
   });
+}
+
+const OFFER_NAME: Record<string, string> = { "t135": "the 12/23 text", "t124": "the 12/21 text", "ppa-nr": "the 12/17 old-artists texts", ...Object.fromEntries(BLASTS.map((b) => [b.key, b.name])) };
+
+/** Who is in the 3 after-demo boxes, and why each one is in or out of the "10 spots" texts.
+    Deals are read live; contact details come from the Quick Start picture's copy
+    (refreshed from GHL by its own job), read live when missing. View only. */
+async function tenSpotsPool(svc: SupabaseClient, tok: string, waitIds: Map<string, string>, byKey: Record<string, Person[]>, sent: Record<string, unknown>): Promise<Pool> {
+  const PIPE = "YA9eFBz6BVKNN8381dbx";
+  const pl = await ghl<{ pipelines?: { id: string; stages: { id: string; name: string }[] }[] }>(tok, `/opportunities/pipelines?locationId=${LOC}`);
+  const stages = pl?.pipelines?.find((p) => p.id === PIPE)?.stages ?? [];
+  const nm = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  const BOX = ["showed didn t close", "didn t close follow up messages", "don t have money"];
+  const boxes = stages.filter((s) => BOX.includes(nm(s.name)));
+  const flagStages = stages.filter((s) => ["disqualified", "closed paying client", "pay per appointment closed", "closed custom price"].includes(nm(s.name)));
+  if (boxes.length !== 3) throw new Error("the 3 after-demo boxes were not found on the sales board");
+  type D = { contactId: string; pipelineStageId: string; status: string };
+  const read = async (q: string) => {
+    const out: D[] = []; let after = "";
+    for (let pg = 0; pg < 60; pg++) {
+      const d = await ghl<{ opportunities?: D[]; meta?: { startAfter?: number; startAfterId?: string } }>(tok, `/opportunities/search?location_id=${LOC}&pipeline_id=${PIPE}&limit=100${q}${after}`);
+      const l = d?.opportunities ?? []; out.push(...l);
+      if (l.length < 100 || !d?.meta?.startAfterId) break;
+      after = `&startAfter=${d.meta.startAfter}&startAfterId=${d.meta.startAfterId}`;
+    }
+    return out;
+  };
+  const inBox = (await pool(boxes, 3, (b) => read(`&pipeline_stage_id=${b.id}&status=open`))).flat();
+  const flags = [...(await pool(flagStages, 3, (b) => read(`&pipeline_stage_id=${b.id}`))).flat(), ...(await read("&status=won"))];
+  const dq = new Set(flags.filter((o) => nm(stages.find((s) => s.id === o.pipelineStageId)?.name ?? "") === "disqualified").map((o) => o.contactId));
+  const won = new Set(flags.filter((o) => o.status === "won" || nm(stages.find((s) => s.id === o.pipelineStageId)?.name ?? "") !== "disqualified").map((o) => o.contactId));
+  const people = [...new Set(inBox.map((o) => o.contactId))];
+
+  // clients + earlier offers (same sources as the Quick Start picture)
+  const clients: ClientRec[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await svc.from("clients_master").select("data").range(from, from + 999);
+    for (const r of data ?? []) { const x = r.data as Record<string, unknown>; const st = String(x.col_1 ?? ""); clients.push({ phone: phone10(String(x.Phone ?? "")), email: String(x.Email ?? "").toLowerCase().trim(), contactId: String(x["Contact ID"] ?? ""), current: ["Live", "Paused", "Onboarding"].includes(st) || /grace/i.test(st) }); }
+    if ((data ?? []).length < 1000) break;
+  }
+  const { data: onb } = await svc.from("ppa_onboarding").select("contact_id, phone, email, is_test");
+  for (const o of onb ?? []) if (!o.is_test) clients.push({ phone: phone10(o.phone), email: String(o.email ?? "").toLowerCase(), contactId: o.contact_id ?? "", current: true });
+  const [{ data: disc }, { data: pic }] = await Promise.all([
+    svc.from("app_settings").select("value").eq("key", "sales_disc_calendar").maybeSingle(),
+    svc.from("app_settings").select("value").eq("key", PIC_KEY).maybeSingle(),
+  ]);
+  type QB = { rows?: Record<string, { members?: { id: string }[] }>; pastClients?: { all?: { id: string }[] } };
+  const qb = (disc?.value as { qsBlasts?: QB } | null)?.qsBlasts;
+  const pastIds = new Set((qb?.pastClients?.all ?? []).map((p) => p.id));
+  const offerOf = new Map<string, string>();
+  for (const k of ["t135", "t124", "ppa-nr"]) for (const p of byKey[k] ?? []) if (!offerOf.has(p.id)) offerOf.set(p.id, k);
+  for (const [k, r] of Object.entries(qb?.rows ?? {})) for (const m of r.members ?? []) if (!offerOf.has(m.id)) offerOf.set(m.id, k === "nr" ? "ppa-nr" : k);
+  const repliedIds = new Set(["t135", "t124", "ppa-nr"].flatMap((k) => (byKey[k] ?? []).filter((p) => p.replied).map((p) => p.id)));
+  const handOffered = new Set(SET_ASIDE.offeredInTypedText), handNo = new Set(SET_ASIDE.saidNo);
+
+  type Row = { at: number; tags: string[]; phone: string; email: string; blocked: boolean; name: string };
+  const cache = ((pic?.value as { cache?: Record<string, Row> } | null)?.cache) ?? {};
+  const missing = people.filter((id) => !cache[id]);
+  await pool(missing, 8, async (id) => {
+    const c = (await ghl<{ contact?: Contact & { phone?: string } }>(tok, `/contacts/${id}`))?.contact;
+    if (c) cache[id] = { at: Date.now(), tags: c.tags ?? [], phone: c.phone ?? "", email: c.email ?? "", blocked: optedOut(c), name: nameOf(c) };
+  });
+  const oldest = Math.min(...people.map((id) => cache[id]?.at ?? Date.now()));
+
+  const left = new Map<string, number>(); let canGet = 0;
+  const bump = (why: string) => left.set(why, (left.get(why) ?? 0) + 1);
+  const offeredBy = new Map<string, number>();
+  for (const id of people) {
+    if (waitIds.has(id)) { canGet++; continue; }
+    const c = cache[id];
+    if (!c) { bump("not found in GHL"); continue; }
+    const tags = c.tags.map((t) => t.toLowerCase());
+    const k = g2Kind({ contactId: id, opps: won.has(id) ? [{ id: "", contactId: id, stage: "", status: "won" }] : [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds: new Set(), runningIds: new Set(), clients, pastIds }).kind;
+    if (/\btest\b/i.test(c.name)) bump("test contacts");
+    else if (k === "client") bump("clients now");
+    else if (k === "pastClient") bump("past clients (they get their own outreach)");
+    else if (tags.includes(BOOKED)) bump("already booked a Quick Start call");
+    else if (k === "stop" || dq.has(id)) bump("opted out, asked to stop, do-not-contact, or marked Disqualified");
+    else if (handOffered.has(id) || handNo.has(id)) bump("set aside by hand 12/22 (offer typed by hand, or said no)");
+    else if (repliedIds.has(id)) bump("replied to an earlier offer (already talking with us)");
+    else if (offerOf.has(id) || ["ppa nr text 1 sent", "ppa ai on", "t124 text 1 sent"].some((t) => tags.includes(t))) { bump("already got a pay-per-appointment offer before (nobody gets it twice)"); const o = OFFER_NAME[offerOf.get(id) ?? ""] ?? "an offer label"; offeredBy.set(o, (offeredBy.get(o) ?? 0) + 1); }
+    else if (!/^\+1\d{10}$/.test(c.phone)) bump("no US or Canada mobile number");
+    else if (sent[id]) bump("already added by the daily outreach");
+    else bump("other (not on the ready list yet: the list refreshes every day)");
+  }
+  const fromElsewhere = [...waitIds.keys()].filter((id) => !people.includes(id)).length;
+  const perBox = boxes.map((b) => `${b.name.replace(/[^\p{L}\p{N} '\-]/gu, "").trim()} ${inBox.filter((o) => o.pipelineStageId === b.id).length}`).join(" · ");
+  const leftOut = [...left.entries()].sort((a, b) => b[1] - a[1]).map(([why, count]) => ({
+    why: why.startsWith("already got") ? `${why}: ${[...offeredBy.entries()].sort((a, b) => b[1] - a[1]).map(([o, n]) => `${o} ${n}`).join(", ")}` : why, count,
+  }));
+  return {
+    canGet: canGet + fromElsewhere,
+    canGetNote: `${canGet} from the 3 after-demo boxes${fromElsewhere ? ` + ${fromElsewhere} from the 12/21 and 12/23 texts whose deal is now in another box` : ""}`,
+    leftOut,
+    from: `The 3 after-demo boxes: ${perBox} = ${inBox.length} deals, ${people.length} people${inBox.length > people.length ? ` (${inBox.length - people.length} with 2 deals)` : ""}`,
+    asOf: `deals read live; contact details from ${new Date(oldest).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })} PT or newer`,
+  };
+}
+
+/** The other series: who can get it, in one line. */
+function simplePool(c: Card, ten?: Pool): Pool {
+  if (c.key === "after-demo") {
+    const m = ten?.from?.match(/(\d+) people/);
+    const before = m ? Math.max(0, Number(m[1]) - (c.started ?? 0)) : null;
+    return { canGet: c.started ?? 0, canGetNote: "everyone moved into one of the 3 after-demo boxes from 12/24 on (so far)", leftOut: before !== null ? [{ why: "were already in the 3 boxes before 12/24: it starts only when someone is moved in", count: before }] : [] };
+  }
+  if (c.key === "qs-noshow") return { canGet: c.inNow ?? 0, canGetNote: "everyone the coach moves to Quick Start No Show (in it now)", leftOut: [] };
+  return { canGet: c.started ?? 0, canGetNote: "got text 1; stopped, so no more texts go out", leftOut: [] };
 }

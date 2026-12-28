@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
-import type { Card, ListKey, Person, QsOutreach as Data } from "@/lib/qs-outreach";
+import type { Card, ListKey, Person, Pool, QsOutreach as Data } from "@/lib/qs-outreach";
 
 /* Sales tab (owner order #282, 12/27/2026): every outreach automation that
    leads to a Quick Start call — the texts in order, who gets it and when, and
@@ -10,6 +10,7 @@ import type { Card, ListKey, Person, QsOutreach as Data } from "@/lib/qs-outreac
 const STATE: Record<Card["state"], [string, string]> = {
   running: ["#16a34a", "running"],
   waiting: ["#d97706", "starts later"],
+  paused: ["#dc2626", "paused"],
   finished: ["#9aa8b8", "finished"],
   stopped: ["#9aa8b8", "stopped"],
   off: ["#9aa8b8", "off"],
@@ -81,6 +82,27 @@ export function People({ title, people }: { title: string; people: Person[] }) {
   );
 }
 
+/** One clear total per series (owner #293): who can get it in all, who is left out and why. */
+function PoolView({ p }: { p: Pool }) {
+  const out = p.leftOut.reduce((a, x) => a + x.count, 0);
+  return (
+    <div className="rounded-md border border-[#dbe5f1] bg-[#f8fbff] px-2 py-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+        <span><span className="text-[15px] font-bold text-[#15803d]">{n(p.canGet)}</span> <span className="font-semibold text-[#1f3559]">can get it in all</span> <span className="text-[10px] text-[#8a99ab]">· {p.canGetNote}</span></span>
+        {out > 0 && <span><span className="text-[15px] font-bold text-[#a3616b]">{n(out)}</span> <span className="font-semibold text-[#1f3559]">left out</span></span>}
+      </div>
+      {out > 0 && (
+        <div className="mt-0.5 space-y-0.5">
+          {p.leftOut.map((x, i) => (
+            <div key={i} className="flex gap-2"><span className="w-9 shrink-0 text-right font-semibold text-[#1f3559]">{n(x.count)}</span><span className="flex-1">{x.why}</span></div>
+          ))}
+        </div>
+      )}
+      {(p.from || p.asOf) && <div className="mt-0.5 text-[10px] text-[#8a99ab]">{p.from}{p.from && p.asOf ? " · " : ""}{p.asOf}</div>}
+    </div>
+  );
+}
+
 const LABEL: Record<ListKey, string> = { inNow: "In it now", waiting: "Waiting to go in", started: "Started", finished: "Finished", replied: "Replied", booked: "Booked a QS call" };
 
 function CardView({ c }: { c: Card }) {
@@ -102,13 +124,14 @@ function CardView({ c }: { c: Card }) {
         <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: col }} />
         <span className="font-medium">{c.name}</span>
         <span className="ml-auto shrink-0 text-[10px] text-[#8a99ab]">
-          {word} · {c.messages.length} msgs · in it {n(c.inNow)} · waiting {n(c.waiting)} · replied {n(c.replied)} · booked {n(c.booked)}
+          {word}{c.pool ? <> · can get it <b className="text-[#1f3559]">{n(c.pool.canGet)}</b>{c.pool.leftOut.length ? <> · left out {n(c.pool.leftOut.reduce((a, x) => a + x.count, 0))}</> : null}</> : null} · replied {n(c.replied)} · booked {n(c.booked)}
         </span>
       </summary>
       <div className="mb-2 ml-3.5 space-y-2 text-[11px] text-[#46607f]">
-        <div>{c.stateNote}</div>
+        <div className={c.state === "paused" ? "font-semibold text-[#b91c1c]" : ""}>{c.stateNote}</div>
+        {c.pool && <PoolView p={c.pool} />}
         {c.versionOk === false && <div className="rounded border border-[#f2d48a] bg-[#fff8e6] px-2 py-1 text-[#8a6100]">⚠ This automation was edited in GHL after these texts were copied (12/27). The texts below may be out of date.</div>}
-        {c.ghlStatus.some((s) => s !== "published") && <div className="text-[#a3616b]">GHL status: {c.ghlStatus.join(", ")}</div>}
+        {c.state !== "paused" && c.ghlStatus.some((s) => s !== "published") && <div className="text-[#a3616b]">GHL status: {c.ghlStatus.join(", ")}</div>}
 
         <div className="flex flex-wrap gap-1.5">
           <Stat label="in it now" value={c.inNow} note={c.inNowNote} open={open === "inNow"} onClick={click("inNow")} />
@@ -149,7 +172,7 @@ function CardView({ c }: { c: Card }) {
         </div>
 
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-wide text-[#8a99ab]">The messages, in order</div>
+          <div className="text-[10px] font-bold uppercase tracking-wide text-[#8a99ab]">The messages, in order{c.state === "paused" && <span className="normal-case text-[#b91c1c]"> · not approved: the owner will give new words</span>}</div>
           <ol className="space-y-1">
             {c.messages.map((m, i) => (
               <li key={i} className="rounded-md border border-[#eef2f7] px-2 py-1">
@@ -177,7 +200,7 @@ export function QsOutreach({ initial = null }: { initial?: Data | null } = {}) {
   return (
     <details className="group rounded-lg border border-[#e4ebf2] bg-white px-3 py-1.5" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !d && !busy) load(); }}>
       <summary className="cursor-pointer list-none text-[12px] font-semibold text-[#34568a]">
-        <span className="inline-block transition-transform group-open:rotate-90">▸</span> 📨 Quick Start outreach · {d ? `${d.cards.length} automations` : "texts + live numbers"}
+        <span className="inline-block transition-transform group-open:rotate-90">▸</span> 📨 Quick Start outreach · {d ? `${d.cards.filter((c) => c.state !== "stopped").length} series now or coming` : "texts + live numbers"}
         {d && <span className="font-normal text-[#8a99ab]"> · read live from GHL {new Date(d.checkedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" })}</span>}
       </summary>
       <div className="mt-1">
@@ -186,7 +209,15 @@ export function QsOutreach({ initial = null }: { initial?: Data | null } = {}) {
         {d && (
           <>
             {d.errors.map((e, i) => <div key={i} className="text-[11px] text-[#a3616b]">{e}</div>)}
-            {d.cards.map((c) => <CardView key={c.key} c={c} />)}
+            {d.cards.filter((c) => c.state !== "stopped").map((c) => <CardView key={c.key} c={c} />)}
+            {d.cards.some((c) => c.state === "stopped") && (
+              <details className="group/old mt-1 rounded-md bg-[#f8fafc] px-2 py-1">
+                <summary className="cursor-pointer list-none text-[11px] text-[#697a91]">
+                  <span className="inline-block transition-transform group-open/old:rotate-90">▸</span> Old groups, stopped ({d.cards.filter((c) => c.state === "stopped").length}) · no more texts go out from these
+                </summary>
+                {d.cards.filter((c) => c.state === "stopped").map((c) => <CardView key={c.key} c={c} />)}
+              </details>
+            )}
             <div className="mt-1 text-[10px] text-[#8a99ab]">
               Not shown: the old-leads series (parked by the owner). Built but nobody enters it: {d.off.map((o) => `${o.name} (${o.note})`).join("; ")}.
               <button onClick={load} disabled={busy} className="ml-2 inline-flex items-center gap-1 font-semibold text-[#34568a] disabled:opacity-50"><RefreshCw size={10} /> Read again</button>
