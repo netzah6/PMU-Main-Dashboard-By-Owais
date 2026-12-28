@@ -207,7 +207,8 @@ export const ghlSend: Sender = async (tok, contactId, message) => {
 };
 
 /** Every 10 minutes: send the texts that are due. Re-checks each person live right before. */
-export async function runOutreach(svc: SupabaseClient, opts: { now?: number; send?: Sender; dry?: boolean } = {}) {
+/** testOnly (team tests): sends ONLY to contacts named "Test Ignore", ignores the clock window. */
+export async function runOutreach(svc: SupabaseClient, opts: { now?: number; send?: Sender; dry?: boolean; testOnly?: boolean } = {}) {
   const now = opts.now ?? Date.now();
   const st = await loadState(svc);
   const live = st.runs.filter((r) => r.status === "sending");
@@ -223,15 +224,17 @@ export async function runOutreach(svc: SupabaseClient, opts: { now?: number; sen
   for (const run of live) {
     for (const p of run.people) {
       if (sent >= PER_RUN || Date.now() - now > 240_000) break;
-      if (!nextDue(p, run.steps, now) || !inWindow(now, p.tz)) continue;
+      if (!nextDue(p, run.steps, now) || (!opts.testOnly && !inWindow(now, p.tz))) continue;
       checked++;
       const c = (await ghl<{ contact?: Contact }>(tok, `/contacts/${p.id}`))?.contact;
       if (!c) continue;
-      const k = leftOut({ ...c, id: p.id }, cl, true);
+      const isTest = /test ignore/i.test(`${c.firstName ?? ""} ${c.lastName ?? ""}`);
+      if (opts.testOnly && !isTest) continue; // a test never texts a real person
+      const k = opts.testOnly ? leftOut({ ...c, id: p.id, firstName: "", lastName: "", contactName: "" }, cl, true) : leftOut({ ...c, id: p.id }, cl, true);
       if (k === "client") { p.done = "client"; continue; }
       if (k) { p.done = "stop"; continue; }
       p.tz = c.timezone || p.tz;
-      if (!inWindow(now, p.tz)) continue;
+      if (!opts.testOnly && !inWindow(now, p.tz)) continue;
       if (p.sent > 0) {
         const since = Date.parse(run.startedAt);
         const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${p.id}`);
