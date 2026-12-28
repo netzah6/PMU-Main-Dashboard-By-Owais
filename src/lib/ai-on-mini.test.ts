@@ -13,8 +13,9 @@ function fakeCloseBot(leads: { id: string; contactId: string; source: { id: stri
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
     if (url.endsWith("/lead/search")) { const q = JSON.parse(String(init?.body)).search; return json({ leads: leads.filter((l) => l.contactId === q) }); }
     const m = url.match(/\/lead\/([^/]+)\/ai-toggle$/);
-    if (m && (init?.method ?? "GET") === "GET") return json({ enabled: !!state[m[1]], applicable: true });
     if (m && init?.method === "PUT") { puts.push(m[1]); state[m[1]] = true; return json({ enabled: true }); }
+    const g = url.match(/\/lead\/([^/]+)$/);
+    if (g) return json({ id: g[1], tags: state[g[1]] ? ["fee-b"] : ["fee-b", "ai off"], mostRecentFailureReason: state[g[1]] ? null : "ai_off" });
     return json({}, 404);
   }) as typeof fetch;
 }

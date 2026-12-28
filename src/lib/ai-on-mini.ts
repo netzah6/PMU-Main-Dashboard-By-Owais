@@ -83,15 +83,18 @@ export function aiOnScript(src: string | AiOnPick[], post: string | null, dry = 
     const L = (j.leads || []).find((x) => x.contactId === p.contactId && x.source && x.source.id === p.sourceId);
     if (!L) return { ...res, result: "no_lead" };
     res.leadId = L.id;
-    const t = await json(await api("/lead/" + L.id + "/ai-toggle"));
-    if (!t || typeof t.enabled !== "boolean") return { ...res, result: "error", why: "AI switch unreadable" };
-    if (t.enabled) return { ...res, result: "already_on" };
+    /* CloseBot's own "AI off" for her: its lead record carries an "ai off" tag (failure reason "ai_off").
+       The ai-toggle GET says enabled:true even then (Demo 12/28), so the lead record decides. */
+    const isOff = (x) => (x.tags || []).some((t) => String(t).toLowerCase() === "ai off") || x.mostRecentFailureReason === "ai_off";
+    const full = await json(await api("/lead/" + L.id));
+    if (!full) return { ...res, result: "error", why: "lead unreadable" };
+    if (!isOff(full)) return { ...res, result: "already_on" };
     if (DRY) return { ...res, result: "would_switch" };
     const w = await api("/lead/" + L.id + "/ai-toggle", { method: "PUT", body: JSON.stringify({ enabled: true }) });
     if (!w || !w.ok) return { ...res, result: "error", why: "CloseBot refused the switch " + (w ? w.status : "") };
-    await sleep(1500);
-    const back = await json(await api("/lead/" + L.id + "/ai-toggle"));
-    return back && back.enabled === true ? { ...res, result: "switched" } : { ...res, result: "error", why: "switched but still off when read back" };
+    await sleep(2000);
+    const back = await json(await api("/lead/" + L.id));
+    return back && !isOff(back) ? { ...res, result: "switched" } : { ...res, result: "error", why: "switched but still off when read back" };
   };
   const out = [];
   let i = 0;
