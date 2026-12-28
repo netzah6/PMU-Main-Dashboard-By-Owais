@@ -148,7 +148,8 @@ export async function onIgMiniFeedClosed(svc: Svc, p: { id: string; status: stri
       /* Her round profile photo, read from the same page (our picture links only). */
       const pic = String(f.profile_pic ?? "");
       const prof = /^https:\/\/[^/]*(cdninstagram\.com|fbcdn\.net)\//.test(pic) ? { username: user, profilePicUrl: pic } : undefined;
-      const r = await snapshotFunnel(svc, hit.slug, prof, posts, hit.igLink);
+      /* One studio's error must not stop the others. */
+      const r = await snapshotFunnel(svc, hit.slug, prof, posts, hit.igLink).catch((e: unknown) => ({ ok: false as const, why: String((e as Error)?.message ?? e).slice(0, 80) }));
       if (r.ok) saved.push(hit.slug); else why = `Mac Mini: ${r.why}`;
     }
     if (why) failed[hit.slug] = why;

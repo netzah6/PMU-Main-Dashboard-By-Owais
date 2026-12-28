@@ -16,6 +16,7 @@ import { isCloseBotCheck, onCloseBotCheckClosed } from "@/lib/closebot-coverage"
 import { isLaterTask } from "@/lib/later-leads-book";
 import { isIgEngageTask, onIgEngageClosed } from "@/lib/ig-engage";
 import { isIgMiniFeedTask, onIgMiniFeedClosed } from "@/lib/ig-mini-feed";
+import { waitUntil } from "@vercel/functions";
 
 // ── AI agent, browser worker (owner, 2026-10-10) ─────────────────────────────
 // Every approved account change is done in a real Chrome on the Mac Mini, on
@@ -310,8 +311,11 @@ export async function finishTask(svc: Svc, input: FinishInput): Promise<{ ok: bo
   /* Instagram pictures read by the Mini (owner 12/27/2026): the studios'
      pages are the report — no owner text. */
   if (isIgMiniFeedTask(p.conversation_id)) {
-    try { await onIgMiniFeedClosed(svc, { id: p.id, status: input.status, summary: input.summary, data: input.data }); }
-    catch { /* the next daily sweep tries again */ }
+    /* Copying 6 × 24 pictures takes minutes, but the Mini waits only 30 s for
+       this answer; when it hung up, the saving stopped after 1–4 studios
+       (12/27/2026 runs). So answer at once and keep saving in the background
+       (up to the route's 300 s). */
+    waitUntil(onIgMiniFeedClosed(svc, { id: p.id, status: input.status, summary: input.summary, data: input.data }).catch(() => { /* the next daily sweep tries again */ }));
     return { ok: true };
   }
 
