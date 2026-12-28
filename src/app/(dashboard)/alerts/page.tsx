@@ -5,6 +5,7 @@ import { useUser } from "@/lib/hooks/useUser";
 import { Loader2, RefreshCw } from "lucide-react";
 import { cn, userColor } from "@/lib/utils";
 import type { AlertRow } from "@/lib/alerts";
+import { alertPageLink, isPageLink } from "@/lib/alert-page-link";
 
 // Admin-only Alerts board — the CEO's notification center. Crons file alerts
 // for: compliance opt-out footers going to leads, upset/churn-risk clients,
@@ -197,9 +198,13 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
                 ...(buyer ? [{ name: buyer, role: "Media buyer" }] : []),
               ]
             : legacy.split("·").map((n) => ({ name: n.trim(), role: "Looks after this client" })).filter((p) => p.name);
-          const link = typeof a.meta?.link === "string" ? a.meta.link : "";
+          // A studio-page link is shown as the page button below, not as a GHL link.
+          const rawLink = typeof a.meta?.link === "string" ? a.meta.link : "";
+          const link = isPageLink(rawLink) ? "" : rawLink;
           const contact = typeof a.meta?.contact_name === "string" ? a.meta.contact_name : "";
-          if (!people.length && !link) return null;
+          // #291: one click to the page where the broken thing shows.
+          const page = alertPageLink(a);
+          if (!people.length && !link && !page) return null;
           return (
             <div className="flex items-center gap-2 flex-wrap">
               {/* Same name colours as the Performance and Clients tabs. */}
@@ -218,6 +223,13 @@ function AlertCard({ a, onAction, busy }: { a: AlertRow; onAction: (id: string, 
                 <a href={link} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f7f5] text-[#0e8f88] border-[#a7e3df] hover:bg-[#d5f0ee]">
                   {a.type === "address_fix" ? "Open address settings in GHL" : a.type === "sms_limit" ? "Open text limit settings in GHL" : a.type === "apify_limit" ? "Raise the limit in Apify" : a.type === "service_down" ? `Open ${String(a.meta?.service ?? "the service")}` : a.type === "pay_link" ? "Open the value in GHL" : a.type === "texting_blocked" ? "Open Phone System in GHL" : a.type === "login_back_on" ? "Open the staff list in GHL" : contact ? `Open ${contact} in GHL` : "Open contact in GHL"} ↗
+                </a>
+              )}
+              {page && (
+                <a href={page.url} target="_blank" rel="noopener noreferrer"
+                  title="Opens the studio's live page as a preview: no lead is made, not counted as a visit"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-white text-[#0b7a7a] border-[#0e9c9c] hover:bg-[#e8f7f6]">
+                  👁 {page.label} ↗
                 </a>
               )}
             </div>
