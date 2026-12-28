@@ -26,7 +26,8 @@ const TABS: Tab[] = [
   // One place for the whole reactivation effort: former clients + demos that didn't close (owner, 2026-11-06).
   { label: "🔁 Win-back", href: "/winback", adminOnly: true },
   // Pay-per-appointment offer: tick people from the 12/09 list, one button adds them to the PPA AI automation (owner, 12/10/2026).
-  { label: "💸 PPA Offer", href: "/ppa-offer", adminOnly: true, collapsed: true },
+  // Owner 12/28/2026 (INBOX 314): hidden from the menu, its tracking is on Sales; page + data stay, still opens at /ppa-offer.
+  { label: "💸 PPA Offer", href: "/ppa-offer", adminOnly: true, collapsed: true, hidden: true },
   // Sales + Subs sit right after AI, always visible (user request 2026-09-16).
   { label: "💼 Sales", href: "/sales", adminOnly: true }, // sales board (setter + closer KPIs & to-dos), demo checker, coach tracker
   // The appointment setter's discovery-call script: one page that splits into
