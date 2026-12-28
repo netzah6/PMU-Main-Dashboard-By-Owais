@@ -33,6 +33,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   agent_logins: { label: "Mac Mini logins", icon: "🔑", chip: "bg-slate-50 text-slate-700 border-slate-200" },
   funnel_widgets: { label: "Instagram / reviews broken", icon: "🧩", chip: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200" },
   pay_date: { label: "Live, no pay date", icon: "🗓️", chip: "bg-red-50 text-red-700 border-red-200" },
+  ltv_guard: { label: "No client left behind", icon: "🧾", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   onebox_notify: { label: "No booking texts", icon: "🔕", chip: "bg-orange-50 text-orange-700 border-orange-200" },
   discovery_no_call: { label: "Discovery lead not called", icon: "📞", chip: "bg-red-50 text-red-700 border-red-200" },
   sms_limit: { label: "Text limit reached", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },

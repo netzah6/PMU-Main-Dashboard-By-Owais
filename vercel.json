@@ -305,6 +305,10 @@
       "schedule": "0 15 * * *"
     },
     {
+      "path": "/api/cron/ltv-guard",
+      "schedule": "30 15 * * *"
+    },
+    {
       "path": "/api/cron/reply-wait",
       "schedule": "*/5 * * * *"
     },
