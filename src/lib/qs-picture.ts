@@ -81,6 +81,23 @@ export function g2Kind(p: G2Input): { kind: G2Kind; running: boolean } {
   return { kind: "ready", running: false };
 }
 
+/* Owner 12/28/2026 (INBOX 296): an artist whose LAST pay-per-appointment offer is more
+   than 30 days old comes back into the "10 spots" list, counted from the day her text
+   would go out. Closed / signed / clients stay out (g2Kind says "client" first). Pure: tested. */
+export const OFFER_REST_DAYS = 30;
+const ptDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+/** The first Pacific day she may get the texts again, or null = stays out (no offer date known, or signed / QS booked). */
+/* Offers known only by a label (no date in our offer lists): the day text 1 went out. */
+export const LABEL_OFFER_AT: Record<string, string> = { "ppa nr text 1 sent": "2026-12-18T20:00:00Z", "t124 text 1 sent": "2026-12-21T20:00:00Z", "t135 text 1 sent": "2026-12-23T20:30:00Z" };
+export function backFrom(listOfferMs: number | undefined, tags: string[], byHand: boolean): string | null {
+  const t = lower(tags);
+  const lastOfferMs = Math.max(listOfferMs ?? 0, ...Object.entries(LABEL_OFFER_AT).filter(([l]) => t.includes(l)).map(([, at]) => Date.parse(at))) || undefined;
+  // "ppa ai on": the daily job never adds her to the "10 spots" texts (okToAdd), so she is not counted as back
+  if (!lastOfferMs || byHand || ["signed", "quick start booked", "ppa ai on"].some((x) => t.includes(x))) return null;
+  const d = Date.parse(ptDay(lastOfferMs) + "T12:00:00Z") + (OFFER_REST_DAYS + 1) * 86_400_000;
+  return new Date(d).toISOString().slice(0, 10);
+}
+
 /* ── Panel 2 · one person in a running offer (pure: tested) ── */
 export type Msg = { d?: string; t?: string; at: string; b?: string; src?: string };
 export type Appt = { cal?: string; st?: string; add?: string; del?: boolean };
@@ -194,6 +211,9 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   const rows = ((disc?.value as { qsBlasts?: QsBlastsState } | null)?.qsBlasts?.rows) ?? {};
   const offeredIds = new Set(Object.values(rows).flatMap((r) => (r.members ?? []).map((m) => m.id)));
   const pastIds = new Set(((disc?.value as { qsBlasts?: QsBlastsState } | null)?.qsBlasts?.pastClients?.all ?? []).map((p) => p.id));
+  const lastOffer = new Map<string, number>(); // newest offer text we sent her, from our offer lists
+  for (const r of Object.values(rows)) for (const m of r.members ?? []) if (m.t0 && m.t0 > (lastOffer.get(m.id) ?? 0)) lastOffer.set(m.id, m.t0);
+  const signedOrBooked = new Set(Object.values(rows).flatMap((r) => (r.members ?? []).filter((m) => m.signed || m.booked).map((m) => m.id)));
   const offerOf = new Map<string, Offer>();
   for (const k of ["aiOffer", "nr"] as const) for (const m of rows[k]?.members ?? []) offerOf.set(m.id, k);
   const clients: ClientRec[] = [];
@@ -264,13 +284,18 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   // 4. count
   const g2 = { live: g2Ids.length, ready: 0, running: 0, offeredBefore: 0, stop: 0, client: 0, pastClient: 0, noUs: 0, unread: 0, byHand: 0 };
   const readyIds: string[] = []; // daily outreach picks from these (owner 12/23/2026)
+  const backIds: { id: string; from: string }[] = []; // offered before, back after 30 days (owner 12/28/2026)
   for (const id of g2Ids) {
     const c = cache[id]; if (!c) { g2.unread++; continue; }
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
     if (k.kind === "ready" && HAND_OFFERED.has(id)) { g2.offeredBefore++; g2.byHand++; continue; }
     if (k.kind === "ready" && HAND_NO.has(id)) { g2.stop++; g2.byHand++; continue; }
     if (k.kind === "ready") readyIds.push(id);
-    if (k.kind === "offered") { if (k.running) g2.running++; else g2.offeredBefore++; } else g2[k.kind]++;
+    if (k.kind === "offered") {
+      if (k.running) g2.running++; else g2.offeredBefore++;
+      const from = backFrom(lastOffer.get(id), c.tags, HAND_OFFERED.has(id) || signedOrBooked.has(id));
+      if (from && /^\+1\d{10}$/.test(c.phone)) backIds.push({ id, from });
+    } else g2[k.kind]++;
   }
   const path = { wait1: 0, wait2: 0, last: 0, answered: 0, talking: 0, quiet: 0, no: 0, aiCheckIns: 0, bookedAll: 0, unread: 0 };
   const g2Set = new Set(g2Ids);
@@ -298,7 +323,7 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
     return o;
   };
   const nsPick = (ids: string[]) => ids.filter((id) => !HAND_CLIENT.has(id) && ["ended", "never"].includes(cache[id]?.ns?.kind ?? ""));
-  const groups: DoGroups = { at: new Date(now).toISOString(), g2: readyIds, demo: nsPick(demoNs), disc: nsPick(discNs) };
+  const groups: DoGroups = { at: new Date(now).toISOString(), g2: readyIds, g2Back: backIds, demo: nsPick(demoNs), disc: nsPick(discNs) };
   const keep = new Set([...g2Ids, ...demoNs, ...discNs, ...offerOf.keys()]);
   for (const id of Object.keys(cache)) if (!keep.has(id)) delete cache[id];
   const total = keep.size, read = [...keep].filter((id) => cache[id]).length;

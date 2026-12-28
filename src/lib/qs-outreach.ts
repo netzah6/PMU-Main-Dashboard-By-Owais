@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
-import { DO_KEY, STOP_LABELS } from "@/lib/daily-outreach";
+import { DO_KEY, STOP_LABELS, g2Due, firstSendDay } from "@/lib/daily-outreach";
 
 /* Sales tab: every outreach automation that leads to a Quick Start call
    (owner order #282, 12/27/2026). VIEW ONLY: this file reads GHL, it never
@@ -295,7 +295,9 @@ export async function loadQsOutreach(svc: SupabaseClient, now = Date.now()): Pro
     svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle(),
   ]);
   const sent = ((doRow?.value as { sent?: Record<string, unknown> } | null)?.sent) ?? {};
-  const g2 = ((qsRow?.value as { groups?: { g2?: string[]; at?: string } } | null)?.groups) ?? {};
+  const g2raw = ((qsRow?.value as { groups?: { g2?: string[]; g2Back?: { id: string; from: string }[]; at?: string } } | null)?.groups) ?? {};
+  // ready list + the ones back after 30 days on the first send day (owner 12/28/2026)
+  const g2 = { at: g2raw.at, g2: g2Due({ g2: g2raw.g2 ?? [], g2Back: g2raw.g2Back }, firstSendDay(now)) };
 
   const labels = new Map<string, Contact[]>();
   const need = new Set<string>([BOOKED]);
@@ -416,7 +418,8 @@ export async function loadReadyList(svc: SupabaseClient): Promise<Person[]> {
     svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle(),
   ]);
   const sent = ((doRow?.value as { sent?: Record<string, unknown> } | null)?.sent) ?? {};
-  const ids = (((qsRow?.value as { groups?: { g2?: string[] } } | null)?.groups?.g2) ?? []).filter((id) => !sent[id]);
+  const gr = (qsRow?.value as { groups?: { g2?: string[]; g2Back?: { id: string; from: string }[] } } | null)?.groups;
+  const ids = g2Due({ g2: gr?.g2 ?? [], g2Back: gr?.g2Back }, firstSendDay()).filter((id) => !sent[id]);
   const chats: Chats = new Map();
   return pool(ids, 8, async (id) => {
     const r = await ghl<{ contact?: Contact }>(token, `/contacts/${id}`);

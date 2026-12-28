@@ -37,7 +37,13 @@ export const STOP_LABELS = ["quick start booked", "ppa opt out", "do not contact
 
 export type DayLog = { added: number; byGroup: Partial<Record<Group, number>>; skipped: number; failed: number; at: string };
 export type DoState = { sent: Record<string, { d: string; g: Group }>; days: Record<string, DayLog>; paused?: boolean; lastRun?: string; lastNote?: string };
-export type DoGroups = { at: string; g2: string[]; demo: string[]; disc: string[] };
+/** g2Back: offered before, but the last offer is more than 30 days old on the send day
+    (owner 12/28/2026, INBOX 296): she comes back from day `from` (Pacific date). */
+export type DoGroups = { at: string; g2: string[]; demo: string[]; disc: string[]; g2Back?: { id: string; from: string }[] };
+/** Everyone the "10 spots" texts may go to on `today`: the ready list + the ones back after 30 days. */
+/** The first day the "10 spots" texts can go out: today, or the start day if that is later (Pacific). */
+export const firstSendDay = (now = Date.now()) => { const t = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); return t > START ? t : START; };
+export const g2Due = (groups: Pick<DoGroups, "g2" | "g2Back">, today: string): string[] => [...groups.g2, ...(groups.g2Back ?? []).filter((b) => b.from <= today).map((b) => b.id)];
 
 /** Pacific calendar day + weekday (0 = Sun). Pure: tested. */
 export function ptDay(now: number): { date: string; dow: number } {
@@ -60,7 +66,7 @@ export function candidates(groups: DoGroups, st: DoState, today: string): { id: 
   const seen = new Set<string>();
   const out: { id: string; g: Group }[] = [];
   for (const g of ["g2", "demo", "disc"] as const)
-    for (const id of groups[g]) {
+    for (const id of g === "g2" ? g2Due(groups, today) : groups[g]) {
       if (seen.has(id)) continue;
       seen.add(id);
       const s = st.sent[id];

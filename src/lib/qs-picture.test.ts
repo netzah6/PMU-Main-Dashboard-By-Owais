@@ -49,3 +49,21 @@ test("no-show kinds", () => {
   assert.equal(nsKind({ ...base, msgs: [out("2026-12-20T17:00:00Z", "Friendly reminder: your call is in 1 hour")] }, NOW).kind, "never");
   assert.equal(nsKind({ ...base, tags: ["noshow outreach start"] }, NOW).kind, "inNow");
 });
+
+test("offered before: back after 30 days (owner 12/28/2026)", async () => {
+  const { backFrom } = await import("./qs-picture");
+  const { g2Due } = await import("./daily-outreach");
+  const at = Date.parse("2026-12-03T19:06:00Z"); // offered Thu 12/03 (Pacific)
+  assert.equal(backFrom(at, [], false), "2027-01-03"); // 12/03 + 31 days: more than 30 days old
+  assert.equal(backFrom(Date.parse("2026-12-01T06:00:00Z"), [], false), "2026-12-31"); // 11/30 Pacific (late evening UTC 12/01)
+  assert.equal(backFrom(undefined, [], false), null); // no offer date: stays out
+  assert.equal(backFrom(at, ["Signed"], false), null);
+  assert.equal(backFrom(at, ["quick start booked"], false), null);
+  assert.equal(backFrom(at, ["ppa ai on"], false), null);
+  assert.equal(backFrom(at, ["t124 text 1 sent"], false), "2027-01-21"); // label offer 12/21 is newer
+  assert.equal(backFrom(undefined, ["t135 text 1 sent"], false), "2027-01-23");
+  assert.equal(backFrom(at, [], true), null); // offered by hand / signed in the list
+  const g = { g2: ["a"], g2Back: [{ id: "b", from: "2027-01-03" }, { id: "c", from: "2027-01-20" }] };
+  assert.deepEqual(g2Due(g, "2027-01-02"), ["a"]);
+  assert.deepEqual(g2Due(g, "2027-01-04"), ["a", "b"]);
+});

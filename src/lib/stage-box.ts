@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { AUTOMATIONS, loadQsOutreach, type Msg } from "@/lib/qs-outreach";
-import { DO_KEY } from "@/lib/daily-outreach";
+import { DO_KEY, g2Due, firstSendDay } from "@/lib/daily-outreach";
 import { STATE_KEY as PIC_KEY, type QsPicture } from "@/lib/qs-picture";
 
 /* Sales tab "Messages by stage" box (owner order #295, 12/28/2026: "Let's start from
@@ -100,7 +100,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
     svc.from("app_settings").select("value").eq("key", DO_KEY).maybeSingle(),
   ]);
   const people = new Map(stages.map((s, i) => [s.id, counts[i]]));
-  const pic = picRow?.value as (QsPicture & { groups?: { g2?: string[]; demo?: string[]; disc?: string[] } }) | null;
+  const pic = picRow?.value as (QsPicture & { groups?: { g2?: string[]; g2Back?: { id: string; from: string }[]; demo?: string[]; disc?: string[] } }) | null;
   const sent = ((doRow?.value as { sent?: Record<string, unknown> } | null)?.sent) ?? {};
 
   // after the demo: who is in which box, who came in since the new texts started (12/24)
@@ -113,7 +113,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
   const inNowAd = new Set((ad.lists.inNow ?? []).map((p) => p.id));
   const signedAd = new Set((ad.lists.booked ?? []).map((p) => p.id));
   const ten = qs.cards.find((c) => c.key === "t148")!;
-  const waitIds = new Set([...(ten.lists.waiting ?? []).map((p) => p.id), ...(pic?.groups?.g2 ?? []).filter((id) => !sent[id])]);
+  const waitIds = new Set([...(ten.lists.waiting ?? []).map((p) => p.id), ...g2Due({ g2: pic?.groups?.g2 ?? [], g2Back: pic?.groups?.g2Back }, firstSendDay(now)).filter((id) => !sent[id])]);
 
   const rows: Row[] = [];
   const used = new Set<string>();
