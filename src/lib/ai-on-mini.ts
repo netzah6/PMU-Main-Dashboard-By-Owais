@@ -31,6 +31,8 @@ const batchKey = (taskId: string) => `ai_on_batch:${taskId}`;
 const LINK_DAYS = 1;
 const CHUNK = 60;
 const MAX_TRIES = 2;
+/** An item without its key and queue time (what enqueueAiOn takes back). */
+const bare = (x: AiOnItem): Omit<AiOnItem, "key" | "at"> => ({ loc: x.loc, studio: x.studio, contactId: x.contactId, sourceId: x.sourceId, why: x.why, tries: x.tries });
 
 export type AiOnItem = {
   key: string;          // loc:contact
@@ -152,7 +154,7 @@ export async function flushAiOn(svc: Svc, opts: { by: string; dry?: boolean }): 
     // Its women were taken off the waiting list: put them back.
     const { data: b } = await svc.from("app_settings").select("value").eq("key", batchKey(o.id)).maybeSingle();
     const lost = ((b?.value as Batch | null)?.items ?? []);
-    if (lost.length) await enqueueAiOn(svc, lost.map(({ key: _k, at: _a, ...rest }) => rest));
+    if (lost.length) await enqueueAiOn(svc, lost.map(bare));
   }
   const q = await readQueue(svc);
   if (!q.length) return { tasks: [], items: 0, reason: "nobody waiting" };
@@ -218,11 +220,11 @@ export async function ingestAiOnResults(svc: Svc, taskId: string, raw: unknown):
     if (!b.dry) {
       await svc.from("ai_back_on_people").update({ ai_result: `mini_${result}` })
         .eq("contact_id", item.contactId).eq("ai_result", "queued_mini");
-      if (result === "error" && (item.tries ?? 0) + 1 < MAX_TRIES) { const { key: _k, at: _a, ...rest } = item; again.push({ ...rest, tries: (item.tries ?? 0) + 1 }); }
+      if (result === "error" && (item.tries ?? 0) + 1 < MAX_TRIES) again.push({ ...bare(item), tries: (item.tries ?? 0) + 1 });
     }
   }
   // Women the function never reached go in the next list.
-  for (const item of b.items) if (!seen.has(item.key) && !b.dry) { const { key: _k, at: _a, ...rest } = item; again.push(rest); }
+  for (const item of b.items) if (!seen.has(item.key) && !b.dry) again.push(bare(item));
   if (again.length) await enqueueAiOn(svc, again);
   await svc.from("app_settings").upsert({ key: AI_ON_LOG_KEY, value: { entries: log.slice(-3000) }, updated_by: "ai back on", updated_at: done });
   await svc.from("agent_proposals").update({ status: "done", executed_at: done, result: `✓ LATER: SAVED ${saved} results (${again.length} back in the list)` })
