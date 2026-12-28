@@ -1,5 +1,5 @@
 /* The catch (owner 12/28/2026, INBOX 315): she wrote last, nobody answered for 4 h → the AI
-   answers with the approved text, or the studio's person gets a task. GHL and the model are faked.
+   answers with the approved text; nothing ever goes to the artist (owner 12/28, INBOX 316). GHL and the model are faked.
    Run: npx tsx --test src/lib/ai-back-on-catch.test.ts */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -55,29 +55,30 @@ describe("the catch: she wrote last, nobody answered", () => {
     fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
   });
-  it("another language → task for the studio's person", async () => {
-    fakeGhl(lead(6, "¿Cuánto cuesta?"));
-    const d = await decideCatch(ctx({ v: { english: false } }), "loc1", "c1");
-    assert.equal(d.kind, "task");
-    assert.equal(d.kind === "task" && d.why, "she writes in another language");
-    assert.equal(d.kind === "task" && d.herWords, "¿Cuánto cuesta?");
-  });
-  it("paid client / studio without AI / a person must answer / she has a booking → task", async () => {
-    fakeGhl(lead(6, "Is bleeding normal?", { tags: ["(v3)", "deposit collected"] }));
-    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "task");
-    fakeGhl(lead(6));
-    assert.equal((await decideCatch(ctx({ studioAi: false }), "loc1", "c1")).kind, "task");
-    fakeGhl(lead(6, "I need a refund"));
-    assert.equal((await decideCatch(ctx({ v: { who: "artist" } }), "loc1", "c1")).kind, "task");
+  it("paid client / client with a booking → OUR AI answers (never a task for the artist)", async () => {
+    fakeGhl(lead(6, "What time is my appointment?", { tags: ["(v3)", "deposit collected", "ai off"] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
     fakeGhl(lead(6, "Can I move my time?", { appts: [{ appointmentStatus: "confirmed" }] }));
-    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "task");
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
   });
-  it("our sorry text went once and she wrote again, unanswered → task (the AI already tried)", async () => {
+  it("not answered, counted: other language, refund/complaint, AI handed her over, studio without AI", async () => {
+    fakeGhl(lead(6, "¿Cuánto cuesta?"));
+    assert.equal(((await decideCatch(ctx({ v: { english: false } }), "loc1", "c1")) as { why: string }).why, "catch: other language (no approved words yet)");
+    fakeGhl(lead(6, "I need a refund"));
+    const r = await decideCatch(ctx({ v: { who: "artist", why: "refund" } }), "loc1", "c1");
+    assert.equal(r.kind === "skip" && r.modelNo, true);
+    fakeGhl(lead(6, "Hello?", { tags: ["(v3)", "ai off", "ai handoff"] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "skip");
+    fakeGhl(lead(6));
+    let asked = false;
+    const d = await decideCatch({ ...ctx({ studioAi: false }), catchJudge: async () => { asked = true; return verdict(); } }, "loc1", "c1");
+    assert.equal(d.kind, "skip"); assert.equal(asked, false);
+  });
+  it("our sorry text went once and she wrote again, unanswered → no second sorry", async () => {
     const l = lead(6, "Hello?");
     l.msgs.splice(3, 0, { at: NOW - 30 * H, dir: "outbound", source: "api", app: "New PMU Dashboard Connector", body: "Hi Sarah, sorry for the wait! Let me help you with that 😊" });
     fakeGhl(l);
-    const d = await decideCatch(ctx(), "loc1", "c1");
-    assert.equal(d.kind === "task" && d.why, "the AI was already brought back once");
+    assert.deepEqual(await decideCatch(ctx(), "loc1", "c1"), { kind: "skip", why: "catch: our sorry text already went once" });
   });
   it("ok / thanks / stop / no → leave her alone (no model call)", async () => {
     for (const body of ["Ok thanks", "STOP", "No thanks", "not interested"]) {
@@ -109,11 +110,13 @@ describe("the catch: she wrote last, nobody answered", () => {
     fakeGhl(lead(6, "How much?", { tags: ["opted out"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "skip");
   });
-  it("night for her → wait until her morning", async () => {
-    fakeGhl(lead(6));
-    const night = { ...ctx(), now: Date.parse("2027-01-10T05:00:00Z") };
-    fakeGhl({ ...lead(6), msgs: lead(6).msgs.map((m) => ({ ...m, at: m.at - 12 * H })) });
+  it("night for her → wait, and the model reads nothing (no cost)", async () => {
+    const l = lead(6); l.msgs = l.msgs.map((m) => ({ ...m, at: m.at - 12 * H }));
+    fakeGhl(l);
+    let asked = false;
+    const night = { ...ctx(), now: NOW - 12 * H, catchJudge: async () => { asked = true; return verdict(); } };
     assert.equal((await decideCatch(night, "loc1", "c1")).kind, "later");
+    assert.equal(asked, false);
   });
   it("hard reasons stay final; soft ones go to the catch", () => {
     for (const why of ["do not disturb", "someone answered her", "her text needs no answer (ok / thanks)", "tag: opted out", "contact deleted"]) assert.ok(CATCH_HARD.test(why), why);
