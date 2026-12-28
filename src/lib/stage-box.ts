@@ -34,7 +34,7 @@ const card = (k: string) => AUTOMATIONS.find((a) => a.key === k)!;
 export const SERIES: Record<string, Series> = {
   afterDemo: { key: "afterDemo", name: "After-demo texts", approved: true, status: "On", messages: card("after-demo").messages },
   tenSpots: { key: "tenSpots", name: "\"10 spots\" texts", approved: false, status: "Paused", messages: card("t148").messages },
-  noShowCall: { key: "noShowCall", name: "Missed-call texts", approved: false, status: "On", messages: NOSHOW_OLD },
+  noShowCall: { key: "noShowCall", name: "Missed-call texts", approved: true, /* owner 12/28/2026 (INBOX 301) */ status: "On", messages: NOSHOW_OLD },
   noShowDemo: { key: "noShowDemo", name: "Missed-demo texts", approved: false, status: "On", messages: NOSHOW_OLD },
   rebookCall: { key: "rebookCall", name: "Rebook texts (old missed calls)", approved: true, status: "Starts 01/05", messages: [
     { day: "Day 1", ch: "text", text: "Hi {first name}, it's Nicolas from PMU Bookings On Demand. We missed you on our call a while back. Are you still looking for more PMU clients? Want me to send you a few times for a quick call?" },
