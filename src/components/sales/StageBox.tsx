@@ -54,7 +54,12 @@ export function StageBox({ initial = null, openSeries = null }: { initial?: Data
         {err && <div className="my-1 rounded border border-[#f5c2cf] bg-[#fde8ee] px-2 py-1 text-[12px] text-[#be123c]">{err}</div>}
         {d && (
           <>
-            <table className="w-full border-collapse text-[12px] text-[#1f3559]">
+            {/* fixed widths: an opened message must not push the columns around */}
+            <table className="w-full table-fixed border-collapse text-[12px] text-[#1f3559]">
+              <colgroup>
+                <col className="w-[15%]" /><col className="w-[7%]" /><col className="w-[34%]" />
+                <col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-[#e4ebf2]">
                   <th className={th}>Stage</th><th className={`${th} text-right`}>People</th><th className={th}>Messages they get</th>
@@ -89,7 +94,7 @@ export function StageBox({ initial = null, openSeries = null }: { initial?: Data
                           <td className={`${td} text-right`}>{p ? n(p.signed) : ""}</td>
                           <td className={`${td} text-right`}>{p ? n(p.notSigned) : ""}</td>
                         </tr>
-                        {s && open === key && <tr><td /><td /><td colSpan={5} className="px-2 pb-2"><Words s={s} /></td></tr>}
+                        {s && open === key && <tr><td /><td /><td colSpan={5} className="break-words px-2 pb-2"><Words s={s} /></td></tr>}
                       </Fragment>
                     );
                   });
