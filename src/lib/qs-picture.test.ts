@@ -61,3 +61,12 @@ test("asked to stop vs only not interested (owner 304)", async () => {
   assert.equal(nsKind({ name: "A", tags: [], phone: "", email: "", blocked: false, msgs: [inn("not interested right now")], movedAt: "2026-11-01T00:00:00Z", clients: [], contactId: "x" }, NOW).kind, "notInterested");
   assert.equal(nsKind({ name: "A", tags: [], phone: "", email: "", blocked: true, msgs: [inn("not interested")], movedAt: "2026-11-01T00:00:00Z", clients: [], contactId: "x" }, NOW).kind, "stop");
 });
+
+test("rebook row next line: early starts + the rest (owner 312)", async () => {
+  const { rebookNext } = await import("./stage-box");
+  const sent = { a: { d: "2026-12-28", g: "disc" }, b: { d: "2026-12-28", g: "disc" }, c: { d: "2026-12-28", g: "demo" } };
+  const line = rebookNext("disc", sent, Date.parse("2026-12-28T16:00:00Z"));
+  assert.match(line, /^Next: 2 started Mon, 12\/28/);
+  assert.match(line, /the rest start Thu, 01\/07/);
+  assert.match(rebookNext("demo", {}, Date.parse("2026-12-28T16:00:00Z")), /^Next: text 1 starts Tue, 01\/05/);
+});

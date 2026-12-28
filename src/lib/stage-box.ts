@@ -35,7 +35,7 @@ export const SERIES: Record<string, Series> = {
   afterDemo: { key: "afterDemo", name: "After-demo texts", approved: true, status: "On", messages: card("after-demo").messages },
   tenSpots: { key: "tenSpots", name: "\"10 spots\" texts", approved: false, status: "Paused", messages: card("t148").messages },
   noShowCall: { key: "noShowCall", name: "Missed-call texts", approved: true, /* owner 12/28/2026 (INBOX 301) */ status: "On", messages: NOSHOW_OLD },
-  noShowDemo: { key: "noShowDemo", name: "Missed-demo texts", approved: false, status: "On", messages: NOSHOW_OLD },
+  noShowDemo: { key: "noShowDemo", name: "Missed-demo texts", approved: true, /* owner 12/28/2026 (INBOX 317) */ status: "On", messages: NOSHOW_OLD },
   rebookCall: { key: "rebookCall", name: "Rebook texts (old missed calls)", approved: true, status: "Starts 01/05", messages: [
     { day: "Day 1", ch: "text", text: "Hi {first name}, it's Nicolas from PMU Bookings On Demand. We missed you on our call a while back. Are you still looking for more PMU clients? Want me to send you a few times for a quick call?" },
     { day: "Day 4", ch: "text", text: "Hey {first name}, just checking back to see if you saw my last text?" },
@@ -55,6 +55,14 @@ export type Part = { series: string; inNow: number | null; waiting: number | nul
 /* When the next text goes out, in Pacific time (owner 312). Read from each GHL series'
    own wait rules 12/28; per-person exact times are not read (GHL keeps them inside each run). */
 const pacDay = (d: string) => new Date(d + "T20:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit", timeZone: "America/Los_Angeles" });
+/** Rebook row: who already started (by day) + when the rest start. Pure: tested. */
+export function rebookNext(k: "disc" | "demo", sent: Record<string, unknown>, now = Date.now()): string {
+  const days = new Map<string, number>();
+  for (const v of Object.values(sent)) { const x = v as { d?: string; g?: string }; if (x?.g === k && x.d) days.set(x.d, (days.get(x.d) ?? 0) + 1); }
+  const done = [...days.entries()].sort().map(([d, n]) => `${n} started ${pacDay(d)}`).join(", ");
+  const rest = nextLine(k === "disc" ? "rebookCall" : "rebookDemo", now)!.replace(/^Next: text 1 starts/, "the rest start");
+  return done ? `Next: ${done} (text 1 at 12 PM her time = 9 AM–1 PM Pacific); ${rest}` : nextLine(k === "disc" ? "rebookCall" : "rebookDemo", now)!;
+}
 export function nextLine(series: string, now = Date.now()): string | undefined {
   const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const first = (d: string) => (today < d ? pacDay(d) : "next weekday");
@@ -105,18 +113,18 @@ async function countIn(tok: string, stageId: string): Promise<number> {
 const STOP_WHY = "Asked to stop: stop / remove me / wrong number, opted out, do not contact, or texts turned off";
 const NOTINT_WHY = "Only said \"not interested\" (no new texts until you decide)";
 /** One stage: each deal's person counted once (now / wait / a reason); extra deals of the same person shown as their own reason. */
-function splitRow(ds: D[], cls: (id: string) => string, nameOf: (id: string) => string): { now: number; wait: number; left: Left } {
-  const seen = new Set<string>(); let now = 0, wait = 0, dup = 0;
+function splitRow(ds: D[], cls: (id: string) => string, nameOf: (id: string) => string): { now: number; now2: number; wait: number; left: Left } {
+  const seen = new Set<string>(); let now = 0, now2 = 0, wait = 0, dup = 0;
   const why = new Map<string, string[]>();
   for (const d of ds) {
     if (seen.has(d.contactId)) { dup++; continue; }
     seen.add(d.contactId);
     const c = cls(d.contactId);
-    if (c === "now") now++; else if (c === "wait") wait++; else why.set(c, [...(why.get(c) ?? []), nameOf(d.contactId) || "(no name)"]);
+    if (c === "now") now++; else if (c === "now2") now2++; else if (c === "wait") wait++; else why.set(c, [...(why.get(c) ?? []), nameOf(d.contactId) || "(no name)"]);
   }
   const reasons = [...why.entries()].map(([w, names]) => ({ why: w, n: names.length, names: names.slice(0, 100) })).sort((a, b) => b.n - a.n);
   if (dup) reasons.push({ why: "Second deal of the same person (counted once)", n: dup, names: [] });
-  return { now, wait, left: { total: reasons.reduce((a, r) => a + r.n, 0), reasons } };
+  return { now, now2, wait, left: { total: reasons.reduce((a, r) => a + r.n, 0), reasons } };
 }
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} '\-]/gu, "").replace(/\s+/g, " ").trim();
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
@@ -164,6 +172,8 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
     const list = new Set(pic?.groups?.[k] ?? []);
     const split = splitRow(ds, (id) => {
       const kind = cache[id]?.ns?.kind;
+      // added by the daily job (or the owner's early start) = in the REBOOK texts, not the old missed-call texts
+      if ((sent[id] as { g?: string } | undefined)?.g === k) return "now2";
       if (sent[id] || kind === "inNow") return "now";
       if (list.has(id)) return "wait";
       if (!kind) return "Not read yet (checked on the next refresh)";
@@ -173,7 +183,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
     used.add(st.id);
     rows.push({ stage: clean(st.name), people: people.get(st.id) ?? ds.length, left: split.left, parts: [
       { series: s1, inNow: split.now, waiting: null, signed: null, notSigned: null },
-      { series: s2, inNow: 0, waiting: split.wait, signed: null, notSigned: null },
+      { series: s2, inNow: split.now2, waiting: split.wait, signed: null, notSigned: null, next: rebookNext(k, sent, now) },
     ] });
   }
   const G2_WHY: Record<string, string> = {
@@ -210,6 +220,6 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
   rows.push({ stage: "Quick Start No Show", people: qsn.length, left: qsSplit.left, parts: [{ series: "qsNoShow", inNow: qsSplit.now, waiting: 0, signed: null, notSigned: null }] });
 
   const other = stages.filter((s) => !used.has(s.id)).map((s) => ({ stage: clean(s.name), people: people.get(s.id) ?? 0 }));
-  for (const r of rows) for (const p of r.parts) p.next = nextLine(p.series, now);
+  for (const r of rows) for (const p of r.parts) p.next ??= nextLine(p.series, now);
   return { checkedAt: new Date(now).toISOString(), rows, other, series: SERIES };
 }
