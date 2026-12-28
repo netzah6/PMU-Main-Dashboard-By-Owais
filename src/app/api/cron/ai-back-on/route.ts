@@ -21,6 +21,8 @@ export async function GET(req: NextRequest) {
   const answer = dryRun && req.nextUrl.searchParams.get("answer") === "1" ? true : undefined;
   const missed = dryRun && req.nextUrl.searchParams.get("missed") === "1" ? true : undefined;
   const silent = dryRun && req.nextUrl.searchParams.get("silent") === "1" ? true : undefined;
+  // &catch=1 previews the catch (5th path, owner 12/28/2026) while its switch is off.
+  const catchOn = dryRun && req.nextUrl.searchParams.get("catch") === "1" ? true : undefined;
   const authHeader = req.headers.get("authorization");
   // Texts go to real people, so a real send needs the cron secret — set AND matching.
   const cronOk = !!process.env.CRON_SECRET && authHeader === `Bearer ${process.env.CRON_SECRET}`;
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
     }
   }
   try {
-    const result = await runAiBackOn(createServiceClient(), { dryRun, listSkips, answer, missed, silent });
+    const result = await runAiBackOn(createServiceClient(), { dryRun, listSkips, answer, missed, silent, catch: catchOn });
     return NextResponse.json({ timestamp: new Date().toISOString(), ...result }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
