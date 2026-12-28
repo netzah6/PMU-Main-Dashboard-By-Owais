@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import type { Audience, Run, Step, StageOpt, Draft, LeftKey } from "@/lib/sales-outreach";
+import { finalSend, type Audience, type Run, type Step, type StageOpt, type Draft, type LeftKey } from "@/lib/sales-outreach";
 
 /* Sales tab "Send texts" (owner 297 + 298): 1) pick who, 2) pick / change the
    words, 3) approve the words and press Start. Nothing goes out before step 3. */
@@ -34,6 +34,8 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
   const [q, setQ] = useState(""); const [found, setFound] = useState<{ id: string; name: string; phone: string }[]>([]);
   const [runs, setRuns] = useState<Run[]>(data.state.runs);
   const [openLeft, setOpenLeft] = useState<string | null>(initialOpenLeft);
+  const [skipBusy, setSkipBusy] = useState(true); // owner decides; ON by default (no two series at once)
+  const list = aud ? finalSend(aud, skipBusy) : [];
 
   const call = async (action: string, body: Record<string, unknown> = {}) => {
     setBusy(action); setMsg(null);
@@ -48,11 +50,11 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
   const refresh = async () => { const r = await fetch("/api/sales/outreach"); if (r.ok) setRuns((await r.json()).state.runs); };
   const start = async () => {
     if (!aud) return;
-    if (!window.confirm(`Send to ${aud.send.length} artists?\n\nText 1 goes out Mon–Fri, 10 AM–6 PM in each artist's time zone.`)) return;
-    let j = await call("start", { expect: aud.send.length });
+    if (!window.confirm(`Send to ${list.length} artists?\n\nText 1 goes out Mon–Fri, 10 AM–6 PM in each artist's time zone.`)) return;
+    let j = await call("start", { expect: list.length, skipBusy });
     if (j?.recount !== undefined) {
       if (!window.confirm(`The number changed: now ${j.recount} artists. Send to ${j.recount} artists?`)) return;
-      j = await call("start", { expect: j.recount });
+      j = await call("start", { expect: j.recount, skipBusy });
     }
     if (j?.ok) { setApproved(null); setMsg({ ok: true, text: `Started: ${j.run.people} artists.` }); refresh(); }
   };
@@ -84,7 +86,22 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
         </div>
         {aud && (
           <div className="mt-2">
-            <div className="text-[14px] font-bold text-[#15803d]">{aud.send.length.toLocaleString("en-US")} artists will get it</div>
+            <div className="text-[14px] font-bold text-[#15803d]">{list.length.toLocaleString("en-US")} {list.length === 1 ? "artist" : "artists"} will get it</div>
+            {aud.busy && (aud.busy.now.length + aud.busy.planned.length > 0) && (
+              <div className="mt-0.5 rounded bg-[#fff7e6] px-1.5 py-1 text-[11px] text-[#92400e]">
+                <button onClick={() => setOpenLeft(openLeft === "busyNow" ? null : "busyNow")} className="underline decoration-dotted">Already getting other texts now: {aud.busy.now.length}</button>
+                {" · "}
+                <button onClick={() => setOpenLeft(openLeft === "busyPlan" ? null : "busyPlan")} className="underline decoration-dotted">Planned for other texts: {aud.busy.planned.length}</button>
+                <label className="ml-3 inline-flex items-center gap-1 font-semibold"><input type="checkbox" checked={skipBusy} onChange={(e) => setSkipBusy(e.target.checked)} /> leave them out</label>
+                {(openLeft === "busyNow" || openLeft === "busyPlan") && (
+                  <div className="mt-1 max-h-28 overflow-auto text-[#697a91]">
+                    {Object.entries((openLeft === "busyNow" ? aud.busy.now : aud.busy.planned).reduce<Record<string, string[]>>((m, p) => ((m[p.why] = [...(m[p.why] ?? []), p.name]), m), {})).map(([why, names]) => (
+                      <div key={why}><b className="text-[#92400e]">{names.length} {why}:</b> {names.slice(0, 60).join(", ")}{names.length > 60 ? " …" : ""}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="mt-0.5 text-[11px] text-[#697a91]">Always left out:</div>
             <ul className="ml-1 text-[11px]">
               {(Object.keys(LEFT) as LeftKey[]).filter((k) => aud.left[k].length).map((k) => (
@@ -152,7 +169,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
           {approved
             ? <span className="rounded bg-[#e7f6ec] px-2 py-1 text-[11px] font-semibold text-[#15803d]">✓ Words approved {when(approved.at)}</span>
             : <button disabled={!steps.length || dirty || !!busy} onClick={async () => { const j = await call("approve"); if (j?.ok) setApproved({ by: "you", at: new Date().toISOString(), key: "" }); }} className={`${btn} border border-[#15803d] text-[#15803d]`}>✓ I approve these words</button>}
-          <button disabled={!approved || !aud?.send.length || !!busy} onClick={start} className={`${btn} bg-[#15803d] text-white`}>{busy === "start" && <Loader2 size={12} className="animate-spin" />} ▶ Start sending{aud ? ` to ${aud.send.length}` : ""}</button>
+          <button disabled={!approved || !list.length || !!busy} onClick={start} className={`${btn} bg-[#15803d] text-white`}>{busy === "start" && <Loader2 size={12} className="animate-spin" />} ▶ Start sending{aud ? ` to ${list.length}` : ""}</button>
           <span className="text-[11px] text-[#697a91]">Mon–Fri, 10 AM–6 PM her time.</span>
           <button disabled={!steps.length || dirty || !!busy} onClick={async () => {
             const f = await call("find", { q: "Test Ignore" });

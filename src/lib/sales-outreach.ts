@@ -27,7 +27,15 @@ export type RunPerson = { id: string; name: string; first: string; tz?: string; 
 export type Run = { id: string; startedAt: string; startedBy: string; steps: Step[]; people: RunPerson[]; status: "sending" | "stopped" | "done"; stoppedAt?: string; stoppedBy?: string; lastRunAt?: string; lastNote?: string };
 export type State = { draft: Draft; runs: Run[]; lockUntil?: number };
 export type LeftKey = "client" | "stop" | "notInterested" | "noPhone" | "test" | "dq";
-export type Audience = { checkedAt: string; send: { id: string; name: string; stage: string }[]; left: Record<LeftKey, { id: string; name: string }[]>; unread: number };
+/** busy: people in "send" who already get other texts now, or are planned for other texts (owner decides; left out by default). */
+export type Busy = { now: { id: string; name: string; why: string }[]; planned: { id: string; name: string; why: string }[] };
+export type Audience = { checkedAt: string; send: { id: string; name: string; stage: string }[]; left: Record<LeftKey, { id: string; name: string }[]>; unread: number; busy?: Busy };
+/** Who really gets it: everyone in send, minus the busy people when "leave them out" is ticked. */
+export function finalSend(a: Pick<Audience, "send" | "busy">, skipBusy: boolean) {
+  if (!skipBusy || !a.busy) return a.send;
+  const out = new Set([...a.busy.now, ...a.busy.planned].map((p) => p.id));
+  return a.send.filter((p) => !out.has(p.id));
+}
 
 export const LEFT_NAMES: Record<LeftKey, string> = {
   client: "Clients, closed or signed",
@@ -205,7 +213,40 @@ export async function buildAudience(svc: SupabaseClient, pick: { stageIds: strin
     const k = leftOut(c, cl, pickedDq) ?? (sd === "stop" ? "stop" : sd === "notInterested" && !byName.has(id) ? "notInterested" : null);
     if (k) out.left[k].push({ id, name: nameOf(c) }); else out.send.push({ id, name: nameOf(c), stage: where.get(id)! });
   }
+  out.busy = await busyPeople(svc, out.send);
   return { ...out, contacts };
+}
+
+/** Which of these people already get other texts now, or are planned for them (rebook / "10 spots"). Reads only. */
+async function busyPeople(svc: SupabaseClient, send: { id: string; name: string }[]): Promise<Busy> {
+  const { loadQsOutreach } = await import("@/lib/qs-outreach");
+  const [{ data: pic }, { data: dor }, st, qs] = await Promise.all([
+    svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle(),
+    svc.from("app_settings").select("value").eq("key", "daily_outreach").maybeSingle(),
+    loadState(svc),
+    loadQsOutreach(svc).catch(() => null),
+  ]);
+  const p = (pic?.value ?? {}) as { cache?: Record<string, { ns?: { kind?: string }; path?: unknown }>; groups?: Record<string, string[] | undefined> };
+  const sent = ((dor?.value ?? {}) as { sent?: Record<string, unknown> }).sent ?? {};
+  const nowWhy = new Map<string, string>(), planWhy = new Map<string, string>();
+  for (const [id, c] of Object.entries(p.cache ?? {})) {
+    if (c.ns?.kind === "inNow") nowWhy.set(id, "missed-call / missed-demo texts");
+    else if (c.path) nowWhy.set(id, "pay-per-appointment offer texts");
+  }
+  for (const id of Object.keys(sent)) if (!nowWhy.has(id)) nowWhy.set(id, "rebook / \"10 spots\" texts already started");
+  const ad = qs?.cards.find((c) => c.key === "after-demo");
+  for (const x of ad?.lists.inNow ?? []) if (!nowWhy.has(x.id)) nowWhy.set(x.id, "after-demo texts");
+  for (const r of st.runs) if (r.status === "sending") for (const x of r.people) if (!x.done && !nowWhy.has(x.id)) nowWhy.set(x.id, "another Send texts group");
+  const plan: [string, string][] = [["disc", "rebook texts (old missed calls) from 01/05"], ["demo", "rebook texts (old missed demos) from 01/05"], ["g2", "\"10 spots\" texts (paused)"]];
+  for (const [g, why] of plan) for (const id of p.groups?.[g] ?? []) if (!sent[id] && !planWhy.has(id)) planWhy.set(id, why);
+  const ten = qs?.cards.find((c) => c.key === "t148");
+  for (const x of ten?.lists.waiting ?? []) if (!planWhy.has(x.id)) planWhy.set(x.id, "\"10 spots\" texts (paused)");
+  const busy: Busy = { now: [], planned: [] };
+  for (const x of send) {
+    if (nowWhy.has(x.id)) busy.now.push({ id: x.id, name: x.name, why: nowWhy.get(x.id)! });
+    else if (planWhy.has(x.id)) busy.planned.push({ id: x.id, name: x.name, why: planWhy.get(x.id)! });
+  }
+  return busy;
 }
 
 /** Find people by name for "add one person". */

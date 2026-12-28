@@ -62,3 +62,11 @@ test("chat: stop words vs only not interested (owner 304)", async () => {
   assert.equal(saidInChat([{ direction: "outbound", messageType: "TYPE_SMS", body: "reply stop to stop" }]), null);
   assert.equal(saidInChat([i("yes please")]), null);
 });
+
+test("leave out people already in / planned for other texts (owner 304)", async () => {
+  const { finalSend } = await import("./sales-outreach");
+  const send = [{ id: "a", name: "A", stage: "x" }, { id: "b", name: "B", stage: "x" }, { id: "c", name: "C", stage: "x" }];
+  const busy = { now: [{ id: "a", name: "A", why: "w" }], planned: [{ id: "b", name: "B", why: "w" }] };
+  assert.deepEqual(finalSend({ send, busy }, true).map((p) => p.id), ["c"]);
+  assert.equal(finalSend({ send, busy }, false).length, 3);
+});

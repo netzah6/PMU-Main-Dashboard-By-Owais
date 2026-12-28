@@ -5,6 +5,7 @@ import { SERIES } from "@/lib/stage-box";
 import {
   buildAudience, findPeople, firstNameOf, ghlSend, isApproved, loadState, nameOf, render, saveState, stageOptions, unknownFills, wordsKey, LOC,
   type Run, type Step,
+  finalSend,
 } from "@/lib/sales-outreach";
 import { getAppLocationToken } from "@/lib/ghl-app";
 
@@ -80,11 +81,12 @@ export async function POST(req: NextRequest) {
         if (!isApproved(st.draft)) return NextResponse.json({ error: "Approve the words first." }, { status: 400 });
         if (st.runs.some((r) => r.status === "sending")) return NextResponse.json({ error: "Texts are already going out. Stop that first." }, { status: 400 });
         const aud = await buildAudience(svc, { stageIds: st.draft.stageIds, contactIds: st.draft.contactIds });
-        if (!aud.send.length) return NextResponse.json({ error: "Nobody to send to." }, { status: 400 });
-        if (Number(b.expect) !== aud.send.length) return NextResponse.json({ recount: aud.send.length, error: `The number changed: now ${aud.send.length}. Please confirm again.` }, { status: 409 });
+        const list = finalSend(aud, b.skipBusy !== false); // "leave them out" is ON unless he unticks it
+        if (!list.length) return NextResponse.json({ error: "Nobody to send to." }, { status: 400 });
+        if (Number(b.expect) !== list.length) return NextResponse.json({ recount: list.length, error: `The number changed: now ${list.length}. Please confirm again.` }, { status: 409 });
         const run: Run = {
           id: `r${Date.now()}`, startedAt: new Date().toISOString(), startedBy: who, steps: st.draft.steps, status: "sending",
-          people: aud.send.map((p) => { const c = aud.contacts.get(p.id)!; return { id: p.id, name: nameOf(c), first: firstNameOf(c), tz: c.timezone, sent: 0 }; }),
+          people: list.map((p) => { const c = aud.contacts.get(p.id)!; return { id: p.id, name: nameOf(c), first: firstNameOf(c), tz: c.timezone, sent: 0 }; }),
         };
         const fresh = await loadState(svc);
         fresh.runs = [run, ...fresh.runs].slice(0, 20);
