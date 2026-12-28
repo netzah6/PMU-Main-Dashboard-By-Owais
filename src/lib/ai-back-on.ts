@@ -602,7 +602,8 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
    stop / no. The model reads the thread: does she wait for an answer, and can the AI give it?
    OUR side answers, never the artist (owner 12/28/2026, INBOX 316: "I don't want to give tasks to
    the permanent makeup artist ... we take the responsibility"): the approved "sorry for the wait"
-   text + the AI back on, same as the 4-hour path — also for paid and booked clients.
+   text + the AI back on, same as the 4-hour path. Leads only: booked clients are the studio's
+   (owner 12/28, INBOX 319).
    Not answered (counted in the run, nothing sent): another language (no approved words yet), a
    refund / cancel / complaint / healing question (the AI hands those over, owner 11/30), our sorry
    text already went once for her, studio without AI, no phone.
@@ -611,6 +612,7 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
    Own switch, shipped OFF: catchEnabled (+ catchSince). No Alerts boxes (owner 12/22).
    No backlog: on switch-on day it looks back 48 hours, then grows to 14 days. */
 export const CATCH_MAX_MS = 14 * 86400_000;
+export const CATCH_BOOKED_STAGE = /book|appointment|confirm|deposit|session|complete|star|show|touch|retention|annual|paid|payment|consult|\bwon\b/i;
 /* The other paths' skip reasons that are final for the catch too. */
 export const CATCH_HARD = /^(contact deleted|do not disturb|no phone|someone answered her|her text needs no answer|tag: (opted out|opt out|opt-out|dnd|do not contact|wrong number|unsubscribed|not interested))/;
 const CATCH_STOP_TAGS = ["opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "unsubscribed"];
@@ -680,6 +682,15 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   if (!String(c.phone ?? "").trim()) return { kind: "skip", why: "no phone" };
   if (msgs.some((m) => m.dir === "outbound" && m.at < lastIn.at && ANSWER_SENT.test(m.body) && msgs.some((x) => x.dir === "inbound" && x.at > m.at)))
     return { kind: "skip", why: "catch: our sorry text already went once" };
+  /* Booked clients are the studio's (owner 12/28/2026, INBOX 319: "As soon as we book the appointment
+     for the clients, it's their responsibility"): paid / deposit, an appointment on the calendar (not
+     cancelled, not an expired AI hold), or a booked / deposit / visit stage → never ours. */
+  if (hasPaidTag(c)) return { kind: "skip", why: "catch: booked client (paid) — the studio's" };
+  const ap = await apptCheck(tok, contactId);
+  if (!ap.ok) return ap.error ? { kind: "error", why: ap.why } : { kind: "skip", why: "catch: booked client (appointment) — the studio's" };
+  const op = await oppCheck(tok, locationId, contactId, ctx.pipes);
+  if (!op.ok && op.error) return { kind: "error", why: op.why };
+  if (!op.ok && CATCH_BOOKED_STAGE.test(op.why)) return { kind: "skip", why: `catch: booked client (${op.why}) — the studio's`.slice(0, 120) };
   // Her daytime before the model (a night read would be repeated every hour).
   const ownTz = String(c.timezone ?? "");
   const ownOk = (() => { try { return !!ownTz && !!new Intl.DateTimeFormat("en-US", { timeZone: ownTz }); } catch { return false; } })();

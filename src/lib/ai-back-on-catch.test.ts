@@ -21,6 +21,7 @@ function fakeGhl(lead: Lead) {
       return json({ messages: lead.msgs.map((m, i) => ({ id: `m${i}`, dateAdded: iso(m.at), direction: m.dir, messageType: m.type ?? "TYPE_SMS", source: m.source ?? "app", body: m.body ?? "hi", meta: m.app ? { marketplace: { appName: m.app } } : {} })), nextCursor: null });
     }
     if (/\/contacts\/[^/?]+\/appointments/.test(url)) return json({ events: lead.appts ?? [] });
+    if (url.includes("/opportunities/search")) return json({ opportunities: [] });
     if (/\/contacts\/[^/?]+$/.test(url)) return json({ contact: { id: "c1", tags: lead.tags ?? ["(v3)", "ai off"], phone: lead.phone ?? "+12025550100", firstName: "Sarah", timezone: "America/New_York", dnd: lead.dnd ?? false } });
     return json({ message: "not in this fake" }, 404);
   }) as typeof fetch;
@@ -55,11 +56,16 @@ describe("the catch: she wrote last, nobody answered", () => {
     fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
   });
-  it("paid client / client with a booking → OUR AI answers (never a task for the artist)", async () => {
+  it("booked clients are the studio's (owner 12/28, INBOX 319): paid, appointment → skip, no model read", async () => {
+    let asked = false;
+    const c = { ...ctx(), catchJudge: async () => { asked = true; return verdict(); } };
     fakeGhl(lead(6, "What time is my appointment?", { tags: ["(v3)", "deposit collected", "ai off"] }));
-    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
+    assert.equal((await decideCatch(c, "loc1", "c1")).kind, "skip");
     fakeGhl(lead(6, "Can I move my time?", { appts: [{ appointmentStatus: "confirmed" }] }));
-    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
+    assert.equal(((await decideCatch(c, "loc1", "c1")) as { why: string }).why, "catch: booked client (appointment) — the studio's");
+    fakeGhl(lead(6, "Can I still lock this date?", { appts: [{ appointmentStatus: "invalid" }] }));
+    assert.equal((await decideCatch(c, "loc1", "c1")).kind, "send"); // an expired AI hold is not a booking
+    assert.equal(asked, true);
   });
   it("not answered, counted: other language, refund/complaint, AI handed her over, studio without AI", async () => {
     fakeGhl(lead(6, "¿Cuánto cuesta?"));
