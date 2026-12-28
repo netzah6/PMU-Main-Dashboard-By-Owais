@@ -71,7 +71,11 @@ export function StageBox({ initial = null, openSeries = null, openLeft = null }:
               <tbody>
                 {d.rows.map((r) => {
                   const parts = r.parts.length ? r.parts : [null];
-                  return parts.map((p, i) => {
+                  // Opened words / "left out" rows go AFTER the stage's own rows: a row
+                  // put between them breaks the cells that span the stage's rows (12/28).
+                  const openI = parts.findIndex((_, i) => open === `${r.stage}-${i}`);
+                  const openS = openI >= 0 && parts[openI] ? d.series[parts[openI]!.series] : null;
+                  return <Fragment key={r.stage}>{parts.map((p, i) => {
                     const s = p ? d.series[p.series] : null;
                     const key = `${r.stage}-${i}`;
                     return (
@@ -98,7 +102,7 @@ export function StageBox({ initial = null, openSeries = null, openLeft = null }:
                           <td className={`${td} text-right`}>{p ? n(p.signed) : ""}</td>
                           <td className={`${td} text-right`}>{p ? n(p.notSigned) : ""}</td>
                         </tr>
-                        {s && open === key && <tr><td /><td /><td colSpan={6} className="break-words px-2 pb-2"><Words s={s} /></td></tr>}
+                        {i === parts.length - 1 && openS && <tr><td /><td /><td colSpan={6} className="break-words px-2 pb-2"><Words s={openS} /></td></tr>}
                         {i === parts.length - 1 && r.left && leftOpen === r.stage && (
                           <tr><td /><td /><td colSpan={6} className="px-2 pb-2">
                             <div className="rounded-md border border-[#f3dcb4] bg-[#fffaf1] px-2 py-1.5 text-[11px]">
@@ -113,7 +117,7 @@ export function StageBox({ initial = null, openSeries = null, openLeft = null }:
                         )}
                       </Fragment>
                     );
-                  });
+                  })}</Fragment>;
                 })}
               </tbody>
             </table>
