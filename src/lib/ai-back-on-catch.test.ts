@@ -1,0 +1,123 @@
+/* The catch (owner 12/28/2026, INBOX 315): she wrote last, nobody answered for 4 h → the AI
+   answers with the approved text, or the studio's person gets a task. GHL and the model are faked.
+   Run: npx tsx --test src/lib/ai-back-on-catch.test.ts */
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { decideCatch, CATCH_HARD, CATCH_NO_WORDS, type CatchVerdict } from "@/lib/ai-back-on";
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+const H = 3600_000;
+const NOW = Date.parse("2027-01-10T17:00:00Z"); // noon in New York
+const iso = (ms: number) => new Date(ms).toISOString();
+type M = { at: number; dir: "inbound" | "outbound"; app?: string; source?: string; body?: string; type?: string };
+type Lead = { tags?: string[]; msgs: M[]; appts?: { appointmentStatus: string }[]; dnd?: boolean; phone?: string };
+
+function fakeGhl(lead: Lead) {
+  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/conversations/messages/export")) {
+      return json({ messages: lead.msgs.map((m, i) => ({ id: `m${i}`, dateAdded: iso(m.at), direction: m.dir, messageType: m.type ?? "TYPE_SMS", source: m.source ?? "app", body: m.body ?? "hi", meta: m.app ? { marketplace: { appName: m.app } } : {} })), nextCursor: null });
+    }
+    if (/\/contacts\/[^/?]+\/appointments/.test(url)) return json({ events: lead.appts ?? [] });
+    if (/\/contacts\/[^/?]+$/.test(url)) return json({ contact: { id: "c1", tags: lead.tags ?? ["(v3)", "ai off"], phone: lead.phone ?? "+12025550100", firstName: "Sarah", timezone: "America/New_York", dnd: lead.dnd ?? false } });
+    return json({ message: "not in this fake" }, 404);
+  }) as typeof fetch;
+}
+const verdict = (v: Partial<CatchVerdict> = {}): CatchVerdict => ({ needs: true, who: "ai", english: true, why: "asks the price", ...v });
+const ctx = (o: { v?: Partial<CatchVerdict>; studioAi?: boolean; oldest?: number } = {}) => ({
+  tok: "fake", locTz: "America/New_York", pipes: new Map(), fields: new Map(), client: null,
+  now: NOW, quietMs: 48 * H, maxAgeMs: 7 * 24 * H, modelNo: new Map<string, string>(), anyHour: false,
+  studioAi: o.studioAi ?? true, catchOldestAt: o.oldest ?? NOW - 14 * 24 * H, catchNo: new Map<string, string>(),
+  catchJudge: async () => verdict(o.v),
+});
+/** AI talked 10 days ago, the artist texted by hand, then she asked `body` `herAgoH` hours ago. */
+const lead = (herAgoH: number, body = "How much are brows?", extra: Partial<Lead> = {}): Lead => ({
+  msgs: [
+    { at: NOW - 300 * H, dir: "inbound", body: "Hi" },
+    { at: NOW - 299 * H, dir: "outbound", app: "CloseBot", source: "api", body: "Hi Sarah! Want to book?" },
+    { at: NOW - 250 * H, dir: "outbound", source: "mobile", body: "Hi, this is Ashley" },
+    { at: NOW - herAgoH * H, dir: "inbound", body },
+  ],
+  ...extra,
+});
+
+describe("the catch: she wrote last, nobody answered", () => {
+  it("AI off + old artist touch + price question 6 h ago → the approved sorry text", async () => {
+    fakeGhl(lead(6));
+    const d = await decideCatch(ctx(), "loc1", "c1");
+    assert.equal(d.kind, "send");
+    assert.equal(d.kind === "send" && d.mode, "catch");
+    assert.equal(d.kind === "send" && d.text, "Hi Sarah, sorry for the wait! Let me help you with that 😊");
+  });
+  it("no (v3) mark + goodbye sent, she came back with a question → still caught", async () => {
+    fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off"] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
+  });
+  it("another language → task for the studio's person", async () => {
+    fakeGhl(lead(6, "¿Cuánto cuesta?"));
+    const d = await decideCatch(ctx({ v: { english: false } }), "loc1", "c1");
+    assert.equal(d.kind, "task");
+    assert.equal(d.kind === "task" && d.why, "she writes in another language");
+    assert.equal(d.kind === "task" && d.herWords, "¿Cuánto cuesta?");
+  });
+  it("paid client / studio without AI / a person must answer / she has a booking → task", async () => {
+    fakeGhl(lead(6, "Is bleeding normal?", { tags: ["(v3)", "deposit collected"] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "task");
+    fakeGhl(lead(6));
+    assert.equal((await decideCatch(ctx({ studioAi: false }), "loc1", "c1")).kind, "task");
+    fakeGhl(lead(6, "I need a refund"));
+    assert.equal((await decideCatch(ctx({ v: { who: "artist" } }), "loc1", "c1")).kind, "task");
+    fakeGhl(lead(6, "Can I move my time?", { appts: [{ appointmentStatus: "confirmed" }] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "task");
+  });
+  it("our sorry text went once and she wrote again, unanswered → task (the AI already tried)", async () => {
+    const l = lead(6, "Hello?");
+    l.msgs.splice(3, 0, { at: NOW - 30 * H, dir: "outbound", source: "api", app: "New PMU Dashboard Connector", body: "Hi Sarah, sorry for the wait! Let me help you with that 😊" });
+    fakeGhl(l);
+    const d = await decideCatch(ctx(), "loc1", "c1");
+    assert.equal(d.kind === "task" && d.why, "the AI was already brought back once");
+  });
+  it("ok / thanks / stop / no → leave her alone (no model call)", async () => {
+    for (const body of ["Ok thanks", "STOP", "No thanks", "not interested"]) {
+      fakeGhl(lead(6, body));
+      let asked = false;
+      const d = await decideCatch({ ...ctx(), catchJudge: async () => { asked = true; return verdict(); } }, "loc1", "c1");
+      assert.equal(d.kind, "skip", body);
+      assert.equal(asked, false, body);
+    }
+  });
+  it("someone answered her → skip; under 4 h → wait; before the window → skip", async () => {
+    const l = lead(6); l.msgs.push({ at: NOW - 5 * H, dir: "outbound", source: "mobile", body: "$397" });
+    fakeGhl(l);
+    assert.deepEqual(await decideCatch(ctx(), "loc1", "c1"), { kind: "skip", why: "someone answered her" });
+    fakeGhl(lead(3));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "later");
+    fakeGhl(lead(100));
+    assert.deepEqual(await decideCatch(ctx({ oldest: NOW - 48 * H }), "loc1", "c1"), { kind: "skip", why: "catch: older than the window (no backlog)" });
+  });
+  it("the model says she needs no answer → skip, remembered", async () => {
+    fakeGhl(lead(6, "I'll let you know after the holidays"));
+    const d = await decideCatch(ctx({ v: { needs: false, why: "she will come back later" } }), "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.equal(d.kind === "skip" && d.modelNo, true);
+  });
+  it("do not disturb / opted out → skip", async () => {
+    fakeGhl(lead(6, "How much?", { dnd: true }));
+    assert.deepEqual(await decideCatch(ctx(), "loc1", "c1"), { kind: "skip", why: "do not disturb" });
+    fakeGhl(lead(6, "How much?", { tags: ["opted out"] }));
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "skip");
+  });
+  it("night for her → wait until her morning", async () => {
+    fakeGhl(lead(6));
+    const night = { ...ctx(), now: Date.parse("2027-01-10T05:00:00Z") };
+    fakeGhl({ ...lead(6), msgs: lead(6).msgs.map((m) => ({ ...m, at: m.at - 12 * H })) });
+    assert.equal((await decideCatch(night, "loc1", "c1")).kind, "later");
+  });
+  it("hard reasons stay final; soft ones go to the catch", () => {
+    for (const why of ["do not disturb", "someone answered her", "her text needs no answer (ok / thanks)", "tag: opted out", "contact deleted"]) assert.ok(CATCH_HARD.test(why), why);
+    for (const why of ["not a V3 lead", "tag: goodbye sent", "artist touch over 7 days ago", "no artist text or call", "AI is not off", "model: no (thread unchanged)", "the studio has no AI", "already checked in", "her text unanswered over 48 h (no backlog)"]) assert.ok(!CATCH_HARD.test(why), why);
+    assert.ok(CATCH_NO_WORDS.test("Stop")); assert.ok(!CATCH_NO_WORDS.test("Do you have Saturday?"));
+  });
+});

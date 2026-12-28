@@ -182,7 +182,7 @@ export function areaWords(v: unknown): string {
    with her and no real artist text or call came after, the AI goes back on
    right away — no text sent. Own switch, OFF by default; runs only while the
    job (enabled) is on. */
-export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null; answerWideSince?: string | null };
+export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null; answerWideSince?: string | null; catchEnabled?: boolean; catchSince?: string | null; catchTaskEnabled?: boolean };
 const DEFAULTS: AiBackOnSettings = { enabled: false, startAt: null, answerEnabled: false, answerStartAt: null, missedEnabled: false, missedStartAt: null, silentEnabled: false, silentStartAt: null };
 
 export async function getAiBackOnSettings(svc: Svc): Promise<AiBackOnSettings> {
@@ -408,10 +408,11 @@ async function modelSays(client: Anthropic, msgs: Msg[], phoneTalk = false, answ
 
 // ─── Deciding one lead ──────────────────────────────────────────────────────
 export type Decision =
-  | { kind: "send"; mode: "checkin" | "answer" | "silent"; text: string; first: string; service: string; touchAt: number; touchBy: "text" | "call"; tz: string; lastMessageId: string; segments: number }
+  | { kind: "send"; mode: "checkin" | "answer" | "silent" | "catch"; text: string; first: string; service: string; touchAt: number; touchBy: "text" | "call"; tz: string; lastMessageId: string; segments: number }
   | { kind: "skip"; why: string; lastMessageId?: string; modelNo?: boolean }
   | { kind: "later"; why: string; at?: string }
   | { kind: "restore"; first: string; missedAt: number; lastMessageId: string }
+  | { kind: "task"; first: string; herWords: string; herAt: number; why: string; lastMessageId: string; assignedTo: string }
   | { kind: "error"; why: string };
 
 type Judge = (msgs: Msg[], info?: { phoneTalk: boolean; answer?: boolean; silent?: boolean }) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
@@ -594,6 +595,185 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
   return { kind: "send", mode: "silent", text, first, service: "", touchAt: lastCb.at, touchBy: "text", tz, lastMessageId, segments: smsSegments(text).segments };
 }
 
+/* ─── 5th path: the catch (owner 12/28/2026, INBOX 315: "our system will catch those clients
+   ... and it will automatically follow up with them") ─────────────────────────────────────────
+   Every Live V3 studio (Alluring, Yeni and V1 never): she wrote LAST, nobody answered for 4 hours
+   (up to 14 days), whatever the reason the other paths skipped her (AI off, no "(v3)" mark,
+   goodbye sent, old artist touch, no artist text, studio without AI…). Not for ok / thanks /
+   stop / no. The model reads the thread: does she wait for an answer, and can the AI give it?
+   - AI can → the approved "sorry for the wait" text + the AI back on (same as the 4-hour path).
+   - AI can't (another language, paid client, open booking, the AI handed her to the artist,
+     studio without AI, refund / complaint / healing / touch-up, the AI already tried) → a task
+     in the studio's own GHL account on her contact, due now. No text to the artist.
+   Own switches, both shipped OFF: catchEnabled (+ catchSince), catchTaskEnabled.
+   No backlog: on switch-on day it looks back 48 hours, then grows to 14 days. */
+export const CATCH_MAX_MS = 14 * 86400_000;
+export const CATCH_TASKS_PER_RUN = 25;
+export const CATCH_TASKS_PER_STUDIO = 5;
+export const CATCH_TASK_TITLE = "💬 She is waiting for an answer";
+/* The other paths' skip reasons that are final for the catch too. */
+export const CATCH_HARD = /^(contact deleted|do not disturb|no phone|someone answered her|her text needs no answer|tag: (opted out|opt out|opt-out|dnd|do not contact|wrong number|unsubscribed|not interested))/;
+const CATCH_STOP_TAGS = ["opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "unsubscribed"];
+/* Her text is a stop / a plain no → leave her alone. */
+export const CATCH_NO_WORDS = /^\s*(?:stop+|unsubscribe|cancel|end|quit|no+|nope|nah|no,? thanks?(?: you)?|not interested|wrong number|remove me|please stop|i'?m good|i'?ll pass|pass)[\s.!]*$/i;
+export type CatchVerdict = { needs: boolean; who: "ai" | "artist"; english: boolean; why: string };
+export type CatchJudge = (msgs: Msg[]) => Promise<CatchVerdict | null>;
+type CatchCtx = Ctx & { studioAi: boolean; catchOldestAt: number; catchNo: Map<string, string>; catchJudge?: CatchJudge };
+
+const SYSTEM_CATCH = `You read a text thread between a permanent makeup (PMU) studio and a woman (a lead or a client). Her text is the LAST one and nobody from the studio answered it for hours.
+Decide three things:
+- needs: does she wait for an answer from the studio? TRUE for a question, a price ask, a time or day she picks or asks for, wanting to book or pay, a photo she sent, a worry. FALSE for ok / thanks / an emoji / a goodbye / "I'll let you know" / "not now" / "maybe later" / no / stop / a plain update that asks nothing.
+- who: "ai" if a booking assistant can answer it (price, open times, booking, the $50 reservation fee, general questions about the treatment, where the studio is). "artist" if a person must: refund, cancel or move an existing booking, a complaint, a healing or medical question after a treatment, a touch-up for an existing client, she asks for the artist by name for something personal, the artist promised to call or answer herself, anything about a visit she already paid for.
+- english: false if she writes in another language.
+JSON only: {"needs": true|false, "who": "ai"|"artist", "english": true|false, "why": "<at most 12 plain words>"}`;
+
+async function catchModel(client: Anthropic, msgs: Msg[]): Promise<CatchVerdict | null> {
+  try {
+    const res = await client.beta.messages.create({
+      model: MODEL, max_tokens: 1500, system: SYSTEM_CATCH,
+      messages: [{ role: "user", content: `Thread (oldest first):\n${threadText(msgs)}\n\nJSON only.` }],
+      betas: ["server-side-fallback-2026-07-01"],
+      ...({ fallbacks: "default", output_config: { effort: "low" } } as Record<string, unknown>),
+    });
+    if (res.stop_reason === "refusal") return null;
+    const m = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const j = JSON.parse(m[0]) as { needs?: unknown; who?: unknown; english?: unknown; why?: unknown };
+    if (typeof j.needs !== "boolean") return null;
+    return { needs: j.needs, who: j.who === "artist" ? "artist" : "ai", english: j.english !== false, why: String(j.why ?? "").slice(0, 120) };
+  } catch {
+    return null;
+  }
+}
+
+export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: string): Promise<Decision> {
+  const { tok, now } = ctx;
+  const cr = await readContact(tok, contactId).catch((e) => ({ kind: "error" as const, why: String(e) }));
+  if (cr.kind === "gone") return { kind: "skip", why: "contact deleted" };
+  if (cr.kind === "error") return { kind: "error", why: cr.why };
+  const c = cr.c;
+  const tags = lowerTags(c);
+  const stopTag = tags.find((t) => CATCH_STOP_TAGS.includes(t));
+  if (stopTag) return { kind: "skip", why: `tag: ${stopTag}` };
+  const smsSt = String(((c.dndSettings as Record<string, { status?: string } | undefined> | undefined)?.SMS?.status) ?? "").toLowerCase();
+  const dnd = c.dnd === true || (!!smsSt && smsSt !== "inactive");
+  if (dnd) return { kind: "skip", why: "do not disturb" };
+
+  const h = await history(tok, locationId, contactId, now - CATCH_MAX_MS - 30 * 86400_000);
+  if (!h) return { kind: "error", why: "messages unreadable" };
+  const msgs = h.msgs;
+  const lastIn = msgs.find((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m));
+  if (!lastIn) return { kind: "skip", why: "catch: she never wrote" };
+  if (msgs.some((m) => m.dir === "outbound" && !isEmail(m) && m.at > lastIn.at)) return { kind: "skip", why: "someone answered her" };
+  const waited = now - lastIn.at;
+  if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
+  if (lastIn.at < ctx.catchOldestAt) return { kind: "skip", why: "catch: older than the window (no backlog)" };
+  const lastOut = msgs.find((m) => m.dir === "outbound" && !isEmail(m));
+  const hers = msgs.filter((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m) && m.at > (lastOut?.at ?? 0));
+  if (hers.length && hers.every((m) => m.body.trim() && (NO_ANSWER_NEEDED.test(m.body.trim()) || CATCH_NO_WORDS.test(m.body.trim())))) return { kind: "skip", why: "her text needs no answer (ok / thanks)" };
+  const lastMessageId = msgs[0].id;
+  if (ctx.catchNo.get(contactId) === lastMessageId) return { kind: "skip", why: "catch: already handled (thread unchanged)" };
+
+  if (!ctx.catchJudge && !ctx.client) return { kind: "error", why: "no model key" };
+  const v = ctx.catchJudge ? await ctx.catchJudge(msgs) : await catchModel(ctx.client!, msgs);
+  if (!v) return { kind: "error", why: "model gave no answer" };
+  if (!v.needs) return { kind: "skip", why: `catch model: ${v.why || "no answer needed"}`, lastMessageId, modelNo: true };
+
+  const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? c.name ?? ""));
+  const aiTried = msgs.some((m) => m.dir === "outbound" && (ANSWER_SENT.test(m.body) || CHECK_IN_SENT.test(m.body)));
+  const ap = await apptCheck(tok, contactId);
+  if (!ap.ok && ap.error) return { kind: "error", why: ap.why };
+  const booked = !ap.ok;
+  const artistWhy = !ctx.studioAi ? "the studio has no AI"
+    : hasPaidTag(c) ? "she already paid"
+    : tags.includes(AI_HANDOFF_TAG) ? "the AI handed her to the artist"
+    : !v.english ? "she writes in another language"
+    : v.who === "artist" ? `a person must answer: ${v.why}`
+    : aiTried ? "the AI was already brought back once"
+    : booked ? "she has a booking"
+    : !String(c.phone ?? "").trim() ? "no phone"
+    : "";
+  const herWords = hers.map((m) => m.body || "(photo)").reverse().join(" / ").replace(/\s+/g, " ").slice(0, 200) || "(photo)";
+  if (artistWhy) return { kind: "task", first, herWords, herAt: lastIn.at, why: artistWhy, lastMessageId, assignedTo: String(c.assignedTo ?? "") };
+
+  // Her daytime, like the other texts.
+  const ownTz = String(c.timezone ?? "");
+  const ownOk = (() => { try { return !!ownTz && !!new Intl.DateTimeFormat("en-US", { timeZone: ownTz }); } catch { return false; } })();
+  if (!ownOk && !ctx.locTz) return { kind: "later", why: "studio time zone unreadable" };
+  const tz = leadTimezone(c, ctx.locTz);
+  const at = nextDaytime(new Date(now), tz, SMS_DAY);
+  if (at.getTime() > now && !ctx.anyHour) return { kind: "later", why: "night for her", at: at.toISOString() };
+  const text = answerText(first);
+  return { kind: "send", mode: "catch", text, first, service: "", touchAt: lastIn.at, touchBy: "text", tz, lastMessageId, segments: smsSegments(text).segments };
+}
+
+/* The studio's own person for the task: her assigned user if that user belongs to the studio,
+   else the studio's first account admin. Null = leave it unassigned (still shows in GHL tasks). */
+async function studioAssignee(tok: string, locationId: string, assignedTo: string, cache: Map<string, Set<string> & { first?: string }>): Promise<string | null> {
+  let users = cache.get(locationId);
+  if (!users) {
+    users = new Set<string>() as Set<string> & { first?: string };
+    const r = await ghlGet(`${GHL}/users/?locationId=${encodeURIComponent(locationId)}`, { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json" });
+    if (r?.ok) {
+      const list = (((await r.json().catch(() => ({}))) as { users?: { id?: string; deleted?: boolean; roles?: { type?: string; role?: string } }[] }).users ?? []);
+      for (const u of list) if (u.id && !u.deleted && u.roles?.type === "account") { users.add(u.id); if (!users.first && u.roles?.role === "admin") users.first = u.id; }
+      if (!users.first) users.first = [...users][0];
+    }
+    cache.set(locationId, users);
+  }
+  return assignedTo && users.has(assignedTo) ? assignedTo : users.first ?? null;
+}
+
+/** One task on her contact (never twice for the same text of hers). */
+async function catchTask(tok: string, locationId: string, contactId: string, d: Extract<Decision, { kind: "task" }>, now: number, users: Map<string, Set<string> & { first?: string }>): Promise<{ ok: boolean; why?: string; taskId?: string; assignedTo?: string | null }> {
+  const H = { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" };
+  const key = `(her text ${new Date(d.herAt).toISOString().slice(0, 16)})`;
+  const ex = await ghlGet(`${GHL}/contacts/${encodeURIComponent(contactId)}/tasks`, H);
+  if (ex?.ok) {
+    const tasks = (((await ex.json().catch(() => ({}))) as { tasks?: { title?: string; body?: string }[] }).tasks ?? []);
+    if (tasks.some((t) => String(t.title ?? "").startsWith(CATCH_TASK_TITLE) && String(t.body ?? "").includes(key))) return { ok: true, why: "task already there" };
+  }
+  const assignedTo = await studioAssignee(tok, locationId, d.assignedTo, users);
+  const hours = Math.max(1, Math.round((now - d.herAt) / 3600_000));
+  const body = `${d.first === "there" ? "She" : d.first} wrote ${hours < 48 ? `${hours} hour${hours === 1 ? "" : "s"}` : `${Math.round(hours / 24)} days`} ago: "${d.herWords}". Nobody has answered her yet. Please answer her today. ${key}`;
+  try {
+    const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tasks`, {
+      method: "POST", headers: H, signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify({ title: `${CATCH_TASK_TITLE}: ${d.first === "there" ? "a lead" : d.first}`, body, dueDate: new Date(now + 3600_000).toISOString(), completed: false, ...(assignedTo ? { assignedTo } : {}) }),
+    });
+    if (!r.ok) return { ok: false, why: `GHL ${r.status}` };
+    const j = (await r.json().catch(() => ({}))) as { task?: { id?: string; _id?: string } };
+    return { ok: true, taskId: j.task?.id ?? j.task?._id, assignedTo };
+  } catch (e) {
+    return { ok: false, why: String((e as Error).message ?? e).slice(0, 80) };
+  }
+}
+
+/* The catch's chat list: chats where SHE wrote last, 4 h – window, newest first (up to 3 pages). */
+async function herLastAll(tok: string, locationId: string, now: number, oldestAt: number): Promise<{ id: string; activity: number }[] | null> {
+  const out: { id: string; activity: number }[] = [];
+  let after = "";
+  for (let page = 0; page < 3; page++) {
+    const url = `${GHL}/conversations/search?locationId=${encodeURIComponent(locationId)}&limit=100&sortBy=last_message_date&sort=desc${after ? `&startAfterDate=${after}` : ""}`;
+    const r = await ghlGet(url, { Authorization: `Bearer ${tok}`, Version: "2021-04-15", Accept: "application/json" });
+    if (!r || !r.ok) return page ? out : null;
+    const cs = (((await r.json().catch(() => ({}))) as { conversations?: { contactId?: string; lastMessageDate?: number | string; lastMessageDirection?: string; sort?: unknown[] }[] }).conversations ?? []);
+    let oldestSeen = Infinity;
+    for (const c of cs) {
+      const at = typeof c.lastMessageDate === "number" ? c.lastMessageDate : Date.parse(String(c.lastMessageDate ?? ""));
+      if (!at) continue;
+      oldestSeen = Math.min(oldestSeen, at);
+      if (c.lastMessageDirection !== "inbound" || !c.contactId) continue;
+      if (now - at < ANSWER_WAIT_MS || at < oldestAt) continue;
+      out.push({ id: String(c.contactId), activity: at });
+    }
+    if (cs.length < 100 || oldestSeen < oldestAt) break;
+    const last = cs[cs.length - 1];
+    after = String(Array.isArray(last.sort) && last.sort.length ? last.sort[0] : oldestSeen);
+  }
+  return out;
+}
+
 // ─── Sending ────────────────────────────────────────────────────────────────
 type SendResult = { ok: boolean; status: number; messageId: string | null; error: string | null; unknown: boolean };
 /** One SMS from the sub-account. Never throws; a timeout or network error = "unknown" (it may have gone out). */
@@ -673,7 +853,7 @@ export const RUNS_KEY = "ai_back_on_runs";
 export function runSummary(res: AiBackOnRun, at: string) {
   return {
     at, ms: res.ms ?? null, studios: res.studios, candidates: res.candidates, checked: res.checked, unchecked: res.unchecked,
-    partial: res.partial, recentFirst: res.recentFirst ?? 0, carriedFirst: res.carriedFirst ?? 0, sent: res.sent, restored: res.restored, alerts: res.alerts,
+    partial: res.partial, recentFirst: res.recentFirst ?? 0, carriedFirst: res.carriedFirst ?? 0, sent: res.sent, tasks: res.tasks ?? 0, restored: res.restored, alerts: res.alerts,
     skipped: res.skipped, later: res.later, errors: res.errors.length, firstErrors: res.errors.slice(0, 3), locked: !!res.locked,
   };
 }
@@ -702,7 +882,8 @@ async function dropLock(svc: Svc, run: string) {
 }
 
 // ─── The run ────────────────────────────────────────────────────────────────
-export type AiBackOnPreview = { locationId: string; studio: string; contactId: string; name: string; touchAt: string; touchBy: string; text: string; mode: "checkin" | "answer" | "silent" };
+export type AiBackOnPreview = { locationId: string; studio: string; contactId: string; name: string; touchAt: string; touchBy: string; text: string; mode: "checkin" | "answer" | "silent" | "catch" };
+export type AiBackOnTask = { locationId: string; studio: string; contactId: string; name: string; herWords: string; herAt: string; why: string };
 export type AiBackOnRestore = { locationId: string; studio: string; contactId: string; name: string; missedAt: string };
 export type AiBackOnRun = {
   enabled: boolean; dryRun: boolean; tableMissing?: boolean; locked?: boolean;
@@ -716,6 +897,8 @@ export type AiBackOnRun = {
   skipped: Record<string, number>; later: Record<string, number>;
   errors: string[]; partial: boolean;
   wouldSend?: AiBackOnPreview[];
+  tasks?: number; // the catch: tasks made for the studio's person
+  wouldTask?: AiBackOnTask[]; taskList?: (AiBackOnTask & { taskId?: string; assignedTo?: string | null })[];
   sentList?: (AiBackOnPreview & { ai: AiRestore["result"] | "not run" })[];
   skippedList?: { contactId: string; studio: string; why: string }[];
 };
@@ -741,6 +924,10 @@ export async function runAiBackOn(svc: Svc, opts: {
   testAnyHour?: boolean;    // test runs only: skip the daytime gate (tested on real leads in the fleet dry run)
   testPhoneTalkSince?: number; // test/dry runs only: count phone talks from this moment (default PHONE_TALK_SINCE)
   testAnswerWideSince?: number; // test/dry runs only: stands in for the answerWideSince setting
+  catch?: boolean;         // test runs and dry runs only: force the catch (5th path) on/off
+  catchTask?: boolean;     // test runs and dry runs only: force the catch's artist task on/off
+  catchJudge?: CatchJudge; // test runs only: stands in for the catch model
+  testCatchSince?: number; // test/dry runs only: stands in for the catchSince setting
 } = {}): Promise<AiBackOnRun> {
   const started = Date.now();
   const elapsed = () => Date.now() - started;
@@ -760,11 +947,16 @@ export async function runAiBackOn(svc: Svc, opts: {
   // The 7-day window for the 4-hour paths (off unless answerWideSince is set; test/dry runs may stand in for it).
   const wideSinceRaw = (opts.only || dryRun) && opts.testAnswerWideSince !== undefined ? opts.testAnswerWideSince : Date.parse(String(settings.answerWideSince ?? ""));
   const answerOldestAt = Number.isFinite(wideSinceRaw) ? Math.max(now - ANSWER_WIDE_MS, wideSinceRaw - QUIET_MS) : undefined;
+  // The catch (5th path): its own switches, both OFF until set. No backlog: 48 h before switch-on, growing to 14 days.
+  const catchOn = (opts.only || dryRun) && opts.catch !== undefined ? opts.catch : settings.catchEnabled === true;
+  const catchTaskOn = (opts.only || dryRun) && opts.catchTask !== undefined ? opts.catchTask : settings.catchTaskEnabled === true;
+  const catchSinceRaw = (opts.only || dryRun) && opts.testCatchSince !== undefined ? opts.testCatchSince : Date.parse(String(settings.catchSince ?? ""));
+  const catchOldestAt = Math.max(now - CATCH_MAX_MS, (Number.isFinite(catchSinceRaw) ? catchSinceRaw : now) - QUIET_MS);
   const res: AiBackOnRun = {
     enabled: settings.enabled, dryRun, studios: 0, studiosNoCloseBot: 0, candidates: 0, checked: 0, unchecked: 0, sent: 0, aiRestored: {}, alerts: 0, restored: 0,
     ...(dryRun ? { wouldRestore: [] } : { restoredList: [] }),
     skipped: {}, later: {}, errors: [], partial: false,
-    ...(dryRun ? { wouldSend: [] } : { sentList: [] }), ...(opts.listSkips ? { skippedList: [] } : {}),
+    ...(dryRun ? { wouldSend: [], wouldTask: [] } : { sentList: [], taskList: [] }), ...(opts.listSkips ? { skippedList: [] } : {}),
   };
   // Off → nothing is sent. (Test scripts that name their contacts in `only` may send to those — never the cron.)
   if (!dryRun && !settings.enabled && !opts.only) return res;
@@ -795,12 +987,14 @@ export async function runAiBackOn(svc: Svc, opts: {
     }
     const cbOn = new Set((cb?.clients ?? []).filter((r) => r.loc && r.s === "on").map((r) => r.loc as string));
     const studios = new Map<string, string>();
+    const aiStudios = new Set<string>(); // CloseBot on: the AI paths; the rest only for the catch
     for (const s of dir.v3) {
       if (!s.locationId || s.status.toLowerCase() !== "live" || SKIP_LOCATIONS.has(s.locationId)) continue;
-      if (!cbOn.has(s.locationId)) { res.studiosNoCloseBot++; continue; }
+      if (!cbOn.has(s.locationId)) { res.studiosNoCloseBot++; if (catchOn) studios.set(s.locationId, s.business); continue; }
       studios.set(s.locationId, s.business);
+      aiStudios.add(s.locationId);
     }
-    for (const s of opts.extraStudios ?? []) if (!SKIP_LOCATIONS.has(s.locationId)) studios.set(s.locationId, s.name);
+    for (const s of opts.extraStudios ?? []) if (!SKIP_LOCATIONS.has(s.locationId)) { studios.set(s.locationId, s.name); aiStudios.add(s.locationId); }
     res.studios = studios.size;
 
     const toks = new Map<string, { tok: string | null; tz: string }>();
@@ -829,6 +1023,12 @@ export async function runAiBackOn(svc: Svc, opts: {
           try {
             const st = await studioFor(loc);
             if (!st.tok) { res.errors.push(`${studios.get(loc)}: no token`); continue; }
+            if (catchOn) {
+              const hers = await herLastAll(st.tok, loc, now, catchOldestAt);
+              if (!hers) res.errors.push(`${studios.get(loc)}: catch chat search failed`);
+              else for (const x of hers) cands.push({ locationId: loc, contactId: x.id, activity: x.activity });
+            }
+            if (!aiStudios.has(loc)) continue; // no AI here: only the catch looks
             const ids = await aiOffLeads(st.tok, loc, since);
             if (!ids) { res.errors.push(`${studios.get(loc)}: lead search failed`); continue; }
             for (const x of ids) cands.push({ locationId: loc, contactId: x.id, activity: x.activity });
@@ -859,27 +1059,32 @@ export async function runAiBackOn(svc: Svc, opts: {
     // Memory: everyone ever checked in; the model's "no" while the thread is unchanged; failed sends.
     const done = new Set<string>();
     const modelNo = new Map<string, string>();
+    const catchNo = new Map<string, string>(); // the catch's own "handled" memory (model no / task made), per thread
+    const users = new Map<string, Set<string> & { first?: string }>();
+    const perStudioTasks = new Map<string, number>();
+    let taskTaking = 0;
     const failedTimes = new Map<string, number>();
     const sentToday = new Map<string, number>();
     const dayStart = new Date(now - 24 * 3600_000).toISOString();
     const memSince = new Date(now - MEMORY_MS).toISOString();
     for (let p = 0; ; p += 1000) {
-      const { data, error } = await svc.from(TABLE).select("contact_id, location_id, status, last_message_id, created_at").order("id").range(p, p + 999);
+      const { data, error } = await svc.from(TABLE).select("contact_id, location_id, status, last_message_id, created_at, reason").order("id").range(p, p + 999);
       if (isMissingTable(error)) { res.tableMissing = true; if (!dryRun) { res.errors.push(`${TABLE} table missing`); return; } break; }
       if (error) throw new Error(error.message);
-      for (const r of (data ?? []) as { contact_id: string; location_id: string; status: string; last_message_id: string | null; created_at: string }[]) {
+      for (const r of (data ?? []) as { contact_id: string; location_id: string; status: string; last_message_id: string | null; created_at: string; reason?: string | null }[]) {
         if (r.status === "sent") {
           done.add(r.contact_id);
           if (r.created_at >= dayStart) sentToday.set(r.location_id, (sentToday.get(r.location_id) ?? 0) + 1);
         } else if (r.created_at >= memSince) {
-          if (r.status === "model_no" && r.last_message_id) modelNo.set(r.contact_id, r.last_message_id);
+          if (r.status === "model_no" && r.last_message_id) (String(r.reason ?? "").startsWith("catch") ? catchNo : modelNo).set(r.contact_id, r.last_message_id);
           else if (r.status === "failed") failedTimes.set(r.contact_id, (failedTimes.get(r.contact_id) ?? 0) + 1);
         }
       }
       if (!data || data.length < 1000) break;
     }
     cands = cands.filter((c) => {
-      if (done.has(c.contactId)) { bump(res.skipped, "already checked in"); return false; }
+      // The catch still looks at women who got a text from us once (she may have written again, unanswered).
+      if (done.has(c.contactId) && !catchOn) { bump(res.skipped, "already checked in"); return false; }
       if ((failedTimes.get(c.contactId) ?? 0) >= 2) { bump(res.skipped, "failed twice"); return false; }
       return true;
     });
@@ -910,7 +1115,14 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (!st.tok) { bump(res.skipped, "no studio token"); return; }
       let d: Decision;
       try {
-        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn, answerOldestAt }, c.locationId, c.contactId);
+        d = !aiStudios.has(c.locationId) ? { kind: "skip", why: "the studio has no AI" }
+          : done.has(c.contactId) ? { kind: "skip", why: "already checked in" }
+          : await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn, answerOldestAt }, c.locationId, c.contactId);
+        // The catch: whatever the other paths skipped her for, she wrote last and nobody answered.
+        if (catchOn && d.kind === "skip" && !CATCH_HARD.test(d.why)) {
+          d = await decideCatch({ tok: st.tok, locTz: st.tz, pipes, fields, client, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, anyHour: !!(opts.only && opts.testAnyHour), answerWaitMs: opts.only ? opts.answerWaitMs : undefined, studioAi: aiStudios.has(c.locationId), catchOldestAt, catchNo, catchJudge: (opts.only || dryRun) ? opts.catchJudge : undefined }, c.locationId, c.contactId);
+          if (d.kind === "skip" && d.modelNo) d = { ...d, why: d.why.startsWith("catch") ? d.why : `catch: ${d.why}` };
+        }
       } catch (e) {
         d = { kind: "error", why: e instanceof Error ? e.message : String(e) };
       }
@@ -923,6 +1135,23 @@ export async function runAiBackOn(svc: Svc, opts: {
       }
       if (d.kind === "later") { bump(res.later, d.why); return; }
       if (d.kind === "error") { bump(res.skipped, "error"); res.errors.push(`${studio}: ${d.why}`); return; }
+      if (d.kind === "task") {
+        const row: AiBackOnTask = { locationId: c.locationId, studio, contactId: c.contactId, name: d.first, herWords: d.herWords, herAt: new Date(d.herAt).toISOString(), why: d.why };
+        if (dryRun) { res.wouldTask!.push(row); return; }
+        if (!catchTaskOn || !(opts.only || ((await stillOn()) && settings.catchEnabled === true && settings.catchTaskEnabled === true))) { bump(res.later, "catch: artist task switched off"); return; }
+        // Caps: 25 tasks a run, 5 a studio a run — a studio never gets a flood.
+        if ((res.tasks ?? 0) + taskTaking >= CATCH_TASKS_PER_RUN) { bump(res.later, "catch: task run limit"); return; }
+        if ((perStudioTasks.get(c.locationId) ?? 0) >= CATCH_TASKS_PER_STUDIO) { bump(res.later, "catch: studio task limit"); return; }
+        perStudioTasks.set(c.locationId, (perStudioTasks.get(c.locationId) ?? 0) + 1);
+        taskTaking++;
+        const t = await catchTask(st.tok, c.locationId, c.contactId, d, now, users).finally(() => { taskTaking--; });
+        if (!t.ok) { perStudioTasks.set(c.locationId, (perStudioTasks.get(c.locationId) ?? 1) - 1); res.errors.push(`${studio}: catch task failed — ${t.why}`); return; }
+        if (t.why !== "task already there") { res.tasks = (res.tasks ?? 0) + 1; res.taskList!.push({ ...row, taskId: t.taskId, assignedTo: t.assignedTo }); }
+        // Remembered per thread: no second task until she writes again.
+        await record({ contact_id: c.contactId, location_id: c.locationId, status: "model_no", reason: `catch: artist task made (${d.why})`.slice(0, 200), last_message_id: d.lastMessageId });
+        catchNo.set(c.contactId, d.lastMessageId);
+        return;
+      }
       if (d.kind === "restore") {
         const row = { locationId: c.locationId, studio, contactId: c.contactId, name: d.first, missedAt: new Date(d.missedAt).toISOString() };
         if (dryRun) { res.wouldRestore!.push(row); return; }
@@ -945,6 +1174,7 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (!(await stillOn())) { stopped = true; bump(res.later, "switched off during the run"); return; }
       if (d.mode === "answer" && !(await answerStillOn())) { bump(res.later, "4-hour path switched off during the run"); return; }
       if (d.mode === "silent" && !(dryRun || opts.only) && !((await stillOn()) && settings.silentEnabled === true)) { bump(res.later, "silent-AI path switched off during the run"); return; }
+      if (d.mode === "catch" && !(dryRun || opts.only) && !((await stillOn()) && settings.catchEnabled === true)) { bump(res.later, "catch switched off during the run"); return; }
       if (res.sent + sending >= limit) { bump(res.later, "run limit"); return; }
       if ((sentToday.get(c.locationId) ?? 0) >= PER_STUDIO_DAY) { bump(res.later, "studio daily cap"); return; }
       sentToday.set(c.locationId, (sentToday.get(c.locationId) ?? 0) + 1);
@@ -968,7 +1198,7 @@ export async function runAiBackOn(svc: Svc, opts: {
         // Written before the AI step, so a cut-off run still remembers the text went out.
         const rowId = await record({
           contact_id: c.contactId, location_id: c.locationId, status: "sent", text: d.text, message_id: s.messageId,
-          ...(d.mode === "silent" ? { reason: "silent AI: she wrote last, no answer for 4 h" } : {}),
+          ...(d.mode === "silent" ? { reason: "silent AI: she wrote last, no answer for 4 h" } : d.mode === "catch" ? { reason: "catch: she wrote last, nobody answered" } : {}),
           artist_touch_at: preview.touchAt, touch_by: d.touchBy, last_message_id: d.lastMessageId, ai_result: "pending",
         });
         const ai = await keepAiOn(st.tok, c.locationId, c.contactId, { messageId: s.messageId, text: d.text });
@@ -982,7 +1212,7 @@ export async function runAiBackOn(svc: Svc, opts: {
             // She replied while the AI was coming back: the AI usually answers her a minute later — wait and look again (lib/reply-wait).
             ...(ai.result === "replied_during_restore" ? { status: "waiting" as const } : {}),
             title: `${studio}: ${d.first} got the AI ${d.mode !== "checkin" ? "\"sorry for the wait\" text" : "check-in"}, but ${ai.result === "failed" ? "the AI did not switch back on" : "she replied while the AI was switching back on"} — please answer her`,
-            detail: `${d.mode === "silent" ? "Sent after 4 hours with no answer from the AI" : d.mode === "answer" ? "Sent after 4 unanswered hours" : "Check-in sent"}: "${d.text}". The artist's last text or call was ${preview.touchAt.slice(0, 10)}. ${ai.error ?? ""}`.trim(),
+            detail: `${d.mode === "catch" ? "Sent by the catch (she wrote last, nobody answered)" : d.mode === "silent" ? "Sent after 4 hours with no answer from the AI" : d.mode === "answer" ? "Sent after 4 unanswered hours" : "Check-in sent"}: "${d.text}". The artist's last text or call was ${preview.touchAt.slice(0, 10)}. ${ai.error ?? ""}`.trim(),
             source_key: `ai_back_on:${c.contactId}`,
             meta: { link: `https://app.gohighlevel.com/v2/location/${c.locationId}/contacts/detail/${c.contactId}`, contact_name: d.first, location_id: c.locationId, contact_id: c.contactId, result: ai.result },
           }).catch(() => false);
