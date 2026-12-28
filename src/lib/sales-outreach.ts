@@ -26,12 +26,13 @@ export type Done = "replied" | "booked" | "stop" | "client" | "failed" | "finish
 export type RunPerson = { id: string; name: string; first: string; tz?: string; sent: number; lastAt?: string; done?: Done; err?: string };
 export type Run = { id: string; startedAt: string; startedBy: string; steps: Step[]; people: RunPerson[]; status: "sending" | "stopped" | "done"; stoppedAt?: string; stoppedBy?: string; lastRunAt?: string; lastNote?: string };
 export type State = { draft: Draft; runs: Run[]; lockUntil?: number };
-export type LeftKey = "client" | "stop" | "noPhone" | "test" | "dq";
+export type LeftKey = "client" | "stop" | "notInterested" | "noPhone" | "test" | "dq";
 export type Audience = { checkedAt: string; send: { id: string; name: string; stage: string }[]; left: Record<LeftKey, { id: string; name: string }[]>; unread: number };
 
 export const LEFT_NAMES: Record<LeftKey, string> = {
   client: "Clients, closed or signed",
   stop: "Asked to stop / do not contact",
+  notInterested: "Only said \"not interested\" (add one back by name if you want)",
   noPhone: "No US or Canada phone",
   dq: "Disqualified (in another stage)",
   test: "Test names",
@@ -53,6 +54,26 @@ export function leftOut(c: Contact, cl: ClientSets, pickedDq: boolean): LeftKey 
   if (!/^\+1\d{10}$/.test(c.phone ?? "")) return "noPhone";
   if (!pickedDq && cl.dq.has(c.id)) return "dq";
   return null;
+}
+
+/** Her own written replies (owner 304): "stop" words → never texted; only "not interested" → left out unless added back by name. */
+const STOP_WORDS = /\b(stop|unsubscribe|remove me|wrong number|take me off)\b/i;
+const WRITTEN = /SMS|EMAIL|Email|FACEBOOK|INSTAGRAM|WHATSAPP/;
+export type ChatMsg = { direction?: string; messageType?: string; body?: string };
+export function saidInChat(msgs: ChatMsg[]): "stop" | "notInterested" | null {
+  const ins = msgs.filter((m) => m.direction === "inbound" && WRITTEN.test(m.messageType ?? "") && (m.body ?? "").trim());
+  if (ins.some((m) => STOP_WORDS.test(m.body ?? ""))) return "stop";
+  if (ins.some((m) => /not interested/i.test(m.body ?? ""))) return "notInterested";
+  return null;
+}
+async function chatSays(tok: string, id: string): Promise<"stop" | "notInterested" | null> {
+  const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${id}`);
+  const msgs: ChatMsg[] = [];
+  for (const cv of conv?.conversations ?? []) {
+    const m = await ghl<{ messages?: { messages?: ChatMsg[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`);
+    msgs.push(...(m?.messages?.messages ?? []));
+  }
+  return saidInChat(msgs);
 }
 
 export const firstNameOf = (c: Contact) => {
@@ -173,10 +194,15 @@ export async function buildAudience(svc: SupabaseClient, pick: { stageIds: strin
   const contacts = new Map<string, Contact>();
   let unread = 0;
   await pool(ids, 10, async (id) => { const c = (await ghl<{ contact?: Contact }>(tok, `/contacts/${id}`))?.contact; if (c) contacts.set(id, { ...c, id }); else unread++; });
-  const out: Audience = { checkedAt: new Date().toISOString(), send: [], left: { client: [], stop: [], noPhone: [], dq: [], test: [] }, unread };
+  const out: Audience = { checkedAt: new Date().toISOString(), send: [], left: { client: [], stop: [], notInterested: [], noPhone: [], dq: [], test: [] }, unread };
+  // read the chats of everyone not already left out: stop words / only "not interested" (owner 304)
+  const said = new Map<string, "stop" | "notInterested" | null>();
+  await pool(ids.filter((id) => contacts.has(id) && !leftOut(contacts.get(id)!, cl, pickedDq)), 10, async (id) => { said.set(id, await chatSays(tok, id)); });
+  const byName = new Set(pick.contactIds);
   for (const id of ids) {
     const c = contacts.get(id); if (!c) continue;
-    const k = leftOut(c, cl, pickedDq);
+    const sd = said.get(id);
+    const k = leftOut(c, cl, pickedDq) ?? (sd === "stop" ? "stop" : sd === "notInterested" && !byName.has(id) ? "notInterested" : null);
     if (k) out.left[k].push({ id, name: nameOf(c) }); else out.send.push({ id, name: nameOf(c), stage: where.get(id)! });
   }
   return { ...out, contacts };
@@ -233,6 +259,7 @@ export async function runOutreach(svc: SupabaseClient, opts: { now?: number; sen
       const k = opts.testOnly ? leftOut({ ...c, id: p.id, firstName: "", lastName: "", contactName: "" }, cl, true) : leftOut({ ...c, id: p.id }, cl, true);
       if (k === "client") { p.done = "client"; continue; }
       if (k) { p.done = "stop"; continue; }
+      if ((await chatSays(tok, p.id)) === "stop") { p.done = "stop"; continue; }
       p.tz = c.timezone || p.tz;
       if (!opts.testOnly && !inWindow(now, p.tz)) continue;
       if (p.sent > 0) {

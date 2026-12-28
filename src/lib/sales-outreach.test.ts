@@ -52,3 +52,13 @@ test("next text due", () => {
   assert.equal(nextDue({ id: "a", name: "", first: "", sent: 1, lastAt: "2027-01-01T18:00:00Z", done: "replied" }, steps, now), false);
   assert.equal(nextDue({ id: "a", name: "", first: "", sent: 2, lastAt: "2027-01-01T18:00:00Z" }, steps, now), false);
 });
+
+test("chat: stop words vs only not interested (owner 304)", async () => {
+  const { saidInChat } = await import("./sales-outreach");
+  const i = (body: string) => ({ direction: "inbound", messageType: "TYPE_SMS", body });
+  assert.equal(saidInChat([i("STOP")]), "stop");
+  assert.equal(saidInChat([i("not interested thanks")]), "notInterested");
+  assert.equal(saidInChat([i("not interested"), i("remove me")]), "stop");
+  assert.equal(saidInChat([{ direction: "outbound", messageType: "TYPE_SMS", body: "reply stop to stop" }]), null);
+  assert.equal(saidInChat([i("yes please")]), null);
+});

@@ -11,6 +11,7 @@ export type BuilderData = { stages: StageOpt[]; series: SeriesOpt[]; state: { dr
 const LEFT: Record<LeftKey, string> = {
   client: "Clients, closed or signed",
   stop: "Asked to stop / do not contact",
+  notInterested: "Only said \"not interested\"",
   noPhone: "No US or Canada phone",
   dq: "Disqualified (in another stage)",
   test: "Test names",
@@ -18,7 +19,7 @@ const LEFT: Record<LeftKey, string> = {
 const btn = "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50";
 const when = (s?: string) => (s ? new Date(s).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "");
 
-export function OutreachBuilder({ data, initialAudience = null, initialEdit = null }: { data: BuilderData; initialAudience?: Audience | null; initialEdit?: number | null }) {
+export function OutreachBuilder({ data, initialAudience = null, initialEdit = null, initialOpenLeft = null }: { data: BuilderData; initialAudience?: Audience | null; initialEdit?: number | null; initialOpenLeft?: string | null }) {
   const d0 = data.state.draft;
   const [stageIds, setStageIds] = useState<string[]>(d0.stageIds);
   const [people, setPeople] = useState<{ id: string; name: string }[]>(d0.contactIds.map((id) => ({ id, name: d0.names?.[id] ?? "1 person" })));
@@ -32,7 +33,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [q, setQ] = useState(""); const [found, setFound] = useState<{ id: string; name: string; phone: string }[]>([]);
   const [runs, setRuns] = useState<Run[]>(data.state.runs);
-  const [openLeft, setOpenLeft] = useState<string | null>(null);
+  const [openLeft, setOpenLeft] = useState<string | null>(initialOpenLeft);
 
   const call = async (action: string, body: Record<string, unknown> = {}) => {
     setBusy(action); setMsg(null);
@@ -89,7 +90,19 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
               {(Object.keys(LEFT) as LeftKey[]).filter((k) => aud.left[k].length).map((k) => (
                 <li key={k}>
                   <button onClick={() => setOpenLeft(openLeft === k ? null : k)} className="text-left">− {aud.left[k].length} {LEFT[k]}</button>
-                  {openLeft === k && <div className="ml-3 text-[#697a91]">{aud.left[k].slice(0, 50).map((p) => p.name).join(", ")}{aud.left[k].length > 50 ? " …" : ""}</div>}
+                  {openLeft === k && k !== "notInterested" && <div className="ml-3 text-[#697a91]">{aud.left[k].slice(0, 50).map((p) => p.name).join(", ")}{aud.left[k].length > 50 ? " …" : ""}</div>}
+                  {openLeft === k && k === "notInterested" && (
+                    <div className="ml-3 text-[#697a91]">
+                      <div>Left out by default. You can add one back by name:</div>
+                      {aud.left[k].slice(0, 100).map((p) => (
+                        <div key={p.id} className="flex items-center gap-2">{p.name}
+                          {people.some((x) => x.id === p.id)
+                            ? <span className="text-[10px] font-semibold text-[#15803d]">added back (press Count again)</span>
+                            : <button onClick={() => { setPeople([...people, { id: p.id, name: p.name }]); setDirty(true); }} className="text-[10px] font-semibold text-[#34568a] underline">add back</button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </li>
               ))}
               {aud.unread > 0 && <li className="text-[#b45309]">− {aud.unread} could not be read in GHL (left out)</li>}
