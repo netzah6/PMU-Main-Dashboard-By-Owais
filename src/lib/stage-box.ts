@@ -84,6 +84,9 @@ async function countIn(tok: string, stageId: string): Promise<number> {
   return d?.meta?.total ?? 0;
 }
 
+// owner 304: two different groups. Stop people are never texted; "not interested" people get nothing until he says so.
+const STOP_WHY = "Asked to stop: stop / remove me / wrong number, opted out, do not contact, or texts turned off";
+const NOTINT_WHY = "Only said \"not interested\" (no new texts until you decide)";
 /** One stage: each deal's person counted once (now / wait / a reason); extra deals of the same person shown as their own reason. */
 function splitRow(ds: D[], cls: (id: string) => string, nameOf: (id: string) => string): { now: number; wait: number; left: Left } {
   const seen = new Set<string>(); let now = 0, wait = 0, dup = 0;
@@ -137,7 +140,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
 
   // missed calls / demos: the old GHL texts start on the move; the rebook texts (daily job) from 01/05
   // Each person is counted once: getting messages now, waiting, or left out with a reason (owner 303).
-  const NS_WHY: Record<string, string> = { stop: "Asked to stop, said not interested, or texts turned off", client: "Client", test: "Test contact", rebooked: "New call already booked" };
+  const NS_WHY: Record<string, string> = { stop: STOP_WHY, notInterested: NOTINT_WHY, client: "Client", test: "Test contact", rebooked: "New call already booked" };
   for (const [name, k, s1, s2] of [["discovery no show", "disc", "noShowCall", "rebookCall"], ["demo no show", "demo", "noShowDemo", "rebookDemo"]] as const) {
     const st = byName(name); if (!st) continue;
     const ds = await deals(token, st.id);
@@ -157,7 +160,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
     ] });
   }
   const G2_WHY: Record<string, string> = {
-    client: "Client", pastClient: "Past client", stop: "Asked to stop, not interested, disqualified, or texts off",
+    client: "Client", pastClient: "Past client", saidStop: STOP_WHY, notInterested: NOTINT_WHY,
     handNo: "Said no (marked by hand)", offered: "Got a pay-per-appointment offer before", handOffered: "Got a pay-per-appointment offer before",
     noUs: "No US or Canada phone", ready: "On the ready list but already added before",
   };
@@ -169,6 +172,7 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
       if (waitIds.has(id)) return "wait";
       const g = cache[id]?.g2k;
       if (!g) return "Not read yet (checked on the next refresh)";
+      if (g === "stop") { const t = (cache[id]?.tags ?? []).map((x) => x.toLowerCase()); return cache[id]?.blocked || t.includes("ppa opt out") || t.includes("do not contact") ? STOP_WHY : "Disqualified (another deal)"; }
       return G2_WHY[g] ?? g;
     }, (id) => cache[id]?.name ?? "");
     used.add(b.id);
