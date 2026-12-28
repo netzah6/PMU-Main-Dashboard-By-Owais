@@ -13,7 +13,7 @@ import type { DiscCalendarState, DiscStats } from "@/lib/disc-calendar-stats";
 import type { OutreachNames } from "@/lib/outreach-box";
 import { QuickStartTracker } from "@/components/sales/QuickStartTracker";
 import { QsPicture } from "@/components/sales/QsPicture";
-import { QsOutreach } from "@/components/sales/QsOutreach";
+import { StageBox } from "@/components/sales/StageBox";
 import { BoardViews } from "@/components/sales/BoardViews";
 import { AiAgents } from "@/components/sales/AiAgents";
 import type { BoardFlow as BFlow } from "@/lib/board-flow";
@@ -387,7 +387,7 @@ export function SalesBoardView() {
       {!b.scope && b.boardFlow && <BoardViews f={b.boardFlow} />}
       {!b.scope && <AiAgents />}
       {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} daily={b.dailyOutreach ?? null} />}
-      {!b.scope && <QsOutreach />}
+      {!b.scope && <StageBox />}
       {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}

@@ -10,6 +10,7 @@ import type { Card, ListKey, Person, QsOutreach as Data } from "@/lib/qs-outreac
 const STATE: Record<Card["state"], [string, string]> = {
   running: ["#16a34a", "running"],
   waiting: ["#d97706", "starts later"],
+  paused: ["#dc2626", "paused"],
   finished: ["#9aa8b8", "finished"],
   stopped: ["#9aa8b8", "stopped"],
   off: ["#9aa8b8", "off"],
