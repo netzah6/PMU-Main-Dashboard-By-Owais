@@ -39,7 +39,7 @@ export const SERIES: Record<string, Series> = {
   rebookCall: { key: "rebookCall", name: "Rebook texts (old missed calls)", approved: true, status: "Starts 01/05", messages: [
     { day: "Day 1", ch: "text", text: "Hi {first name}, it's Nicolas from PMU Bookings On Demand. We missed you on our call a while back. Are you still looking for more PMU clients? Want me to send you a few times for a quick call?" },
     { day: "Day 4", ch: "text", text: "Hey {first name}, just checking back to see if you saw my last text?" },
-    { day: "Day 8", ch: "text", text: "Hi {first name}, last one from me. Still want more PMU clients this month? Reply YES and I'll send you a few times for a quick call." },
+    { day: "Day 8", ch: "text", text: "Hi {first name}, do you want more PMU clients this month? Just reply YES and I'll send you a few times for a quick call." }, // new words, owner 12/28 (INBOX 302)
   ] },
   rebookDemo: { key: "rebookDemo", name: "Rebook texts (old missed demos)", approved: true, status: "Starts 01/05", messages: [
     { day: "Day 1", ch: "text", text: "Hi {first name}, it's Nicolas from PMU Bookings On Demand. We missed you on your demo call a while back. Still looking to get more PMU clients? Want me to send you a few times to rebook it?" },
