@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { AUTOMATIONS, loadQsOutreach, type Msg } from "@/lib/qs-outreach";
 import { DO_KEY } from "@/lib/daily-outreach";
-import { STATE_KEY as PIC_KEY, type QsPicture } from "@/lib/qs-picture";
+import { STATE_KEY as PIC_KEY, type QsPicture, type CacheRow } from "@/lib/qs-picture";
 
 /* Sales tab "Messages by stage" box (owner order #295, 12/28/2026: "Let's start from
    the basics. I need to see the stages, how many of them we have in each stage, and
@@ -51,7 +51,9 @@ export const SERIES: Record<string, Series> = {
 
 /** One part of a row: one message series and its numbers. null = we can't count it. */
 export type Part = { series: string; inNow: number | null; waiting: number | null; signed: number | null; notSigned: number | null };
-export type Row = { stage: string; people: number; parts: Part[] };
+/** Everyone in the stage who is neither getting messages now nor waiting, by reason (owner 303). */
+export type Left = { total: number; reasons: { why: string; n: number; names: string[] }[] };
+export type Row = { stage: string; people: number; parts: Part[]; left?: Left };
 export type StageBox = { checkedAt: string; rows: Row[]; other: { stage: string; people: number }[]; series: Record<string, Series> };
 
 async function ghl<T>(tok: string, path: string): Promise<T | null> {
@@ -82,6 +84,20 @@ async function countIn(tok: string, stageId: string): Promise<number> {
   return d?.meta?.total ?? 0;
 }
 
+/** One stage: each deal's person counted once (now / wait / a reason); extra deals of the same person shown as their own reason. */
+function splitRow(ds: D[], cls: (id: string) => string, nameOf: (id: string) => string): { now: number; wait: number; left: Left } {
+  const seen = new Set<string>(); let now = 0, wait = 0, dup = 0;
+  const why = new Map<string, string[]>();
+  for (const d of ds) {
+    if (seen.has(d.contactId)) { dup++; continue; }
+    seen.add(d.contactId);
+    const c = cls(d.contactId);
+    if (c === "now") now++; else if (c === "wait") wait++; else why.set(c, [...(why.get(c) ?? []), nameOf(d.contactId) || "(no name)"]);
+  }
+  const reasons = [...why.entries()].map(([w, names]) => ({ why: w, n: names.length, names: names.slice(0, 100) })).sort((a, b) => b.n - a.n);
+  if (dup) reasons.push({ why: "Second deal of the same person (counted once)", n: dup, names: [] });
+  return { now, wait, left: { total: reasons.reduce((a, r) => a + r.n, 0), reasons } };
+}
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} '\-]/gu, "").replace(/\s+/g, " ").trim();
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -100,7 +116,8 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
     svc.from("app_settings").select("value").eq("key", DO_KEY).maybeSingle(),
   ]);
   const people = new Map(stages.map((s, i) => [s.id, counts[i]]));
-  const pic = picRow?.value as (QsPicture & { groups?: { g2?: string[]; demo?: string[]; disc?: string[] } }) | null;
+  const pic = picRow?.value as (QsPicture & { groups?: { g2?: string[]; demo?: string[]; disc?: string[] }; cache?: Record<string, CacheRow> }) | null;
+  const cache = pic?.cache ?? {};
   const sent = ((doRow?.value as { sent?: Record<string, unknown> } | null)?.sent) ?? {};
 
   // after the demo: who is in which box, who came in since the new texts started (12/24)
@@ -117,30 +134,59 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
 
   const rows: Row[] = [];
   const used = new Set<string>();
-  const add = (s: { id: string; name: string } | undefined, parts: Part[]) => { if (!s) return; used.add(s.id); rows.push({ stage: clean(s.name), people: people.get(s.id) ?? 0, parts }); };
 
   // missed calls / demos: the old GHL texts start on the move; the rebook texts (daily job) from 01/05
-  const ns = pic?.noshow;
-  const nsWait = (k: "demo" | "disc") => (pic?.groups?.[k] ?? []).filter((id) => !sent[id]).length;
-  add(byName("discovery no show"), [
-    { series: "noShowCall", inNow: ns?.disc.inNow ?? null, waiting: null, signed: null, notSigned: null },
-    { series: "rebookCall", inNow: 0, waiting: nsWait("disc"), signed: null, notSigned: null },
-  ]);
-  add(byName("demo no show"), [
-    { series: "noShowDemo", inNow: ns?.demo.inNow ?? null, waiting: null, signed: null, notSigned: null },
-    { series: "rebookDemo", inNow: 0, waiting: nsWait("demo"), signed: null, notSigned: null },
-  ]);
-  for (const b of BOX) {
-    const here = (set: Set<string>) => [...set].filter((id) => stageOf.get(id) === b.id).length;
-    const startedHere = [...started].filter((id) => stageOf.get(id) === b.id);
-    add(b, [
-      { series: "afterDemo", inNow: here(inNowAd), waiting: 0, signed: startedHere.filter((id) => signedAd.has(id)).length, notSigned: startedHere.filter((id) => !inNowAd.has(id) && !signedAd.has(id)).length },
-      { series: "tenSpots", inNow: 0, waiting: here(waitIds), signed: null, notSigned: null },
-    ]);
+  // Each person is counted once: getting messages now, waiting, or left out with a reason (owner 303).
+  const NS_WHY: Record<string, string> = { stop: "Asked to stop, said not interested, or texts turned off", client: "Client", test: "Test contact", rebooked: "New call already booked" };
+  for (const [name, k, s1, s2] of [["discovery no show", "disc", "noShowCall", "rebookCall"], ["demo no show", "demo", "noShowDemo", "rebookDemo"]] as const) {
+    const st = byName(name); if (!st) continue;
+    const ds = await deals(token, st.id);
+    const list = new Set(pic?.groups?.[k] ?? []);
+    const split = splitRow(ds, (id) => {
+      const kind = cache[id]?.ns?.kind;
+      if (sent[id] || kind === "inNow") return "now";
+      if (list.has(id)) return "wait";
+      if (!kind) return "Not read yet (checked on the next refresh)";
+      if (kind === "ended" || kind === "never") return "Client (set aside by hand)";
+      return NS_WHY[kind] ?? kind;
+    }, (id) => cache[id]?.name ?? "");
+    used.add(st.id);
+    rows.push({ stage: clean(st.name), people: people.get(st.id) ?? ds.length, left: split.left, parts: [
+      { series: s1, inNow: split.now, waiting: null, signed: null, notSigned: null },
+      { series: s2, inNow: 0, waiting: split.wait, signed: null, notSigned: null },
+    ] });
   }
-  add(byName("quick start booked"), []);
+  const G2_WHY: Record<string, string> = {
+    client: "Client", pastClient: "Past client", stop: "Asked to stop, not interested, disqualified, or texts off",
+    handNo: "Said no (marked by hand)", offered: "Got a pay-per-appointment offer before", handOffered: "Got a pay-per-appointment offer before",
+    noUs: "No US or Canada phone", ready: "On the ready list but already added before",
+  };
+  for (const b of BOX) {
+    const ds = boxDeals.filter((d) => d.pipelineStageId === b.id);
+    const startedHere = [...started].filter((id) => stageOf.get(id) === b.id);
+    const split = splitRow(ds, (id) => {
+      if (inNowAd.has(id)) return "now";
+      if (waitIds.has(id)) return "wait";
+      const g = cache[id]?.g2k;
+      if (!g) return "Not read yet (checked on the next refresh)";
+      return G2_WHY[g] ?? g;
+    }, (id) => cache[id]?.name ?? "");
+    used.add(b.id);
+    rows.push({ stage: clean(b.name), people: people.get(b.id) ?? ds.length, left: split.left, parts: [
+      { series: "afterDemo", inNow: split.now, waiting: 0, signed: startedHere.filter((id) => signedAd.has(id)).length, notSigned: startedHere.filter((id) => !inNowAd.has(id) && !signedAd.has(id)).length },
+      { series: "tenSpots", inNow: 0, waiting: split.wait, signed: null, notSigned: null },
+    ] });
+  }
+  const qsb = byName("quick start booked");
+  if (qsb) {
+    const ds = await deals(token, qsb.id);
+    const split = splitRow(ds, () => "Quick Start call booked: no messages in this stage", (id) => cache[id]?.name ?? "");
+    used.add(qsb.id);
+    rows.push({ stage: clean(qsb.name), people: people.get(qsb.id) ?? ds.length, parts: [], left: split.left });
+  }
   const qsn = await deals(token, QS_NOSHOW_STAGE, "");
-  rows.push({ stage: "Quick Start No Show", people: qsn.length, parts: [{ series: "qsNoShow", inNow: qsn.length, waiting: 0, signed: null, notSigned: null }] });
+  const qsSplit = splitRow(qsn, () => "now", () => "");
+  rows.push({ stage: "Quick Start No Show", people: qsn.length, left: qsSplit.left, parts: [{ series: "qsNoShow", inNow: qsSplit.now, waiting: 0, signed: null, notSigned: null }] });
 
   const other = stages.filter((s) => !used.has(s.id)).map((s) => ({ stage: clean(s.name), people: people.get(s.id) ?? 0 }));
   return { checkedAt: new Date(now).toISOString(), rows, other, series: SERIES };

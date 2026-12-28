@@ -138,7 +138,9 @@ export function nsKind(p: { name: string; tags: string[]; phone: string; email: 
 
 /* ── saved state ── */
 export type CacheRow = { at: number; tags: string[]; phone: string; email: string; blocked: boolean; name: string;
-  ns?: { kind: NsKind; movedAt: string }; path?: { offer: Offer; step: PathStep; ai: boolean } };
+  ns?: { kind: NsKind; movedAt: string }; path?: { offer: Offer; step: PathStep; ai: boolean };
+  /** after-demo person: why she is or isn't on the ready list (Sales tab 'Left out', owner 303) */
+  g2k?: G2Kind | "handOffered" | "handNo" };
 export type QsPicture = {
   checkedAt: string; hand: typeof HAND;
   g2: { live: number; ready: number; running: number; offeredBefore: number; stop: number; client: number; pastClient: number; noUs: number; unread: number; byHand: number };
@@ -267,6 +269,7 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   for (const id of g2Ids) {
     const c = cache[id]; if (!c) { g2.unread++; continue; }
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
+    c.g2k = k.kind === "ready" && HAND_OFFERED.has(id) ? "handOffered" : k.kind === "ready" && HAND_NO.has(id) ? "handNo" : k.kind;
     if (k.kind === "ready" && HAND_OFFERED.has(id)) { g2.offeredBefore++; g2.byHand++; continue; }
     if (k.kind === "ready" && HAND_NO.has(id)) { g2.stop++; g2.byHand++; continue; }
     if (k.kind === "ready") readyIds.push(id);
