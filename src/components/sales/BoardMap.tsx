@@ -56,12 +56,12 @@ const CSS = `
 .bmp .pt{font-size:11px;font-weight:700;color:#b45309;margin-top:3px;line-height:1.25}
 .bmp .rp .ag{font-weight:800;color:var(--teal)}
 .bmp .nr{padding:0 2px}
-.bmp .wrapx{display:flex;gap:12px;align-items:flex-start}.bmp .wrapx>.stage{flex:1;min-width:0}
-.bmp .cover{width:300px;flex:none;border:1px solid #e3e8ee;border-radius:14px;background:#fff;padding:12px 14px;font-size:12.5px;max-height:78vh;overflow:auto}
+.bmp .wrapx{display:block}.bmp .wrapx>.stage{width:100%}
+.bmp .cover{margin-top:10px;border:1px solid #e3e8ee;border-radius:14px;background:#fff;padding:8px 14px;font-size:12.5px}.bmp .cover summary{cursor:pointer;font-size:13px;color:#22304f}.bmp .cover[open] summary{margin-bottom:6px}
 .bmp .cover h4{margin:0 0 2px;font-size:15px}.bmp .cover .mut{font-size:11.5px}
 .bmp .cover li{list-style:none;border-top:1px solid #eef1f4;padding:7px 0}.bmp .cover ul{margin:6px 0 0;padding:0}
 .bmp .cover .q{display:inline-block;font-size:10.5px;font-weight:800;color:#92400e;background:#fff4e5;border:1px solid #f5d6a8;border-radius:20px;padding:0 7px;margin-left:4px}
-@media (max-width:1023px){.bmp .wrapx{flex-direction:column}.bmp .cover{width:auto;max-height:none}}
+
 .bmp .bx .band{margin:-10px -12px 8px;padding:6px 12px;border-radius:8px 8px 0 0;font-size:21px;font-weight:900;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bmp .bx .band small{font-size:14px;font-weight:800}
 .bmp .band.ai{background:#0f766e;color:#fff}.bmp .band.part{background:#d97706;color:#fff}.bmp .band.none{background:#e5e7eb;color:#6b7280}
@@ -239,16 +239,17 @@ export function BoardMap({ f, preview }: { f: Flow; preview?: { q?: Q; rows?: Ro
         </div>
         <div className="hint">Drag to move · drag a box to place it (kept after refresh) · pinch or ＋ － to zoom · ⤢ shows it all · ↺ resets the boxes</div>
       </div>
-      <div className="cover">
-        <h4>AI coverage check</h4>
+      </div>
+      {/* owner 12/28/2026 (299): not beside the map any more; a folded line under it */}
+      <details className="cover">
+        <summary><b>🤖 AI coverage check</b> <span className="mut">· {coverage().length} stages with no AI, {partCoverage().length + 1} answered only in part · click to open</span></summary>
         <div className="mut">Stages where no AI answers if she replies. For you to decide: each one says what she gets now.</div>
         <ul>{coverage().map((c) => <li key={c.k}><b>{NAME[c.k]}</b><span className="q">needed?</span><div className="mut">{c.why}</div></li>)}</ul>
         <h4 style={{ marginTop: 12 }}>AI answers only part of them</h4>
         <ul>{partCoverage().map((c) => <li key={c.k}><b>{NAME[c.k]}</b><span className="q">needed?</span><div className="mut">{c.why}</div></li>)}
           <li><b>Email replies</b><span className="q">needed?</span><div className="mut">{EMAIL_GAP.replace(/^Email replies, /, "")}</div></li></ul>
         <div className="mut" style={{ marginTop: 6 }}>Part-only counts: Chloe&apos;s live check 12/23.</div>
-      </div>
-      </div>
+      </details>
 
       {q && (
         <div className="panel" id="bmp-list">
