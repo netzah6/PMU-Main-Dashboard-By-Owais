@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { miniDue, toPosts } from "./ig-mini-feed";
+import { headerCounts, igCount, miniDue, toPosts } from "./ig-mini-feed";
 
 const row = (o: Record<string, unknown> = {}) => ({
   slug: "malaroy-pmu", status: "live", frozen_engine: null,
@@ -39,4 +39,28 @@ test("report posts → builder posts: only Instagram pictures, real post links, 
   assert.deepEqual(out.map((p) => p.url), ["https://www.instagram.com/reel/DabMgDWsS2y/", "https://www.instagram.com/p/DaOlxoRMpQ4/"]);
   assert.equal(out[0].type, "Video");
   assert.equal(out[1].ownerUsername, "malaroy_pmu");
+});
+
+test("igCount reads Instagram's number styles", () => {
+  assert.equal(igCount("1,234"), 1234);
+  assert.equal(igCount("12.5K"), 12500);
+  assert.equal(igCount("1.2M"), 1200000);
+  assert.equal(igCount("29"), 29);
+  assert.equal(igCount(""), null);
+  assert.equal(igCount(null), null);
+});
+
+test("headerCounts reads posts / followers / following from the header", () => {
+  const h = "malaroy_pmu\nFollow\nMessage\n29\nposts\n1,234\nfollowers\n567\nfollowing\nMalaroy PMU\nFollowed by someone";
+  assert.deepEqual(headerCounts({ header_text: h }), { postsCount: 29, followersCount: 1234, followsCount: 567 });
+  // the exact number in the link title wins over "12.5K"
+  assert.deepEqual(headerCounts({ header_text: "2,061 posts 12.5K followers 800 following", followers_title: "12,534" }), { postsCount: 2061, followersCount: 12534, followsCount: 800 });
+  assert.deepEqual(headerCounts({ header_text: null }), {});
+});
+
+test("headerCounts on the real Instagram header text (malaroy_pmu, 12/28)", () => {
+  const h = "malaroy_pmu\nNirmala Ramnarain\n29 posts\n69 followers\n18 following\nMakeup Artist\nLicensed Permanent Makeup Artist\nFollowed by pmubookings.ondemand\nFollow\nMessage";
+  assert.deepEqual(headerCounts({ username: "malaroy_pmu", header_text: h }), { fullName: "Nirmala Ramnarain", postsCount: 29, followersCount: 69, followsCount: 18 });
+  // no display name set: the next line is the counts
+  assert.equal(headerCounts({ username: "x", header_text: "x\n5 posts\n1 followers\n2 following" }).fullName, undefined);
 });
