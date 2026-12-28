@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/onebox-insights";
 import { normalizeOwnerKey } from "@/lib/normalizers";
 import { clientsFrom, getLtvLive, monthTotals, parseSheetDate } from "@/lib/ltv-live";
+import { ppaFromStart } from "@/lib/ltv-ppa-start";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 120;
@@ -49,11 +50,14 @@ export async function GET(req: NextRequest) {
     }
     const clients = clientsFrom(live.rows, signedByName);
     const total = live.rows.reduce((s, r) => s + r.Amount, 0);
+    // "Started as pay per appointment" group (owner 12/28/2026, INBOX #313).
+    const ppa = await ppaFromStart(svc, live.rows);
+    const ppaStart = { byName: Object.fromEntries(ppa.byName), noPayment: ppa.noPayment };
 
     return NextResponse.json({
       builtAt: live.builtAt, cutoff: live.cutoff, warnings: live.warnings, counts: live.counts,
       rows: live.rows.map((r) => { const o: Record<string, unknown> = { ...r }; delete o.ts; delete o.origin; return o; }),
-      clients, total, oldTotal, compare, inputs,
+      clients, total, oldTotal, compare, inputs, ppaStart,
     });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });

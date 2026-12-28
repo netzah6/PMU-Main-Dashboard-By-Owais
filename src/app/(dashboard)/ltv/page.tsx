@@ -42,6 +42,7 @@ type LiveResp = {
   total: number; oldTotal: number;
   compare: Array<{ month: string; old: number; real: number }>;
   inputs: { goal?: unknown; adSpent?: unknown };
+  ppaStart?: { byName: Record<string, { name: string; since: string }>; noPayment: Array<{ name: string; since: string }> };
 };
 
 export default function LtvPage() {
@@ -76,6 +77,9 @@ export default function LtvPage() {
   }, [role]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("All");
+  // Owner 12/28/2026 (INBOX #313): only clients who were pay per appointment from the start.
+  const [ppaOnly, setPpaOnly] = useState(false);
+  const ppaBy = useMemo(() => live?.ppaStart?.byName ?? {}, [live]);
 
   // ── Payments: newest first, filter by source + client search ──
   const paymentSources = useMemo(
@@ -85,6 +89,7 @@ export default function LtvPage() {
   const paymentsRows = useMemo(() => {
     let rows = sortNewestFirst(payments);
     if (sourceFilter !== "All") rows = rows.filter((r) => String(r["Source"] ?? "").trim() === sourceFilter);
+    if (ppaOnly) rows = rows.filter((r) => !!ppaBy[String(r["Full Name (On Payment)"] ?? "")]);
     if (search) {
       const q = search.toLowerCase();
       rows = rows.filter((r) =>
@@ -92,7 +97,7 @@ export default function LtvPage() {
       );
     }
     return rows;
-  }, [payments, search, sourceFilter]);
+  }, [payments, search, sourceFilter, ppaOnly, ppaBy]);
 
   const paymentTotal = useMemo(
     () => paymentsRows.reduce((s, r) => s + (numv(r["Amount"]) ?? 0), 0),
@@ -150,11 +155,13 @@ export default function LtvPage() {
   }, [summary, live]);
 
   const clients = useMemo<ClientLtv[]>(() => {
-    return (live?.clients ?? [])
-      .map((c) => ({ name: c.name, signed: c.signed, ltv: Math.round(c.ltv * 100) / 100, dep: deps[c.name] }))
-      .filter((c) => c.name && !isNaN(c.ltv))
-      .sort((a, b) => b.ltv - a.ltv);
-  }, [live, deps]);
+    const list = (live?.clients ?? [])
+      .map((c) => ({ name: c.name, signed: c.signed, ltv: Math.round(c.ltv * 100) / 100, dep: deps[c.name], since: ppaBy[c.name]?.since }))
+      .filter((c) => c.name && !isNaN(c.ltv) && (!ppaOnly || !!c.since));
+    // Pay-per-appointment starters with no payment yet still belong in the group, at $0.
+    if (ppaOnly) for (const n of live?.ppaStart?.noPayment ?? []) list.push({ name: n.name, signed: "", ltv: 0, dep: deps[n.name], since: n.since });
+    return list.sort((a, b) => b.ltv - a.ltv);
+  }, [live, deps, ppaOnly, ppaBy]);
 
   const filteredClients = useMemo(() => {
     if (!search) return clients;
@@ -162,11 +169,12 @@ export default function LtvPage() {
     return clients.filter((c) => `${c.name} ${c.signed}`.toLowerCase().includes(q));
   }, [clients, search]);
 
-  const totalLtv = useMemo(() => clients.reduce((s, c) => s + c.ltv, 0), [clients]);
+  const filteredTotal = useMemo(() => filteredClients.reduce((s, c) => s + c.ltv, 0), [filteredClients]);
 
   const clientCols = useMemo<Column<Record<string, unknown>>[]>(() => [
     { key: "name", header: "Name (On Payment)", render: (r) => <span className="font-medium text-[#1f3559]">{String(r.name)}</span> },
     { key: "signed", header: "Name (Signed Up)", render: (r) => (r.signed ? String(r.signed) : <span className="text-[#a6b3c4]">—</span>) },
+    ...(ppaOnly ? [{ key: "since", header: "Pay per appt. since", render: (r: Record<string, unknown>) => (r.since ? `${String(r.since).slice(5)}/${String(r.since).slice(0, 4)}` : "—") }] : []),
     { key: "ltv", header: "Lifetime Value + Deposits", render: (r) => {
       const d = r.dep as Dep | undefined;
       const net = d ? Math.max(0, d.deposits - d.refunds) : 0;
@@ -182,7 +190,7 @@ export default function LtvPage() {
         </span>
       );
     } },
-  ], []);
+  ], [ppaOnly]);
 
   // Hold rendering until the role resolves; non-admins are redirected above.
   if (roleLoading || role !== "admin") return null;
@@ -206,6 +214,11 @@ export default function LtvPage() {
           <input type="text" placeholder={activeTab === "summary" ? "Search client…" : "Search client or email…"} value={search} onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-8 pr-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
         </div>
+        <select value={ppaOnly ? "ppa" : "all"} onChange={(e) => setPpaOnly(e.target.value === "ppa")}
+          className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+          <option value="all">All clients</option>
+          <option value="ppa">Started as pay per appointment</option>
+        </select>
         {activeTab === "payments" && (
           <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
@@ -219,6 +232,10 @@ export default function LtvPage() {
           From 01/01/2026: real Square payments, read live (refunds taken off). Before: the LTV sheet. Lead $50 deposits are not in this list.
           {live.warnings.length > 0 && <span className="text-[#b45309]"> · {live.warnings.join(" · ")}</span>}
         </p>
+      )}
+
+      {ppaOnly && (
+        <p className="text-xs text-[#34568a]">Started as pay per appointment = the Financing sheet marks her pay per appointment, and no month or payment before that shows the standard program (visit fees do not count). Clients who switched later are left out.</p>
       )}
 
       {activeTab === "payments" ? (
@@ -261,7 +278,7 @@ export default function LtvPage() {
           )}
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#34568a]">Client Lifetime Value</h2>
-            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(totalLtv)}</strong></span>
+            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal)}</strong>{ppaOnly && filteredClients.length > 0 && <> · average <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal / filteredClients.length)}</strong></>}</span>
           </div>
           <DataTable columns={clientCols} data={filteredClients as unknown as Record<string, unknown>[]} loading={ls} error={es} exportFilename="ltv-summary.csv" emptyMessage="No client LTV data" />
         </div>
