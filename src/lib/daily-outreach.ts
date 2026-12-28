@@ -116,6 +116,14 @@ export async function runDailyOutreach(svc: Svc, opts: { now?: number; dry?: boo
   const { token, error } = await getAppLocationToken(LOC, true);
   if (!token) throw new Error(error ?? "no GHL token");
 
+  // Safety (owner #293, 12/28): only add people to an automation that is published in GHL.
+  // A paused (draft) one keeps its people for later: they are not marked as used.
+  const wl = await ghl<{ workflows?: { id: string; status?: string }[] }>(token, `/workflows/?locationId=${LOC}`);
+  if (!wl.ok) { await save("no send: could not read the automations in GHL"); return { today: today.date, sent: 0, note: "automations not read" }; }
+  const live = new Set((wl.data?.workflows ?? []).filter((w) => w.status === "published").map((w) => w.id));
+  const off = (g: Group) => !live.has(WORKFLOW[g]);
+  if (round1 && off("round1")) { await save("no send: the 10 spots automation is not published"); return { today: today.date, sent: 0, note: "10 spots paused" }; }
+
   let list: { id: string; g: Group }[] = [];
   if (round1) {
     for (let page = 1; page <= 5; page++) {
@@ -127,7 +135,7 @@ export async function runDailyOutreach(svc: Svc, opts: { now?: number; dry?: boo
     const { data } = await svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle();
     const groups = (data?.value as { groups?: DoGroups } | null)?.groups;
     if (!groups) { await save("no groups yet (Quick Start picture not run)"); return { today: today.date, sent: 0, note: "no groups" }; }
-    list = candidates(groups, st, today.date);
+    list = candidates(groups, st, today.date).filter((p) => !off(p.g));
   }
 
   const picked: { id: string; g: Group }[] = [];
