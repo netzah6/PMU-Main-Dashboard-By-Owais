@@ -36,7 +36,11 @@ export async function ppaFromStart(svc: Svc, rows: LtvRow[]): Promise<{ byName: 
       const sheet = (r.sheet as { sheetStatus?: string } | undefined) ?? {};
       const status = String(sheet.sheetStatus ?? r.sheetStatus ?? "").trim();
       const h = hist.get(key) ?? { client_name: "", names: new Set<string>(), months: [] };
-      h.names.add(plain(String(r.name ?? key)));
+      /* A one-word nickname in brackets ("Xuan Luong (Annie)") is not a name to
+         match on: it tied her to another client, "Klug Annie" (12/28). A full
+         name in brackets ("Jhon-Jhon (Edmond John Ventura)") stays. */
+      const nm = plain(String(r.name ?? key)).replace(/\s*\(([^)]*)\)/g, (all, inner: string) => (inner.trim().split(/\s+/).length >= 2 ? all : ""));
+      h.names.add(nm.trim() || plain(String(r.name ?? key)));
       h.months.push({ month: m.month, status });
       hist.set(key, h);
     }
