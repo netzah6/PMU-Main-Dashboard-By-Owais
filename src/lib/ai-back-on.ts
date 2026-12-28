@@ -87,7 +87,17 @@ const MEMORY_MS = 30 * 86400_000;    // how long a model "no" / a failed send is
 const SMS_DAY = { from: 10, to: 18, resume: 10 }; // her clock
 const PER_STUDIO_DAY = 15;
 const MAX_PER_RUN = 25;               // texts per run (each needs ~1.5 min of AI-on watching)
-const CONCURRENCY = 4;
+/* 12/28/2026 (#314b): 4 workers read ~400–600 of ~700 leads in the ~145 s a run
+   may spend (40 of the 48 runs 12/26–12/28 hit that limit, 0 errors). 8 workers
+   read them all; sends stay capped by MAX_PER_RUN. */
+const CONCURRENCY = 8;
+const CARRY_KEY = "ai_back_on_carry"; // leads a cut-off run did not reach: first in line next run
+/* Owner via Max 12/28/2026 (#314b): the 4-hour paths ("answer" and "silent") also
+   answer a woman whose text has waited 2–7 days. Ships OFF: only when the
+   setting answerWideSince is set. No backlog: a text older than
+   (answerWideSince − 48 h) still stays skipped, so the window grows to 7 days
+   over the first 5 days instead of texting everyone who ever waited. */
+export const ANSWER_WIDE_MS = 7 * 86400_000;
 const MODEL = process.env.AI_BACK_ON_MODEL || "claude-opus-5-5";
 const TALK_SECONDS = 60;              // an answered call this long = they talked
 /* Owner 12/16/2026 (#95): after a real phone talk (1+ min) the AI also comes
@@ -172,7 +182,7 @@ export function areaWords(v: unknown): string {
    with her and no real artist text or call came after, the AI goes back on
    right away — no text sent. Own switch, OFF by default; runs only while the
    job (enabled) is on. */
-export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null };
+export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null; answerWideSince?: string | null };
 const DEFAULTS: AiBackOnSettings = { enabled: false, startAt: null, answerEnabled: false, answerStartAt: null, missedEnabled: false, missedStartAt: null, silentEnabled: false, silentStartAt: null };
 
 export async function getAiBackOnSettings(svc: Svc): Promise<AiBackOnSettings> {
@@ -406,7 +416,7 @@ export type Decision =
 
 type Judge = (msgs: Msg[], info?: { phoneTalk: boolean; answer?: boolean; silent?: boolean }) => Promise<{ send: boolean; why: string; english?: boolean } | null>;
 /* answer: the 4-hour path is on (Task 131). answerWaitMs: test runs only stand in for the 4 hours. */
-type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean; phoneTalkSince?: number; answer?: boolean; answerWaitMs?: number; missed?: boolean; silent?: boolean };
+type Ctx = { tok: string; locTz: string; pipes: Pipes; fields: FieldIds; client: Anthropic | null; judge?: Judge; now: number; quietMs: number; maxAgeMs: number; modelNo: Map<string, string>; guardSince?: number; anyHour?: boolean; phoneTalkSince?: number; answer?: boolean; answerWaitMs?: number; missed?: boolean; silent?: boolean; answerOldestAt?: number };
 
 export async function decide(ctx: Ctx, locationId: string, contactId: string): Promise<Decision> {
   const { tok, now } = ctx;
@@ -475,7 +485,7 @@ export async function decide(ctx: Ctx, locationId: string, contactId: string): P
     if (msgs.some((m) => m.dir === "outbound" && !isEmail(m) && m.at > lastIn.at)) return { kind: "skip", why: "someone answered her" };
     const waited = now - lastIn.at;
     if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
-    if (waited > ctx.quietMs) return { kind: "skip", why: "her text unanswered over 48 h (no backlog)" };
+    if (ctx.answerOldestAt === undefined ? waited > ctx.quietMs : lastIn.at < ctx.answerOldestAt) return { kind: "skip", why: ctx.answerOldestAt === undefined ? "her text unanswered over 48 h (no backlog)" : "her text too old for the 7-day window (no backlog)" };
     // Every text she sent after the artist needs no answer (ok / thanks / emoji) → nothing to answer.
     const hers = msgs.filter((m) => m.dir === "inbound" && m.at > lastPerson.at && !isCall(m));
     if (hers.length && hers.every((m) => m.body.trim() && NO_ANSWER_NEEDED.test(m.body.trim()))) return { kind: "skip", why: "her text needs no answer (ok / thanks)" };
@@ -555,7 +565,7 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
   if (lastPerson && lastPerson.at > lastCb.at) return { kind: "skip", why: "silent AI: the artist talked after the AI" };
   const waited = now - lastIn.at;
   if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
-  if (waited > ctx.quietMs) return { kind: "skip", why: "her text unanswered over 48 h (no backlog)" };
+  if (ctx.answerOldestAt === undefined ? waited > ctx.quietMs : lastIn.at < ctx.answerOldestAt) return { kind: "skip", why: ctx.answerOldestAt === undefined ? "her text unanswered over 48 h (no backlog)" : "her text too old for the 7-day window (no backlog)" };
   const lastOut = msgs.find((m) => m.dir === "outbound" && !isEmail(m));
   const hers = msgs.filter((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m) && m.at > (lastOut?.at ?? 0));
   if (hers.length && hers.every((m) => m.body.trim() && NO_ANSWER_NEEDED.test(m.body.trim()))) return { kind: "skip", why: "her text needs no answer (ok / thanks)" };
@@ -663,7 +673,7 @@ export const RUNS_KEY = "ai_back_on_runs";
 export function runSummary(res: AiBackOnRun, at: string) {
   return {
     at, ms: res.ms ?? null, studios: res.studios, candidates: res.candidates, checked: res.checked, unchecked: res.unchecked,
-    partial: res.partial, recentFirst: res.recentFirst ?? 0, sent: res.sent, restored: res.restored, alerts: res.alerts,
+    partial: res.partial, recentFirst: res.recentFirst ?? 0, carriedFirst: res.carriedFirst ?? 0, sent: res.sent, restored: res.restored, alerts: res.alerts,
     skipped: res.skipped, later: res.later, errors: res.errors.length, firstErrors: res.errors.slice(0, 3), locked: !!res.locked,
   };
 }
@@ -700,6 +710,7 @@ export type AiBackOnRun = {
   sent: number; aiRestored: Record<string, number>; alerts: number;
   restored: number; // missed-call path: AI switched back on, no text
   recentFirst?: number; // leads active in the last 48 h, checked first
+  carriedFirst?: number; // leads the last cut-off run did not reach, checked next
   ms?: number;
   wouldRestore?: AiBackOnRestore[]; restoredList?: AiBackOnRestore[];
   skipped: Record<string, number>; later: Record<string, number>;
@@ -729,6 +740,7 @@ export async function runAiBackOn(svc: Svc, opts: {
   testGuardSince?: number; // test runs only: the Demo thread keeps earlier test check-ins; ignore those older than this
   testAnyHour?: boolean;    // test runs only: skip the daytime gate (tested on real leads in the fleet dry run)
   testPhoneTalkSince?: number; // test/dry runs only: count phone talks from this moment (default PHONE_TALK_SINCE)
+  testAnswerWideSince?: number; // test/dry runs only: stands in for the answerWideSince setting
 } = {}): Promise<AiBackOnRun> {
   const started = Date.now();
   const elapsed = () => Date.now() - started;
@@ -745,6 +757,9 @@ export async function runAiBackOn(svc: Svc, opts: {
   const missedOn = (opts.only || dryRun) && opts.missed !== undefined ? opts.missed : settings.missedEnabled === true;
   const silentOn = (opts.only || dryRun) && opts.silent !== undefined ? opts.silent : settings.silentEnabled === true;
   let settingsAt = Date.now();
+  // The 7-day window for the 4-hour paths (off unless answerWideSince is set; test/dry runs may stand in for it).
+  const wideSinceRaw = (opts.only || dryRun) && opts.testAnswerWideSince !== undefined ? opts.testAnswerWideSince : Date.parse(String(settings.answerWideSince ?? ""));
+  const answerOldestAt = Number.isFinite(wideSinceRaw) ? Math.max(now - ANSWER_WIDE_MS, wideSinceRaw - QUIET_MS) : undefined;
   const res: AiBackOnRun = {
     enabled: settings.enabled, dryRun, studios: 0, studiosNoCloseBot: 0, candidates: 0, checked: 0, unchecked: 0, sent: 0, aiRestored: {}, alerts: 0, restored: 0,
     ...(dryRun ? { wouldRestore: [] } : { restoredList: [] }),
@@ -834,8 +849,12 @@ export async function runAiBackOn(svc: Svc, opts: {
     const uniq = [...new Map(cands.map((c) => [c.contactId, c])).values()];
     const recentCut = now - QUIET_MS;
     const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
-    cands = [...recent, ...shuffle(uniq.filter((c) => (c.activity ?? 0) < recentCut))];
+    // Leads the last cut-off run did not reach go next, then the rest shuffled.
+    const carry = opts.only ? new Set<string>() : await loadCarry(svc);
+    const ordered = orderCandidates(uniq, recentCut, carry);
+    cands = ordered.list;
     res.recentFirst = recent.length;
+    res.carriedFirst = ordered.carried;
 
     // Memory: everyone ever checked in; the model's "no" while the thread is unchanged; failed sends.
     const done = new Set<string>();
@@ -891,7 +910,7 @@ export async function runAiBackOn(svc: Svc, opts: {
       if (!st.tok) { bump(res.skipped, "no studio token"); return; }
       let d: Decision;
       try {
-        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn }, c.locationId, c.contactId);
+        d = await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn, answerOldestAt }, c.locationId, c.contactId);
       } catch (e) {
         d = { kind: "error", why: e instanceof Error ? e.message : String(e) };
       }
@@ -977,7 +996,8 @@ export async function runAiBackOn(svc: Svc, opts: {
     await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
       for (;;) {
         if (stopped) return;
-        if (elapsed() > budget) { res.partial = true; return; }
+        // "partial" only when a lead was really left unread (it was also set when the list had just run out).
+        if (elapsed() > budget) { if (next < cands.length) res.partial = true; return; }
         if (!dryRun && res.sent + sending >= limit) return;
         const c = cands[next++];
         if (!c) return;
@@ -991,5 +1011,25 @@ export async function runAiBackOn(svc: Svc, opts: {
       }
     }));
     res.unchecked = Math.max(0, cands.length - res.checked);
+    if (!dryRun && !opts.only) await saveCarry(svc, cands.slice(next).map((c) => c.contactId)).catch(() => undefined);
   }
+}
+
+/* Reading order: active in the last 48 h (newest first), then the leads the last
+   cut-off run never reached, then everyone else shuffled. */
+export function orderCandidates<T extends { contactId: string; activity?: number }>(uniq: T[], recentCut: number, carry: Set<string>): { list: T[]; carried: number } {
+  const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
+  const older = uniq.filter((c) => (c.activity ?? 0) < recentCut);
+  const carried = older.filter((c) => carry.has(c.contactId));
+  return { list: [...recent, ...carried, ...shuffle(older.filter((c) => !carry.has(c.contactId)))], carried: carried.length };
+}
+
+/* The leads a cut-off run never reached (newest run only; an empty list clears it). */
+async function loadCarry(svc: Svc): Promise<Set<string>> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", CARRY_KEY).maybeSingle();
+  const v = (data?.value ?? null) as { ids?: string[] } | null;
+  return new Set(Array.isArray(v?.ids) ? v!.ids : []);
+}
+async function saveCarry(svc: Svc, ids: string[]) {
+  await svc.from("app_settings").upsert({ key: CARRY_KEY, value: { at: new Date().toISOString(), ids: ids.slice(0, 2000) }, updated_by: "ai back on (hourly)", updated_at: new Date().toISOString() });
 }
