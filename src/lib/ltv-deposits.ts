@@ -96,19 +96,23 @@ export async function depositsByBusiness(): Promise<Map<string, { deposits: numb
   ]);
   const out = new Map<string, { deposits: number; refunds: number; count: number }>();
   const get = (b: string) => out.get(b) ?? out.set(b, { deposits: 0, refunds: 0, count: 0 }).get(b)!;
-  const seen = new Set<string>();
+  /* One lead + one day = one deposit. A row typed twice (same amount) counts
+     once; a deposit paid in two parts ($1 + $49, Ilham Ayyash 09/19/2026 at
+     The One Beauty) adds up to $50. What stays under $5 is a setup check
+     ("Router Test", "Nicolas Test009", made-up names) and is left out. */
+  const groups = new Map<string, { b: string; amts: Set<number> }>();
   for (const { data: d } of deps) {
     if (/void/i.test(s(d["Date"])) || /void/i.test(s(d["Business Name"]))) continue;
     const b = biz(d["Business Name"]), date = s(d["Date"]);
-    if (!b || !date) continue;
-    const who = s(d["Email"]).toLowerCase() || s(d["Full Name"]).toLowerCase();
-    const key = `${b}|${who}|${date}`;
-    if (who && seen.has(key)) continue;
-    seen.add(key);
-    // $1 setup checks ("Router Test", "Nicolas Test") are not real deposits.
-    const amt = money(d["Amount"]) || 50;
-    if (amt < 5 || /\btest\b/i.test(s(d["Full Name"]))) continue;
-    const x = get(b); x.deposits += amt; x.count++;
+    if (!b || !date || /\btest|\btst\b/i.test(s(d["Full Name"]))) continue;
+    const who = s(d["Email"]).toLowerCase() || s(d["Full Name"]).toLowerCase() || `row${groups.size}`;
+    const g = groups.get(`${b}|${who}|${date}`) ?? groups.set(`${b}|${who}|${date}`, { b, amts: new Set() }).get(`${b}|${who}|${date}`)!;
+    g.amts.add(money(d["Amount"]) || 50);
+  }
+  for (const g of groups.values()) {
+    const amt = [...g.amts].reduce((t, x) => t + x, 0);
+    if (amt < 5) continue;
+    const x = get(g.b); x.deposits += amt; x.count++;
   }
   for (const r of refunds) { const b = biz(r.business); if (b) get(b).refunds += money(r.amount) || 50; }
   return out;
