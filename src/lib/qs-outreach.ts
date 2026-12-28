@@ -26,7 +26,7 @@ type Def = {
   name: string;
   workflowIds: string[];
   version: Record<string, number>;
-  state: "running" | "waiting" | "finished" | "stopped" | "off";
+  state: "running" | "waiting" | "paused" | "finished" | "stopped" | "off";
   stateNote: string;
   startLabel?: string;
   doneLabel?: string;
@@ -46,9 +46,10 @@ export const AUTOMATIONS: Def[] = [
     key: "t148",
     name: "\"10 spots\" pay-per-appointment outreach",
     workflowIds: ["c5e7d2dd-953d-4526-b244-bdb154bbff55", "4f9e9412-86b0-48e0-bcbe-233905779640"],
-    version: { "c5e7d2dd-953d-4526-b244-bdb154bbff55": 4, "4f9e9412-86b0-48e0-bcbe-233905779640": 3 },
-    state: "waiting",
-    stateNote: "Starts by itself Mon 01/04 (owner: no holiday texts). Stops when she replies, books, opts out or is closed.",
+    // v5 = the same steps, switched to draft on 12/28 (owner #293: new words first).
+    version: { "c5e7d2dd-953d-4526-b244-bdb154bbff55": 5, "4f9e9412-86b0-48e0-bcbe-233905779640": 3 },
+    state: "paused",
+    stateNote: "Paused 12/28 by the owner: he will give new words. Nothing goes out until he OKs new texts.",
     startLabel: "t148 text 1 sent",
     doneLabel: "t148 done",
     firstTextMatch: [/testing something new for the month/i],

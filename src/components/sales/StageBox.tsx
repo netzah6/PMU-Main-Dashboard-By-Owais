@@ -1,0 +1,111 @@
+"use client";
+import { Fragment, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import type { StageBox as Data, Series } from "@/lib/stage-box";
+
+/* Sales tab (owner order #295, 12/28/2026): one row per sales stage — how many
+   people are in it, which messages they get, how many are in those messages now or
+   waiting, and how many signed. The words open with a click, marked approved or not.
+   View only. Closed by default; numbers load live from GHL on open. */
+
+const n = (x: number | null | undefined) => (x === null || x === undefined ? "—" : x.toLocaleString("en-US"));
+const STATUS: Record<string, string> = { On: "#15803d", Paused: "#b91c1c", "Starts 01/05": "#b45309" };
+
+function Words({ s }: { s: Series }) {
+  return (
+    <div className="rounded-md border border-[#dbe5f1] bg-white px-2 py-1.5">
+      <div className="mb-1 flex items-center gap-2 text-[11px]">
+        <span className="font-semibold text-[#1f3559]">{s.name}</span>
+        {s.approved
+          ? <span className="rounded bg-[#e7f6ec] px-1.5 font-semibold text-[#15803d]">✓ Approved by you</span>
+          : <span className="rounded bg-[#fde8ee] px-1.5 font-semibold text-[#be123c]">Not approved</span>}
+      </div>
+      <ol className="space-y-1">
+        {s.messages.map((m, i) => (
+          <li key={i} className="text-[11px] text-[#1f3559]">
+            <span className="font-semibold text-[#34568a]">{i + 1}. {m.day} · {m.ch === "email" ? "email" : "text"}:</span> {m.subject ? `"${m.subject}" · ` : ""}{m.text}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+export function StageBox({ initial = null, openSeries = null }: { initial?: Data | null; openSeries?: string | null } = {}) {
+  const [d, setD] = useState<Data | null>(initial);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(openSeries);
+  const load = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await fetch("/api/sales/stage-box"); const j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); setD(j); }
+    catch (e) { setErr(e instanceof Error ? e.message : "failed"); } finally { setBusy(false); }
+  };
+  const th = "px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wide text-[#8a99ab]";
+  const td = "px-2 py-1 align-top";
+  return (
+    <details className="group rounded-lg border border-[#e4ebf2] bg-white px-3 py-1.5" open={!!initial} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !d && !busy) load(); }}>
+      <summary className="cursor-pointer list-none text-[12px] font-semibold text-[#34568a]">
+        <span className="inline-block transition-transform group-open:rotate-90">▸</span> 📨 Messages by stage
+        {d && <span className="font-normal text-[#8a99ab]"> · live from GHL {new Date(d.checkedAt).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit" })}</span>}
+      </summary>
+      <div className="mt-1">
+        {busy && <div className="flex items-center gap-2 py-2 text-[12px] text-[#697a91]"><Loader2 size={13} className="animate-spin" /> Reading GHL… about a minute.</div>}
+        {err && <div className="my-1 rounded border border-[#f5c2cf] bg-[#fde8ee] px-2 py-1 text-[12px] text-[#be123c]">{err}</div>}
+        {d && (
+          <>
+            <table className="w-full border-collapse text-[12px] text-[#1f3559]">
+              <thead>
+                <tr className="border-b border-[#e4ebf2]">
+                  <th className={th}>Stage</th><th className={`${th} text-right`}>People</th><th className={th}>Messages they get</th>
+                  <th className={`${th} text-right`}>In it now</th><th className={`${th} text-right`}>Waiting</th>
+                  <th className={`${th} text-right`}>Signed up</th><th className={`${th} text-right`}>Did not sign</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.rows.map((r) => {
+                  const parts = r.parts.length ? r.parts : [null];
+                  return parts.map((p, i) => {
+                    const s = p ? d.series[p.series] : null;
+                    const key = `${r.stage}-${i}`;
+                    return (
+                      <Fragment key={key}>
+                        <tr className={i === parts.length - 1 ? "border-b border-[#eef2f7]" : ""}>
+                          {i === 0 && <td className={`${td} font-semibold`} rowSpan={parts.length}>{r.stage}</td>}
+                          {i === 0 && <td className={`${td} text-right font-bold`} rowSpan={parts.length}>{n(r.people)}</td>}
+                          <td className={td}>
+                            {s ? (
+                              <button onClick={() => setOpen(open === key ? null : key)} className="inline-flex flex-wrap items-center gap-1.5 text-left">
+                                <span className="font-medium text-[#34568a] underline decoration-dotted underline-offset-2">{s.name}</span>
+                                <span className="text-[10px] font-semibold" style={{ color: STATUS[s.status] ?? "#64748b" }}>{s.status}</span>
+                                {s.approved
+                                  ? <span className="rounded bg-[#e7f6ec] px-1 text-[10px] font-semibold text-[#15803d]">✓ approved</span>
+                                  : <span className="rounded bg-[#fde8ee] px-1 text-[10px] font-semibold text-[#be123c]">not approved</span>}
+                              </button>
+                            ) : <span className="text-[#8a99ab]">None</span>}
+                          </td>
+                          <td className={`${td} text-right`}>{p ? n(p.inNow) : ""}</td>
+                          <td className={`${td} text-right`}>{p ? n(p.waiting) : ""}</td>
+                          <td className={`${td} text-right`}>{p ? n(p.signed) : ""}</td>
+                          <td className={`${td} text-right`}>{p ? n(p.notSigned) : ""}</td>
+                        </tr>
+                        {s && open === key && <tr><td /><td /><td colSpan={5} className="px-2 pb-2"><Words s={s} /></td></tr>}
+                      </Fragment>
+                    );
+                  });
+                })}
+              </tbody>
+            </table>
+            <details className="mt-1 rounded-md bg-[#f8fafc] px-2 py-1">
+              <summary className="cursor-pointer list-none text-[11px] text-[#697a91]">▸ Other stages ({d.other.length}): not part of Quick Start</summary>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-[#46607f]">
+                {d.other.map((o) => <span key={o.stage}>{o.stage} <b className="text-[#1f3559]">{n(o.people)}</b></span>)}
+              </div>
+            </details>
+            <div className="mt-1 text-right"><button onClick={load} disabled={busy} className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#34568a] disabled:opacity-50"><RefreshCw size={10} /> Read again</button></div>
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
