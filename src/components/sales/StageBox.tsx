@@ -89,6 +89,7 @@ export function StageBox({ initial = null, openSeries = null, openLeft = null }:
                                   : <span className="rounded bg-[#fde8ee] px-1 text-[10px] font-semibold text-[#be123c]">not approved</span>}
                               </button>
                             ) : <span className="text-[#8a99ab]">None</span>}
+                            {p?.next && <div className="mt-0.5 text-[10px] text-[#697a91]">🕒 {p.next}</div>}
                           </td>
                           <td className={`${td} text-right`}>{p ? n(p.inNow) : ""}</td>
                           <td className={`${td} text-right`}>{p ? n(p.waiting) : ""}</td>

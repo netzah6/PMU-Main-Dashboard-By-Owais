@@ -50,7 +50,24 @@ export const SERIES: Record<string, Series> = {
 };
 
 /** One part of a row: one message series and its numbers. null = we can't count it. */
-export type Part = { series: string; inNow: number | null; waiting: number | null; signed: number | null; notSigned: number | null };
+export type Part = { series: string; inNow: number | null; waiting: number | null; signed: number | null; notSigned: number | null; next?: string };
+
+/* When the next text goes out, in Pacific time (owner 312). Read from each GHL series'
+   own wait rules 12/28; per-person exact times are not read (GHL keeps them inside each run). */
+const pacDay = (d: string) => new Date(d + "T20:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit", timeZone: "America/Los_Angeles" });
+export function nextLine(series: string, now = Date.now()): string | undefined {
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const first = (d: string) => (today < d ? pacDay(d) : "next weekday");
+  switch (series) {
+    case "noShowCall": case "noShowDemo": return "Next: each artist on her own day (1–3 days apart), 6 AM–8:30 PM Pacific (9 AM–8:30 PM her time)";
+    case "rebookDemo": return `Next: text 1 starts ${first("2027-01-05")}, 9 AM–1 PM Pacific (12 PM her time, Mon–Fri)`;
+    case "rebookCall": return `Next: text 1 starts ${first("2027-01-07")}, 9 AM–1 PM Pacific (12 PM her time, Mon–Fri)`;
+    case "tenSpots": return "Next: none, these texts are paused";
+    case "qsNoShow": return "Next: time not checked yet";
+    case "afterDemo": return "Next: each artist on her own day (1–5 days apart), any hour: this series has no time window";
+    default: return undefined;
+  }
+}
 /** Everyone in the stage who is neither getting messages now nor waiting, by reason (owner 303). */
 export type Left = { total: number; reasons: { why: string; n: number; names: string[] }[] };
 export type Row = { stage: string; people: number; parts: Part[]; left?: Left };
@@ -193,5 +210,6 @@ export async function loadStageBox(svc: SupabaseClient, now = Date.now()): Promi
   rows.push({ stage: "Quick Start No Show", people: qsn.length, left: qsSplit.left, parts: [{ series: "qsNoShow", inNow: qsSplit.now, waiting: 0, signed: null, notSigned: null }] });
 
   const other = stages.filter((s) => !used.has(s.id)).map((s) => ({ stage: clean(s.name), people: people.get(s.id) ?? 0 }));
+  for (const r of rows) for (const p of r.parts) p.next = nextLine(p.series, now);
   return { checkedAt: new Date(now).toISOString(), rows, other, series: SERIES };
 }
