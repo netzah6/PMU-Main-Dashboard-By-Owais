@@ -209,7 +209,12 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
 
 /** "Trust box on the pay page" (lib/trust-box, owner 12/19/2026): one 50/50 per lead (her phone). Card added 12/27/2026 (Task 271). */
 export type TrustSide = { leads: number; picked: number; paid: number };
-export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide };
+export type TrustStudio = { slug: string; name: string; a: { leads: number; paid: number }; b: { leads: number; paid: number } };
+export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide; studios?: TrustStudio[] };
+/* Team preview of a studio's deposit step (read only, no lead made, never
+   counted): &trust=b forces the side with the box, without it = today's step. */
+const trustPreview = (slug: string, withBox: boolean) => `https://book.pmu-care.com/f/${encodeURIComponent(slug)}?preview=deposit${withBox ? "&trust=b" : ""}`;
+const BTN = "inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap hover:opacity-80";
 export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): ReactNode {
   if ("error" in trust) return failed("Trust box on the pay page", trust);
   const per100 = (s: TrustSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
@@ -237,7 +242,38 @@ export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): Reac
           ))}
         </tbody>
       </table>
-      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Demo pages are left out.</div>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Each woman counts once per page, even if she filled the form twice. Demo pages are left out.</div>
+      {trust.studios && trust.studios.length > 0 && (
+        <details className="mt-2 border-t border-[#f0f4f8] pt-1.5">
+          <summary className="cursor-pointer text-xs font-medium text-[#2563eb]">See each studio ({n(trust.studios.length)})</summary>
+          <div className="mt-1 text-[11px] text-[#8595a8]">Paid / leads, and paid per 100 leads. Few leads per studio, so one studio alone can not decide the test. The buttons open her deposit step as a team preview: nothing is saved or counted.</div>
+          <div className="mt-1 max-h-[420px] overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-white"><tr className="text-left text-[#697a91]">
+                <th className={TH}>Studio</th><th className={TH}>B · with box</th><th className={TH}>A · without</th>
+              </tr></thead>
+              <tbody>
+                {trust.studios.map((r) => {
+                  const cell = (x: { leads: number; paid: number }) => <><span className="font-semibold">{n(x.paid)}</span>/{n(x.leads)} <span className="text-[#697a91]">· {x.leads > 0 ? Math.round((x.paid / x.leads) * 1000) / 10 : "—"}</span></>;
+                  return (
+                    <tr key={r.slug} className="border-t border-[#f0f4f8]">
+                      <td className={`${TD} pr-2 text-[#1c2b3a]`}>
+                        <div>{r.name}</div>
+                        <div className="mt-0.5">
+                          <a href={trustPreview(r.slug, true)} target="_blank" rel="noreferrer" className={`${BTN} mr-1 border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d]`}>Page with box ↗</a>
+                          <a href={trustPreview(r.slug, false)} target="_blank" rel="noreferrer" className={`${BTN} border-[#cbd5e1] bg-[#f1f5f9] text-[#475569]`}>Without ↗</a>
+                        </div>
+                      </td>
+                      <td className={`${TD} pr-2 whitespace-nowrap align-top`}>{cell(r.b)}</td>
+                      <td className={`${TD} whitespace-nowrap align-top`}>{cell(r.a)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </div>
   );
 }
