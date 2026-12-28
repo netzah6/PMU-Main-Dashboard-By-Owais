@@ -98,9 +98,39 @@ export async function queueMiniFeed(svc: Svc, by: string, onlySlugs?: string[]):
 /* ── The Mini's report ─────────────────────────────────────────────────── */
 export type MiniFeedReport = {
   blocked?: boolean;
-  feeds?: Array<{ username: string; profile_pic?: string | null; private?: boolean; we_follow?: boolean | null; not_found?: boolean; error?: string | null;
+  feeds?: Array<{ username: string; profile_pic?: string | null; header_text?: string | null; followers_title?: string | null; following_title?: string | null; private?: boolean; we_follow?: boolean | null; not_found?: boolean; error?: string | null;
     posts?: Array<{ url?: string; img?: string; alt?: string }> }>;
 };
+
+/* "1,234" / "12.5K" / "1.2M" → a whole number (null when unreadable). */
+export function igCount(v: string | null | undefined): number | null {
+  const m = /^\s*([\d][\d.,]*)\s*([KkMm])?\s*$/.exec(String(v ?? ""));
+  if (!m) return null;
+  const mult = m[2] ? (/k/i.test(m[2]) ? 1_000 : 1_000_000) : 1;
+  const n = mult === 1 ? Number(m[1].replace(/[.,]/g, "")) : Number(m[1].replace(/,/g, "")) * mult;
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+
+/* Posts / followers / following from the profile header the Mini read
+   (owner 11/03/2026: a header without followers/following looks fake).
+   The exact number in the followers link's title wins over the short
+   "12.5K" text. */
+export function headerCounts(f: { username?: string; header_text?: string | null; followers_title?: string | null; following_title?: string | null }): { postsCount?: number; followersCount?: number; followsCount?: number; fullName?: string } {
+  const raw = String(f.header_text ?? "");
+  const t = raw.replace(/\s+/g, " ");
+  const grab = (word: string) => igCount((new RegExp(`([\\d][\\d.,]*\\s*[KkMm]?)\\s*${word}\\b`, "i").exec(t) ?? [])[1]);
+  const out: { postsCount?: number; followersCount?: number; followsCount?: number; fullName?: string } = {};
+  /* Header lines: handle, then her display name (when she set one). */
+  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (f.username && lines[0]?.toLowerCase() === f.username.toLowerCase() && lines[1] && !/\d.*\b(posts?|followers?|following)\b|^(follow|message|following)$/i.test(lines[1])) out.fullName = lines[1].slice(0, 80);
+  const posts = grab("posts?");
+  const followers = igCount(f.followers_title) ?? grab("followers?");
+  const following = igCount(f.following_title) ?? grab("following");
+  if (posts != null) out.postsCount = posts;
+  if (followers != null) out.followersCount = followers;
+  if (following != null) out.followsCount = following;
+  return out;
+}
 
 /* Report posts → the builder's post shape. Only Instagram picture links,
    only real post / reel links of THIS account, no duplicates. */
@@ -147,7 +177,7 @@ export async function onIgMiniFeedClosed(svc: Svc, p: { id: string; status: stri
     else {
       /* Her round profile photo, read from the same page (our picture links only). */
       const pic = String(f.profile_pic ?? "");
-      const prof = /^https:\/\/[^/]*(cdninstagram\.com|fbcdn\.net)\//.test(pic) ? { username: user, profilePicUrl: pic } : undefined;
+      const prof = { username: user, ...(/^https:\/\/[^/]*(cdninstagram\.com|fbcdn\.net)\//.test(pic) ? { profilePicUrl: pic } : {}), ...headerCounts({ ...f, username: user }) };
       /* One studio's error must not stop the others. */
       const r = await snapshotFunnel(svc, hit.slug, prof, posts, hit.igLink).catch((e: unknown) => ({ ok: false as const, why: String((e as Error)?.message ?? e).slice(0, 80) }));
       if (r.ok) saved.push(hit.slug); else why = `Mac Mini: ${r.why}`;
