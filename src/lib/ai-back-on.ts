@@ -599,13 +599,14 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
    ... and it will automatically follow up with them") ─────────────────────────────────────────
    Every Live V3 studio (Alluring, Yeni and V1 never): she wrote LAST, nobody answered for 4 hours
    (up to 14 days), whatever the reason the other paths skipped her (AI off, no "(v3)" mark,
-   goodbye sent, old artist touch, no artist text, studio without AI…). Not for ok / thanks /
+   old artist touch, no artist text, studio without AI…). Not for ok / thanks /
    stop / no. The model reads the thread: does she wait for an answer, and can the AI give it?
    OUR side answers, never the artist (owner 12/28/2026, INBOX 316: "I don't want to give tasks to
    the permanent makeup artist ... we take the responsibility"): the approved "sorry for the wait"
    text + the AI back on, same as the 4-hour path. Leads only: booked clients are the studio's
    (owner 12/28, INBOX 319).
-   Not answered (counted in the run, nothing sent): another language (no approved words yet), a
+   Not answered (counted in the run, nothing sent): the AI already said goodbye ("goodbye sent" —
+   owner 12/29, INBOX 336), another language (no approved words yet), a
    refund / cancel / complaint / healing question (the AI hands those over, owner 11/30), our sorry
    text already went once for her, studio without AI, no phone.
    Cheap first: free checks and her daytime before the model reads anything; each text of hers is
@@ -618,6 +619,7 @@ const DEMO_SOURCE = "src_KT15I8RYQZC3BEF3"; // "Demo (V3)" — tests only
 export const CATCH_BOOKED_STAGE = /book|appointment|confirm|deposit|session|complete|star|show|touch|retention|annual|paid|payment|consult|\bwon\b/i;
 /* The other paths' skip reasons that are final for the catch too. */
 export const CATCH_HARD = /^(contact deleted|do not disturb|no phone|someone answered her|her text needs no answer|tag: (opted out|opt out|opt-out|dnd|do not contact|wrong number|unsubscribed|not interested))/;
+export const CATCH_GOODBYE_TAG = "goodbye sent";
 const CATCH_STOP_TAGS = ["opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "unsubscribed"];
 /* Her text is a stop / a plain no → leave her alone. */
 export const CATCH_NO_WORDS = /^\s*(?:stop+|unsubscribe|cancel|end|quit|no+|nope|nah|no,? thanks?(?: you)?|not interested|wrong number|remove me|please stop|i'?m good|i'?ll pass|pass)[\s.!]*$/i;
@@ -660,6 +662,10 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   const tags = lowerTags(c);
   const stopTag = tags.find((t) => CATCH_STOP_TAGS.includes(t));
   if (stopTag) return { kind: "skip", why: `tag: ${stopTag}` };
+  /* The AI already said goodbye → skip (owner 12/29/2026, INBOX 336: "Yes, skip them"). CloseBot's
+     "Stop Responding" step after a goodbye keeps the AI quiet even when switched back on (Ashwini,
+     12/28: switched on, log "in Stop Responding action", no answer). */
+  if (tags.includes(CATCH_GOODBYE_TAG)) return { kind: "skip", why: "catch: the AI already said goodbye" };
   const smsSt = String(((c.dndSettings as Record<string, { status?: string } | undefined> | undefined)?.SMS?.status) ?? "").toLowerCase();
   const dnd = c.dnd === true || (!!smsSt && smsSt !== "inactive");
   if (dnd) return { kind: "skip", why: "do not disturb" };
