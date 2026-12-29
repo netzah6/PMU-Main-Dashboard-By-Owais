@@ -183,7 +183,7 @@ export function areaWords(v: unknown): string {
    with her and no real artist text or call came after, the AI goes back on
    right away — no text sent. Own switch, OFF by default; runs only while the
    job (enabled) is on. */
-export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null; answerWideSince?: string | null; catchEnabled?: boolean; catchSince?: string | null; miniAiOn?: boolean };
+export type AiBackOnSettings = { enabled: boolean; startAt: string | null; updatedBy?: string | null; answerEnabled?: boolean; answerStartAt?: string | null; missedEnabled?: boolean; missedStartAt?: string | null; silentEnabled?: boolean; silentStartAt?: string | null; answerWideSince?: string | null; catchEnabled?: boolean; catchSince?: string | null; miniAiOn?: boolean; catchGoodbye?: boolean | string[] };
 const DEFAULTS: AiBackOnSettings = { enabled: false, startAt: null, answerEnabled: false, answerStartAt: null, missedEnabled: false, missedStartAt: null, silentEnabled: false, silentStartAt: null };
 
 export async function getAiBackOnSettings(svc: Svc): Promise<AiBackOnSettings> {
@@ -605,8 +605,12 @@ async function decideSilent(ctx: Ctx, locationId: string, contactId: string, c: 
    the permanent makeup artist ... we take the responsibility"): the approved "sorry for the wait"
    text + the AI back on, same as the 4-hour path. Leads only: booked clients are the studio's
    (owner 12/28, INBOX 319).
-   Not answered (counted in the run, nothing sent): the AI already said goodbye ("goodbye sent" —
-   owner 12/29, INBOX 336), another language (no approved words yet), a
+   The AI already said goodbye ("goodbye sent"): skipped (owner 12/29, INBOX 336) UNLESS her new text
+   is a real buying question (price, times, specials, wants to book) — then the AI comes back once,
+   like any other catch; CloseBot's own "came back after our goodbye" step answers once it is on
+   (Demo 12/29). Thanks / ok → quiet; stop / don't text / wrong person / angry anywhere → out for
+   good (owner 12/29, INBOX 360/362).
+   Not answered (counted in the run, nothing sent): another language (no approved words yet), a
    refund / cancel / complaint / healing question (the AI hands those over, owner 11/30), our sorry
    text already went once for her, studio without AI, no phone.
    Cheap first: free checks and her daytime before the model reads anything; each text of hers is
@@ -620,21 +624,29 @@ export const CATCH_BOOKED_STAGE = /book|appointment|confirm|deposit|session|comp
 /* The other paths' skip reasons that are final for the catch too. */
 export const CATCH_HARD = /^(contact deleted|do not disturb|no phone|someone answered her|her text needs no answer|tag: (opted out|opt out|opt-out|dnd|do not contact|wrong number|unsubscribed|not interested))/;
 export const CATCH_GOODBYE_TAG = "goodbye sent";
+/** The goodbye come-back switch: true = every catch studio; a list = only those studios (a Demo-only
+    live check first); anything else = off (goodbye women stay skipped, #1856). */
+export const goodbyeBackFor = (v: unknown, locationId: string) => v === true || (Array.isArray(v) && v.includes(locationId));
 const CATCH_STOP_TAGS = ["opted out", "opt out", "opt-out", "dnd", "do not contact", "wrong number", "unsubscribed"];
 /* Her text is a stop / a plain no → leave her alone. */
 export const CATCH_NO_WORDS = /^\s*(?:stop+|unsubscribe|cancel|end|quit|no+|nope|nah|no,? thanks?(?: you)?|not interested|wrong number|remove me|please stop|i'?m good|i'?ll pass|pass)[\s.!]*$/i;
-export type CatchVerdict = { needs: boolean; who: "ai" | "artist"; english: boolean; why: string };
+export type CatchVerdict = { needs: boolean; who: "ai" | "artist"; english: boolean; why: string; buying?: boolean; stop?: boolean };
+/* She asked to be left alone, said wrong person, or was angry about the texts — a goodbye woman with
+   any of these in her texts is never switched back on (owner 12/29/2026, INBOX 360/362). */
+export const GOODBYE_STOP_WORDS = /^\s*stop\b|\bstop (texting|messaging|contacting|calling|sending)|\bplease stop\b|unsubscribe|\b(don'?t|do not|dont) (text|contact|message|call|reach out)|remove (me|my (name|number))|take me off|leave me alone|lose my number|wrong number|wrong person|who is this|harass|\bspam\b|\breport(ed|ing)? (you|this)|\bblock(ed|ing)? (you|this)/i;
 export type CatchJudge = (msgs: Msg[]) => Promise<CatchVerdict | null>;
-type CatchCtx = Ctx & { studioAi: boolean; catchOldestAt: number; catchNo: Map<string, string>; catchJudge?: CatchJudge; catchBackOn?: Map<string, number> };
+type CatchCtx = Ctx & { studioAi: boolean; catchOldestAt: number; catchNo: Map<string, string>; catchJudge?: CatchJudge; catchBackOn?: Map<string, number>; goodbyeBack?: boolean };
 
 const SYSTEM_CATCH = `You read a text thread between a permanent makeup (PMU) studio and a woman (a lead or a client). Her text is the LAST one and nobody from the studio answered it for hours.
 Decide three things:
 - needs: does she wait for an answer from the studio? TRUE for a question, a price ask, a time or day she picks or asks for, wanting to book or pay, a photo she sent, a worry. FALSE for ok / thanks / an emoji / a goodbye / "I'll let you know" / "not now" / "maybe later" / no / stop / a plain update that asks nothing.
 - who: "ai" if a booking assistant can answer it (price, open times, booking or moving a time, the $50 reservation fee, a touch-up, general questions about the treatment, where the studio is). "artist" only for: a refund, cancelling, a complaint, or a healing / medical question after a treatment.
 - english: false if she writes in another language.
-JSON only: {"needs": true|false, "who": "ai"|"artist", "english": true|false, "why": "<at most 12 plain words>"}`;
+- buying: TRUE only if her newest text(s) show she may still buy: she asks the price, the cost, a deposit, open times or days, specials or a promotion, how to book, or says she wants to book / is ready / is paying. FALSE for thanks, small talk, "maybe later", "I'll let you know", a plain update, a no.
+- stop: TRUE if anywhere in the thread she asked not to be texted or contacted, said it is the wrong person or number, or was angry about the texts.
+JSON only: {"needs": true|false, "who": "ai"|"artist", "english": true|false, "buying": true|false, "stop": true|false, "why": "<at most 12 plain words>"}`;
 
-async function catchModel(client: Anthropic, msgs: Msg[]): Promise<CatchVerdict | null> {
+export async function catchModel(client: Anthropic, msgs: Msg[]): Promise<CatchVerdict | null> {
   try {
     const res = await client.beta.messages.create({
       model: MODEL, max_tokens: 1500, system: SYSTEM_CATCH,
@@ -645,9 +657,9 @@ async function catchModel(client: Anthropic, msgs: Msg[]): Promise<CatchVerdict 
     if (res.stop_reason === "refusal") return null;
     const m = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").match(/\{[\s\S]*\}/);
     if (!m) return null;
-    const j = JSON.parse(m[0]) as { needs?: unknown; who?: unknown; english?: unknown; why?: unknown };
+    const j = JSON.parse(m[0]) as { needs?: unknown; who?: unknown; english?: unknown; why?: unknown; buying?: unknown; stop?: unknown };
     if (typeof j.needs !== "boolean") return null;
-    return { needs: j.needs, who: j.who === "artist" ? "artist" : "ai", english: j.english !== false, why: String(j.why ?? "").slice(0, 120) };
+    return { needs: j.needs, who: j.who === "artist" ? "artist" : "ai", english: j.english !== false, why: String(j.why ?? "").slice(0, 120), buying: j.buying === true, stop: j.stop === true };
   } catch {
     return null;
   }
@@ -662,10 +674,13 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   const tags = lowerTags(c);
   const stopTag = tags.find((t) => CATCH_STOP_TAGS.includes(t));
   if (stopTag) return { kind: "skip", why: `tag: ${stopTag}` };
-  /* The AI already said goodbye → skip (owner 12/29/2026, INBOX 336: "Yes, skip them"). CloseBot's
-     "Stop Responding" step after a goodbye keeps the AI quiet even when switched back on (Ashwini,
-     12/28: switched on, log "in Stop Responding action", no answer). */
-  if (tags.includes(CATCH_GOODBYE_TAG)) return { kind: "skip", why: "catch: the AI already said goodbye" };
+  /* The AI already said goodbye: skipped (owner 12/29/2026, INBOX 336) unless her new text is a real
+     buying question (INBOX 360/362) — checked below: stop words first (free), then the model's
+     "buying" / "stop" read. CloseBot answers such a question by itself after a goodbye when its AI is
+     on; it stays silent when "ai off" (Demo 12/29), which is what the catch's switch fixes. */
+  const goodbye = tags.includes(CATCH_GOODBYE_TAG);
+  // Own switch, shipped OFF (catchGoodbye): until the owner's yes, goodbye women stay skipped (#1856).
+  if (goodbye && !ctx.goodbyeBack) return { kind: "skip", why: "catch: the AI already said goodbye" };
   const smsSt = String(((c.dndSettings as Record<string, { status?: string } | undefined> | undefined)?.SMS?.status) ?? "").toLowerCase();
   const dnd = c.dnd === true || (!!smsSt && smsSt !== "inactive");
   if (dnd) return { kind: "skip", why: "do not disturb" };
@@ -682,6 +697,9 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   const lastOut = msgs.find((m) => m.dir === "outbound" && !isEmail(m));
   const hers = msgs.filter((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m) && m.at > (lastOut?.at ?? 0));
   if (hers.length && hers.every((m) => m.body.trim() && (NO_ANSWER_NEEDED.test(m.body.trim()) || CATCH_NO_WORDS.test(m.body.trim())))) return { kind: "skip", why: "her text needs no answer (ok / thanks)" };
+  /* Goodbye women stay out for good once she ever said stop / don't text / wrong person / angry
+     (owner 12/29/2026, INBOX 360/362). */
+  if (goodbye && msgs.some((m) => m.dir === "inbound" && !isCall(m) && GOODBYE_STOP_WORDS.test(m.body))) return { kind: "skip", why: "catch: the AI said goodbye and she asked to be left alone — out for good" };
   const lastMessageId = msgs[0].id;
   if (ctx.catchNo.get(contactId) === lastMessageId) return { kind: "skip", why: "catch: already handled (thread unchanged)" };
 
@@ -716,6 +734,8 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   if (!v.needs) return { kind: "skip", why: `catch model: ${v.why || "no answer needed"}`, lastMessageId, modelNo: true };
   if (!v.english) return { kind: "skip", why: "catch: other language (no approved words yet)", lastMessageId, modelNo: true };
   if (v.who === "artist") return { kind: "skip", why: `catch: refund / cancel / complaint / healing — ${v.why}`.slice(0, 120), lastMessageId, modelNo: true };
+  if (goodbye && v.stop) return { kind: "skip", why: `catch: the AI said goodbye and she asked to be left alone — ${v.why}`.slice(0, 120), lastMessageId, modelNo: true };
+  if (goodbye && !v.buying) return { kind: "skip", why: `catch: the AI said goodbye, no real buying question — ${v.why}`.slice(0, 120), lastMessageId, modelNo: true };
   const first = firstName(String(c.firstName ?? ""), String(c.contactName ?? c.name ?? ""));
   const text = answerText(first);
   return { kind: "send", mode: "catch", text, first, service: "", touchAt: lastIn.at, touchBy: "text", tz, lastMessageId, segments: smsSegments(text).segments };
@@ -896,6 +916,7 @@ export async function runAiBackOn(svc: Svc, opts: {
   testAnswerWideSince?: number; // test/dry runs only: stands in for the answerWideSince setting
   catch?: boolean;         // test runs and dry runs only: force the catch (5th path) on/off
   catchJudge?: CatchJudge; // test runs only: stands in for the catch model
+  testGoodbyeBack?: boolean; // test runs only (with `only`): the goodbye come-back rule on, whatever the switch
   testCatchSince?: number; // test/dry runs only: stands in for the catchSince setting
   miniAiOn?: boolean;      // test/dry runs only: force the Mac Mini "AI back on" way for the live paths
   flushMini?: boolean;     // test runs only: hand the Mac Mini list over at the end (a real run always does)
@@ -1106,7 +1127,7 @@ export async function runAiBackOn(svc: Svc, opts: {
           : await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn, answerOldestAt }, c.locationId, c.contactId);
         // The catch: whatever the other paths skipped her for, she wrote last and nobody answered.
         if (catchOn && d.kind === "skip" && !CATCH_HARD.test(d.why)) {
-          d = await decideCatch({ tok: st.tok, locTz: st.tz, pipes, fields, client, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, anyHour: !!(opts.only && opts.testAnyHour), answerWaitMs: opts.only ? opts.answerWaitMs : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, studioAi: aiStudios.has(c.locationId), catchOldestAt, catchNo, catchBackOn, catchJudge: (opts.only || dryRun) ? opts.catchJudge : undefined }, c.locationId, c.contactId);
+          d = await decideCatch({ tok: st.tok, locTz: st.tz, pipes, fields, client, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, anyHour: !!(opts.only && opts.testAnyHour), answerWaitMs: opts.only ? opts.answerWaitMs : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, studioAi: aiStudios.has(c.locationId), catchOldestAt, catchNo, catchBackOn, catchJudge: (opts.only || dryRun) ? opts.catchJudge : undefined, goodbyeBack: goodbyeBackFor(settings.catchGoodbye, c.locationId) || (!!opts.only && opts.testGoodbyeBack === true) }, c.locationId, c.contactId);
           if (d.kind === "skip" && d.modelNo) d = { ...d, why: d.why.startsWith("catch") ? d.why : `catch: ${d.why}` };
         }
       } catch (e) {
