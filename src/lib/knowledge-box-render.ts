@@ -153,6 +153,7 @@ export const TEMPLATE_LINES = {
   touch: '- Touch-up, only if asked: "The touch-up is a separate quick visit about 6-8 weeks after your first session. It isn\'t in the price, but it\'s a quick way to perfect your look!" Give its price only if the prompt has a real one.',
   price: "- Price: the brows price for both brows (normally the original price). Had PMU before: use a 'had PMU' price only if the prompt gives one.",
   payplan: "- Payment plans, Afterpay, Klarna, financing: never promise one. 'To book, you only need the fee today, and the rest is paid at your appointment, so you have time to plan for it.'",
+  toomuch: "- Too much right now: 'I totally understand. You only need the fee now to hold your spot, and the rest is paid at your appointment.'",
   lips: "- Lips or eyeliner: the exact price is set at her free consultation, before anything starts, and the fee goes toward it.",
   cheaper: "- Found cheaper: 'I hear you. I guess we're chatting because you love my brow style, right? My brows last [how long results last] and I stand behind my results.'",
   adprice: "- Ad showed another price: give today's brows price (normally the original price).",
@@ -518,6 +519,10 @@ export function renderKnowledgeBox(input: { values: KbValues; location: KbLocati
   }
   /* Owner 12/02: never name WHICH plans — only that plans are available. */
   if (pp) t = rep(t, T.payplan, "- Payment plans, Afterpay, Klarna, financing: this studio offers payment plans. Say only: 'Yes, we have payment plans available! You'll get all the details at your appointment.' If she asks more (which company, how it works), keep it short: every detail is explained at her appointment. Never name a plan or company.");
+  /* Owner 12/29/2026 (INBOX 340: a lead "over my budget… I'll save and wait for another promotion"
+     got only the fee, then a goodbye): where the studio offers plans, a woman who steps back over
+     price hears the same approved plans sentence (owner 12/02: that sentence only). */
+  if (pp) t = rep(t, T.toomuch, "- Too much right now, over her budget, saving up, or waiting for a promotion or payday: before any goodbye, say 'I totally understand! Good news, we have payment plans available, and you'll get all the details at your appointment. You only need the fee now to hold your spot.' Never name a plan or company.");
 
   t = rep(t, T.otherhdr, `OTHER SERVICES (this studio's areas: ${areas.map((a) => NICE[a]).join(", ")}. These are areas only, and technique questions follow the technique rule)`);
   t = rep(t, T.notlisted, rep(T.notlisted, "[artist name]", an));

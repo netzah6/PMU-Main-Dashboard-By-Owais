@@ -95,6 +95,18 @@ describe("renderer: payment plans (owner 12/02/2026)", () => {
     assert.doesNotMatch(r.text, /Cherry/);
     assert.equal(r.unsafe, null);
   });
+  it("over budget / saving up → the plans sentence too, only where plans are Yes (owner 12/29, INBOX 340)", () => {
+    const TOO = "- Too much right now: 'I totally understand. You only need the fee now to hold your spot, and the rest is paid at your appointment.'";
+    const yes = renderKnowledgeBox({ values: { ...base(), cc__payment_plans_v3: "Yes" }, location: loc(), bot: "slay" });
+    assert.ok(!yes.text.includes(TOO));
+    assert.match(yes.text, /- Too much right now, over her budget, saving up, or waiting for a promotion or payday: before any goodbye, say 'I totally understand! Good news, we have payment plans available, and you'll get all the details at your appointment\. You only need the fee now to hold your spot\.' Never name a plan or company\./);
+    for (const v of [undefined, "No"]) {
+      const values = base(); if (v !== undefined) values.cc__payment_plans_v3 = v;
+      const no = renderKnowledgeBox({ values, location: loc(), bot: "slay" });
+      assert.ok(no.text.includes(TOO), String(v));
+      assert.doesNotMatch(no.text, /payment plans available/, String(v));
+    }
+  });
   it("a bare 'yes' works; a long sentence → kept off + a warning", () => {
     const yes = renderKnowledgeBox({ values: { ...base(), cc__payment_plans_v3: "yes" }, location: loc(), bot: "slay" });
     assert.match(yes.text, /we have payment plans available/);
