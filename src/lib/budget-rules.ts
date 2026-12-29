@@ -44,6 +44,6 @@ export const BUDGET_PEOPLE = [
   "nicolas@pmu-bookings.com",    // Nicolas (owner, admin)
   "stephanie@pmu-bookings.com",  // Stephanie (coach)
   "viridiana@pmu-bookings.com",  // Viridiana (coach)
-  "anquillanomarie08@gmail.com", // Marie (media buyer)
+  "maritesmedequiso8@gmail.com", // Marie (media buyer; new email 12/29/2026, owner INBOX 354)
 ];
 export const isBudgetPerson = (email: string | null | undefined): boolean => BUDGET_PEOPLE.includes(String(email ?? "").trim().toLowerCase());

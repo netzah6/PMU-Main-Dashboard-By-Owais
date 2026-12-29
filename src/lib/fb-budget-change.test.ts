@@ -69,7 +69,8 @@ describe("budget rules", () => {
     assert.ok(budgetRuleError(40, 0, ON));
   });
   it("only the named people may change budgets", () => {
-    for (const e of ["nicolas@pmu-bookings.com", "Stephanie@pmu-bookings.com", "viridiana@pmu-bookings.com", "anquillanomarie08@gmail.com"]) assert.equal(isBudgetPerson(e), true, e);
+    for (const e of ["nicolas@pmu-bookings.com", "Stephanie@pmu-bookings.com", "viridiana@pmu-bookings.com", "maritesmedequiso8@gmail.com"]) assert.equal(isBudgetPerson(e), true, e);
+    assert.equal(isBudgetPerson("anquillanomarie08@gmail.com"), false, "old email no longer allowed");
     for (const e of ["aiagent@pmu-bookings.com", "nicolad@pmu-bookings.com", "", null]) assert.equal(isBudgetPerson(e), false, String(e));
   });
   it("protected and 'not connected by choice' studios are excluded", () => {
