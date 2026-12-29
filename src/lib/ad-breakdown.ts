@@ -40,6 +40,8 @@ export type CampaignLine = {
   fbLeads?: number | null; fbDeposits?: number | null;
   /* true = the daily budget sits on the campaign itself (only then it can be changed on the Performance tab, Task 125). */
   budgetOnCampaign?: boolean;
+  /* #369: the ad account's own name, and true when Facebook has that account off (disabled, closed, unpaid…), so an old account's campaign can be told apart and hidden. */
+  accountName?: string | null; accountOff?: boolean;
 };
 export type AdBreakdown = {
   since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean;
@@ -269,6 +271,18 @@ async function fillAdStats(svc: SupabaseClient, ads: AdLine[], since: string, ex
       fbDeposits: daily.filter((d) => d.campaign_id === cid).reduce((p, d) => p + Number(d.purchases ?? 0), 0),
     };
   }).sort((a, b) => b.spend - a.spend || b.leads - a.leads);
+  /* #369: account name + on/off from the nightly account read (1 = active). */
+  const acctIds = [...new Set(campaigns.map((c) => c.accountId).filter((x): x is string => !!x))];
+  if (acctIds.length) {
+    const { data: accts } = await svc.from("meta_ad_accounts").select("account_id, name, account_status").in("account_id", acctIds);
+    const byId = new Map(((accts ?? []) as { account_id: string | number; name: string | null; account_status: number | null }[]).map((a) => [String(a.account_id), a]));
+    for (const c of campaigns) {
+      const a = c.accountId ? byId.get(c.accountId) : undefined;
+      if (!a) continue;
+      c.accountName = a.name ?? null;
+      c.accountOff = a.account_status != null && Number(a.account_status) !== 1;
+    }
+  }
   const spendUpdatedAt = [...status.values()].map((r) => r.updated_at).sort().pop() ?? null;
   return { campaigns, spendFound, spendUpdatedAt };
 }
