@@ -3,7 +3,7 @@
    Run: npx tsx --test src/lib/ai-back-on-catch.test.ts */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { decideCatch, CATCH_HARD, CATCH_NO_WORDS, type CatchVerdict } from "@/lib/ai-back-on";
+import { decideCatch, CATCH_HARD, CATCH_NO_WORDS, goodbyeBackFor, type CatchVerdict } from "@/lib/ai-back-on";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -31,7 +31,7 @@ const ctx = (o: { v?: Partial<CatchVerdict>; studioAi?: boolean; oldest?: number
   tok: "fake", locTz: "America/New_York", pipes: new Map(), fields: new Map(), client: null,
   now: NOW, quietMs: 48 * H, maxAgeMs: 7 * 24 * H, modelNo: new Map<string, string>(), anyHour: false,
   studioAi: o.studioAi ?? true, catchOldestAt: o.oldest ?? NOW - 14 * 24 * H, catchNo: new Map<string, string>(),
-  catchJudge: async () => verdict(o.v),
+  catchJudge: async () => verdict(o.v), goodbyeBack: true,
 });
 /** AI talked 10 days ago, the artist texted by hand, then she asked `body` `herAgoH` hours ago. */
 const lead = (herAgoH: number, body = "How much are brows?", extra: Partial<Lead> = {}): Lead => ({
@@ -56,13 +56,70 @@ describe("the catch: she wrote last, nobody answered", () => {
     fakeGhl(lead(6, "Do you have Saturday?", { tags: ["ai off"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
   });
-  it("the AI already said goodbye (owner 12/29, INBOX 336: skip them) → skip, no model read", async () => {
-    fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off", "(v3)"] }));
+  // Goodbye come-back (owner 12/29, INBOX 360/362): only a real buying question brings the AI back.
+  const gb = (body: string, extraIn: string[] = []) => ({ tags: ["goodbye sent", "ai off", "(v3)"], msgs: [
+    { at: NOW - 300 * H, dir: "inbound" as const, body: "Hi" },
+    { at: NOW - 299 * H, dir: "outbound" as const, app: "CloseBot", source: "api", body: "Hi Sarah! Brows are $497." },
+    ...extraIn.map((b, k) => ({ at: NOW - (200 - k) * H, dir: "inbound" as const, body: b })),
+    { at: NOW - 100 * H, dir: "inbound" as const, body: "Too much for me, no thanks" },
+    { at: NOW - 99 * H, dir: "outbound" as const, app: "CloseBot", source: "api", body: "No problem, Sarah! Feel free to reach out anytime. Take care!" },
+    { at: NOW - 6 * H, dir: "inbound" as const, body },
+  ] });
+  it("switch off (default): goodbye women stay skipped, no model read (#1856)", async () => {
+    fakeGhl(gb("Do you have Saturday? I want to book"));
     let asked = false;
-    const d = await decideCatch({ ...ctx(), catchJudge: async () => { asked = true; return verdict(); } }, "loc1", "c1");
-    assert.equal(d.kind, "skip");
+    const d = await decideCatch({ ...ctx(), goodbyeBack: false, catchJudge: async () => { asked = true; return verdict({ buying: true }); } }, "loc1", "c1");
     assert.equal(d.kind === "skip" && d.why, "catch: the AI already said goodbye");
     assert.equal(asked, false);
+  });
+  it("the switch: true = all, a list = only those studios, else off", () => {
+    assert.equal(goodbyeBackFor(true, "a"), true);
+    assert.equal(goodbyeBackFor(["demo"], "demo"), true);
+    assert.equal(goodbyeBackFor(["demo"], "a"), false);
+    assert.equal(goodbyeBackFor(undefined, "a"), false);
+    assert.equal(goodbyeBackFor("yes", "a"), false);
+  });
+  it("goodbye + a real buying question → the AI comes back (catch)", async () => {
+    fakeGhl(gb("Actually, do you have Saturday? I want to book"));
+    const d = await decideCatch(ctx({ v: { buying: true } }), "loc1", "c1");
+    assert.equal(d.kind, "send");
+    assert.equal(d.kind === "send" && d.mode, "catch");
+  });
+  it("goodbye + thanks → quiet, no model read", async () => {
+    fakeGhl(gb("Thank you!"));
+    let asked = false;
+    const d = await decideCatch({ ...ctx(), catchJudge: async () => { asked = true; return verdict({ buying: true }); } }, "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.equal(asked, false);
+  });
+  it("goodbye + she asks something but is not buying → quiet", async () => {
+    fakeGhl(gb("Maybe after the holidays, how are you?"));
+    const d = await decideCatch(ctx({ v: { buying: false } }), "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.match(d.kind === "skip" ? d.why : "", /no real buying question/);
+  });
+  it("goodbye + she once said stop texting me → out for good, even with a price question now", async () => {
+    fakeGhl(gb("How much is it?", ["Please stop texting me"]));
+    let asked = false;
+    const d = await decideCatch({ ...ctx(), catchJudge: async () => { asked = true; return verdict({ buying: true }); } }, "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.match(d.kind === "skip" ? d.why : "", /out for good/);
+    assert.equal(asked, false);
+  });
+  it("goodbye + wrong person → out for good", async () => {
+    fakeGhl(gb("Wrong number, who is this?"));
+    const d = await decideCatch(ctx({ v: { buying: false } }), "loc1", "c1");
+    assert.equal(d.kind, "skip");
+  });
+  it("goodbye + the model sees an angry / stop thread → out", async () => {
+    fakeGhl(gb("How much? You text me way too much"));
+    const d = await decideCatch(ctx({ v: { buying: true, stop: true } }), "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.match(d.kind === "skip" ? d.why : "", /left alone/);
+  });
+  it("no goodbye: the buying read is not needed (unchanged)", async () => {
+    fakeGhl(lead(6, "Can I come Tuesday?"));
+    assert.equal((await decideCatch(ctx({ v: { buying: false } }), "loc1", "c1")).kind, "send");
   });
   it("booked clients are the studio's (owner 12/28, INBOX 319): paid, appointment → skip, no model read", async () => {
     let asked = false;
