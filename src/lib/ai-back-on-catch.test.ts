@@ -52,9 +52,17 @@ describe("the catch: she wrote last, nobody answered", () => {
     assert.equal(d.kind === "send" && d.mode, "catch");
     assert.equal(d.kind === "send" && d.text, "Hi Sarah, sorry for the wait! Let me help you with that 😊");
   });
-  it("no (v3) mark + goodbye sent, she came back with a question → still caught", async () => {
-    fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off"] }));
+  it("no (v3) mark, she came back with a question → still caught", async () => {
+    fakeGhl(lead(6, "Do you have Saturday?", { tags: ["ai off"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
+  });
+  it("the AI already said goodbye (owner 12/29, INBOX 336: skip them) → skip, no model read", async () => {
+    fakeGhl(lead(6, "Do you have Saturday?", { tags: ["goodbye sent", "ai off", "(v3)"] }));
+    let asked = false;
+    const d = await decideCatch({ ...ctx(), catchJudge: async () => { asked = true; return verdict(); } }, "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.equal(d.kind === "skip" && d.why, "catch: the AI already said goodbye");
+    assert.equal(asked, false);
   });
   it("booked clients are the studio's (owner 12/28, INBOX 319): paid, appointment → skip, no model read", async () => {
     let asked = false;
