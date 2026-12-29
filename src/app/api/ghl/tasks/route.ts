@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getPmuTasksAccount, GHL_BASE, GHL_VERSION } from "@/lib/ghl-tasks";
+import { bodyByLogin, getPmuTasksAccount, GHL_BASE, GHL_VERSION, loginEmails } from "@/lib/ghl-tasks";
 
 export const maxDuration = 60;
 
@@ -52,13 +52,13 @@ export async function GET(req: NextRequest) {
   // Everyone sees their own tasks only; admins see everyone's.
   const myEmail = (user.email ?? "").trim().toLowerCase();
   let scopedTo: string | null = null;
-  if (!isAdmin) scopedTo = [...emails.entries()].find(([, e]) => e === myEmail)?.[0] ?? "__no_ghl_user__";
+  const mine = loginEmails(myEmail); // + old email(s) after an email change
+  if (!isAdmin) scopedTo = mine.map((m) => [...emails.entries()].find(([, e]) => e === m)?.[0]).find(Boolean) ?? "__no_ghl_user__";
   // Some team members have no user in THIS sub-account (Marie, 2026-09-06), so
   // nothing can be assigned to them and their list came back empty. Tasks made
   // from the dashboard record the author in the body ("… by <email>"), so they
   // still see their own work without needing a seat here.
-  const mineByAuthor = (t: GhlTask) =>
-    !!myEmail && String(t.body ?? "").toLowerCase().includes(myEmail);
+  const mineByAuthor = (t: GhlTask) => bodyByLogin(t.body, myEmail);
 
   // All open tasks (cursor pagination via searchAfter)
   const raw: GhlTask[] = [];

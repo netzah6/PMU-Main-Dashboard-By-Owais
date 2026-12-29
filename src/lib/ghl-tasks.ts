@@ -44,6 +44,25 @@ export const GHL_VERSION = "2021-07-28";
 // tab: non-admins only see (and may only update) tasks assigned to their own
 // GHL user. Matching is by email, case-insensitively — the coaches log in to
 // the dashboard and to GHL with the same address.
+/* A dashboard login whose email changed keeps its OLD email in GHL (the GHL
+   user is not touched). List the old email(s) here so the new login still
+   finds its GHL user and the tasks it wrote ("… by <old email>").
+   Marie, owner 12/29/2026 (INBOX 354 + 358): new sign-in, same GHL user. */
+export const LOGIN_EMAIL_ALIASES: Record<string, string[]> = {
+  "maritesmedequiso8@gmail.com": ["anquillanomarie08@gmail.com"],
+};
+/** The login's own email plus its old ones, lower case, no blanks. */
+export function loginEmails(email: string | null | undefined): string[] {
+  const me = String(email ?? "").trim().toLowerCase();
+  if (!me) return [];
+  return [me, ...(LOGIN_EMAIL_ALIASES[me] ?? []).map((e) => e.trim().toLowerCase())];
+}
+/** True when the task body names this login (or one of its old emails) as author. */
+export function bodyByLogin(body: unknown, email: string | null | undefined): boolean {
+  const b = String(body ?? "").toLowerCase();
+  return loginEmails(email).some((e) => b.includes(e));
+}
+
 export async function ghlUserIdForEmail(
   acct: { locationId: string; token: string },
   email: string | null | undefined
@@ -54,7 +73,10 @@ export async function ghlUserIdForEmail(
   });
   if (!r.ok) return null;
   const j = (await r.json()) as { users?: Array<{ id?: string; email?: string }> };
-  const want = email.trim().toLowerCase();
-  const hit = (j.users ?? []).find((u) => String(u.email ?? "").trim().toLowerCase() === want);
-  return hit?.id ? String(hit.id) : null;
+  const users = j.users ?? [];
+  for (const want of loginEmails(email)) {
+    const hit = users.find((u) => String(u.email ?? "").trim().toLowerCase() === want);
+    if (hit?.id) return String(hit.id);
+  }
+  return null;
 }
