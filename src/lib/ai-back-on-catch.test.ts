@@ -79,6 +79,11 @@ describe("the catch: she wrote last, nobody answered", () => {
     assert.equal(goodbyeBackFor(undefined, "a"), false);
     assert.equal(goodbyeBackFor("yes", "a"), false);
   });
+  it("Demo live check: only Test Ignore leads are read", async () => {
+    fakeGhl(gb("Do you have Saturday? I want to book"));
+    const d = await decideCatch({ ...ctx({ v: { buying: true } }), testLeadsOnly: true }, "loc1", "c1");
+    assert.equal(d.kind === "skip" && d.why, "catch: Demo — only Test Ignore leads");
+  });
   it("goodbye + a real buying question → the AI comes back (catch)", async () => {
     fakeGhl(gb("Actually, do you have Saturday? I want to book"));
     const d = await decideCatch(ctx({ v: { buying: true } }), "loc1", "c1");
