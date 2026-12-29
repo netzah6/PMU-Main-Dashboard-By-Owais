@@ -199,6 +199,8 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   const [tick, setTick] = useState(0);
   /* Owner 12/21: "📊 Spend by day" for one campaign at a time. */
   const [spendFor, setSpendFor] = useState<{ id: string; name: string } | null>(null);
+  /* #369 (coach Stephanie, 12/29): show ONE campaign and its ads only, e.g. to hide an old disabled ad account's twin campaign. null = all. */
+  const [pick, setPick] = useState<string | null>(null);
   useEffect(() => {
     fetch("/api/performance/campaign-switch").then((r) => (r.ok ? r.json() : null)).then((j) => setSw(j ? { on: !!j.on, allowed: !!j.allowed } : null)).catch(() => {});
     fetch("/api/performance/campaign-budget").then((r) => (r.ok ? r.json() : null)).then((j) => setBud(j?.on && j?.allowed ? { maxDaily: Number(j.maxDaily), stepPct: Number(j.stepPct) } : null)).catch(() => {});
@@ -228,6 +230,17 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
 
   /* The 90-day list holds every ad and campaign of the shorter ranges too. */
   const all = data?.[90];
+  const picked = pick && all?.campaigns.some((c) => c.campaignId === pick) ? pick : null;
+  const campsShown = all ? all.campaigns.filter((c) => !picked || c.campaignId === picked) : [];
+  const adsShown = all ? all.ads.filter((a) => !picked || a.campaignId === picked) : [];
+  /* Same campaign name twice (old + new ad account): say which account each is. */
+  const nameCount = new Map<string, number>();
+  for (const c of all?.campaigns ?? []) { const k = (c.name ?? "").trim().toLowerCase(); nameCount.set(k, (nameCount.get(k) ?? 0) + 1); }
+  const offAcctCamp = new Set((all?.campaigns ?? []).filter((c) => c.accountOff).map((c) => c.campaignId));
+  const campLabel = (c: { name: string | null; campaignId: string }) => c.name ?? `Campaign …${c.campaignId.slice(-6)}`;
+  const acctNote = (c: { name: string | null; accountName?: string | null; accountOff?: boolean }) =>
+    c.accountOff ? `old ad account${c.accountName ? ` “${c.accountName}”` : ""}, off on Facebook`
+      : (nameCount.get((c.name ?? "").trim().toLowerCase()) ?? 0) > 1 && c.accountName ? `ad account “${c.accountName}”` : null;
   const adNums = (r: Range, key: string | null): Nums => {
     const a = data?.[r].ads.find((x) => x.adId === key);
     if (all?.spendOnly) return { spend: a?.spend ?? (a ? 0 : null), leads: null, deposits: null };
@@ -249,30 +262,48 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
         <div className="text-xs text-[#c2410c]">Could not load: {err}</div>
       ) : data && all ? (
         <div>
+          {all.campaigns.length > 1 && (
+            <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-[#5b6b80]">Show:</span>
+              {[null, ...onFirst(all.campaigns, (c) => (c.accountOff ? "PAUSED" : c.status)).map((c) => c.campaignId)].map((id) => {
+                const c = id ? all.campaigns.find((x) => x.campaignId === id) : null;
+                const note = c ? acctNote(c) : null;
+                return (
+                  <button key={id ?? "all"} onClick={() => setPick(id)} aria-pressed={picked === id}
+                    className={cn("rounded border px-2 py-0.5", picked === id ? "border-[#1e3a5f] bg-[#1e3a5f] text-white" : "border-[#dbe4ee] bg-white text-[#3b4a5e] hover:bg-[#f1f5f9]")}>
+                    {c ? <>{campLabel(c)}{note ? <span className={picked === id ? "text-white/80" : "text-[#8595a8]"}> · {note}</span> : null}</> : "All campaigns"}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {all.campaigns.length > 0 && (
             <div className="overflow-x-auto mb-3">
               <table className="w-full min-w-[640px] table-fixed text-xs">
                 <Cols />
                 <thead><NumHead first="Campaign" /></thead>
-                {onFirst(all.campaigns, (c) => c.status).map((c) => (
-                  <RangeRows key={c.campaignId} off={isOff(campStatus[c.campaignId] ?? c.status)} get={(r) => campNums(r, c.campaignId)} label={
+                {onFirst(campsShown, (c) => (c.accountOff ? "PAUSED" : c.status)).map((c) => (
+                  <RangeRows key={c.campaignId} off={!!c.accountOff || isOff(campStatus[c.campaignId] ?? c.status)} get={(r) => campNums(r, c.campaignId)} label={
                     <div className="space-y-0.5">
                       <div className="font-semibold">{c.name ?? `Campaign …${c.campaignId.slice(-6)}`}</div>
+                      {acctNote(c) && <div className={cn("text-[10px]", c.accountOff ? "text-[#b91c1c]" : "text-[#8595a8]")}>{acctNote(c)}</div>}
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusChip status={campStatus[c.campaignId] ?? c.status} />
-                        {sw?.allowed && sw.on && sheetRow != null && c.accountId && (
+                        {c.accountOff
+                          ? <span title="Facebook has this whole ad account off (disabled). Its campaign may still say ON inside, but nothing runs." className="inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] bg-slate-200 text-slate-600 border-slate-300 font-bold">OFF (ad account)</span>
+                          : <StatusChip status={campStatus[c.campaignId] ?? c.status} />}
+                        {sw?.allowed && sw.on && sheetRow != null && c.accountId && !c.accountOff && (
                           <CampaignPanelSwitch campaignId={c.campaignId} accountId={c.accountId} status={campStatus[c.campaignId] ?? c.status} sheetRow={sheetRow}
                             client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
                             onDone={(st) => setCampStatus((m) => ({ ...m, [c.campaignId]: st }))} />
                         )}
                         {/* ⏸ Pause dates… next to "Turn off campaign" — same picker, same people (the server checks the role). With no Facebook key only an open pause shows, to cancel and leave it off. */}
-                        {sw?.allowed && sheetRow != null && c.accountId && pauses && (sw.on || pauses.has(c.campaignId)) && (
+                        {sw?.allowed && sheetRow != null && c.accountId && !c.accountOff && pauses && (sw.on || pauses.has(c.campaignId)) && (
                           <PauseDates fbOff={!sw.on} fb={{ id: c.campaignId, account_id: c.accountId, active: (campStatus[c.campaignId] ?? c.status) === "ACTIVE" }}
                             campName={c.name ?? `Campaign …${c.campaignId.slice(-6)}`} client={biz ?? ""} sheetRow={sheetRow}
                             pause={pauses.get(c.campaignId) ?? null} onChanged={() => onPauseChanged?.()} />
                         )}
                         <span className="text-[10px] text-[#5b6b80]" title={c.lifetimeBudget != null && !c.budgetOnCampaign ? "Total (lifetime) budget: shown only, can't be changed here." : c.dailyBudget != null && !c.budgetOnCampaign ? "This budget is set on the campaign's ad sets: change it in Facebook." : undefined}>Budget <b>{campBudget[c.campaignId] != null ? `${usd(campBudget[c.campaignId])}/day` : c.dailyBudget != null ? `${usd(c.dailyBudget)}/day` : c.lifetimeBudget != null ? `${usd(c.lifetimeBudget)} total` : "—"}</b>{c.dailyBudget != null && !c.budgetOnCampaign && c.lifetimeBudget == null ? " (ad sets)" : ""}</span>
-                        {bud && sheetRow != null && c.accountId && c.budgetOnCampaign && c.dailyBudget != null && !isExcluded(biz, acct) && (
+                        {bud && sheetRow != null && c.accountId && !c.accountOff && c.budgetOnCampaign && c.dailyBudget != null && !isExcluded(biz, acct) && (
                           <BudgetEdit campaignId={c.campaignId} accountId={c.accountId} sheetRow={sheetRow} client={biz ?? ""} campaign={c.name ?? `Campaign …${c.campaignId.slice(-6)}`}
                             daily={campBudget[c.campaignId] ?? c.dailyBudget} limits={bud} target={targets[c.campaignId] ?? null}
                             onDone={(now) => { if (now != null) setCampBudget((m) => ({ ...m, [c.campaignId]: now })); setTick((t) => t + 1); }} />
@@ -287,17 +318,17 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
             </div>
           )}
           {spendFor && <CampaignSpend key={spendFor.id} campaignId={spendFor.id} campaign={spendFor.name} onClose={() => setSpendFor(null)} />}
-          {all.ads.length === 0 ? (
+          {adsShown.length === 0 ? (
             <div className="text-xs text-[#8595a8]">{all.spendOnly
               ? "No ad spend found for this client's ad account yet. Every ad account AdsReader can see is read once a night; check again tomorrow."
-              : "No funnel leads in the last 90 days."}</div>
+              : picked ? "No ads with spend or leads in this campaign in the last 90 days." : "No funnel leads in the last 90 days."}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] table-fixed text-xs">
                 <Cols />
                 <thead><NumHead first="Ad" /></thead>
-                {onFirst(all.ads, (a) => a.status, (a) => !!a.adId).map((a) => (
-                  <RangeRows key={a.adId ?? "none"} off={!!a.adId && isOff(adStatus[a.adId] ?? a.status)} get={(r) => adNums(r, a.adId)} label={a.adId ? (
+                {onFirst(adsShown, (a) => (a.campaignId && offAcctCamp.has(a.campaignId) ? "PAUSED" : a.status), (a) => !!a.adId).map((a) => (
+                  <RangeRows key={a.adId ?? "none"} off={!!a.adId && (offAcctCamp.has(a.campaignId ?? "") || isOff(adStatus[a.adId] ?? a.status))} get={(r) => adNums(r, a.adId)} label={a.adId ? (
                     <div className="flex items-start gap-2" title={`Ad number ${a.adId}${a.adsetId ? ` · ad set ${a.adsetId}` : ""}${a.campaignId ? ` · campaign ${a.campaignId}` : ""}`}>
                       {a.picture && (
                         <a href={a.picture} target="_blank" rel="noreferrer" className="shrink-0">
@@ -311,8 +342,10 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                           <div className="text-[10px] text-[#8595a8]">{[a.campaignName, a.adsetName].filter(Boolean).join(" › ")}</div>
                         )}
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusChip status={adStatus[a.adId] ?? a.status ?? null} issues={a.issues ?? null} />
-                          {sw?.allowed && sw.on && sheetRow != null && (
+                          {offAcctCamp.has(a.campaignId ?? "")
+                            ? <span title="This ad is in an old ad account that Facebook has off (disabled). Nothing runs there." className="inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] bg-slate-200 text-slate-600 border-slate-300 font-bold">OFF (old ad account)</span>
+                            : <StatusChip status={adStatus[a.adId] ?? a.status ?? null} issues={a.issues ?? null} />}
+                          {sw?.allowed && sw.on && sheetRow != null && !offAcctCamp.has(a.campaignId ?? "") && (
                             <AdSwitch adId={a.adId} status={adStatus[a.adId] ?? a.status} sheetRow={sheetRow} client={biz ?? ""} campaign={a.campaignName ?? ""} ad={a.name ?? `Ad …${a.adId.slice(-6)}`}
                               onDone={(s) => setAdStatus((m) => ({ ...m, [a.adId!]: s }))} />
                           )}
