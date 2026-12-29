@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getPmuTasksAccount, ghlUserIdForEmail, GHL_BASE, GHL_VERSION } from "@/lib/ghl-tasks";
+import { bodyByLogin, getPmuTasksAccount, ghlUserIdForEmail, GHL_BASE, GHL_VERSION } from "@/lib/ghl-tasks";
 
 export const maxDuration = 30;
 
@@ -38,10 +38,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { taskId: st
     // authorship instead — the dashboard writes "… by <email>" into the body
     // (Marie, 2026-09-06). Without this they could see a task but never
     // tick it off.
-    const myEmail = (user.email ?? "").trim().toLowerCase();
     const mine =
       (!!myGhlId && tj?.task?.assignedTo === myGhlId) ||
-      (!!myEmail && String(tj?.task?.body ?? "").toLowerCase().includes(myEmail));
+      bodyByLogin(tj?.task?.body, user.email);
     if (!tj?.task || !mine) {
       return NextResponse.json({ error: "You can only update your own tasks" }, { status: 403 });
     }
