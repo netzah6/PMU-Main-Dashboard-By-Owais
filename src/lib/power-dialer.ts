@@ -79,7 +79,8 @@ export async function token(): Promise<Record<string, string>> {
 }
 
 export async function getJson<T>(url: string, H: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  for (let i = 0; i < 3; i++) {
+  // 5 tries, waits 1.5 s → 7.5 s (12/29/2026: "GHL rate limit" broke list refreshes while a Start was running).
+  for (let i = 0; i < 5; i++) {
     const r = await fetch(url, { headers: H, cache: "no-store", signal });
     if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; }
     if (!r.ok) throw new Error(`GHL ${r.status} on ${url.split("?")[0].replace(BASE, "")}`);
@@ -493,14 +494,26 @@ let smsFieldId: string | null = null;
 /** The no-answer text we wrote for this lead ("Dialer SMS"). The Autopilot
  *  helper only presses Send when GHL's text box holds exactly this text. */
 export async function dialerSmsOf(contactId: string): Promise<string> {
+  return (await dialerTextInfo(contactId)).text;
+}
+
+/** True when GHL will refuse a text to this contact: all-channel DND, or DND on
+ *  SMS (GHL also sets that by itself after a carrier error, e.g. 30005 = dead number). */
+export function textsBlocked(c: { dnd?: boolean; dndSettings?: { SMS?: { status?: string } } } | null | undefined): boolean {
+  return !!c && (c.dnd === true || c.dndSettings?.SMS?.status === "active");
+}
+
+/** The no-answer text + whether GHL will refuse to send it (12/29/2026: one lead
+ *  with texts blocked kept the Autopilot on her text task, first in line every time). */
+export async function dialerTextInfo(contactId: string): Promise<{ text: string; blocked: boolean }> {
   const H = await token();
   if (!smsFieldId) {
     const r = await getJson<{ customFields?: Array<{ id: string; fieldKey: string }> }>(`${BASE}/locations/${LOC}/customFields`, H);
     smsFieldId = r.customFields?.find((f) => f.fieldKey === "contact.dialer_sms")?.id ?? null;
   }
-  if (!smsFieldId) return "";
-  const c = (await getJson<{ contact?: { customFields?: Array<{ id: string; value?: unknown }> } }>(`${BASE}/contacts/${contactId}`, H)).contact;
-  return String(c?.customFields?.find((f) => f.id === smsFieldId)?.value ?? "").trim();
+  const c = (await getJson<{ contact?: { dnd?: boolean; dndSettings?: { SMS?: { status?: string } }; customFields?: Array<{ id: string; value?: unknown }> } }>(`${BASE}/contacts/${contactId}`, H)).contact;
+  const text = smsFieldId ? String(c?.customFields?.find((f) => f.id === smsFieldId)?.value ?? "").trim() : "";
+  return { text, blocked: textsBlocked(c) };
 }
 
 // ── No-answer text ──────────────────────────────────────────────────────────
@@ -552,6 +565,7 @@ export function dialerText(list: DialerListKey, caller: string, f: { first: stri
 /** Write each lead's no-answer text, then enroll them in the caller's
  *  Power Dialer workflow. A lead whose text can't be written is NOT enrolled
  *  (it would get an empty text). */
+const START_LANES = 4;
 export async function startDialer(workflowId: string, caller: string, items: Array<{ id: string; list: DialerListKey }>) {
   const H = await token();
   const cfRes = await getJson<{ customFields?: Array<{ id: string; fieldKey: string }> }>(`${BASE}/locations/${LOC}/customFields`, H);
@@ -561,7 +575,9 @@ export async function startDialer(workflowId: string, caller: string, items: Arr
   const ok: string[] = [], failed: Array<{ id: string; error: string }> = [];
   const texts: Record<string, string> = {}; // contact id → the no-answer text written for it (kept in the dialer log)
   const callerFirst = caller.split(" ")[0] || caller;
-  for (const it of items) {
+  /* 4 leads at a time (12/29/2026): one by one, 49 leads took about 5 minutes, so
+     "Sending…" looked stuck and the same list was sent again and again. */
+  const one = async (it: { id: string; list: DialerListKey }) => {
     try {
       const c = (await getJson<{ contact?: { firstName?: string; customFields?: Array<{ id: string; value?: unknown }> } }>(`${BASE}/contacts/${it.id}`, H)).contact ?? {};
       const val = (k: string) => { const id = idOf(k); return String(c.customFields?.find((f) => f.id === id)?.value ?? ""); };
@@ -572,10 +588,14 @@ export async function startDialer(workflowId: string, caller: string, items: Arr
         if (put.status !== 429) break;
         await new Promise((x) => setTimeout(x, 1500 * (i + 1)));
       }
-      if (!put?.ok) { failed.push({ id: it.id, error: `text not saved (${put?.status})` }); continue; }
+      if (!put?.ok) { failed.push({ id: it.id, error: `text not saved (${put?.status})` }); return; }
       const r = await enrollInWorkflow(workflowId, [it.id]);
       if (r.ok.length) { ok.push(it.id); texts[it.id] = text; } else failed.push(r.failed[0]);
     } catch (e) { failed.push({ id: it.id, error: e instanceof Error ? e.message : "failed" }); }
-  }
+  };
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(START_LANES, items.length) }, async () => {
+    while (next < items.length) await one(items[next++]);
+  }));
   return { ok, failed, texts };
 }
