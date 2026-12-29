@@ -64,7 +64,7 @@
   /* PPS sub: explicit two-line break + a tighter clamp (PPS CSS below) so
      it never wraps to a third line on a phone — scroll depth matters. */
   var SUB = C.sub || (PPS
-    ? "No Retainer. No Upfront Fee.<br>You Pay A Small Fee Per Appointment That Shows Up."
+    ? "No Retainer. No Upfront Fee."
     : "<mark class=\"subhl\">Without Discount Services… GUARANTEED Or 100% Money-Back</mark>");
   /* Page copy that differs between the two offers. */
   var T = PPS ? {
