@@ -635,7 +635,7 @@ export type CatchVerdict = { needs: boolean; who: "ai" | "artist"; english: bool
    any of these in her texts is never switched back on (owner 12/29/2026, INBOX 360/362). */
 export const GOODBYE_STOP_WORDS = /^\s*stop\b|\bstop (texting|messaging|contacting|calling|sending)|\bplease stop\b|unsubscribe|\b(don'?t|do not|dont) (text|contact|message|call|reach out)|remove (me|my (name|number))|take me off|leave me alone|lose my number|wrong number|wrong person|who is this|harass|\bspam\b|\breport(ed|ing)? (you|this)|\bblock(ed|ing)? (you|this)/i;
 export type CatchJudge = (msgs: Msg[]) => Promise<CatchVerdict | null>;
-type CatchCtx = Ctx & { studioAi: boolean; catchOldestAt: number; catchNo: Map<string, string>; catchJudge?: CatchJudge; catchBackOn?: Map<string, number>; goodbyeBack?: boolean };
+type CatchCtx = Ctx & { studioAi: boolean; catchOldestAt: number; catchNo: Map<string, string>; catchJudge?: CatchJudge; catchBackOn?: Map<string, number>; goodbyeBack?: boolean; testLeadsOnly?: boolean };
 
 const SYSTEM_CATCH = `You read a text thread between a permanent makeup (PMU) studio and a woman (a lead or a client). Her text is the LAST one and nobody from the studio answered it for hours.
 Decide three things:
@@ -671,6 +671,7 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   if (cr.kind === "gone") return { kind: "skip", why: "contact deleted" };
   if (cr.kind === "error") return { kind: "error", why: cr.why };
   const c = cr.c;
+  if (ctx.testLeadsOnly && !/test ignore/i.test(`${String(c.firstName ?? "")} ${String(c.lastName ?? "")} ${String(c.contactName ?? c.name ?? "")}`)) return { kind: "skip", why: "catch: Demo — only Test Ignore leads" };
   const tags = lowerTags(c);
   const stopTag = tags.find((t) => CATCH_STOP_TAGS.includes(t));
   if (stopTag) return { kind: "skip", why: `tag: ${stopTag}` };
@@ -991,6 +992,11 @@ export async function runAiBackOn(svc: Svc, opts: {
       aiStudios.add(s.locationId);
     }
     for (const s of opts.extraStudios ?? []) if (!SKIP_LOCATIONS.has(s.locationId)) { studios.set(s.locationId, s.name); aiStudios.add(s.locationId); }
+    /* Demo-only live check of the goodbye come-back (owner 12/29/2026, INBOX 362): when the switch is a
+       list that names the Demo, the live round reads the Demo too — the catch only (not in aiStudios, so
+       no other path and no text), and only "Test Ignore" leads. */
+    const demoLive = !!catchOn && !opts.only && Array.isArray(settings.catchGoodbye) && goodbyeBackFor(settings.catchGoodbye, DEMO_LOCATION);
+    if (demoLive && !studios.has(DEMO_LOCATION)) studios.set(DEMO_LOCATION, "Demo (test)");
     res.studios = studios.size;
     // Each studio's CloseBot source (the daily CloseBot check): the Mac Mini switches the AI on only on a lead of THIS source.
     const sourceOf = new Map<string, string>();
@@ -998,6 +1004,7 @@ export async function runAiBackOn(svc: Svc, opts: {
       const { data: snapRow } = await svc.from("app_settings").select("value").eq("key", "closebot_sources").maybeSingle();
       for (const s of ((snapRow?.value as { sources?: { id: string; k: string; f: { on: boolean }[] }[] } | null)?.sources ?? [])) if (s.f?.some((f) => f.on)) sourceOf.set(s.k, s.id);
       for (const s of opts.extraStudios ?? []) if (!sourceOf.has(s.locationId) && s.locationId === DEMO_LOCATION) sourceOf.set(s.locationId, DEMO_SOURCE);
+      if (demoLive && !sourceOf.has(DEMO_LOCATION)) sourceOf.set(DEMO_LOCATION, DEMO_SOURCE);
     }
     const miniList: Parameters<typeof enqueueAiOn>[1] = [];
 
@@ -1127,7 +1134,7 @@ export async function runAiBackOn(svc: Svc, opts: {
           : await decide({ tok: st.tok, locTz: st.tz, pipes, fields, client, judge: opts.only ? opts.judge : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, anyHour: !!(opts.only && opts.testAnyHour), phoneTalkSince: (opts.only || dryRun) ? opts.testPhoneTalkSince : undefined, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, answer: answerOn, answerWaitMs: opts.only ? opts.answerWaitMs : undefined, missed: missedOn, silent: silentOn, answerOldestAt }, c.locationId, c.contactId);
         // The catch: whatever the other paths skipped her for, she wrote last and nobody answered.
         if (catchOn && d.kind === "skip" && !CATCH_HARD.test(d.why)) {
-          d = await decideCatch({ tok: st.tok, locTz: st.tz, pipes, fields, client, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, anyHour: !!(opts.only && opts.testAnyHour), answerWaitMs: opts.only ? opts.answerWaitMs : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, studioAi: aiStudios.has(c.locationId), catchOldestAt, catchNo, catchBackOn, catchJudge: (opts.only || dryRun) ? opts.catchJudge : undefined, goodbyeBack: goodbyeBackFor(settings.catchGoodbye, c.locationId) || (!!opts.only && opts.testGoodbyeBack === true) }, c.locationId, c.contactId);
+          d = await decideCatch({ tok: st.tok, locTz: st.tz, pipes, fields, client, now, quietMs, maxAgeMs: MAX_AGE_MS, modelNo, anyHour: !!(opts.only && opts.testAnyHour), answerWaitMs: opts.only ? opts.answerWaitMs : undefined, guardSince: opts.only ? opts.testGuardSince : undefined, studioAi: aiStudios.has(c.locationId) || (demoLive && c.locationId === DEMO_LOCATION), testLeadsOnly: demoLive && c.locationId === DEMO_LOCATION, catchOldestAt, catchNo, catchBackOn, catchJudge: (opts.only || dryRun) ? opts.catchJudge : undefined, goodbyeBack: goodbyeBackFor(settings.catchGoodbye, c.locationId) || (!!opts.only && opts.testGoodbyeBack === true) }, c.locationId, c.contactId);
           if (d.kind === "skip" && d.modelNo) d = { ...d, why: d.why.startsWith("catch") ? d.why : `catch: ${d.why}` };
         }
       } catch (e) {
