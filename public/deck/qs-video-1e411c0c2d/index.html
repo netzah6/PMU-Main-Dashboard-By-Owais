@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<!-- Quick Start VIDEO recording page (owner, 12/30/2026, #324). For the OWNER only. Hidden link, no search indexing (meta robots + X-Robots-Tag in vercel.json); /deck/ is public in src/middleware.ts so no login. #slides = only the slide (recorded), #words = only the words, no # = both. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick Start Recording Page</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<link rel="icon" href="/brand-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{--teal:#2EC4C6;--teal-dark:#1FA6A8;--teal-soft:#E8F9F9;--ink:#171717;--muted:#5b6470;--line:#e6e9ee;
+  --ios:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#0d1114;color:var(--ink);font-family:Inter,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:Inter,sans-serif;letter-spacing:-.02em}
+
+/* fixed 1600x900 stage, scaled to fit any screen */
+#fit{position:fixed;inset:0;top:var(--rec,0px);overflow:hidden;touch-action:pan-y}
+/* ---- recording page: the words strip at the very top, under the camera ---- */
+#rec{position:fixed;left:0;right:0;top:0;height:32vh;z-index:99;background:#07090b;color:#fff;border-bottom:6px solid #2ec4c6;box-sizing:border-box;display:flex;flex-direction:column;align-items:center}
+#rec.off{display:none}
+#recwords{flex:1 1 auto;min-height:0;width:min(1240px,94vw);overflow:auto;text-align:center;font-family:Inter,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:600;line-height:1.22;padding:10px 0 0;box-sizing:border-box;overflow-wrap:break-word;letter-spacing:-.005em}
+#recwords b{color:#ffd84d;font-weight:800}
+#recwords .note{color:#7fe3e3;font-style:italic}
+#recwords .pb{display:block;height:.32em}
+#recmeta{flex:none;width:100%;display:flex;justify-content:space-between;gap:14px;padding:3px 14px 4px;box-sizing:border-box;font:600 14px/1.3 Inter,sans-serif;color:#7d8791;white-space:nowrap;overflow:hidden}
+#recmeta b{color:#cfd6dc}
+#recmeta .more{color:#ffd84d}
+#nav,.hint,#bar,.slide-no{display:none!important}
+/* two windows: #words = only the words (not recorded), #slides = only the slides (recorded) */
+body.m-words #rec{height:100vh;border-bottom:0}
+body.m-slides{background:#fff}
+body.m-words #fit,body.m-words #grid{display:none!important}
+#recx{flex:none}
+#recopen{font:inherit;color:#07090b;background:#ffd84d;border:0;border-radius:6px;padding:1px 9px;cursor:pointer;margin-right:10px}
+#reclink.on{color:#4ade80}#reclink.no{color:#f87171}
+#stage{width:1600px;height:900px;position:absolute;left:50%;top:50%;transform-origin:center center;background:#fff;
+  box-shadow:0 0 60px -10px rgba(0,0,0,.6)}
+.slide{position:absolute;inset:0;display:none;background:#fff;overflow:hidden}
+.slide.on{display:block}
+.slide>.inner{position:absolute;inset:0;padding:52px 70px;display:flex;flex-direction:column}
+.brush{position:absolute;top:-34px;left:-64px;width:390px;pointer-events:none;z-index:0}
+.logo{position:absolute;top:30px;right:40px;height:52px;z-index:4;opacity:.95}
+.slide-no{position:absolute;bottom:20px;left:70px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#aab3bd;z-index:6}
+
+.row{position:relative;z-index:2;flex:1;display:flex;gap:56px;align-items:center;min-height:0}
+.col-copy{flex:1 1 44%;min-width:0}
+.col-visual{flex:1 1 56%;min-width:0;height:100%;display:flex;align-items:center;justify-content:center;gap:30px}
+.center{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:0}
+
+.kick{font-family:Poppins,sans-serif;font-weight:700;font-size:22px;letter-spacing:.14em;text-transform:uppercase;color:var(--teal-dark);margin-bottom:16px}
+h1.title{font-family:Inter,sans-serif;font-size:64px;line-height:1.08;font-weight:700;margin:0 0 26px}
+h1.title.big{font-size:84px;line-height:1.06;max-width:1320px}
+h1.title.huge{font-size:112px;line-height:1.02}
+h1.title em,.lede em{font-style:normal;color:var(--teal-dark)}
+p.lede{font-family:Poppins,sans-serif;font-size:34px;line-height:1.38;color:#2b3340;margin:0 0 26px}
+p.lede b{font-weight:700}
+.strike{font-family:Poppins,sans-serif;font-size:36px;color:#98a1ab;text-decoration:line-through;text-decoration-color:#ff5a5f;text-decoration-thickness:4px;margin:0 0 6px}
+ul.bullets{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:20px}
+ul.bullets li{display:flex;align-items:center;gap:18px;font-family:Poppins,sans-serif;font-size:34px;font-weight:500;line-height:1.3}
+.chev{flex:none;width:38px;height:38px;border-radius:50%;background:var(--teal);display:grid;place-items:center;color:#fff;box-shadow:0 2px 8px rgba(46,196,198,.35)}
+.chev svg{width:52%;height:52%}
+.foot{position:relative;z-index:2;margin:18px 0 0;text-align:center;font-family:Poppins,sans-serif;font-size:26px;color:var(--muted)}
+.rv{opacity:0;transform:translateY(12px)}
+.slide.on .rv{animation:rise .55s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.rx{opacity:0;transform:translateX(-14px)}
+.slide.on .rx{animation:sx .5s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes sx{to{opacity:1;transform:none}}
+
+/* program name box */
+.namewrap{display:flex;align-items:center;gap:20px}
+.namewrap .chev{width:58px;height:58px}
+.namebox{border:2px solid var(--teal);border-radius:22px;padding:26px 44px;background:#fff;
+  font-family:Poppins,sans-serif;font-weight:600;font-size:58px;line-height:1.14;color:#111;text-align:left}
+
+/* picture tiles: one big icon + a few words */
+.tiles{position:relative;z-index:2;display:flex;gap:22px;align-items:stretch;justify-content:center;width:100%}
+.tiles.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.tiles.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:22px}
+.tile{position:relative;flex:1 1 0;min-width:0;background:#fff;border:2px solid var(--line);border-radius:24px;padding:40px 22px 36px;min-height:300px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;
+  box-shadow:0 18px 40px -26px rgba(20,25,35,.45)}
+.tile .ic{font-size:124px;line-height:1}
+.tile b{font-family:Poppins,sans-serif;font-weight:600;font-size:36px;line-height:1.22}
+.tile b{display:block}
+.tile span{display:block;margin-top:8px;font-family:Poppins,sans-serif;font-size:24px;line-height:1.3;color:var(--muted)}
+.tile .n{position:absolute;top:-22px;left:50%;transform:translateX(-50%);width:54px;height:54px;border-radius:50%;background:var(--teal);color:#fff;
+  display:grid;place-items:center;font-family:Poppins,sans-serif;font-weight:700;font-size:23px;box-shadow:0 6px 14px -4px rgba(46,196,198,.8)}
+.tile.go{background:var(--teal);border-color:var(--teal);color:#fff;box-shadow:0 22px 50px -24px rgba(46,196,198,.95)}
+.tile.go span{color:#fff}
+.tile.no{border-color:#ffc9cb;background:#fff7f7}
+.tile.no::after{content:"✕";position:absolute;top:-20px;right:-14px;width:52px;height:52px;border-radius:50%;background:#ff5a5f;color:#fff;
+  display:grid;place-items:center;font-weight:800;font-size:25px;box-shadow:0 6px 14px -4px rgba(255,90,95,.8)}
+.tiles.xl .tile{min-height:420px}
+.tiles.xl .tile .ic{font-size:170px}
+.tiles.xl .tile b{font-size:44px}
+.tiles.sm .tile{min-height:320px;padding:34px 16px}
+.tiles.sm .tile .ic{font-size:96px}
+.tiles.sm .tile b{font-size:29px}
+.tiles.row6 .tile{min-height:170px;padding:22px 26px;flex-direction:row;justify-content:flex-start;text-align:left;gap:22px}
+.tiles.row6 .tile .ic{font-size:88px}
+.tiles.row6 .tile b{font-size:32px}
+.tiles.q .tile{min-height:0;align-items:center;text-align:left;padding:28px 30px;flex-direction:row;gap:24px;justify-content:flex-start}
+.tiles.q .tile .ic{font-size:70px;flex:none}
+.tiles.q .tile b{font-size:31px;display:block;margin-bottom:8px}
+.tiles.q .tile span{font-size:27px;color:var(--teal-dark);font-weight:600;display:block}
+.tiles.q.col .tile{flex-direction:column;align-items:center;text-align:center}
+.arr{flex:none;align-self:center;width:54px;height:54px;border-radius:50%;background:var(--teal-soft);color:var(--teal-dark);display:grid;place-items:center}
+.arr svg{width:56%;height:56%}
+.chips{position:relative;z-index:2;display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.chip{background:var(--teal-soft);border:2px solid var(--teal);border-radius:999px;padding:12px 28px;font-family:Poppins,sans-serif;font-weight:600;font-size:27px;color:#12706f}
+.gobox{display:inline-flex;align-items:center;gap:16px;background:var(--teal-soft);border:2px solid var(--teal);border-radius:20px;padding:18px 28px;
+  font-family:Poppins,sans-serif;font-size:32px;font-weight:600;color:#12706f}
+.gobox i{font-style:normal;font-size:44px;line-height:1}
+
+/* funnel picture */
+.funnel{width:100%;max-width:740px;height:auto;display:block;filter:drop-shadow(0 30px 40px rgba(31,166,168,.28))}
+.funnel text{font-family:Poppins,sans-serif}
+.slide.on .funnel .drop{animation:drop 2.6s ease-in infinite}
+.slide.on .funnel .drop.d2{animation-delay:.85s}
+.slide.on .funnel .drop.d3{animation-delay:1.7s}
+@keyframes drop{0%{transform:translateY(-34px);opacity:0}25%{opacity:1}100%{transform:translateY(46px);opacity:0}}
+.slide.on .funnel .coin{animation:coin 2.4s ease-in-out infinite}
+@keyframes coin{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
+/* booking system sync picture */
+.sync{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:34px;width:100%}
+.sync .apps{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sync .app{background:#fff;border:2px solid var(--line);border-radius:18px;padding:22px 34px;font-family:Poppins,sans-serif;font-weight:700;font-size:32px;
+  text-align:center;box-shadow:0 14px 30px -22px rgba(20,25,35,.5)}
+.sync .spin{flex:none;width:150px;height:150px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;
+  box-shadow:0 22px 50px -20px rgba(46,196,198,.95)}
+.sync .spin svg{width:56%;height:56%;animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cal{flex:none;width:330px;background:#fff;border:2px solid var(--teal);border-radius:22px;overflow:hidden;box-shadow:0 22px 50px -26px rgba(20,25,35,.55)}
+.cal h4{margin:0;background:var(--teal);color:#fff;font-family:Poppins,sans-serif;font-size:26px;font-weight:700;padding:14px;text-align:center}
+.cal .days{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;padding:18px}
+.cal .days i{aspect-ratio:1;border-radius:10px;background:#f1f4f7;display:grid;place-items:center;font-style:normal;font-size:22px}
+.cal .days i.on{background:var(--teal);color:#fff;box-shadow:0 6px 14px -5px rgba(46,196,198,.9)}
+.cal.big{width:420px}
+.cal.big h4{font-size:30px}
+.cal.big .days i{font-size:28px}
+
+/* everything you get */
+.incl{position:relative;z-index:2;flex:1;min-height:0;display:flex;gap:26px;align-items:stretch;padding-bottom:22px}
+.incl-card{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 40px -26px rgba(20,25,35,.45);display:flex;flex-direction:column}
+.incl-card.main{flex:1.45;padding:20px 30px 20px}
+.incl-card h3{margin:0 0 10px;font-family:Poppins,sans-serif;font-size:19px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--teal-dark)}
+.incl-card.main h3.bon{margin:10px 0 10px;padding-top:10px;border-top:1px dashed #cfd6de}
+.incl-card ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.incl-card li{display:flex;gap:16px;align-items:center}
+.incl-card li i{flex:none;width:34px;height:34px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;box-shadow:0 2px 8px rgba(46,196,198,.35)}
+.incl-card li i svg{width:54%;height:54%}
+.incl-card li b{font-family:Poppins,sans-serif;font-weight:600;font-size:26px;line-height:1.2;color:var(--ink);min-width:0}
+.incl-card li .val{margin-left:auto;padding-left:18px;flex:none;font-style:normal;white-space:nowrap;font-family:Poppins,sans-serif;font-weight:700;font-size:28px;color:var(--teal-dark)}
+.incl-total{margin-top:auto;flex:none;display:flex;align-items:center;justify-content:space-between;gap:18px;background:var(--teal);color:#fff;border-radius:14px;padding:12px 24px;
+  box-shadow:0 18px 40px -22px rgba(46,196,198,.9)}
+.incl-total span{font-family:Poppins,sans-serif;font-weight:700;font-size:22px;letter-spacing:.14em;text-transform:uppercase}
+.incl-total b{position:relative;font-family:Poppins,sans-serif;font-weight:800;font-size:56px;line-height:1;font-variant-numeric:tabular-nums}
+.incl-total b::after{content:"";position:absolute;left:-10px;right:-10px;top:50%;height:7px;margin-top:-2px;background:#ff3b30;border-radius:4px;box-shadow:0 1px 5px rgba(0,0,0,.28);
+  transform-origin:center;transform:rotate(-7deg) translateX(-50%) scaleX(0) translateX(50%);transition:transform .5s cubic-bezier(.2,.8,.3,1)}
+.incl-total b.cut::after{transform:rotate(-7deg) translateX(-50%) scaleX(1) translateX(50%)}
+.incl-card.pay{flex:1;border:2px solid var(--teal);background:var(--teal-soft);padding:30px 34px;align-items:center;justify-content:center;text-align:center}
+.incl-card.pay h3{font-size:26px;margin-bottom:6px}
+.pay-zero b{display:block;font-family:Poppins,sans-serif;font-weight:800;font-size:230px;line-height:.95;color:var(--teal-dark)}
+.pay-zero span{display:block;font-family:Poppins,sans-serif;font-weight:700;font-size:56px;color:var(--ink);margin-bottom:26px}
+.pay-line{font-family:Poppins,sans-serif;font-size:32px;line-height:1.3;color:#2b3340;margin:0;padding-top:24px;border-top:2px dashed #9fdcdc}
+.pay-line b{color:var(--teal-dark)}
+
+/* who we are: team photo behind */
+.slide.team{background:#fff url(/deck/qs-video-1e411c0c2d/qsv-assets/team.jpg) center/cover no-repeat}
+.slide.team .brush,.slide.team .logo{display:none}
+.teambox{position:absolute;z-index:3;left:36%;right:4%;top:6%;background:rgba(255,255,255,.86);border-radius:26px;padding:34px 44px;
+  box-shadow:0 26px 60px -30px rgba(20,25,35,.5);backdrop-filter:blur(3px)}
+.teambox h1.title{font-size:74px;margin:0}
+.teambox .lede{margin:14px 0 0;font-size:32px}
+
+/* interviews page inside the slide */
+.pagehead{position:relative;z-index:2;display:flex;align-items:baseline;gap:26px;margin:0 0 14px 250px}
+.pagehead h1.title{font-size:46px;margin:0}
+.pagehead span{font-family:Poppins,sans-serif;font-size:23px;color:var(--teal-dark);font-weight:600}
+.pageframe{position:relative;z-index:2;flex:1;min-height:0;margin:0 30px;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:#fff;
+  box-shadow:0 44px 88px -30px rgba(13,15,18,.5),0 4px 14px rgba(13,15,18,.12),0 0 0 1px rgba(0,0,0,.1)}
+.pageframe .bar{flex:none;height:46px;display:flex;align-items:center;gap:8px;padding:0 17px;background:linear-gradient(#f8f8f9,#eaeaec);border-bottom:1px solid #d5d5d8;position:relative}
+.pageframe .bar i{width:12px;height:12px;border-radius:50%}
+.pageframe .bar u{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-decoration:none;background:#e2e2e5;color:#3b3b40;border-radius:7px;padding:5px 60px;font-size:14px}
+.pagescroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#fff}
+.pagescroll img{display:block;width:100%;height:auto}
+
+/* price slide */
+.pricebar{display:flex;width:1040px;max-width:100%;border-radius:26px;overflow:hidden;margin:16px 0 26px;box-shadow:0 26px 54px -26px rgba(46,196,198,.9)}
+.pricebar div{padding:30px 20px;font-family:Poppins,sans-serif;text-align:center}
+.pricebar .a{flex:2.1;background:var(--teal);color:#fff}
+.pricebar .b{flex:1;background:var(--teal-soft);color:#12706f;border:3px dashed var(--teal);border-left:0;border-radius:0 26px 26px 0}
+.pricebar small{display:block;font-size:26px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.92;margin-bottom:4px}
+.pricebar b{display:block;font-size:70px;font-weight:800;line-height:1.05}
+.pricebar .b b{font-size:46px;line-height:1.6}
+/* round 6 */
+.row-sms .col-copy{flex:0 0 720px}
+.row-sms ul.bullets li{white-space:nowrap}
+.ph-sms .ios-bub{font-size:15px;line-height:1.25}
+.ph-sms .ios-row.in .grnbub{animation:noticein .65s cubic-bezier(.2,1.3,.4,1) both,noticeglow 2.2s ease-in-out .65s infinite}
+@keyframes noticein{from{transform:scale(.55) translateY(26px);opacity:0}to{transform:none;opacity:1}}
+@keyframes noticeglow{0%,100%{box-shadow:0 0 8px 0 rgba(52,199,89,.35)}50%{box-shadow:0 0 22px 6px rgba(52,199,89,.85)}}
+section.slide.team::before{display:none}
+section.slide.team .teambox{left:44px;right:44px;top:auto;bottom:30px;padding:16px 36px;gap:30px;background:rgba(255,255,255,.95)}
+section.slide.team .teambox h1.title{font-size:56px;flex:1 1 auto}
+section.slide.team .teambox img{width:auto;height:172px}
+.upsell{display:flex;align-items:center;justify-content:center;gap:30px;margin:0 0 34px}
+.upsell>div{font-family:Poppins,sans-serif;text-align:center}
+.upsell .ua{width:440px;padding:30px 22px;border-radius:26px;background:var(--teal-soft);color:#12706f;border:3px dashed var(--teal)}
+.upsell .ub{width:700px;padding:38px 22px;border-radius:26px;background:var(--teal);color:#fff;box-shadow:0 26px 54px -26px rgba(46,196,198,.9)}
+.upsell small{display:block;font-size:24px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.95;margin-bottom:6px}
+.upsell .ua b{display:block;white-space:nowrap;font-size:60px;font-weight:800;line-height:1.1}
+.upsell .ub b{display:block;white-space:nowrap;font-size:80px;font-weight:800;line-height:1.05}
+.upsell .uarrow{font-size:70px;color:var(--teal-dark)}
+.uchips{display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+.uchip{display:inline-block;font-family:Poppins,sans-serif;font-weight:600;font-size:28px;padding:12px 28px;border-radius:999px;background:#fff;border:2px solid var(--teal);color:#12706f}
+
+/* area map */
+.areamap{width:100%;max-width:760px;height:auto;display:block;border-radius:28px;box-shadow:0 26px 60px -30px rgba(20,25,35,.55)}
+.areamap text{font-family:Poppins,sans-serif}
+.slide.on .areamap .ring{animation:ring 2.4s ease-out infinite;transform-origin:380px 290px}
+@keyframes ring{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+
+/* round 2 */
+.namebox{font-size:84px;line-height:1.08;padding:30px 50px}
+.cover-kick{margin-left:78px}
+.fbico{width:1em;height:1em;display:inline-block;vertical-align:-.12em}
+.slide.photo{background:#10151a url(/deck/qs-video-1e411c0c2d/qsv-assets/woman.jpg) center/cover no-repeat}
+.slide.photo::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,14,18,.1) 30%,rgba(10,14,18,.72) 62%)}
+.slide.photo .brush,.slide.photo .logo{display:none}
+.slide.photo .slide-no{color:#c9d1d9}
+.photocol{position:absolute;z-index:3;right:64px;top:50px;bottom:50px;width:690px;display:flex;flex-direction:column;justify-content:center}
+.photocol .kick{color:#7fe3e3;margin-bottom:8px}
+.photocol h1.title{color:#fff;font-size:80px;margin:0 0 20px}
+.photocol .tiles{flex-direction:column;gap:11px}
+.photocol .tile{min-height:0;flex:none;flex-direction:row;justify-content:flex-start;text-align:left;gap:22px;padding:11px 26px;border:0;background:rgba(255,255,255,.95)}
+.photocol .tile .ic{font-size:54px}
+.photocol .tile b{font-size:32px}
+.grnbub{background:#e7f7ea!important;border:2.5px solid #34c759}
+.grnbub::before,.grnbub::after{display:none}
+.ph-sms .ios-bub{white-space:pre-line;line-height:1.32}
+.ios-badge{background:#ff3b30;color:#fff;border-radius:9px;font-size:10.5px;font-weight:700;padding:1px 6px;margin-left:2px}
+.cal.wide{width:400px}
+.cal.wide h4{font-size:24px}
+.incl-card.main{flex:1.25}
+.incl-card.pay{flex:1;padding:30px 20px}
+.pay-zero b{margin-bottom:22px}
+.pay-line{font-size:27px;white-space:nowrap}
+.slide.team::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,0) 60%)}
+.teambox{left:44px;right:44px;top:34px;display:flex;align-items:center;gap:36px;padding:26px 40px;background:rgba(255,255,255,.93)}
+.teambox h1.title{font-size:66px;flex:1 1 44%;line-height:1.1}
+.teambox img{flex:none;width:690px;height:auto;display:block}
+.slide.pg .brush,.slide.pg .logo{display:none}
+.slide.pg>.inner{padding:26px 150px 26px}
+.pageframe{margin:0}
+.pagewrap{position:relative}
+.pagewrap video{position:absolute;object-fit:cover;border-radius:6px;background:transparent;pointer-events:none}
+.callrow{position:relative;z-index:2;display:flex;gap:22px;width:100%;justify-content:center}
+.callrow+.callrow{margin-top:34px}
+.tile.yes{border:3px solid #34c759;background:#f3fcf5;min-height:250px;padding:30px 18px 26px}
+.tile.yes::after{content:"✓";position:absolute;top:-22px;right:-14px;width:58px;height:58px;border-radius:50%;background:#34c759;color:#fff;
+  display:grid;place-items:center;font-weight:800;font-size:32px;box-shadow:0 6px 14px -4px rgba(52,199,89,.8)}
+.tile.yes .ic{font-size:104px}
+.tile.yes b{font-size:34px}
+.tile.nope{flex-direction:row;min-height:150px;gap:22px;padding:22px 34px;border:4px solid #ff5a5f;background:#fff0f0;justify-content:center;text-align:left}
+.tile.nope .ic{font-size:80px}
+.tile.nope b{font-size:36px}
+.tile.nope b u{text-decoration:none;display:inline-block;background:#ff3b30;color:#fff;border-radius:10px;padding:0 14px;margin-right:8px;font-weight:800;letter-spacing:.04em}
+.checks{position:relative;z-index:2;display:flex;gap:20px;justify-content:center;margin-top:38px;width:100%}
+.check{display:flex;align-items:center;gap:14px;background:#f3fcf5;border:3px solid #34c759;border-radius:20px;padding:16px 24px;font-family:Poppins,sans-serif;font-weight:700;font-size:28px;color:#14532d;text-align:left;line-height:1.2}
+.check i{flex:none;width:46px;height:46px;border-radius:50%;background:#34c759;color:#fff;display:grid;place-items:center}
+.check i svg{width:58%;height:58%}
+.qcard{position:relative;z-index:2;width:1180px;max-width:100%;background:#fff;border:3px solid var(--teal);border-radius:34px;padding:54px 60px 58px;
+  box-shadow:0 34px 70px -34px rgba(46,196,198,.9);display:flex;flex-direction:column;align-items:center;gap:8px}
+.qcard .ic{font-size:150px;line-height:1}
+.qcard h2{margin:14px 0 0;font-family:Inter,sans-serif;font-weight:700;font-size:76px;line-height:1.1;letter-spacing:-.02em}
+.qcard p{margin:22px 0 0;font-family:Poppins,sans-serif;font-weight:700;font-size:52px;line-height:1.2;color:var(--teal-dark)}
+.remind{margin-top:22px;text-align:center}
+.remind h5{margin:0 0 10px;font-family:Poppins,sans-serif;font-size:22px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--teal-dark)}
+.remind div{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.remind span{display:inline-flex;align-items:center;gap:8px;background:#f3fcf5;border:2px solid #34c759;border-radius:999px;padding:8px 18px;font-family:Poppins,sans-serif;font-weight:600;font-size:23px;color:#14532d;white-space:nowrap}
+.funnel .cash{animation:none}
+.slide.on .funnel .cash{animation:coin 2.4s ease-in-out infinite}
+
+/* round 2 polish */
+.namebox{font-size:90px;padding:34px 54px;white-space:nowrap}
+.cover-kick{font-size:28px;margin-left:6px;margin-bottom:22px}
+.hero{position:relative;display:inline-flex;flex-direction:column;padding:44px 64px 54px 58px;border-radius:36px;color:#fff;
+  background:linear-gradient(135deg,#0c5f61 0%,#1FA6A8 55%,#2EC4C6 100%);
+  box-shadow:0 44px 80px -34px rgba(15,111,113,.85),inset 0 2px 0 rgba(255,255,255,.28);overflow:hidden}
+.hero::before{content:"";position:absolute;right:-90px;top:-110px;width:330px;height:330px;border-radius:50%;background:rgba(255,255,255,.12)}
+.hero span{position:relative;font-family:Poppins,sans-serif;font-weight:800;line-height:1.02;letter-spacing:-.02em;white-space:nowrap}
+.hero .hero-the{font-size:46px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;opacity:.9;margin-bottom:10px}
+.hero .hero-a{font-size:122px}
+.hero .hero-b{font-size:122px;color:#ffd166;text-shadow:0 4px 0 rgba(0,0,0,.14)}
+.hero .hero-sub{font-size:33px;font-weight:600;letter-spacing:0;line-height:1.2;margin-top:22px}
+.hero i{position:relative;display:block;width:150px;height:9px;border-radius:5px;background:#ffd166;margin-top:26px}
+.slide.photo::before{background:linear-gradient(90deg,rgba(10,14,18,0) 34%,rgba(10,14,18,.62) 60%)}
+.pay-zero b{font-size:290px}
+.slide.pg>.inner{padding:20px 64px 20px}
+.tiles.sm .tile .ic{font-size:112px}
+.tiles.sm .tile b{font-size:29px}
+.checks .check{flex:1 1 0;justify-content:center;font-size:29px;padding:18px 20px}
+.qcard{width:1300px;padding:60px 60px 66px}
+.qcard .ic{font-size:170px}
+.qcard h2{font-size:84px}
+.qcard p{font-size:56px}
+.remind span{font-size:26px;padding:9px 20px}
+.remind h5{font-size:24px}
+
+/* closing slide */
+.downarrow{font-size:120px;line-height:1;display:inline-block;animation:bob 1.5s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(16px)}}
+.rocket-in{display:inline-block}
+.slide.on .rocket-in{animation:fly .9s cubic-bezier(.2,.8,.3,1) .25s both}
+@keyframes fly{from{opacity:0;transform:translate(-70px,60px) scale(.5)}to{opacity:1;transform:none}}
+.gear{font-size:130px;line-height:1;display:inline-block;animation:spin 9s linear infinite;margin-bottom:10px}
+
+/* ===== phone and browser pictures, copied from the Quick Start Call deck ===== */
+/* ---------- phones ---------- */
+.phone{position:relative;background:#0d0f12;border-radius:36px;padding:9px;flex:none;
+  box-shadow:0 26px 60px -18px rgba(13,15,18,.55),0 0 0 1px rgba(0,0,0,.06)}
+.phone .screen{position:relative;background:#fff;border-radius:28px;overflow:hidden;width:100%;height:100%;
+  display:flex;flex-direction:column}
+.notch{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:33%;height:20px;background:#0d0f12;
+  border-radius:0 0 13px 13px;z-index:8}
+.statusbar{flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 15px 3px;
+  font-size:10px;font-weight:700;color:#111}
+.live{position:absolute;z-index:9;top:12px;left:12px;display:flex;align-items:center;gap:6px;
+  background:rgba(17,17,17,.72);color:#fff;border-radius:999px;padding:4px 9px 4px 7px;font-size:9px;
+  font-weight:700;letter-spacing:.1em;backdrop-filter:blur(4px)}
+.live i{width:6px;height:6px;border-radius:50%;background:#ff4d4f;animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* --- facebook --- */
+.ph-fb{width:330px;height:620px}
+.fb-chrome{flex:none;padding:0 13px 8px;border-bottom:1px solid #e9ebee}
+.fb-top{display:flex;align-items:center;justify-content:space-between}
+.fb-word{font-family:Poppins;font-weight:800;color:#0866FF;font-size:18px;letter-spacing:-.03em}
+.fb-ic{width:20px;height:20px;border-radius:50%;background:#eef0f3;display:inline-grid;place-items:center;margin-left:6px}
+.fb-ic svg{width:58%;height:58%}
+.fb-search{margin-top:7px;background:#eef0f3;border-radius:999px;padding:5px 12px;font-size:10px;color:#8a8d91}
+.fb-tabs{display:flex;justify-content:space-between;padding:7px 6px 0;color:#8a8d91}
+.fb-tabs svg{width:19px;height:19px}
+.fb-tabs .act{color:#0866FF}
+.post{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.post-head{display:flex;align-items:center;gap:8px;padding:10px 13px 7px}
+.avatar{flex:none;width:30px;height:30px;border-radius:50%;overflow:hidden;background:#f2f2f4;display:grid;place-items:center}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.post-who{min-width:0;flex:1}
+.post-name{font-size:12px;font-weight:700;color:#050505;line-height:1.2}
+.post-meta{font-size:10px;color:#65676b;display:flex;align-items:center;gap:4px}
+.post-more{color:#65676b;font-weight:700;letter-spacing:1px;font-size:13px}
+.post-copy{padding:0 13px 8px;font-size:11.5px;line-height:1.38;color:#050505}
+.post-copy .more{color:#65676b}
+.media{position:relative;flex:1 1 auto;min-height:46%;background:#000}
+.media video{width:100%;height:100%;object-fit:cover;display:block}
+.fly-wrap{position:absolute;right:10px;bottom:8px;width:64px;height:78%;pointer-events:none;z-index:6}
+.fly{position:absolute;right:6px;bottom:4px;width:27px;height:27px;color:#F3425F;opacity:1}
+.fly svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
+.cta-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:7px;background:#f0f2f5;padding:9px 11px}
+/* must stay on one line inside the phone */
+.cta-bar .hl{display:block;font-size:14px;font-weight:800;color:#050505;line-height:1.25;white-space:nowrap}
+.cta-bar .sb{display:block;font-size:10.5px;color:#65676b;margin-top:1px}
+.cta-btn{flex:none;background:#e4e6eb;border-radius:6px;font-weight:700;color:#050505;padding:6px 10px;font-size:10px;white-space:nowrap}
+.stats{flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 13px 6px;
+  font-size:12px;color:#65676b;border-bottom:1px solid #e9ebee}
+.reacts{display:flex;align-items:center;gap:0}
+.rbubble{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff;flex:none}
+.rbubble svg{width:11px;height:11px;color:#fff}
+.rbubble.like{background:linear-gradient(180deg,#3b8cff,#0866FF);z-index:2}
+.rbubble.love{background:linear-gradient(180deg,#ff5f7a,#F3425F);margin-left:-6px;z-index:1}
+.rcount{margin-left:7px;color:#65676b}
+.actions{flex:none;display:flex;justify-content:space-around;padding:7px 0 10px;font-size:11.5px;font-weight:600;color:#65676b}
+.actions span{display:flex;align-items:center;gap:5px}
+.actions svg{width:14px;height:14px}
+.bump{display:inline-block;animation:bump .45s ease-out}
+@keyframes bump{0%{transform:translateY(0)}40%{transform:translateY(-3px)}100%{transform:translateY(0)}}
+
+/* --- instagram reel --- */
+.ph-ig{width:282px;height:560px;margin-top:40px}
+.ig-screen{background:#000}
+.ig-reel{position:relative;flex:1;min-height:0;overflow:hidden}
+.ig-reel video{width:100%;height:100%;object-fit:cover;display:block}
+.ig-shade{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(0,0,0,.55) 0,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 46%,rgba(0,0,0,.78) 100%)}
+.ig-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;
+  padding:30px 13px 0;color:#fff;z-index:3}
+.ig-top .ttl{font-family:Poppins;font-weight:700;font-size:15px}
+.ig-top svg{width:18px;height:18px}
+.ig-side{position:absolute;right:9px;bottom:88px;z-index:3;display:flex;flex-direction:column;align-items:center;gap:15px;color:#fff}
+.ig-side .it{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;font-weight:600;
+  filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
+.ig-side svg{width:22px;height:22px}
+.ig-disc{width:24px;height:24px;border-radius:6px;overflow:hidden;border:1.5px solid #fff;animation:spin 6s linear infinite}
+.ig-disc img{width:100%;height:100%;object-fit:cover}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ig-bot{position:absolute;left:0;right:52px;bottom:0;z-index:3;color:#fff;padding:0 13px 11px;
+  filter:drop-shadow(0 1px 3px rgba(0,0,0,.55))}
+.ig-user{display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.ig-ring{width:26px;height:26px;border-radius:50%;padding:1.5px;
+  background:conic-gradient(from 20deg,#f9ce34,#ee2a7b,#6228d7,#f9ce34);flex:none}
+.ig-ring i{display:block;width:100%;height:100%;border-radius:50%;overflow:hidden;border:1.5px solid #000;background:#fff}
+.ig-ring img{width:100%;height:100%;object-fit:cover;display:block}
+.ig-user .n{font-size:12px;font-weight:700}
+.ig-follow{border:1px solid rgba(255,255,255,.9);border-radius:6px;padding:2px 9px;font-size:10px;font-weight:600}
+.ig-cap{font-size:11.5px;line-height:1.35}
+.ig-spon{font-size:9.5px;opacity:.92;margin-top:3px;font-weight:600}
+.ig-audio{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:9.5px;font-weight:500;overflow:hidden;white-space:nowrap}
+.ig-audio svg{width:11px;height:11px;flex:none}
+.ig-audio span{display:inline-block;animation:marq 11s linear infinite}
+@keyframes marq{0%{transform:translateX(0)}100%{transform:translateX(-52%)}}
+.ig-cta{margin-top:8px;background:rgba(255,255,255,.95);color:#111;border-radius:9px;padding:9px;text-align:center;
+  font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:6px}
+.ig-cta svg{width:12px;height:12px}
+.ig-heart{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#fff;opacity:0;z-index:4}
+.ig-heart svg{width:32%;height:32%;filter:drop-shadow(0 4px 14px rgba(0,0,0,.45))}
+.ig-heart.pop{animation:hp 1.1s ease-out}
+@keyframes hp{0%{opacity:0;transform:scale(.4)}22%{opacity:1;transform:scale(1.12)}40%{transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+.ig-prog{position:absolute;left:0;bottom:0;height:2px;background:#fff;z-index:5;width:0;opacity:.9}
+/* keep the badge clear of the "Reels" title row */
+.ph-ig .live{top:58px}
+/* ---------- slide 9: the real funnel survey ---------- */
+.ph-survey{width:392px;height:790px}
+.ph-survey .notch{display:none}
+.fnl{flex:1;min-height:0;display:flex;flex-direction:column;background:#fff;font-family:Inter,sans-serif}
+.fnl-bar{flex:none;background:var(--teal);color:#fff;text-align:center;font-size:12.5px;font-weight:500;padding:7px}
+.fnl-tel{flex:none;text-align:center;font-size:15px;font-weight:700;color:#111;padding:6px;border-bottom:1px solid #eef0f2}
+.fnl-brand{flex:none;text-align:center;padding:8px 0 4px}
+.fnl-brand img{width:58px;height:58px;border-radius:50%;object-fit:cover;display:inline-block}
+.fnl-trust{font-size:12px;color:#6b747f;margin-top:3px}
+.fnl-stars{color:#f5a623;font-size:13.5px;letter-spacing:1.5px}
+.fnl-cong{flex:none;text-align:center;font-size:15px;color:#111;line-height:1.35;padding:4px 22px 0}
+.fnl-h{flex:none;text-align:center;font-family:Poppins;font-weight:700;font-size:23px;line-height:1.2;padding:6px 20px 0}
+.fnl-sec{flex:none;text-align:center;font-size:13.5px;color:#6b747f;padding:2px 0 7px}
+/* hugs its content, like the real page — not stretched to the phone height */
+.fnl-card{flex:0 0 auto;margin:0 16px 16px;background:#fff;border-radius:12px;
+  box-shadow:0 3px 18px rgba(20,25,35,.14);padding:18px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+/* One question at a time, like the real funnel — so it can breathe. */
+.fq .fl{font-size:17.5px;font-weight:600;color:#2b3340;margin-bottom:11px;line-height:1.3}
+.fq .fl i{color:#e05252;font-style:normal}
+.fopts{display:flex;flex-direction:column;gap:8px}
+.fopt{display:flex;align-items:center;gap:10px;border:1px solid #e7eaee;background:#fbfcfd;border-radius:9px;
+  padding:13px 15px;font-size:16px;color:#3a434f;cursor:pointer;font-family:inherit;text-align:left;transition:.12s;line-height:1.2}
+.fopt:hover{border-color:var(--teal)}
+.fopt i{flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid #c3cad2;background:#fff;display:block}
+.fopt.on{border-color:var(--teal);background:var(--teal-soft);color:#12706f;font-weight:600}
+.fopt.on i{border-color:var(--teal);background:var(--teal);box-shadow:inset 0 0 0 3px #fff}
+.finput{border:1px solid #e7eaee;background:#fbfcfd;border-radius:9px;padding:14px 15px;font:inherit;font-size:16px;width:100%;color:#111}
+.finput:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(46,196,198,.16)}
+.fnext{margin-top:auto;background:#111;color:#fff;border:0;border-radius:9px;cursor:pointer;padding:14px;
+  font:inherit;font-family:Poppins;font-weight:700;font-size:17px;letter-spacing:.02em}
+.fprog{flex:none;display:flex;align-items:center;gap:9px;padding:0 16px 8px;font-size:12.5px;color:#8b949e;font-weight:600}
+.fprog .track{flex:1;height:4px;background:#e9edf1;border-radius:999px;overflow:hidden}
+.fprog .track i{display:block;height:100%;background:var(--teal);border-radius:999px;transition:width .3s ease}
+.fback{background:none;border:0;color:#8b949e;font:inherit;font-size:12px;cursor:pointer;padding:0;text-align:left}
+.fdone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px;gap:11px}
+.fdone .big{font-size:46px;line-height:1}
+.fdone h4{font-family:Poppins;font-weight:700;font-size:17px;margin:0}
+.fdone p{margin:0;font-size:11px;color:var(--muted);line-height:1.45}
+.frecap{width:100%;text-align:left;background:#f7fafb;border:1px solid #e4edee;border-radius:10px;padding:11px;
+  font-size:10.5px;line-height:1.6;color:#33404b}
+.frecap b{color:#111}
+.fsand{display:inline-flex;align-items:center;gap:6px;background:#fff6e0;border:1px solid #ffe2a8;color:#8a6100;
+  border-radius:999px;padding:5px 12px;font-size:10px;font-weight:700}
+.sandbox-pill{display:inline-flex;align-items:center;gap:8px;background:#fff6e0;border:1px solid #ffe2a8;color:#8a6100;
+  border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;margin-top:20px}
+.sandbox-pill svg{width:15px;height:15px;flex:none}
+
+/* ---------- slide 9: desktop browser view of the same funnel ---------- */
+/* The artist's leads mostly arrive on mobile, but for a demo the desktop
+   layout reads far better on a shared screen: one wide card, big type. */
+.row-dtp{gap:42px;align-items:center}
+.row-dtp .col-copy{flex:0 0 430px}
+.row-dtp .col-visual{flex:1 1 auto;justify-content:flex-end}
+.row-dtp ul.bullets li{font-size:24px;align-items:flex-start;line-height:1.35}
+.row-dtp ul.bullets .chev{margin-top:2px}
+
+/* macOS Safari window: light toolbar, traffic lights, centred address field */
+.dtp{width:980px;height:712px;flex:none;background:#fff;border-radius:12px;overflow:hidden;
+  display:flex;flex-direction:column;
+  box-shadow:0 44px 88px -30px rgba(13,15,18,.5),0 4px 14px rgba(13,15,18,.12),0 0 0 1px rgba(0,0,0,.1)}
+.dtp-bar{position:relative;flex:none;height:52px;display:flex;align-items:center;gap:8px;padding:0 17px;
+  background:linear-gradient(#f8f8f9,#eaeaec);border-bottom:1px solid #d5d5d8}
+.dtp-dot{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14)}
+.dtp-ico{display:flex;align-items:center;gap:19px;color:#9b9ba1}
+.dtp-ico.l{margin-left:20px}
+.dtp-ico.r{margin-left:auto}
+.dtp-ico svg{width:17px;height:17px;display:block}
+.dtp-url{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:400px;height:30px;background:#e2e2e5;color:#3b3b40;border-radius:7px;
+  display:flex;align-items:center;justify-content:center;gap:7px;font-size:13.5px;font-family:Inter,sans-serif}
+.dtp-url svg{width:11px;height:11px;flex:none;opacity:.65}
+.dtp-vp{flex:1;min-height:0;background:#fff;overflow:hidden;position:relative}
+/* the page itself — translated up instead of scrolled, so long questions stay in view */
+.dtp-doc{position:absolute;left:0;right:0;top:0;transition:transform .45s cubic-bezier(.2,.7,.3,1)}
+
+.dtp .fnl{display:block;background:#fff;font-family:Inter,sans-serif}
+.dtp .fnl-bar{font-size:14.5px;padding:8px}
+.dtp .fnl-tel{font-size:18px;padding:9px}
+.dtp .fnl-brand{padding:10px 0 0}
+.dtp .fnl-brand img{width:58px;height:58px}
+.dtp .fnl-trust{font-size:16px;margin-top:7px}
+.dtp .fnl-stars{font-size:18px;letter-spacing:2px}
+.dtp .fnl-cong{font-size:18.5px;padding:8px 40px 0;line-height:1.32}
+.dtp .fnl-h{font-size:27px;padding:7px 30px 0;line-height:1.2;white-space:nowrap}
+.dtp .fnl-sec{font-size:18px;padding:2px 0 10px}
+.dtp .fprog{max-width:700px;margin:0 auto;padding:0 0 11px;font-size:14px}
+.dtp .fnl-card{max-width:700px;margin:0 auto 18px;padding:22px 26px;border-radius:12px;
+  border:1px solid #e4e7e9;box-shadow:0 24px 48px -20px rgba(17,19,21,.28);gap:14px}
+.dtp .fq .fl{font-size:20px;margin-bottom:16px}
+.dtp .fopts{gap:9px}
+.dtp .fopt{font-size:17px;padding:15px 18px;border-radius:10px;border:1.5px solid #cdeeed;background:#f4fbfb;gap:12px}
+.dtp .fopt i{width:18px;height:18px}
+/* the .dtp overrides above outrank .fopt.on, so restate the selected state */
+.dtp .fopt.on{border-color:var(--teal);background:var(--teal-soft);color:#12706f;font-weight:600}
+.dtp .fopt.on i{border-color:var(--teal);background:var(--teal);box-shadow:inset 0 0 0 4px #fff}
+.dtp .finput{font-size:18px;padding:16px 18px}
+.dtp .fnext{font-size:19px;padding:16px}
+.dtp .fback{font-size:14px}
+.dtp .fdone{display:flex;padding:46px 40px;gap:14px}
+.dtp .fdone .big{font-size:64px}
+.dtp .fdone h4{font-size:25px}
+.dtp .fdone p{font-size:16px;max-width:36em}
+.dtp .frecap{font-size:15px;max-width:560px;padding:16px 18px}
+/* ---------- slide 10: iMessage ---------- */
+.ph-sms{width:352px;height:700px}
+.ios-head{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0;
+  background:rgba(247,247,248,.95);border-bottom:.5px solid #d6d6da;position:relative;font-family:var(--ios)}
+.ios-back{position:absolute;left:12px;top:50%;transform:translateY(-30%);color:#0a84ff;display:flex;align-items:center;gap:2px;font-size:12px}
+.ios-back svg{width:13px;height:13px}
+.ios-badge{background:#ff3b30;color:#fff;border-radius:999px;padding:0 6px;font-size:10px;font-weight:700}
+.ios-av{width:42px;height:42px;border-radius:50%;background:#fff;border:1px solid #e3e6ea;display:grid;
+  place-items:center;overflow:hidden}
+/* contain, not cover — the logo is wide and was being cropped to a blur */
+.ios-av img{width:76%;height:76%;object-fit:contain}
+.ios-name{font-size:12px;font-weight:500;color:#111;display:flex;align-items:center;gap:3px}
+.ios-name svg{width:9px;height:9px;color:#9a9aa0}
+.ios-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:7px;
+  padding:12px 12px;background:#fff;font-family:var(--ios)}
+.ios-stamp{text-align:center;font-size:10.5px;color:#8e8e93;margin:4px 0;font-weight:400}
+.ios-stamp b{font-weight:600;color:#8e8e93}
+.ios-row{display:flex;flex-direction:column;align-items:flex-start;opacity:0;transform:translateY(12px) scale(.97)}
+.ios-row.in{animation:bin .42s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes bin{to{opacity:1;transform:none}}
+.ios-bub{position:relative;max-width:86%;background:#e9e9eb;color:#000;border-radius:19px;padding:10px 15px;
+  font-size:16px;line-height:1.34;white-space:pre-line;font-family:var(--ios);letter-spacing:-.01em}
+.ios-bub::before{content:"";position:absolute;left:-5px;bottom:0;width:15px;height:17px;background:#e9e9eb;
+  border-bottom-right-radius:17px;z-index:-1}
+.ios-bub::after{content:"";position:absolute;left:-10px;bottom:0;width:11px;height:17px;background:#fff;border-bottom-right-radius:13px}
+.ios-bub .hd{font-weight:600}
+.ios-read{font-size:10px;color:#8e8e93;margin:2px 0 0 6px}
+.typing{display:flex;gap:4px;align-items:center;background:#e9e9eb;border-radius:18px;padding:11px 15px;width:fit-content}
+.typing i{width:7px;height:7px;border-radius:50%;background:#a3a3a8;animation:td 1.3s infinite}
+.typing i:nth-child(2){animation-delay:.18s}
+.typing i:nth-child(3){animation-delay:.36s}
+@keyframes td{0%,60%,100%{opacity:.35;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+.ios-foot{flex:none;display:flex;align-items:center;gap:8px;padding:9px 12px;border-top:.5px solid #d6d6da;
+  background:rgba(247,247,248,.95);color:#a8a8ae;font-size:13px;font-family:var(--ios)}
+.ios-foot .plus{width:22px;height:22px;border-radius:50%;background:#e4e4e8;display:grid;place-items:center;color:#7b7b80;flex:none}
+.ios-foot .inp{flex:1;background:#fff;border:.5px solid #d6d6da;border-radius:999px;padding:6px 12px}
+.ios-row.out{align-items:flex-end}
+.ios-row.out .ios-bub{background:var(--teal);color:#fff}
+.ios-row.out .ios-bub::before{left:auto;right:-5px;background:var(--teal);border-bottom-right-radius:0;border-bottom-left-radius:17px}
+.ios-row.out .ios-bub::after{left:auto;right:-10px;border-bottom-right-radius:0;border-bottom-left-radius:13px}
+.ios-row.out .typing{background:var(--teal)}
+.ios-row.out .typing i{background:#fff}
+.ai-av{font-family:var(--ios);font-weight:600;font-size:18px;color:#fff;background:linear-gradient(160deg,#b9bcc6,#8d9099);border:0}
+.ai-chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--ios);font-size:10.5px;font-weight:600;color:var(--teal-dark);
+  background:var(--teal-soft);border-radius:999px;padding:2px 9px}
+.ai-chip i{width:6px;height:6px;border-radius:50%;background:var(--teal);animation:blink 1.4s infinite}
+.ai-pics{display:flex;gap:6px}
+.ai-pics img{width:108px;height:108px;border-radius:14px;object-fit:cover;display:block;background:#eee}
+/* fit them to these slides */
+.row-dtp ul.bullets li{font-size:30px;align-items:center}
+.row-dtp .col-copy{flex:0 0 440px}
+.dtp{height:690px}
+.ios-bub{font-size:17px}
+
+/* nav / all slides */
+#nav{position:fixed;bottom:14px;right:16px;z-index:80;display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.93);border:1px solid var(--line);
+  border-radius:999px;padding:5px 7px;box-shadow:0 6px 22px -8px rgba(0,0,0,.5);backdrop-filter:blur(6px)}
+#nav button{width:30px;height:30px;border-radius:50%;border:0;background:#f1f4f7;color:#3a434f;font-size:15px;cursor:pointer;display:grid;place-items:center}
+#nav button:hover{background:var(--teal);color:#fff}
+#nav .pos{font-size:12px;font-weight:700;color:#6b747f;padding:0 5px;font-variant-numeric:tabular-nums;cursor:pointer;user-select:none}
+.hint{position:fixed;bottom:19px;left:50%;transform:translateX(-50%);z-index:80;font-size:11px;color:#6b747f;pointer-events:none}
+#bar{position:fixed;top:0;left:0;height:3px;background:var(--teal);z-index:90;transition:width .3s ease}
+#grid{position:fixed;inset:0;z-index:95;background:rgba(255,255,255,.97);display:none;padding:30px;overflow:auto}
+#grid.on{display:block}
+#grid h3{margin:0 0 15px;font-size:14px;color:#6b747f;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.gg{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.gcard{border:1px solid var(--line);border-radius:10px;cursor:pointer;background:#fff;padding:14px;display:flex;gap:10px;align-items:baseline;font-size:14px;font-weight:600}
+.gcard em{font-style:normal;color:var(--teal-dark);font-weight:800}
+.gcard.cur{border-color:var(--teal);box-shadow:0 0 0 2px var(--teal)}
+@media (max-height:500px),(max-width:900px){.hint{display:none}#nav{bottom:6px;right:6px;padding:3px 5px;opacity:.8}#nav button{width:24px;height:24px}}
+@media (prefers-reduced-motion:reduce){.rv,.rx{opacity:1;transform:none}.slide.on .rv,.slide.on .rx{animation:none}
+  .downarrow,.sync .spin svg,.slide.on .funnel .drop,.slide.on .funnel .cash,.slide.on .areamap .ring{animation:none}}
+</style>
+</head>
+<body>
+<div id="rec"><div id="recwords"></div><div id="recmeta"><span id="recl"></span><span id="recx"></span><span id="recr">→ or Space: next · ←: back · ↑ ↓: jump a slide · H: hide / show words · + −: text size · O: all slides · F: full screen</span></div></div>
+<div id="bar"></div>
+<div id="fit"><div id="stage"></div></div>
+<div id="grid"><h3>All slides: click to jump</h3><div class="gg" id="gg"></div></div>
+<div id="nav"><button id="prev" title="Previous" aria-label="Previous slide">&#8249;</button>
+  <span class="pos" id="pos" title="All slides (O)">1 / 25</span>
+  <button id="next" title="Next" aria-label="Next slide">&#8250;</button></div>
+<div class="hint">← → move · O all slides · F fullscreen</div>
+
+<script>
+/* =====================================================================
+   ALL THE WORDS ARE HERE. Change text only in this list.
+   One block = one slide, in the order of the script (parts 1 to 10).
+   <b>…</b> = bold, <em>…</em> = teal. A tile is [picture, words, small words, mark];
+   mark "no" = red X, "go" = teal. The value total is added up, never typed.
+   ===================================================================== */
+var PROGRAM = "The PMU<br>Profit Funnel";
+var PROGRAM_THE = "The", PROGRAM_A = "PMU Profit", PROGRAM_B = "Funnel", PROGRAM_SUB = "Clients Who Pay A Deposit And Show Up";
+var PROGRAM_PLAIN = "The PMU Profit Funnel";
+var FBLOGO = '<svg class="fbico" viewBox="0 0 48 48" aria-label="Facebook"><circle cx="24" cy="24" r="24" fill="#1877F2"/><path fill="#fff" d="M33.3 30.9 34.4 24h-6.7v-4.5c0-1.9.9-3.7 3.9-3.7h3V9.9s-2.700-.5-5.400-.5c-5.500 0-9.100 3.300-9.100 9.400V24H14v6.900h6.100V47.600a24.300 24.300 0 0 0 7.600 0V30.900z"/></svg>';
+
+/* the funnel picture on slides 1 and 6 */
+var FUNNEL = { top:"New Potential Clients",
+               steps:["A Unique Campaign", "A High-Converting Funnel", "Deposit And Booking"],
+               cash:"💵 💰 💵",
+               out:"10-20X On Your Money" };
+
+var QTITLE = "Questions Artists Ask Us Most";
+
+var SLIDES = [
+  /* ---------- part 1: hook ---------- */
+  { part:1, kind:"cover", name:"Title",
+    kick:"PMU Bookings On Demand" },
+
+  { part:1, kind:"icons", name:"Real clients", flow:true,
+    strikes:["Not More Likes.", "Not More DMs That Go Nowhere."],
+    title:"Real Clients Who:",
+    tiles:[ ["📅","Book"], ["💰","Pay A Deposit"], ["🙋‍♀️","Show Up"] ] },
+
+  { part:1, kind:"icons", name:"What you'll see", numbered:true,
+    tiles:[ ["⚙️","How It Works?"], ["👋","Who We Are?"], ["💵","You Only Pay<br>After You Get Paid"] ] },
+
+  /* ---------- part 2: the problem ---------- */
+  { part:2, kind:"photo", name:"Same problems",
+    kick:"8+ Years · Thousands Of PMU Artists",
+    title:"Same Problems",
+    tiles:[ ["⏰","Busy"], ["🪑","Empty Chair Days"], ["👻","They Message, Then Disappear"],
+            ["🚫","No-Shows"], ["🏷️","Discounting Just To Get People In"], ["💸","Agency Fees, Nothing Back"] ] },
+
+  { part:2, kind:"big", name:"A system problem",
+    strikes:["That's Not A Talent Problem."],
+    title:"It's A <em>System</em> Problem." },
+
+  /* ---------- part 3: how it works, 3 steps ---------- */
+  { part:3, kind:"cover", name:"The program name",
+    kick:"Our New Solution" },
+
+  { part:3, kind:"split", name:"Step 1 · A unique campaign", visual:"ads",
+    kick:"Step 1 Of 3",
+    title:"A Unique Campaign For Your Business",
+    bullets:[ "On Facebook And Instagram", "Managed Every Single Day", "Brings You New Potential Clients" ] },
+
+  { part:3, kind:"split", name:"Step 2 · The funnel", visual:"funnelpage",
+    kick:"Step 2 Of 3",
+    title:"A High-Converting<br>Funnel",
+    bullets:[ "They Answer A Quiz", "Educates Them", "Shows Your Work", "Builds Trust In You" ] },
+
+  { part:3, kind:"split", name:"Step 3 · Deposit and booking", visual:"sms",
+    kick:"Step 3 Of 3",
+    title:"Deposit And Booking",
+    bullets:[ "We Collect A Deposit", "We Book Them On Your Calendar", "Only When You Are Available" ],
+    /* the texts on the phone picture. g:1 = green "appointment secured" text, g:0 = grey "new opportunity" text */
+    smsFrom:"PMU Bookings",
+    sms:[ {g:1, hd:"New Eyebrows appointment secured! 🎉", t:"Lynet P at Monday, June 22, 2026 2:30 PM.\n\nPlease call to confirm!"},
+          {g:1, hd:"New Eyebrows appointment secured! 🎉", t:"Denise R at Tuesday, June 23, 2026 4:00 PM.\n\nPlease call to confirm!"},
+          {g:1, hd:"New Eyebrows appointment secured! 🎉", t:"Karen S at Wednesday, June 24, 2026 11:00 AM.\n\nPlease call to confirm!"} ] },
+
+  { part:3, kind:"split", name:"The AI assistant", visual:"ai",
+    title:"AI PMU Assistant",
+    bullets:[ "Answers Their Questions", "Helps You Book Everyone", "Sounds Like A Real Person" ],
+    /* the chat on the phone picture (same one as the Quick Start Call deck): o:1 = the AI, o:0 = the client */
+    aiName:"Vikki", aiChip:"AI is replying",
+    chat:[ {o:1,t:"Hi, this is Megan"},
+           {o:1,t:"I just got a request from that number for permanent makeup eyebrows, is it Vikki?"},
+           {o:0,t:"Yes! 😊"},
+           {o:1,t:"Great! I’d love to see how we can help. We customise our services based on your goals. Can you let me know what made you reach out? That way, I can see if we’re a good fit. :)"},
+           {o:1,t:"If you could also send me some pictures of your eyebrows, that would be really helpful!"},
+           {o:0,t:"My eyebrows are thinning. I’ve always had full brows but this year noticeably thinning. I don’t want to have to pencil in daily for sure. I’m 54 🙌"},
+           {o:0,pics:2} ] },
+
+  { part:3, kind:"sync", name:"Your booking system",
+    title:"Use Another Booking System?",
+    apps:["Vagaro","Acuity","Booksy","Square"],
+    cal:"Your Calendar In Our System",
+    chips:["We Sync With It", "No Calendar Conflicts"] },
+
+  { part:3, kind:"big", name:"The best part",
+    kick:"The Best Part",
+    title:"You Only Pay Us<br><em>After You Get Paid</em>." },
+
+  { part:3, kind:"upsell", name:"More per client",
+    kick:"Worried About Discounting?",
+    title:"One Client Can Be <em>Worth More</em>",
+    aSmall:"She Comes In For Eyebrows", aBig:"$300–$400",
+    bSmall:"You Can Upsell Her To A Package", bBig:"$1,000–$1,500",
+    lede:"So You Can Make <b>More Per Client</b>.",
+    chips:["🎓 We'll Show You How"] },
+
+  /* ---------- part 4: everything you get ---------- */
+  { part:4, kind:"value", name:"Everything you get",
+    title:"Everything You Get With Us",
+    head:"Your PMU Profit Funnel",
+    main:[ ["A Unique FB And IG Campaign",1497],
+           ["Lead Qualification Funnel",997],
+           ["Instant Lead Alerts",197],
+           ["Your Own CRM",297],
+           ["Smart AI PMU Assistant",997],
+           ["Dedicated Client Success Coaches",997],
+           ["Upsell Trainings",897] ],
+    bonusHead:"+ 2 Bonuses",
+    bonus:[ ["Client Education Videos",597],
+            ["PMU Success Society",497] ],
+    totalLabel:"Total Value",
+    payHead:"What You Pay Today",
+    payBig:"$0",
+    payLine:"You Only Pay Us <b>After You Get Paid</b>." },
+
+  /* ---------- part 5: who we are, and proof ---------- */
+  { part:5, kind:"team", name:"Who we are",
+    title:"We Serve Over <em>300 PMU Artists</em> Across The Nation." },
+
+  { part:5, kind:"page", name:"Our artists",
+    url:"pmu-bookings.com/success_interviews",
+    /* the moving clips on the page picture: [file, left %, top %, width %, height %] */
+    clips:[["b5fi6btwv8", 4.44, 9.188, 28.67, 6.152], ["rgs4u6l8d5", 36.33, 8.288, 28.48, 6.112], ["1dfxla3d8c", 66.82, 7.67, 29.95, 6.428], ["cyxu36m8sh", 3.23, 27.298, 30.14, 6.469], ["4c9y30nhpo", 35.38, 27.936, 28.48, 6.112], ["gxdwoxhndt", 67.09, 27.476, 28.48, 6.112], ["cpcevkx0eh", 4.44, 46.417, 29.42, 6.314], ["0coykd6lw2", 35.87, 46.897, 29.95, 6.428], ["0hptjpbu24", 66.63, 47.337, 30.14, 6.469], ["egvfgzss2n", 3.23, 64.612, 30.52, 6.55], ["afkkwf8pm0", 34.55, 64.551, 31.09, 6.671], ["nll8940dea", 66.44, 65.092, 30.33, 6.509], ["qmurqsncly", 3.23, 83.043, 30.65, 6.577], ["bj1741zvza", 34.68, 83.503, 30.65, 6.577], ["jxhlqg7294", 66.13, 83.503, 30.65, 6.577]] },
+
+  /* ---------- part 6: who this is for ---------- */
+  { part:6, kind:"icons", name:"Who this is for", small:true,
+    title:"This Is Perfect For You If:",
+    tiles:[ ["✍️","You Offer Eyebrows"], ["💲","First Treatment Is $400 Or Less"], ["📅","You Have Open Times"],
+            ["📣","$20 A Day For Your Ads"], ["📈","You Want Long-Term Growth"] ] },
+
+  { part:6, kind:"icons", name:"Not for everyone",
+    kick:"Please Hear This",
+    title:"Not For Everyone",
+    tiles:[ ["⏳","Not Ready For Steady, Long-Term Growth?","This Takes Patience. It Does Not Happen In A Week Or Two.","no"],
+            ["💵","No Ad Budget Right Now?","$20 A Day Is The Minimum. It Goes To Facebook And Instagram, Not To Us.","no"] ] },
+
+  { part:6, kind:"price", name:"Charge more than $400?",
+    title:"Charge More Than $400?",
+    aSmall:"Your First Treatment", aBig:"$400 Or Less",
+    bSmall:"Touch-Up", bBig:"The Rest",
+    lede:"You Keep Your <b>Full Price</b>." },
+
+  /* ---------- part 7: one artist per area ---------- */
+  { part:7, kind:"map", name:"One artist per area",
+    kick:"Why Now",
+    title:"1 PMU Artist Per Area",
+    lede:"We Don't Send Clients To Your Competition.",
+    go:"Your Area Is Available Right Now",
+    you:"Your Area", taken:"Taken" },
+
+  /* ---------- part 8: the Quick Start Call ---------- */
+  { part:8, kind:"icons", name:"Your Quick Start Call", flow:true, numbered:true,
+    kick:"45-Minute Zoom Call · With A Client Success Coach",
+    title:"Your Quick Start Call",
+    tiles:[ ["🔗","Connect<br>Social Media"], ["📝","Quick<br>Setup Form"], ["💬","Questions?"],
+            ["🚀","We Go Live","","go"] ] },
+
+  { part:8, kind:"call", name:"For this call",
+    title:"For This Call, Please Be:",
+    yes:[ ["💻","At A Computer, Laptop Or iPad"], ["📶","On Good Internet"], ["fb","Logged In To Facebook"] ],
+    no:[ ["🚗","Driving Or Walking Around"], ["🔊","In A Noisy Place"] ],
+    noWord:"NOT" },
+
+  /* ---------- part 9: questions ---------- */
+  { part:9, kind:"icons", name:"How does the payment work?", flow:true, numbered:true,
+    title:"How Does The Payment Work?",
+    tiles:[ ["💰","We Collect<br>A $50 Deposit"], ["🙋‍♀️","She Shows Up<br>And Pays You"], ["🤝","You Pay Us<br>After You Get Paid","","go"] ],
+    checks:["No Monthly Fee", "She Doesn't Show Up?<br>You Do Not Pay", "2nd Treatment + Upsells:<br>100% Yours"] },
+
+  { part:9, kind:"q1", name:"Q · Do I pay before I get clients?", ic:"💳", one:1, q:"Do I Pay You Before I Get Clients?", a:"No. Only Your Ads: $20 A Day." },
+  { part:9, kind:"q1", name:"Q · Client doesn't show up?", ic:"🙅‍♀️", q:"What If A Client Doesn't Show Up?", a:"You Pay Us Nothing." },
+  { part:9, kind:"q1", name:"Q · Who answers the leads?", ic:"💬", q:"Who Answers The Leads?", a:"We Do. Our AI Assistant." },
+  { part:9, kind:"q1", name:"Q · Why $400 or less?", ic:"💲", q:"Why $400 Or Less?", a:"It's An Easier Yes.<br>You Keep Your Full Price." },
+  { part:9, kind:"q1", name:"Q · I tried an agency before", ic:"🏢", q:"I Tried An Agency Before.", a:"We Only Get Paid When You Get Paid." },
+  { part:9, kind:"q1", name:"Q · Lots of followers?", ic:"📱", q:"Do I Need Lots Of Followers?", a:"No. Our System Builds The Trust." },
+  { part:9, kind:"q1", name:"Q · How fast?", ic:"⏱️", q:"How Fast Will I Get Clients?", sm:1, a:"We Move Fast: Live In 3-5 Days.<br>We Want You To Get Clients As Much As You Do.<br>That's How We Get Paid Too." },
+  { part:9, kind:"q1", name:"Q · Only my eyebrow services?", ic:"✨", q:"Will You Only Promote My Eyebrow Services?", a:"Absolutely Not.<br>One Hot Service Brings Clients In.<br>Then You Can Upsell The Rest." },
+
+  /* ---------- part 10: book your call ---------- */
+  { part:10, kind:"close", name:"Book your call",
+    title:"Book Your Quick Start Call",
+    lede:"One Artist Per Area.<br><b>Your Area Is Open Right Now.</b>",
+    go:"Right Below This Video",
+    cal:"Pick A Day And Time",
+    remindHead:"Be Ready With:",
+    remind:[ ["💻","Laptop"], ["📶","Good Internet"], ["fb","Logged In To Facebook"] ] }
+];
+/* ============================ end of the words ============================ */
+
+(function(){
+var ASSET="/deck/qs-video-1e411c0c2d/qsv-assets/";
+var BRUSH='<svg class="brush" viewBox="0 0 420 260" fill="none" aria-hidden="true"><path d="M-20 150C40 60 170 0 340 18c26 3 28 56 2 54C190 58 96 104 34 176c-20 24-68 10-54-26Z" fill="#2EC4C6"/><path d="M-16 92C46 26 150-14 268-8c18 1 20 28 2 28C168 16 78 50 20 108 6 122-26 106-16 92Z" fill="#2EC4C6" opacity=".5"/></svg>';
+var LOGO='<img class="logo" src="'+ASSET+'brand-logo.png" alt="PMU Bookings On Demand">';
+var CK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l6 6L20 5"/></svg>';
+var CHEV='<span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>';
+var ARR='<span class="arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>';
+var THUMB='<span class="rbubble like"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 21H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h4zm2-11 3.2-6.4A2 2 0 0 1 18 4.5L16.8 10H20a2 2 0 0 1 2 2.4l-1.3 6.2A2 2 0 0 1 18.7 21H11z"/></svg></span>';
+var HEART='<span class="rbubble love"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-8.5-5.6-10.3-11A5.6 5.6 0 0 1 12 6.2 5.6 5.6 0 0 1 22.3 10C20.5 15.4 12 21 12 21Z"/></svg></span>';
+var SF=function(p,f){return '<svg viewBox="0 0 24 24" fill="'+(f||'none')+'" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';};
+var SFI={
+  side : SF('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>'),
+  back : SF('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
+  fwd  : SF('<path d="M9.5 5.5 16 12l-6.5 6.5"/>'),
+  share: SF('<path d="M12 3.5v11"/><path d="M8.5 7 12 3.5 15.5 7"/><path d="M6 11.5H4.5v9h15v-9H18"/>'),
+  plus : SF('<path d="M12 5.5v13M5.5 12h13"/>'),
+  tabs : SF('<rect x="3" y="6.5" width="13" height="11" rx="2"/><path d="M8 6.5V5a1.5 1.5 0 0 1 1.5-1.5H19A1.5 1.5 0 0 1 20.5 5v9.5A1.5 1.5 0 0 1 19 16h-1.5"/>')
+};
+var LOCKICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">'+
+  '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+var ADPHONES=  '<div class="phone ph-fb noadv"><div class="notch"></div><div class="screen">'+
+    '<div class="statusbar"><span>10:34</span><span>&#9679;&#9679;&#9679;&#9679; &#9679;</span></div>'+
+    '<div class="fb-chrome"><div class="fb-top"><span class="fb-word">facebook</span><span>'+
+      '<span class="fb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#050505" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>'+
+      '<span class="fb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#050505" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>'+
+      '<span class="fb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#050505" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 1 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>'+
+    '</span></div><div class="fb-search">What\'s on your mind?</div>'+
+    '<div class="fb-tabs">'+
+      '<span class="act"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 12h3v9h6v-6h2v6h6v-9h3z"/></svg></span>'+
+      '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/></svg></span>'+
+      '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></svg></span>'+
+      '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>'+
+    '</div></div>'+
+    '<div class="post"><div class="post-head">'+
+      '<span class="avatar"><img src="/deck/qs-video-1e411c0c2d/qsv-assets/blossom-logo.png" alt=""></span>'+
+      '<span class="post-who"><span class="post-name">Blossom Beauty</span>'+
+      '<span class="post-meta">Sponsored · <svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="#65676b" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18"/></svg></span></span>'+
+      '<span class="post-more">···</span></div>'+
+      '<div class="post-copy">Hello Gainesville Ladies! 👋<br>Tired of filling in your eyebrows every single day? 😩<br>We have JUST the solution for you 💕 <span class="more">See More</span></div>'+
+      '<div class="media"><span class="live"><i></i>LIVE AD</span><video src="/deck/qs-video-1e411c0c2d/qsv-assets/ad-facebook.mp4" autoplay muted loop playsinline preload="auto"></video><span class="fly-wrap" id="fb-fly"></span></div>'+
+      '<div class="cta-bar"><span class="hl">🎉 YOUR OFFER HERE!</span><span class="cta-btn">Book Now</span></div>'+
+      '<div class="stats"><span class="reacts">'+THUMB+HEART+'<span class="rcount" id="fb-likes">5.8K</span></span>'+
+        '<span><span id="fb-comments">461</span> comments · 1K shares</span></div>'+
+      '<div class="actions">'+
+        '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM7 10l4-7a2.5 2.5 0 0 1 2.5 3L13 10h5.5a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17 21H7"/></svg>Like</span>'+
+        '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 0 1-12.2 7.7L3 21l1.8-5.8A8.5 8.5 0 1 1 21 11.5Z"/></svg>Comment</span>'+
+        '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/></svg>Send</span>'+
+        '<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v13M7 8l5-5 5 5"/></svg>Share</span>'+
+      '</div></div></div></div>'+
+  '<div class="phone ph-ig"><div class="notch"></div><div class="screen ig-screen"><div class="ig-reel">'+
+    '<video src="/deck/qs-video-1e411c0c2d/qsv-assets/ad-instagram.mp4" autoplay muted loop playsinline preload="auto"></video><div class="ig-shade"></div>'+
+    '<span class="live"><i></i>LIVE AD</span>'+
+    '<div class="ig-top"><span class="ttl">Reels</span><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17.2" cy="6.8" r="1.1" fill="#fff"/></svg></div>'+
+    '<div class="ig-side">'+
+      '<span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M20.8 6.6a5 5 0 0 0-8.8-2 5 5 0 0 0-8.8 2c-1 3.4 1.6 6.6 8.8 12 7.2-5.4 9.8-8.6 8.8-12Z"/></svg><em style="font-style:normal" id="ig-likes">1,431</em></span>'+
+      '<span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 0 1-12.2 7.7L3 21l1.8-5.8A8.5 8.5 0 1 1 21 11.5Z"/></svg><em style="font-style:normal">208</em></span>'+
+      '<span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/></svg><em style="font-style:normal">94</em></span>'+
+      '<span class="it"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></span>'+
+      '<span class="ig-disc"><img src="/deck/qs-video-1e411c0c2d/qsv-assets/blossom-logo.png" alt=""></span>'+
+    '</div>'+
+    '<div class="ig-bot">'+
+      '<div class="ig-user"><span class="ig-ring"><i><img src="/deck/qs-video-1e411c0c2d/qsv-assets/blossom-logo.png" alt=""></i></span>'+
+        '<span class="n">blossombeautyva</span><span class="ig-follow">Follow</span></div>'+
+      '<div class="ig-cap">Wake up with perfect brows — every single day ✨</div>'+
+      '<div class="ig-spon">Sponsored</div>'+
+      '<div class="ig-audio"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/></svg>'+
+        '<span>blossombeautyva · Original audio · blossombeautyva · Original audio · </span></div>'+
+      '<div class="ig-cta">🎉 Claim YOUR OFFER <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg></div>'+
+    '</div>'+
+    '<span class="ig-heart" id="ig-heart"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-8.5-5.6-10.3-11A5.6 5.6 0 0 1 12 6.2 5.6 5.6 0 0 1 22.3 10C20.5 15.4 12 21 12 21Z"/></svg></span>'+
+    '<span class="ig-prog" id="ig-prog"></span>'+
+  '</div></div></div>';
+var DTP=  '<div class="dtp"><div class="dtp-bar">'+
+    '<span class="dtp-dot" style="background:#ff5f57"></span>'+
+    '<span class="dtp-dot" style="background:#febc2e"></span>'+
+    '<span class="dtp-dot" style="background:#28c840"></span>'+
+    '<span class="dtp-ico l">'+SFI.side+SFI.back+SFI.fwd+'</span>'+
+    '<span class="dtp-url">'+LOCKICON+'book.pmu-care.com/blossom-beauty</span>'+
+    '<span class="dtp-ico r">'+SFI.share+SFI.plus+SFI.tabs+'</span>'+
+  '</div><div class="dtp-vp" id="fnl-vp"><div class="dtp-doc" id="fnl-doc">'+
+    '<div class="fnl" id="fnl"></div>'+
+  '</div></div></div>';
+function usd(n){return "$"+n.toLocaleString("en-US");}
+function kick(s){return s.kick?'<div class="kick rv" style="animation-delay:.05s">'+s.kick+'</div>':'';}
+function bullets(a){return '<ul class="bullets">'+a.map(function(t,k){return '<li class="rx" style="animation-delay:'+(0.16+k*0.1)+'s">'+CHEV+'<span>'+t+'</span></li>';}).join("")+'</ul>';}
+function tile(t,k,num){return '<div class="tile rv'+(t[3]?' '+t[3]:'')+'" style="animation-delay:'+(0.2+k*0.13)+'s">'+(num?'<i class="n" style="font-style:normal">'+(k+1)+'</i>':'')+
+  '<div class="ic">'+t[0]+'</div><div><b>'+t[1]+'</b>'+(t[2]?'<span>'+t[2]+'</span>':'')+'</div></div>';}
+function fbic(x){return x==="fb"?FBLOGO:x;}
+function checks(a){return a?'<div class="checks rv" style="animation-delay:.75s">'+a.map(function(c){return '<span class="check"><i>'+CK+'</i>'+c+'</span>';}).join("")+'</div>':'';}
+function chips(a){return a?'<div class="chips rv" style="animation-delay:.75s">'+a.map(function(c){return '<span class="chip">'+c+'</span>';}).join("")+'</div>':'';}
+
+function funnelSvg(){
+  var cx=350, L=[[310,96,44],[262,236,37],[212,372,30],[160,496,23],[84,566,12]], col=["#7fe3e3","#2EC4C6","#1FA6A8","#157f81"], o='';
+  function band(a,b,f){return '<path d="M'+(cx-a[0])+' '+a[1]+' L'+(cx-b[0])+' '+b[1]+' A'+b[0]+' '+b[2]+' 0 0 0 '+(cx+b[0])+' '+b[1]+' L'+(cx+a[0])+' '+a[1]+' A'+a[0]+' '+a[2]+' 0 0 1 '+(cx-a[0])+' '+a[1]+'Z" fill="'+f+'"/>';}
+  for(var k=3;k>=0;k--) o+=band(L[k],L[k+1],col[k]);
+  /* rim + inside of the mouth */
+  o+='<ellipse cx="'+cx+'" cy="96" rx="310" ry="44" fill="#d6f5f5" stroke="#2EC4C6" stroke-width="6"/>'+
+     '<ellipse cx="'+cx+'" cy="100" rx="272" ry="33" fill="#1FA6A8" opacity=".38"/>';
+  /* soft shine down the left side */
+  o+='<path d="M'+(cx-270)+' 128 L'+(cx-88)+' 552 L'+(cx-70)+' 556 L'+(cx-222)+' 136Z" fill="#fff" opacity=".2"/>';
+  /* people dropping in */
+  ["#ffd166","#ff8fab","#fff"].forEach(function(c,i){var x=cx-110+i*110;
+    o+='<g class="drop d'+(i+1)+'"><circle cx="'+x+'" cy="44" r="15" fill="'+c+'" stroke="#171717" stroke-width="3"/><path d="M'+(x-24)+' 86a24 20 0 0 1 48 0Z" fill="'+c+'" stroke="#171717" stroke-width="3"/></g>';});
+  var ty=[190,326,456], fs=[34,31,27], nx=[cx-322,cx-274,cx-222];
+  FUNNEL.steps.forEach(function(t,i){
+    o+='<circle cx="'+nx[i]+'" cy="'+(ty[i]-12)+'" r="25" fill="#171717"/>'+
+       '<text x="'+nx[i]+'" y="'+(ty[i]-2)+'" text-anchor="middle" font-size="27" font-weight="800" fill="#fff">'+(i+1)+'</text>'+
+       '<text x="'+cx+'" y="'+ty[i]+'" text-anchor="middle" font-size="'+fs[i]+'" font-weight="700" fill="#fff">'+t+'</text>';});
+  /* what comes out: lots of cash */
+  o+='<text class="cash" x="'+cx+'" y="640" text-anchor="middle" font-size="54" xml:space="preserve">'+FUNNEL.cash+'</text>'+
+     '<rect x="'+(cx-270)+'" y="660" width="540" height="74" rx="37" fill="#171717"/>'+
+     '<text x="'+cx+'" y="709" text-anchor="middle" font-size="32" font-weight="800" fill="#fff">'+FUNNEL.out+'</text>';
+  return '<svg class="funnel rv" style="animation-delay:.2s" viewBox="0 0 700 740" role="img" aria-label="'+PROGRAM_PLAIN+': '+FUNNEL.steps.join(", ")+'">'+
+     '<text x="'+cx+'" y="18" text-anchor="middle" font-size="22" font-weight="700" fill="#5b6470" letter-spacing="2">'+FUNNEL.top.toUpperCase()+'</text>'+o+'</svg>';
+}
+function mapSvg(s){
+  function pin(x,y,c,sc){return '<g transform="translate('+x+' '+y+') scale('+sc+')"><path d="M0 0C-22-30-34-46-34-66a34 34 0 1 1 68 0C34-46 22-30 0 0Z" fill="'+c+'" stroke="#fff" stroke-width="5"/><circle cx="0" cy="-66" r="13" fill="#fff"/></g>';}
+  return '<svg class="areamap rv" style="animation-delay:.2s" viewBox="0 0 760 580" role="img" aria-label="A simple map: one artist in each area">'+
+   '<rect width="760" height="580" fill="#eef4f4"/>'+
+   '<path d="M-10 470C150 420 240 520 420 480S660 380 780 430V600H-10Z" fill="#cfeaf5"/>'+
+   '<g stroke="#fff" stroke-width="16" fill="none" stroke-linecap="round"><path d="M-10 140H770M-10 330H770M130-10V590M380-10V590M610-10V590"/><path d="M-10 40 300 590M470-10 770 300" stroke-width="10"/></g>'+
+   '<rect x="170" y="180" width="70" height="50" rx="8" fill="#dfe8e8"/><rect x="430" y="50" width="120" height="60" rx="8" fill="#dfe8e8"/><rect x="440" y="370" width="90" height="60" rx="8" fill="#d5ecd9"/><rect x="30" y="370" width="70" height="70" rx="8" fill="#d5ecd9"/>'+
+   '<circle class="ring" cx="380" cy="290" r="170" fill="none" stroke="#2EC4C6" stroke-width="6"/>'+
+   '<circle cx="380" cy="290" r="150" fill="#2EC4C6" opacity=".26"/><circle cx="380" cy="290" r="150" fill="none" stroke="#1FA6A8" stroke-width="5" stroke-dasharray="14 10"/>'+
+   '<circle cx="118" cy="110" r="84" fill="#98a1ab" opacity=".2"/><circle cx="118" cy="110" r="84" fill="none" stroke="#98a1ab" stroke-width="4" stroke-dasharray="10 8"/>'+
+   '<circle cx="652" cy="470" r="84" fill="#98a1ab" opacity=".2"/><circle cx="652" cy="470" r="84" fill="none" stroke="#98a1ab" stroke-width="4" stroke-dasharray="10 8"/>'+
+   pin(118,128,"#98a1ab",.8)+pin(652,488,"#98a1ab",.8)+pin(380,318,"#1FA6A8",1.5)+
+   '<rect x="250" y="346" width="260" height="64" rx="32" fill="#171717"/><text x="380" y="389" text-anchor="middle" font-size="30" font-weight="700" fill="#fff">'+s.you+'</text>'+
+   '<rect x="58" y="150" width="120" height="42" rx="21" fill="#fff"/><text x="118" y="179" text-anchor="middle" font-size="22" font-weight="700" fill="#5b6470">'+s.taken+'</text>'+
+   '<rect x="592" y="510" width="120" height="42" rx="21" fill="#fff"/><text x="652" y="539" text-anchor="middle" font-size="22" font-weight="700" fill="#5b6470">'+s.taken+'</text>'+
+   '</svg>';
+}
+function calHtml(title,big,wide){var d='';for(var k=1;k<=15;k++)d+='<i'+(k===8?' class="on"':'')+'>'+(k===8?'✓':k)+'</i>';
+  return '<div class="cal'+(big?' big':'')+(wide?' wide':'')+' rv" style="animation-delay:.3s"><h4>'+title+'</h4><div class="days">'+d+'</div></div>';}
+function smsPhone(id,name,chip){
+  return '<div class="phone ph-sms noadv"><div class="notch"></div><div class="screen">'+
+   '<div class="statusbar"><span>9:41</span><span>&#9679;&#9679;&#9679;&#9679; 5G</span></div>'+
+   '<div class="ios-head"><span class="ios-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>'+(chip?'':'<b class="ios-badge">2</b>')+'</span>'+
+   (chip?'<span class="ios-av ai-av">'+name.charAt(0)+'</span>':'<span class="ios-av"><img src="'+ASSET+'brand-logo.png" alt=""></span>')+
+   '<span class="ios-name">'+name+' <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg></span>'+
+   (chip?'<span class="ai-chip"><i></i>'+chip+'</span>':'')+'</div>'+
+   '<div class="ios-body" id="'+id+'"></div>'+
+   '<div class="ios-foot"><span class="plus">+</span><span class="inp">Text Message · SMS</span><span>&#9835;</span></div></div></div>';
+}
+var VIS={
+ ads:function(){return ADPHONES;},
+ funnelpage:function(){return DTP;},
+ sms:function(s){return smsPhone("sms-body",s.smsFrom);},
+ ai:function(s){return smsPhone("ai-body",s.aiName,s.aiChip);}
+};
+
+var R={
+ cover:function(s){return '<div class="row"><div class="col-copy" style="flex:1 1 52%">'+
+   '<div class="kick cover-kick rv" style="animation-delay:.05s">'+s.kick+'</div>'+
+   '<div class="hero rv" style="animation-delay:.12s"><span class="hero-the">'+PROGRAM_THE+'</span><span class="hero-a">'+PROGRAM_A+'</span><span class="hero-b">'+PROGRAM_B+'</span><i></i><span class="hero-sub">'+PROGRAM_SUB+'</span></div></div>'+
+   '<div class="col-visual" style="flex:1 1 48%">'+funnelSvg()+'</div></div>';},
+ big:function(s){return '<div class="center">'+kick(s)+
+   (s.strikes||[]).map(function(t,k){return '<p class="strike rv" style="animation-delay:'+(0.08+k*0.14)+'s">'+t+'</p>';}).join("")+
+   '<h1 class="title huge rv" style="animation-delay:.4s;margin:14px 0 20px">'+s.title+'</h1>'+
+   (s.lede?'<p class="lede rv" style="animation-delay:.6s;margin-bottom:0;font-size:42px">'+s.lede+'</p>':'')+'</div>';},
+ icons:function(s){
+   var cls='tiles'+(s.grid?' g'+s.grid+' row6':'')+(s.small?' sm':'')+(s.title?'':' xl'), t=s.tiles.map(function(x,k){return tile(x,k,s.numbered);});
+   var body='<div class="'+cls+'"'+(s.numbered?' style="padding-top:22px"':'')+'>'+(s.flow?t.join(ARR):t.join(""))+'</div>';
+   return '<div class="center">'+kick(s)+
+     (s.strikes||[]).map(function(x,k){return '<p class="strike rv" style="animation-delay:'+(0.08+k*0.14)+'s">'+x+'</p>';}).join("")+
+     (s.title?'<h1 class="title rv" style="animation-delay:.1s;margin:'+(s.strikes?'16px':'0')+' 0 40px'+(s.tiles.length<4&&!s.strikes?';font-size:72px':'')+'">'+s.title+'</h1>':'')+
+     body+chips(s.chips)+checks(s.checks)+(s.foot?'<p class="foot rv" style="animation-delay:.8s;margin-top:30px">'+s.foot+'</p>':'')+'</div>';},
+ qa:function(s){
+   return '<div class="center"><h1 class="title rv" style="animation-delay:.06s;margin-bottom:40px">'+s.title+'</h1>'+
+     '<div class="tiles q'+(s.grid?' g'+s.grid:'')+(s.col?' col':'')+'">'+s.tiles.map(function(x,k){return tile(x,k);}).join("")+'</div></div>';},
+ split:function(s){
+   var dtp=s.visual==="funnelpage";
+   var copy=kick(s)+'<h1 class="title rv" style="animation-delay:.08s'+(dtp?';font-size:46px;white-space:nowrap':'')+(s.visual==="sms"?';font-size:60px;white-space:nowrap':'')+'">'+s.title+'</h1>'+bullets(s.bullets);
+   return '<div class="row'+(dtp?' row-dtp':'')+(s.visual==="sms"?' row-sms':'')+'"><div class="col-copy">'+copy+'</div><div class="col-visual">'+VIS[s.visual](s)+'</div></div>';},
+ sync:function(s){return '<div class="center"><h1 class="title rv" style="animation-delay:.06s;margin-bottom:50px;font-size:72px">'+s.title+'</h1>'+
+   '<div class="sync"><div class="apps">'+s.apps.map(function(a,k){return '<div class="app rv" style="animation-delay:'+(0.15+k*0.1)+'s">'+a+'</div>';}).join("")+'</div>'+
+   '<div class="spin rv" style="animation-delay:.5s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.4M4 5v4h4M4 13a8 8 0 0 0 14.6 4.4M20 19v-4h-4"/></svg></div>'+
+   calHtml(s.cal,false,true)+'</div>'+chips(s.chips)+'</div>';},
+ value:function(s){var tot=0;
+   function row(base){return function(r,k){tot+=r[1];
+     return '<li class="rx" style="animation-delay:'+(base+k*0.07)+'s"><i>'+CK+'</i><b>'+r[0]+'</b><em class="val">'+usd(r[1])+'</em></li>';};}
+   var main=s.main.map(row(0.2)).join(""), bonus=s.bonus.map(row(0.7)).join("");
+   return '<h1 class="title rv" style="animation-delay:.06s;position:relative;z-index:2;margin-bottom:16px;font-size:56px">'+s.title+'</h1>'+
+   '<div class="incl"><div class="incl-card main rv" style="animation-delay:.14s"><h3>'+s.head+'</h3><ul>'+main+'</ul>'+
+     '<h3 class="bon">'+s.bonusHead+'</h3><ul>'+bonus+'</ul>'+
+     '<div class="incl-total"><span>'+s.totalLabel+'</span><b class="tot" data-n="'+tot+'">'+usd(tot)+'</b></div></div>'+
+   '<div class="incl-card pay rv" style="animation-delay:.9s"><h3>'+s.payHead+'</h3><div class="pay-zero"><b>'+s.payBig+'</b></div>'+
+     '<p class="pay-line">'+s.payLine+'</p></div></div>';},
+ team:function(s){return '<div class="teambox rv" style="animation-delay:.15s"><h1 class="title">'+s.title+'</h1>'+
+   '<img src="'+ASSET+'usmap.png" alt="A map of the United States covered with pins"></div>';},
+ photo:function(s){return '<div class="photocol">'+kick(s)+'<h1 class="title rv" style="animation-delay:.08s">'+s.title+'</h1>'+
+   '<div class="tiles">'+s.tiles.map(function(x,k){return tile(x,k);}).join("")+'</div></div>';},
+ page:function(s){return '<div class="pageframe noadv rv" style="animation-delay:.1s"><div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><u>'+s.url+'</u></div>'+
+   '<div class="pagescroll" tabindex="0" aria-label="Success interviews page, scroll to see more"><div class="pagewrap"><img src="'+ASSET+'interviews.jpg" alt="Our success interviews page: short quotes and video interviews from permanent makeup artists we work with">'+
+   s.clips.map(function(c){return '<video muted loop playsinline preload="none" src="'+ASSET+'iv/'+c[0]+'.mp4" style="left:'+c[1]+'%;top:'+c[2]+'%;width:'+c[3]+'%;height:'+c[4]+'%"></video>';}).join("")+'</div></div></div>';},
+ call:function(s){return '<div class="center"><h1 class="title rv" style="animation-delay:.06s;margin:0 0 44px;font-size:68px">'+s.title+'</h1>'+
+   '<div class="callrow">'+s.yes.map(function(x,k){return '<div class="tile yes rv" style="animation-delay:'+(0.2+k*0.12)+'s"><div class="ic">'+fbic(x[0])+'</div><div><b>'+x[1]+'</b></div></div>';}).join("")+'</div>'+
+   '<div class="callrow">'+s.no.map(function(x,k){return '<div class="tile nope rv" style="animation-delay:'+(0.6+k*0.12)+'s"><div class="ic">'+x[0]+'</div><div><b><u>'+s.noWord+'</u>'+x[1]+'</b></div></div>';}).join("")+'</div>'+
+   '</div>';},
+ q1:function(s){return '<div class="center"><div class="kick rv" style="animation-delay:.05s;margin-bottom:26px">'+QTITLE+'</div>'+
+   '<div class="qcard rv" style="animation-delay:.15s"><div class="ic">'+s.ic+'</div><h2'+(s.one?' style="white-space:nowrap;font-size:62px"':'')+'>'+s.q+'</h2><p class="rv" style="animation-delay:.6s'+(s.sm?';font-size:40px;line-height:1.3':'')+'">'+s.a+'</p></div></div>';},
+ upsell:function(s){return '<div class="center">'+kick(s)+'<h1 class="title rv" style="animation-delay:.08s;font-size:76px;margin-bottom:34px;white-space:nowrap">'+s.title+'</h1>'+
+   '<div class="upsell"><div class="ua rv" style="animation-delay:.3s"><small>'+s.aSmall+'</small><b>'+s.aBig+'</b></div>'+
+   '<div class="uarrow rv" style="animation-delay:.6s">➜</div>'+
+   '<div class="ub rv" style="animation-delay:.85s"><small>'+s.bSmall+'</small><b>'+s.bBig+'</b></div></div>'+
+   '<p class="lede rv" style="animation-delay:1.15s;margin:0 0 20px;font-size:42px">'+s.lede+'</p>'+
+   '<div class="uchips">'+s.chips.map(function(c,k){return '<div class="uchip rv" style="animation-delay:'+(1.4+k*0.25)+'s">'+c+'</div>';}).join("")+'</div></div>';},
+ price:function(s){return '<div class="center"><h1 class="title huge rv" style="animation-delay:.08s;margin-bottom:30px">'+s.title+'</h1>'+
+   '<div class="pricebar rv" style="animation-delay:.3s"><div class="a"><small>'+s.aSmall+'</small><b>'+s.aBig+'</b></div><div class="b"><small>'+s.bSmall+'</small><b>'+s.bBig+'</b></div></div>'+
+   '<p class="lede rv" style="animation-delay:.55s;margin:0;font-size:40px">'+s.lede+'</p></div>';},
+ map:function(s){return '<div class="row"><div class="col-copy" style="flex:1 1 52%">'+kick(s)+'<h1 class="title rv" style="animation-delay:.08s;font-size:70px;white-space:nowrap">'+s.title+'</h1>'+
+   '<p class="lede rv" style="animation-delay:.2s;font-size:31px;white-space:nowrap">'+s.lede+'</p><div class="gobox rv" style="animation-delay:.5s"><i>📍</i>'+s.go+'</div></div>'+
+   '<div class="col-visual" style="flex:1 1 48%">'+mapSvg(s)+'</div></div>';},
+ close:function(s){return '<h1 class="title" style="position:relative;z-index:2;font-size:84px;margin:60px 0 0;text-align:center;white-space:nowrap">'+s.title+' <span class="rocket-in">🚀</span></h1>'+
+   '<div class="row" style="gap:70px"><div class="col-copy" style="flex:1 1 54%">'+
+   '<p class="lede" style="font-size:42px">'+s.lede+'</p>'+
+   '<div class="gobox rv" style="animation-delay:.5s;font-size:38px"><span class="downarrow" style="font-size:58px">👇</span>'+s.go+'</div>'+
+   '</div><div class="col-visual" style="flex:1 1 46%;flex-direction:column;gap:0">'+calHtml(s.cal,true)+
+   '<div class="remind rv" style="animation-delay:.7s"><h5>'+s.remindHead+'</h5><div>'+s.remind.map(function(r){return '<span>'+fbic(r[0])+' '+r[1]+'</span>';}).join("")+'</div></div></div></div>';}
+};
+
+var stage=document.getElementById("stage");
+stage.innerHTML=SLIDES.map(function(s,k){
+  return '<section class="slide'+(s.kind==="team"?' team':'')+(s.kind==="photo"?' photo':'')+(s.kind==="page"?' pg':'')+'" data-i="'+k+'" aria-label="Slide '+(k+1)+': '+s.name.replace(/"/g,"")+'"><div class="inner">'+BRUSH+LOGO+
+    '<div class="slide-no">Slide '+(k+1)+' · Part '+s.part+' of 10</div>'+R[s.kind](s)+'</div></section>';
+}).join("");
+var nodes=[].slice.call(stage.children);
+document.getElementById("gg").innerHTML=SLIDES.map(function(s,k){return '<div class="gcard" data-i="'+k+'"><em>'+(k+1)+'</em><span>'+s.name+'</span></div>';}).join("");
+
+function fit(){var R=document.getElementById("rec"),rh=R.classList.contains("off")?0:R.offsetHeight;document.documentElement.style.setProperty("--rec",rh+"px");var s=Math.min(window.innerWidth/1600,(window.innerHeight-rh)/900);stage.style.transform="translate(-50%,-50%) scale("+s+")";}
+window.addEventListener("resize",fit);fit();
+var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+/* ---- the value total counts up, then gets crossed out ---- */
+var totT=[];
+function runTotal(el){totT.forEach(clearTimeout);totT=[];var n=+el.dataset.n,steps=36;el.classList.remove("cut");
+  if(calm){el.textContent=usd(n);el.classList.add("cut");return;}
+  el.textContent="$0";
+  for(var k=1;k<=steps;k++)(function(k){totT.push(setTimeout(function(){var e=1-Math.pow(1-k/steps,3);el.textContent=usd(Math.round(n*e));},1100+k*34));})(k);
+  totT.push(setTimeout(function(){el.classList.add("cut");},1100+steps*34+450));}
+
+/* ---- phone chats ---- */
+function chat(bodyId,stamp,msgs){
+  var body=document.getElementById(bodyId),T=[];
+  function trim(){while(body.scrollHeight>body.clientHeight&&body.children.length>1)body.removeChild(body.children[0]);}
+  function add(m){var d=document.createElement("div");d.className="ios-row in"+(m.o?" out":"");
+    d.innerHTML=m.pics?'<div class="ai-pics"><img src="'+ASSET+'ai-brow1.jpg" alt=""><img src="'+ASSET+'ai-brow2.jpg" alt=""></div>':'<div class="ios-bub'+(m.g?' grnbub':'')+'">'+m.t+'</div>';
+    body.appendChild(d);trim();}
+  return function(){
+    T.forEach(clearTimeout);T=[];body.innerHTML='<div class="ios-stamp"><b>Today</b> '+stamp+'</div>';
+    if(calm){msgs.forEach(add);return;}
+    var at=600;
+    msgs.forEach(function(m){var wait=m.o?1300:1000;
+      if(!m.g)T.push(setTimeout(function(){var t=document.createElement("div");t.className="ios-row in"+(m.o?" out":"");t.id=bodyId+"-typing";
+        t.innerHTML='<div class="typing"><i></i><i></i><i></i></div>';body.appendChild(t);trim();},at));
+      T.push(setTimeout(function(){var t=document.getElementById(bodyId+"-typing");if(t)t.remove();add(m);},at+wait));
+      at+=wait+(m.gap||((m.t||"").length>90?2800:1500));});
+  };
+}
+var smsSlide=SLIDES.filter(function(s){return s.visual==="sms";})[0], aiSlide=SLIDES.filter(function(s){return s.visual==="ai";})[0];
+var runSms=chat("sms-body","9:41 AM",smsSlide.sms.map(function(m){return {g:m.g,t:'<span class="hd">'+m.hd+'</span>\n\n'+m.t,gap:2600};}));
+var runAi=chat("ai-body","6:06 PM",aiSlide.chat);
+
+function tick(el,step,fmt){
+  if(!el)return; var n=parseFloat(el.dataset.n||"0");
+  setInterval(function(){n+=step;el.dataset.n=n;el.textContent=fmt(n);
+    el.classList.remove("bump");void el.offsetWidth;el.classList.add("bump");},3200+Math.floor(Math.random()*2600));
+}
+var fbL=document.getElementById("fb-likes");fbL.dataset.n="5834";tick(fbL,3,function(n){return (n/1000).toFixed(1)+"K";});
+var fbC=document.getElementById("fb-comments");fbC.dataset.n="461";tick(fbC,1,function(n){return String(Math.round(n));});
+var igL=document.getElementById("ig-likes");igL.dataset.n="1431";tick(igL,2,function(n){return Math.round(n).toLocaleString();});
+/* One still red heart sits on the Facebook ad. It used to drift up on a loop,
+   but the motion pulled the room's eye off the creative during a demo. */
+var HEARTSVG='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-8.5-5.6-10.3-11A5.6 5.6 0 0 1 12 6.2 5.6 5.6 0 0 1 22.3 10C20.5 15.4 12 21 12 21Z"/></svg>';
+var flyWrap=document.getElementById("fb-fly");
+if(flyWrap) flyWrap.innerHTML='<span class="fly">'+HEARTSVG+'</span>';
+
+var heart=document.getElementById("ig-heart");
+setInterval(function(){heart.classList.remove("pop");void heart.offsetWidth;heart.classList.add("pop");},7400);
+var igVid=document.querySelector(".ig-reel video"),igProg=document.getElementById("ig-prog");
+if(igVid) igVid.addEventListener("timeupdate",function(){if(igVid.duration) igProg.style.width=(igVid.currentTime/igVid.duration*100)+"%";});
+var ADDR="Gainesville, Virginia",TEL="(703) 963-0321";
+var QS=[
+  {k:"area",q:"Which Area(s) Would You Like Treated?",o:["Lips","Eyebrows"],c:"c2"},
+  {k:"had_pmu",q:"Have You Ever Had Permanent Makeup Before?",o:["Yes","No"],c:"c2"},
+  {k:"age",q:"What Age Group Are You In?",o:["18-24","24-30","30-36","36-42","42-54","54-65","65+"],c:"c4"},
+  {k:"commute",q:"Our Address is "+ADDR+". Is This commutable for you?",o:["Yes","No"],c:"c2"},
+  {k:"serious",q:"On A Scale From 1-10 How Serious Are You About Getting This Treatment?",o:["0-2","3-6","7-9","10 I Want This!"],c:"c4"},
+  {k:"aftercare",q:"Would you like a FREE Aftercare Kit?",o:["Yes","No"],c:"c2"}
+];
+/* The three contact fields are questions 7-9 of the same one-at-a-time flow. */
+var FIELDS=[{k:"full_name",q:"Full Name",ph:"Full Name"},{k:"phone",q:"Phone Number",ph:"Phone Number",im:"tel"},{k:"email",q:"Email Address",ph:"Email Address",im:"email"}];
+var TOTALQ=QS.length+FIELDS.length;
+var A={},qi=0,fnl=document.getElementById("fnl");
+/* The desktop window is a fixed viewport; long questions (the 7 age bands)
+   are taller than it, so slide the page up instead of showing a scrollbar. */
+var fnlVp=document.getElementById("fnl-vp"),fnlDoc=document.getElementById("fnl-doc");
+window.fFit=function fFit(){
+  if(!fnlVp||!fnlDoc) return;
+  var over=fnlDoc.offsetHeight-fnlVp.clientHeight;
+  fnlDoc.style.transform=over>6?"translateY(-"+over+"px)":"none";
+};
+
+function fHeader(){
+  return '<div class="fnl-bar">📍 '+ADDR+'</div>'+
+    '<div class="fnl-tel">Call Us Today: '+TEL+'</div>'+
+    '<div class="fnl-brand"><img src="/deck/qs-video-1e411c0c2d/qsv-assets/blossom-logo.png" alt="">'+
+      '<div class="fnl-trust">Trusted by 5,600+ Happy Clients</div><div class="fnl-stars">★★★★★</div></div>'+
+    '<div class="fnl-cong">Congrats on claiming YOUR OFFER for NEW clients<br>All Permanent Makeup Packages!</div>'+
+    '<div class="fnl-h">Fill Out Our Quiz To See If You Qualify</div>'+
+    '<div class="fnl-sec">(30 Seconds)</div>';
+}
+function fRender(){
+  if(qi>=TOTALQ) return fDone();
+  var body,isOpt=qi<QS.length;
+  if(isOpt){
+    var Q=QS[qi];
+    body='<div class="fq"><div class="fl">'+Q.q+' <i>*</i></div><div class="fopts">'+
+      Q.o.map(function(o){return '<button class="fopt'+(A[Q.k]===o?" on":"")+'" data-v="'+o+'"><i></i>'+o+'</button>';}).join("")+
+      '</div></div>';
+  }else{
+    var F=FIELDS[qi-QS.length];
+    body='<div class="fq"><div class="fl">'+F.q+' <i>*</i></div>'+
+      '<input class="finput" id="f-in" placeholder="'+F.ph+'"'+(F.im?' inputmode="'+F.im+'"':'')+' value="'+(A[F.k]||"")+'"></div>'+
+      '<button class="fnext" id="f-next">'+(qi===TOTALQ-1?"SEE IF I QUALIFY →":"NEXT →")+'</button>';
+  }
+  fnl.innerHTML=fHeader()+
+    '<div class="fprog"><span>'+(qi+1)+' of '+TOTALQ+'</span><span class="track"><i style="width:'+((qi)/TOTALQ*100)+'%"></i></span></div>'+
+    '<div class="fnl-card">'+body+(qi>0?'<button class="fback" id="f-back">← Back</button>':'')+'</div>';
+  fFit();
+
+  fnl.querySelectorAll(".fopt").forEach(function(b){
+    b.onclick=function(){
+      A[QS[qi].k]=b.dataset.v;
+      b.classList.add("on");
+      setTimeout(function(){qi++;fRender();},280);   // let the selection register visually
+    };
+  });
+  var inp=fnl.querySelector("#f-in");
+  if(inp){
+    inp.oninput=function(){A[FIELDS[qi-QS.length].k]=inp.value;};
+    inp.onkeydown=function(e){if(e.key==="Enter"){qi++;fRender();}};
+    document.getElementById("f-next").onclick=function(){qi++;fRender();};
+  }
+  var bk=document.getElementById("f-back");
+  if(bk) bk.onclick=function(){qi--;fRender();};
+}
+/* Mirrors the real funnel's two disqualify rules — decided here, in the page. */
+function fDone(){
+  var dq=A.commute==="No"||A.serious==="0-2", nm=(A.full_name||"").trim()||"Your lead";
+  fnl.innerHTML='<div class="fdone"><div class="big">'+(dq?"🚫":"✅")+'</div>'+
+    '<h4>'+(dq?"Disqualified — never reaches you":"Qualified — sent to your phone")+'</h4>'+
+    '<p>'+(dq?"Not commutable, or a 0–2 on seriousness. They are still stored, but never get the survey tag — so none of your workflows fire."
+             :"In the real funnel this is where they pick a real time on your calendar and put down a deposit.")+'</p>'+
+    '<div class="frecap"><b>'+nm+'</b><br>Area: <b>'+(A.area||"—")+'</b><br>Had PMU: <b>'+(A.had_pmu||"—")+'</b><br>'+
+      'Age: <b>'+(A.age||"—")+'</b><br>Commutable: <b>'+(A.commute||"—")+'</b><br>Seriousness: <b>'+(A.serious||"—")+'</b><br>'+
+      'Aftercare kit: <b>'+(A.aftercare||"—")+'</b><br>Phone: <b>'+(A.phone||"—")+'</b></div>'+
+    '<button class="fnext" style="width:100%;margin-top:4px" id="f-again">Start over</button></div>';
+  document.getElementById("f-again").onclick=function(){A={};qi=0;fRender();};
+  fFit();
+}
+fRender();
+
+var pos=document.getElementById("pos"),bar=document.getElementById("bar"),grid=document.getElementById("grid"),i=0;
+function show(n){
+  i=Math.max(0,Math.min(nodes.length-1,n));
+  nodes.forEach(function(s,k){s.classList.toggle("on",k===i);});
+  pos.textContent=(i+1)+" / "+nodes.length;
+  bar.style.width=((i+1)/nodes.length*100)+"%";
+  [].forEach.call(grid.querySelectorAll(".gcard"),function(c,k){c.classList.toggle("cur",k===i);});
+  nodes[i].querySelectorAll(".rv,.rx").forEach(function(el){var d=el.style.animationDelay;el.style.animation="none";void el.offsetWidth;el.style.animation="";el.style.animationDelay=d;});
+  document.querySelectorAll("video").forEach(function(v){if(nodes[i].contains(v)){var p=v.play();if(p&&p.catch)p.catch(function(){});}else v.pause();});
+  var s=SLIDES[i],t=nodes[i].querySelector(".tot");
+  if(t)runTotal(t);
+  if(s.visual==="funnelpage"&&window.fFit)fFit();
+  if(s.visual==="sms")runSms();
+  if(s.visual==="ai")runAi();
+  var sc=nodes[i].querySelector(".pagescroll");if(sc)sc.scrollTop=0;
+}
+/* ---- recording page: the words for each slide, from the script ---- */
+var WORDS=[{"name": "Title", "u": [{"h": "Hi, I’m Nicolas, from PMU Bookings On Demand.", "p": 1}, {"h": "If you’re watching this, you’re a permanent makeup artist, and you want more clients in your chair.", "p": 1}]}, {"name": "Real clients", "u": [{"h": "Not more likes.", "p": 1}, {"h": "Not more DMs that go nowhere.", "p": 0}, {"h": "Real clients who book, pay a deposit, and show up.", "p": 0}]}, {"name": "What you’ll learn", "u": [{"h": "In the next few minutes I’ll show you exactly how our new program works.", "p": 1}, {"h": "You’ll learn what we do for you, who we are, and how you only pay us after you get paid.", "p": 0}, {"h": "At the end, I’ll answer the questions artists ask us most.", "p": 1}, {"h": "Then I’ll explain the next steps.", "p": 0}]}, {"name": "Same problems", "u": [{"h": "After working with thousands of PMU artists for more than eight years, we hear the same story again and again.", "p": 1}, {"h": "You’re great at what you do.", "p": 1}, {"h": "But you’re also busy.", "p": 0}, {"h": "Maybe you have kids, maybe a full schedule.", "p": 0}, {"h": "Someone told you to post every day, and you just can’t.", "p": 0}, {"h": "So the chair stays empty on some days.", "p": 1}, {"h": "And to get some people in, you start to discount your services.", "p": 0}, {"h": "Clients message you and then disappear.", "p": 0}, {"h": "Some book and don’t show up.", "p": 0}, {"h": "And maybe you tried an agency before, paid every month, and got nothing back.", "p": 0}, {"h": "And there’s one more problem.", "p": 1}, {"h": "Most clients don’t really know what permanent makeup is.", "p": 0}, {"h": "They have so many questions, and you answer the same ones again and again.", "p": 0}, {"h": "That takes a lot of your time.", "p": 0}]}, {"name": "A system problem", "u": [{"h": "That’s not a talent problem.", "p": 1}, {"h": "It’s a system problem.", "p": 0}, {"h": "And that’s what we fix.", "p": 0}]}, {"name": "The program name", "u": [{"h": "So let me show you our new solution, and we call it <b>“The Permanent Makeup Profit Funnel.”</b>", "p": 1}, {"h": "Here’s how it works.", "p": 1}, {"h": "It’s just 3 steps.", "p": 0}]}, {"name": "Step 1: a unique campaign", "u": [{"h": "<b>Step one:</b> We set up a unique permanent makeup campaign for your business on social media.", "p": 1}, {"h": "It runs on Facebook and Instagram, because that’s where your future clients are.", "p": 0}, {"h": "And our team manages it every single day to bring you new potential clients.", "p": 0}, {"h": "So you don’t have to deal with anything techy.", "p": 0}, {"h": "Did it ever happen to you that you talked about something, and then you scrolled on social media and saw exactly what you just talked about?", "p": 0}, {"h": "The same thing happens here.", "p": 0}, {"h": "Your future clients talk about permanent makeup, and we'll find the ones who are interested in it.", "p": 0}]}, {"name": "Step 2: the funnel", "u": [{"h": "<b>Step two:</b> We’ll build a high-converting funnel, which is like a website, where we’ll qualify the potential clients.", "p": 1}, {"h": "They answer a short quiz, so only serious people go on.", "p": 0}, {"h": "We educate them about permanent makeup, so they come to you with their questions already answered.", "p": 0}, {"h": "And we show them your business, your work, and who you are.", "p": 0}, {"h": "That builds a lot of trust in you as the professional permanent makeup artist, before they ever meet you.", "p": 0}]}, {"name": "Step 3: deposit and booking", "u": [{"h": "<b>Step three:</b> Once that trust is built, we collect a deposit and book them on your calendar, only at times when you are free.", "p": 1}]}, {"name": "The AI assistant", "u": [{"h": "And we don’t wait for them.", "p": 1}, {"h": "Our AI assistant reaches out to every one of them, answers their questions and helps you book everyone.", "p": 0}, {"h": "Now, I know some artists worry that an AI will sound like a robot.", "p": 1}, {"h": "So let me make this clear.", "p": 0}, {"h": "Our AI is well trained.", "p": 0}, {"h": "It learned from thousands of successful conversations, and it’s already working really well.", "p": 0}, {"h": "It sounds like a real person, like your own assistant.", "p": 0}, {"h": "Clients feel like they’re talking with you.", "p": 0}]}, {"name": "Your booking system", "u": [{"h": "A quick side note.", "p": 1}, {"h": "If you use another booking system, like Vagaro, Acuity, Booksy, Square, or any other, we’ll sync it with our system, so we only book clients at times when you are really available and make sure there is no conflict with another calendar you may have.", "p": 0}, {"h": "Then you get a text: your client is confirmed.", "p": 1}, {"h": "You don’t chase anyone.", "p": 0}, {"h": "You just do what you love.", "p": 0}]}, {"name": "The best part", "u": [{"h": "And the best part: <b>you only pay us after you get paid.</b>", "p": 1}]}, {"name": "Make more per client", "u": [{"h": "Now, maybe you’re worried about lowering your price.", "p": 1}, {"h": "I get it.", "p": 0}, {"h": "But look at it this way.", "p": 0}, {"h": "One client comes in just for eyebrows.", "p": 1}, {"h": "She meets you, she loves your work, and she trusts you.", "p": 0}, {"h": "That same client can become a $1,000 or $1,500 package.", "p": 1}, {"h": "So you can make more from each client, not less.", "p": 0}, {"h": "We’ll show you how artists in our program do it.", "p": 1}]}, {"name": "Everything you get", "u": [{"h": "Now let me show you everything you get with The Permanent Makeup Profit Funnel, because it’s a lot.", "p": 1}, {"h": "• <b>A unique Facebook and Instagram campaign</b>, built, watched and optimized on a daily basis for you by our team.", "p": 1}, {"h": "That’s a $1,497 value.", "p": 0}, {"h": "• <b>Lead qualification funnel</b>, so only real clients reach your phone.", "p": 1}, {"h": "A $997 value.", "p": 0}, {"h": "• <b>Instant lead alerts.</b> Every qualified booking lands on your phone.", "p": 1}, {"h": "A $197 value.", "p": 0}, {"h": "• <b>Your own CRM.</b> Every lead and every answer in one place.", "p": 1}, {"h": "A $297 value.", "p": 0}, {"h": "• <b>Smart AI PMU Assistant.</b> It replies in two minutes, day and night, and warms them up for you.", "p": 1}, {"h": "A $997 value.", "p": 0}, {"h": "• <b>Dedicated client success coaches.</b> They help you through the whole process, step by step and answer any question you may have.", "p": 1}, {"h": "A $997 value.", "p": 0}, {"h": "• <b>Upsell trainings.</b> We show you how to take a client who only came for eyebrows at $300 or $400, and upsell her to a $1,000 or $1,500 package.", "p": 1}, {"h": "A $897 value.", "p": 0}, {"h": "And two bonuses:", "p": 1}, {"h": "• <b>Client education videos.</b> Clients learn about permanent makeup before they speak to you.", "p": 1}, {"h": "A $597 value.", "p": 0}, {"h": "• <b>PMU Success Society</b>, our private community for PMU artists.", "p": 1}, {"h": "A $497 value.", "p": 0}, {"h": "Together, that’s <b>$6,</b><b>9</b><b>73 in value.</b>", "p": 1}, {"h": "If you built all of this on your own, you’d pay thousands of dollars before you saw one client.", "p": 1}, {"h": "With this program, you don’t pay that.", "p": 0}, {"h": "You only pay us after you get paid.", "p": 0}]}, {"name": "Who we are", "u": [{"h": "PMU Bookings On Demand serves over 300 PMU artists across the nation and specializes in permanent makeup.", "p": 1}, {"h": "That’s all we do, every day.", "p": 0}]}, {"name": "Our artists", "u": [{"h": "You don’t have to take my word for it.", "p": 1}, {"h": "<i class=\"note\">(Freestyle: scroll the interviews page and talk about the examples you pick.)</i>", "p": 0}, {"h": "On our website, you can watch real interviews with artists we work with.", "p": 1}, {"h": "They tell you in their own words what changed for them.", "p": 0}, {"h": "I want to be honest with you: every area is different.", "p": 1}, {"h": "I can’t promise you a number.", "p": 0}, {"h": "What I can promise is that we’ll work hard for every client who comes in, because that’s how we get paid too.", "p": 0}]}, {"name": "Who this is for", "u": [{"h": "This program is not for everyone.", "p": 1}, {"h": "It’s a fit if:", "p": 0}, {"h": "• you’re a permanent makeup artist and you offer eyebrows, with any technique,", "p": 1}, {"h": "• your first eyebrow treatment is $400 or less,", "p": 1}, {"h": "• you have open times on your calendar for new clients,", "p": 1}, {"h": "• you have at least $20 a day for your social media ads,", "p": 1}, {"h": "• and you’re looking for long-term growth.", "p": 1}]}, {"name": "Not for everyone", "u": [{"h": "Let me say that last one again.", "p": 1}, {"h": "If you want to join and be fully booked in a week or two, this is not going to work for you.", "p": 0}, {"h": "I’m telling you in advance: please don’t join.", "p": 0}, {"h": "And the $20 a day is the minimum.", "p": 1}, {"h": "It goes straight to Facebook and Instagram, not to us.", "p": 0}, {"h": "It’s the fuel that brings new people in.", "p": 0}, {"h": "If you don’t have that budget to grow your business right now, please don’t book this call.", "p": 0}]}, {"name": "Charge more than $400?", "u": [{"h": "Do you charge more than $400?", "p": 1}, {"h": "That’s totally fine.", "p": 0}, {"h": "You keep your full price.", "p": 0}, {"h": "Only the first treatment has to be $400 or less, and the rest goes on the second treatment.", "p": 0}, {"h": "For example:", "p": 0}, {"h": "• Let’s say you charge $500.", "p": 1}, {"h": "Make it $350 for the first treatment and $150 for the touch-up.", "p": 0}, {"h": "• You charge $600?", "p": 1}, {"h": "Make it $400, and $200 for the touch-up.", "p": 0}, {"h": "And if you are worried that your clients will not come for a touch-up, we will show you how to secure your touch-ups.", "p": 1}, {"h": "You make the same in the end.", "p": 1}, {"h": "It’s just easier for a new client to say yes.", "p": 0}]}, {"name": "One artist per area", "u": [{"h": "Here’s something important.", "p": 1}, {"h": "We only work with <b>one permanent makeup artist per area.</b>", "p": 0}, {"h": "Why?", "p": 1}, {"h": "Because if we worked with a few artists in the same area, we’d be sending clients to your competition, and that wouldn’t be fair.", "p": 0}, {"h": "This new program is filling up fast.", "p": 1}, {"h": "Artists sign up every day, because you only pay after you get paid.", "p": 0}, {"h": "That’s a no-brainer.", "p": 0}, {"h": "But we can’t work with everyone.", "p": 0}, {"h": "So here’s the good news.", "p": 1}, {"h": "If our system let you get this far and watch this video, it means <b>your area is available right now.</b>", "p": 0}]}, {"name": "Your Quick Start Call", "u": [{"h": "To secure your area, you can book your <b>Quick Start Call</b> right below this video.", "p": 1}, {"h": "It’s a 45-minute Zoom call with one of our client success coaches.", "p": 0}, {"h": "On that call, we will:", "p": 1}, {"h": "• help you connect your social media to set up our campaign step by step,", "p": 1}, {"h": "• fill in a quick setup form together with you,", "p": 1}, {"h": "• and answer any questions you have, before we start building your system.", "p": 1}, {"h": "Then, just a few days later, we’ll go live.", "p": 1}]}, {"name": "For this call", "u": [{"h": "We’re in high demand.", "p": 1}, {"h": "We’re almost fully booked for this new program, and we value your time and ours.", "p": 0}, {"h": "So for this call, we ask you to be:", "p": 0}, {"h": "• at a computer, a laptop or an iPad,", "p": 1}, {"h": "• with a good internet connection,", "p": 1}, {"h": "• and already logged in to your Facebook.", "p": 1}, {"h": "If you join while walking around with your phone, while driving, or with a lot of noise around you, like a baby crying or a dog barking, we’ll have to disqualify the call.", "p": 1}, {"h": "We’re looking for the right partners in the right areas.", "p": 1}, {"h": "We’re going to set up something very valuable for you, and we need you to be ready for success.", "p": 0}]}, {"name": "How does the payment work?", "u": [{"h": "Now let me answer the questions artists ask us most.", "p": 1}, {"h": "<b>“How does the payment work?”</b>", "p": 1}, {"h": "It’s simple.", "p": 1}, {"h": "• There’s $0 upfront to us, and no monthly fee.", "p": 1}, {"h": "• We run your ads, follow up with every lead, and book them on your calendar.", "p": 1}, {"h": "• The new client pays a $50 deposit when she books.", "p": 1}, {"h": "We collect it directly from her, and it goes to us.", "p": 0}, {"h": "• You pay us a small service fee only after she shows up for her first treatment and pays you.", "p": 1}, {"h": "If she doesn’t show up, you pay nothing.", "p": 0}, {"h": "• Her second treatment and all upsells are 100% yours.", "p": 1}, {"h": "For the ads, we recommend about $20 a day.", "p": 1}, {"h": "So there’s no risk for you: you only pay after you get paid.", "p": 0}]}, {"name": "Do I pay before I get clients?", "u": [{"h": "<b>“Do I pay you anything before I get clients?”</b>", "p": 1}, {"h": "No.", "p": 1}, {"h": "The only thing you pay is at least $20 a day for your social media ads, and that goes to social media, not to us.", "p": 0}, {"h": "We don’t collect any service fee before that.", "p": 0}, {"h": "You only pay us after you get paid.", "p": 0}]}, {"name": "What if a client doesn’t show up?", "u": [{"h": "<b>“What if a client doesn’t show up?”</b>", "p": 1}, {"h": "Then you pay us nothing for that client.", "p": 1}, {"h": "And because every client pays a deposit first, she is committed before she ever walks in.", "p": 0}]}, {"name": "Who answers the leads?", "u": [{"h": "<b>“Who answers the leads?", "p": 1}, {"h": "I don’t have time.”</b>", "p": 0}, {"h": "We do.", "p": 1}, {"h": "Our AI assistant talks with every lead, answers questions, and books them.", "p": 0}, {"h": "You only get the confirmed clients.", "p": 0}]}, {"name": "Why $400 or less?", "u": [{"h": "<b>“Why does the first treatment need to be $400 or less?”</b>", "p": 1}, {"h": "In every area there’s a price range, because other artists offer similar services.", "p": 1}, {"h": "A first treatment of $400 or less is easier for a new client to say yes to.", "p": 0}, {"h": "You still keep your full price by putting the rest on the second treatment.", "p": 0}]}, {"name": "I tried an agency before", "u": [{"h": "<b>“I tried an agency before and it didn’t work.”</b>", "p": 1}, {"h": "I hear that a lot.", "p": 1}, {"h": "Most agencies get paid every month, whether you get clients or not.", "p": 0}, {"h": "With us, we only get paid when you get paid.", "p": 0}, {"h": "So we only win if you win.", "p": 0}]}, {"name": "Do I need lots of followers?", "u": [{"h": "<b>“Do I need lots of followers or to post every day?”</b>", "p": 1}, {"h": "No.", "p": 1}, {"h": "Our system builds the trust for you.", "p": 0}, {"h": "It shows new clients your work and who you are, before they ever talk with you.", "p": 0}, {"h": "So you don’t need daily posts, and you don’t need a lot of followers.", "p": 0}, {"h": "We’ve got you covered on that.", "p": 0}]}, {"name": "How fast will I get clients?", "u": [{"h": "<b>“How fast will I get clients?”</b>", "p": 1}, {"h": "We move fast.", "p": 1}, {"h": "We can go live in 3-5 days.", "p": 0}, {"h": "We want you to get clients as much as you do.", "p": 0}, {"h": "We want to book you clients as soon as possible, because that’s how we get paid too.", "p": 0}, {"h": "Your coach will walk you through the dates on your Quick Start Call.", "p": 0}]}, {"name": "Only my eyebrow services?", "u": [{"h": "<b>“Will you only promote my eyebrow services?”</b>", "p": 1}, {"h": "Absolutely not.", "p": 1}, {"h": "Our PMU artists offer many different services, and not just permanent makeup.", "p": 0}, {"h": "But the best strategy is to have one main service that is hot on the market right now, to attract those clients.", "p": 0}, {"h": "And when they come in, you can upsell them to the many other services you offer.", "p": 0}]}, {"name": "Book your call", "u": [{"h": "So here’s what to do now.", "p": 1}, {"h": "Right below this video, pick a day and time for your Quick Start Call.", "p": 1}, {"h": "Choose a time when you can sit at a computer for 45 minutes, in a quiet place.", "p": 0}, {"h": "Below, you’ll also see our terms, so you know exactly how it works before the call.", "p": 1}, {"h": "Remember, we only take one artist per area, and your area is open right now.", "p": 1}, {"h": "Don’t wait until someone else takes it.", "p": 0}, {"h": "I’m excited to help you fill your calendar with clients who pay a deposit and show up.", "p": 1}, {"h": "See you on the call.", "p": 1}]}];
+var REC=document.getElementById("recwords"),RECL=document.getElementById("recl"),RECBOX=document.getElementById("rec");
+var fsz=40;try{fsz=+(localStorage.getItem("recfs"))||40;}catch(err){}
+var pages=[],pg=0;
+function paginate(){
+  var U=WORDS[i].u,k=0;pages=[];REC.style.fontSize=fsz+"px";
+  if(RECBOX.classList.contains("off")){pages=[{a:0,html:""}];return;}
+  U=U.slice();
+  function over(x){REC.innerHTML=x;return REC.scrollHeight>REC.clientHeight+1;}
+  function fix(x){var o=null;x.replace(/<(\/?)(b|i)[^>]*>/g,function(m,c,g){o=c?null:[m,g];});return o?[x+"</"+o[1]+">",o[0]]:[x,""];}
+  while(k<U.length){var a=k,h="";
+    while(k<U.length){var t=h+(k>a?(U[k].p?'<span class="pb"></span>':" "):"")+U[k].h;
+      if(over(t)){
+        if(k>a)break;
+        /* one sentence alone is too long for the strip: cut it between words, never cut off */
+        var w=U[k].h.split(" "),n=w.length-1;
+        while(n>1&&over(fix(w.slice(0,n).join(" "))[0]+" …"))n--;
+        if(w.length>1){var f=fix(w.slice(0,n).join(" "));U.splice(k,1,{h:f[0]+" …",p:U[k].p,sub:U[k].sub},{h:f[1]+w.slice(n).join(" "),p:0,sub:1});t=U[k].h;}
+      }
+      h=t;k++;}
+    pages.push({a:a,html:h});}
+  if(!pages.length)pages=[{a:0,html:""}];
+}
+function draw(){REC.innerHTML=pages[pg].html;REC.scrollTop=0;
+  RECL.innerHTML="<b>Slide "+(i+1)+" of "+nodes.length+"</b> · "+WORDS[i].name+(pages.length>1?" · <b>part "+(pg+1)+" of "+pages.length+"</b>":"")+(pg<pages.length-1?' <span class="more">· more words on this slide ▶</span>':"");}
+function repage(){var a=pages[pg]?pages[pg].a:0;paginate();pg=0;for(var k=0;k<pages.length;k++)if(pages[k].a<=a)pg=k;draw();}
+var _show=show;
+var MODE=/words/.test(location.hash)?"words":(/slides/.test(location.hash)?"slides":"");
+var SID=Math.random().toString(36).slice(2),bc=null,child=null,peerAt=0,peerI=-1,via="",quiet=false;
+if(MODE==="words")document.body.classList.add("m-words");
+if(MODE==="slides"){RECBOX.classList.add("off");document.body.classList.add("m-slides");}
+window.addEventListener("hashchange",function(){if(/words|slides/.test(location.hash)||MODE)location.reload();});
+if(MODE)fit();
+function send(m){m.k="qsrec";m.from=SID;m.mode=MODE;m.n=Math.random();
+  try{if(bc)bc.postMessage(m);}catch(err){}
+  try{localStorage.setItem("qs-rec-sync",JSON.stringify(m));}catch(err){}
+  try{if(child&&!child.closed)child.postMessage(m,"*");}catch(err){}
+  try{if(window.opener&&window.opener!==window)window.opener.postMessage(m,"*");}catch(err){}}
+function linkStatus(){var el=document.getElementById("reclink");if(!el)return;var ok=Date.now()-peerAt<5000;
+  el.className=ok?"on":"no";el.textContent=ok?"● slides window is linked"+(peerI>=0?" · it shows slide "+(peerI+1):""):"○ slides window is not linked yet";}
+function recv(m,ch){if(!MODE||!m||m.k!=="qsrec"||m.from===SID||m.mode===MODE)return;
+  peerAt=Date.now();via=ch;if(typeof m.i==="number")peerI=m.i;
+  if(m.a==="go"&&m.i!==i){quiet=true;show(m.i);quiet=false;}
+  if(m.a==="ping")send({a:"pong",i:i});
+  if(m.a==="pong"&&MODE==="words"&&m.i!==i)send({a:"go",i:i});
+  linkStatus();}
+if(MODE){
+  try{bc=new BroadcastChannel("qs-rec-sync");bc.onmessage=function(e){recv(e.data,"channel");};}catch(err){}
+  window.addEventListener("storage",function(e){if(e.key==="qs-rec-sync"&&e.newValue){try{recv(JSON.parse(e.newValue),"storage");}catch(err){}}});
+  window.addEventListener("message",function(e){recv(e.data,"opener");});
+}
+if(MODE==="words"){
+  document.getElementById("recx").innerHTML='<span id="reclink"></span>';
+  setInterval(function(){send({a:"ping",i:i});linkStatus();},1500);linkStatus();
+}
+show=function(n,last){_show(n);paginate();pg=last?pages.length-1:0;draw();if(MODE&&!quiet)send({a:"go",i:i});};
+function fwd(){if(pg<pages.length-1){pg++;draw();}else if(i<nodes.length-1)show(i+1);}
+function back(){if(pg>0){pg--;draw();}else if(i>0)show(i-1,true);}
+function words(on){RECBOX.classList.toggle("off",!on);fit();repage();}
+function size(d){fsz=Math.max(22,Math.min(84,fsz+d));try{localStorage.setItem("recfs",fsz);}catch(err){}repage();}
+window.addEventListener("resize",function(){fit();repage();});
+document.getElementById("prev").onclick=function(){back();};
+document.getElementById("next").onclick=function(){fwd();};
+pos.onclick=function(){grid.classList.toggle("on");};
+/* a click moves on, but never a click inside a phone, the sample page or the interviews page */
+document.getElementById("fit").addEventListener("click",function(e){if(swiped||e.target.closest("button,input,a,.noadv,.phone,.dtp"))return;fwd();});
+grid.onclick=function(e){var c=e.target.closest(".gcard");if(c){grid.classList.remove("on");show(+c.dataset.i);}else if(e.target===grid)grid.classList.remove("on");};
+window.addEventListener("keydown",function(e){var k=e.key,t=e.target;
+  if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"))return;
+  if(t&&t.classList&&t.classList.contains("pagescroll")&&(k===" "||k==="PageDown"||k==="PageUp"))return;
+  if(k==="ArrowRight"||k==="PageDown"||k===" "||k==="Enter"){fwd();e.preventDefault();}
+  else if(k==="ArrowLeft"||k==="PageUp"){back();e.preventDefault();}
+  else if(k==="ArrowDown"){show(i+1);e.preventDefault();}
+  else if(k==="ArrowUp"){show(i-1);e.preventDefault();}
+  else if((k==="h"||k==="H")&&!MODE)words(RECBOX.classList.contains("off"));
+  else if(k==="+"||k==="=")size(4);
+  else if(k==="-"||k==="_")size(-4);
+  else if(k==="o"||k==="O")grid.classList.toggle("on");
+  else if(k==="Escape")grid.classList.remove("on");
+  else if(k==="f"||k==="F"){try{var p=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();if(p&&p.catch)p.catch(function(){});}catch(err){}}
+});
+/* phone: swipe left / right */
+var sx=null,sy=0,swiped=false,fitEl=document.getElementById("fit");
+fitEl.addEventListener("touchstart",function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY;swiped=false;},{passive:true});
+fitEl.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;
+  if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5){swiped=true;show(i+(dx<0?1:-1));setTimeout(function(){swiped=false;},350);}
+  else if(Math.abs(dy)>12){swiped=true;setTimeout(function(){swiped=false;},350);}},{passive:true});
+window.__deck={show:function(n){show(n);},count:nodes.length};window.__rec={fwd:fwd,back:back,words:words,size:size,state:function(){return {mode:MODE,linked:Date.now()-peerAt<5000,via:via,i:i,pg:pg,pages:pages.length,over:REC.scrollHeight-REC.clientHeight,fs:fsz,off:RECBOX.classList.contains("off")};}};
+var h=parseInt((location.hash||"").replace("#s",""),10);
+show(h>0?h-1:0);
+})();
+</script>
+</body>
+</html>
