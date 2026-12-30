@@ -209,7 +209,7 @@ export const ALERT_NORMAL_CHECKS = {
     live: "Make.com scenario list",
   },
   data_quality: {
-    normal: ["synced table still catching up → wait for the next sync"],
+    normal: ["synced table still catching up → wait for the next sync", "studio twice: all rows Offboarded/VOID, placeholder name (PMU Bookings On Demand) or test/Demo → skipped; shared phone or email alone → not counted (typos link different studios)"],
     live: "compare with the source system",
   },
   coach_tracker: {

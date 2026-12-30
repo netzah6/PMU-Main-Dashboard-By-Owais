@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { groupBookingWomen, type CalendarWoman } from "@/lib/booking-women";
 import { formatDate, formatCurrency, sortNewestFirst, cn } from "@/lib/utils";
 
 export type Range = "7" | "14" | "30" | "all";
@@ -22,69 +23,10 @@ function parseMs(s: string): number {
   return isNaN(dt.getTime()) ? NaN : dt.getTime();
 }
 
-// ── booking de-duplication ───────────────────────────────────────────────────
-// The bookings sheet repeats the same appointment: 1,383 of 3,750 dated rows
-// (37%) are the same person on the same day, and another 143 are the same
-// person within three days — a reschedule written as a second row rather than
-// an edit. Both read as "double bookings" in this list (owner, 2026-09-23).
-//
-// Collapsed here, NOT filtered away: the kept row carries how many raw rows it
-// stands for, so the count on screen still traces back to the sheet.
-//
-// Three days is the window the owner already uses to call duplicate DEPOSITS
-// the same payment, so bookings follow the same rule. Anything further apart is
-// a genuine repeat visit (295 fleet-wide) and stays its own row — several of
-// this agency's clients rebook every few weeks.
-const DUP_WINDOW_DAYS = 3;
-
-/** phone (digits) > email > name — the first one this row actually has. */
-function personKey(r: Record<string, unknown>): string {
-  const phone = String(r.phone ?? "").replace(/\D/g, "");
-  if (phone.length >= 7) return "p:" + phone;
-  const email = String(r.email ?? "").trim().toLowerCase();
-  if (email) return "e:" + email;
-  return "n:" + String(r.name ?? "").trim().toLowerCase();
-}
-
-type Deduped = Record<string, unknown> & { _dupes?: number };
-
-/** Collapse same-person bookings within DUP_WINDOW_DAYS; keep the latest. */
-function dedupeBookings(rows: Record<string, unknown>[]): Deduped[] {
-  const byPerson = new Map<string, Record<string, unknown>[]>();
-  const undated: Deduped[] = [];
-  for (const r of rows) {
-    const key = personKey(r);
-    // No person and no date to group on — never merge, or unrelated blanks
-    // would collapse into one another.
-    if (key === "n:" || isNaN(parseMs(String(r.date ?? "")))) { undated.push(r); continue; }
-    byPerson.set(key, [...(byPerson.get(key) ?? []), r]);
-  }
-
-  const kept: Deduped[] = [];
-  for (const group of byPerson.values()) {
-    const sorted = [...group].sort((a, b) => parseMs(String(a.date ?? "")) - parseMs(String(b.date ?? "")));
-    let run: Record<string, unknown>[] = [];
-    const flush = () => {
-      if (!run.length) return;
-      // Keep the LAST row of the run: for a reschedule that is the date the
-      // appointment actually moved to.
-      kept.push({ ...run[run.length - 1], _dupes: run.length });
-      run = [];
-    };
-    for (const r of sorted) {
-      if (!run.length) { run = [r]; continue; }
-      const gap = (parseMs(String(r.date ?? "")) - parseMs(String(run[run.length - 1].date ?? ""))) / 86400000;
-      // Compare against the PREVIOUS row, not the run's first, so a genuine
-      // weekly series does not chain into one row.
-      if (gap <= DUP_WINDOW_DAYS) run.push(r); else { flush(); run = [r]; }
-    }
-    flush();
-  }
-  return [...kept, ...undated];
-}
-
 interface ActivityTabsProps {
   clientName: string;
+  /** Owner Full Name — finds her GHL calendar for the Bookings box. */
+  ownerName?: string;
   deposits: Record<string, unknown>[];
   bookings: Record<string, unknown>[];
   leads: Record<string, unknown>[];
@@ -111,7 +53,7 @@ export function RangePicker({ range, onChange }: { range: Range; onChange: (r: R
   );
 }
 
-export function ActivityTabs({ clientName, deposits, bookings, leads, calls, range: outerRange, onRangeChange }: ActivityTabsProps) {
+export function ActivityTabs({ clientName, ownerName, deposits, bookings, leads, calls, range: outerRange, onRangeChange }: ActivityTabsProps) {
   const [innerRange, setInnerRange] = useState<Range>("all");
   const range = outerRange ?? innerRange;
   const setRange = onRangeChange ?? setInnerRange;
@@ -128,9 +70,22 @@ export function ActivityTabs({ clientName, deposits, bookings, leads, calls, ran
   };
 
   const dDeposits = sortNewestFirst(deposits.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)));
-  const dBookings = sortNewestFirst(dedupeBookings(
-    bookings.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date))));
-  const bookingDupes = dBookings.reduce((n, r) => n + ((r._dupes ?? 1) - 1), 0);
+  // Bookings: one line per woman, checked against her real calendar (owner 12/30/2026, INBOX 390).
+  const [cal, setCal] = useState<{ state: "loading" | "ok" | "failed"; women: CalendarWoman[] }>({ state: "loading", women: [] });
+  useEffect(() => {
+    if (!ownerName) { setCal({ state: "failed", women: [] }); return; }
+    let live = true;
+    setCal({ state: "loading", women: [] });
+    fetch(`/api/clients/calendar-women?owner=${encodeURIComponent(ownerName)}`)
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; women?: CalendarWoman[] }) => { if (live) setCal(j.ok ? { state: "ok", women: j.women ?? [] } : { state: "failed", women: [] }); })
+      .catch(() => { if (live) setCal({ state: "failed", women: [] }); });
+    return () => { live = false; };
+  }, [ownerName]);
+  const bw = groupBookingWomen(
+    bookings.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)),
+    parseMs, cal.state === "ok" ? cal.women : null);
+  const dBookings = sortNewestFirst(bw.rows);
   const dLeads = sortNewestFirst(leads.filter((r) => normalize(String(r.business ?? r.name ?? "")) === cn2 && inRange(r.date)));
   const dCalls = sortNewestFirst(calls.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)));
 
@@ -182,23 +137,21 @@ export function ActivityTabs({ clientName, deposits, bookings, leads, calls, ran
         count={dBookings.length}
         rows={dBookings}
         empty="No bookings matched."
-        subtitle={bookingDupes > 0 ? (
-          <span title={`The bookings sheet holds ${dBookings.length + bookingDupes} rows for this client. Rows for the same person on the same day — or within ${DUP_WINDOW_DAYS} days, which is a reschedule — are shown once. Repeat visits further apart are still listed separately.`}>
-            {bookingDupes} duplicate {bookingDupes === 1 ? "row" : "rows"} merged
+        subtitle={
+          <span title="Our list gets a new row each time a booking is made or changed. Each woman is shown once. With her calendar read: women whose every booking was cancelled are left out, and the number is her kept bookings.">
+            One line per woman
+            {cal.state === "loading" ? " · checking her calendar…"
+              : cal.state === "failed" ? " · calendar not checked"
+              : bw.cancelledOnly > 0 ? ` · ${bw.cancelledOnly} left out (only cancelled)` : " · checked with her calendar"}
           </span>
-        ) : null}
+        }
         render={(r) => (
           <>
             <span className="text-[#697a91] whitespace-nowrap">{formatDate(String(r.date ?? ""))}</span>
-            <span className="flex-1 text-[#1f3559] truncate px-2">{String(r.name ?? r.type ?? "—")}</span>
-            {Number(r._dupes ?? 1) > 1 ? (
-              <span title={`${Number(r._dupes)} rows in the sheet for this appointment — shown once`}
-                className="shrink-0 px-1.5 py-px rounded text-[10px] font-bold bg-[#fff7ec] text-[#d97706] border border-[#fcd9a8]">
-                &times;{Number(r._dupes)}
-              </span>
-            ) : (
-              <span className="text-[#697a91] whitespace-nowrap">{String(r.status ?? "")}</span>
-            )}
+            <span className="flex-1 text-[#1f3559] truncate px-2">{String(r.name ?? "—")}</span>
+            <span className="text-[#697a91] whitespace-nowrap">
+              {Number(r.bookings ?? 1)} {Number(r.bookings ?? 1) === 1 ? "booking" : "bookings"}
+            </span>
           </>
         )}
       />
