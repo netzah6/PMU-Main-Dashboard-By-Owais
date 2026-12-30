@@ -60,16 +60,32 @@ describe("AI back on: 'did not finish its list' alarm (#382)", () => {
     s = unreadStreaks(s, ["a", "b"]);
     assert.deepEqual(s, { a: 3, b: 1 });
   });
-  it("fires when a woman is left more than 2 runs in a row (starved)", () => {
+  it("fires when a woman is left more than 3 runs in a row — over an hour at 4 runs an hour", () => {
     let s: Record<string, number> = {};
-    for (let i = 0; i < 3; i++) s = unreadStreaks(s, ["a", "b"]);
-    assert.deepEqual(unreadAlarmState(s), { starved: 2, worst: 3 });
+    for (let i = 0; i < 4; i++) s = unreadStreaks(s, ["a", "b"]);
+    assert.deepEqual(unreadAlarmState(s), { starved: 2, worst: 4 });
   });
-  it("stays quiet when the list is read (2 runs is the limit)", () => {
+  it("stays quiet when the list is read (3 runs is the limit)", () => {
     let s: Record<string, number> = {};
-    for (let i = 0; i < 2; i++) s = unreadStreaks(s, ["a"]);
+    for (let i = 0; i < 3; i++) s = unreadStreaks(s, ["a"]);
     assert.equal(unreadAlarmState(s).starved, 0);
     assert.equal(unreadAlarmState(unreadStreaks(s, [])).starved, 0); // whole list read → closes
+  });
+  it("12/30 live numbers: 1,340 women, 420 read per run → quiet; 1,800 women → fires", () => {
+    const sim = (n: number, perRun: number) => {
+      const all = Array.from({ length: n }, (_, i) => ({ contactId: `c${i}`, activity: i }));
+      let carry = new Set<string>(); let s: Record<string, number> = {}; let fired = 0;
+      for (let run = 0; run < 16; run++) {
+        const { list } = orderCandidates(all, n, carry);
+        const left = list.slice(perRun).map((c) => c.contactId);
+        carry = new Set(left); s = unreadStreaks(s, left);
+        if (run >= 4 && unreadAlarmState(s).starved) fired++;
+      }
+      return fired;
+    };
+    assert.equal(sim(1340, 420), 0);
+    assert.equal(sim(1680, 420), 0);   // the room: up to ~4 × reads per run
+    assert.ok(sim(1800, 420) > 0);
   });
   it("real numbers: queue order + 550 read per run → quiet; old order → fires", () => {
     const all = Array.from({ length: 1300 }, (_, i) => ({ contactId: `c${i}`, activity: i < 520 ? 5000 + i : i }));
@@ -82,7 +98,7 @@ describe("AI back on: 'did not finish its list' alarm (#382)", () => {
     }
     assert.equal(fired, 0);
     s = {};
-    for (let run = 0; run < 4; run++) {
+    for (let run = 0; run < 5; run++) {
       const old = [...all].sort((a, b) => b.activity - a.activity); // newest always first
       s = unreadStreaks(s, old.slice(550).map((c) => c.contactId));
     }
