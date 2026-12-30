@@ -1236,10 +1236,16 @@ function send(m){m.k="qsrec";m.from=SID;m.mode=MODE;m.n=Math.random();
   try{if(window.opener&&window.opener!==window)window.opener.postMessage(m,"*");}catch(err){}}
 function linkStatus(){var el=document.getElementById("reclink");if(!el)return;var ok=Date.now()-peerAt<5000;
   el.className=ok?"on":"no";el.textContent=ok?"● slides window is linked"+(peerI>=0?" · it shows slide "+(peerI+1):""):"○ slides window is not linked yet";}
+var seenN={};
 function recv(m,ch){if(!MODE||!m||m.k!=="qsrec"||m.from===SID||m.mode===MODE)return;
+  /* one message comes by up to 3 ways: act on it once */
+  if(seenN[m.n])return;seenN[m.n]=1;
   peerAt=Date.now();via=ch;if(typeof m.i==="number")peerI=m.i;
   if(m.a==="go"&&m.i!==i){quiet=true;show(m.i);quiet=false;}
   if(m.a==="ping")send({a:"pong",i:i});
+  /* slides window clicked / Space: the words window moves one piece (owner 12/30/2026, INBOX 388) */
+  if(MODE==="words"&&m.a==="fwd")fwd();
+  if(MODE==="words"&&m.a==="back")back();
   if(m.a==="pong"&&MODE==="words"&&m.i!==i)send({a:"go",i:i});
   linkStatus();}
 if(MODE){
@@ -1254,20 +1260,26 @@ if(MODE==="words"){
 show=function(n,last){_show(n);paginate();pg=last?pages.length-1:0;draw();if(MODE&&!quiet)send({a:"go",i:i});};
 function fwd(){if(pg<pages.length-1){pg++;draw();}else if(i<nodes.length-1)show(i+1);}
 function back(){if(pg>0){pg--;draw();}else if(i>0)show(i-1,true);}
+/* in the slides window a click / Space / arrow asks the linked words window to move one piece,
+   so the slide changes only after the last piece (owner 12/30/2026, INBOX 388) */
+function goF(){if(MODE==="slides"&&Date.now()-peerAt<5000){send({a:"fwd"});return;}fwd();}
+function goB(){if(MODE==="slides"&&Date.now()-peerAt<5000){send({a:"back"});return;}back();}
 function words(on){RECBOX.classList.toggle("off",!on);fit();repage();}
 function size(d){fsz=Math.max(22,Math.min(84,fsz+d));try{localStorage.setItem("recfs",fsz);}catch(err){}repage();}
 window.addEventListener("resize",function(){fit();repage();});
-document.getElementById("prev").onclick=function(){back();};
-document.getElementById("next").onclick=function(){fwd();};
+document.getElementById("prev").onclick=function(){goB();};
+document.getElementById("next").onclick=function(){goF();};
 pos.onclick=function(){grid.classList.toggle("on");};
 /* a click moves on, but never a click inside a phone, the sample page or the interviews page */
-document.getElementById("fit").addEventListener("click",function(e){if(swiped||e.target.closest("button,input,a,.noadv,.phone,.dtp"))return;fwd();});
+document.getElementById("fit").addEventListener("click",function(e){if(MODE==="words"||swiped||e.target.closest("button,input,a,.noadv,.phone,.dtp"))return;goF();});
+/* words window: a left click anywhere = Space */
+if(MODE==="words")document.addEventListener("click",function(e){if(e.button!==0||e.target.closest("button,input,a,#grid,#pos"))return;fwd();});
 grid.onclick=function(e){var c=e.target.closest(".gcard");if(c){grid.classList.remove("on");show(+c.dataset.i);}else if(e.target===grid)grid.classList.remove("on");};
 window.addEventListener("keydown",function(e){var k=e.key,t=e.target;
   if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"))return;
   if(t&&t.classList&&t.classList.contains("pagescroll")&&(k===" "||k==="PageDown"||k==="PageUp"))return;
-  if(k==="ArrowRight"||k==="PageDown"||k===" "||k==="Enter"){fwd();e.preventDefault();}
-  else if(k==="ArrowLeft"||k==="PageUp"){back();e.preventDefault();}
+  if(k==="ArrowRight"||k==="PageDown"||k===" "||k==="Enter"){goF();e.preventDefault();}
+  else if(k==="ArrowLeft"||k==="PageUp"){goB();e.preventDefault();}
   else if(k==="ArrowDown"){show(i+1);e.preventDefault();}
   else if(k==="ArrowUp"){show(i-1);e.preventDefault();}
   else if((k==="h"||k==="H")&&!MODE)words(RECBOX.classList.contains("off"));
