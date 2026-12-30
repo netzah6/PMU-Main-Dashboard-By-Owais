@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { groupBookingWomen, type CalendarWoman } from "@/lib/booking-women";
+import { boardBookingRows, groupBookingWomen, type BoardWoman } from "@/lib/booking-women";
 import { formatDate, formatCurrency, sortNewestFirst, cn } from "@/lib/utils";
 
 export type Range = "7" | "14" | "30" | "all";
@@ -70,22 +70,22 @@ export function ActivityTabs({ clientName, ownerName, deposits, bookings, leads,
   };
 
   const dDeposits = sortNewestFirst(deposits.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)));
-  // Bookings: one line per woman, checked against her real calendar (owner 12/30/2026, INBOX 390).
-  const [cal, setCal] = useState<{ state: "loading" | "ok" | "failed"; women: CalendarWoman[] }>({ state: "loading", women: [] });
+  // Bookings: one line per paying client, counted like the owner does — from
+  // her GHL board (owner 12/30/2026, INBOX 390/393). Sheet list only as fallback.
+  const [board, setBoard] = useState<{ state: "loading" | "ok" | "failed"; women: BoardWoman[] }>({ state: "loading", women: [] });
   useEffect(() => {
-    if (!ownerName) { setCal({ state: "failed", women: [] }); return; }
+    if (!ownerName) { setBoard({ state: "failed", women: [] }); return; }
     let live = true;
-    setCal({ state: "loading", women: [] });
-    fetch(`/api/clients/calendar-women?owner=${encodeURIComponent(ownerName)}`)
+    setBoard({ state: "loading", women: [] });
+    fetch(`/api/clients/board-women?owner=${encodeURIComponent(ownerName)}`)
       .then((r) => r.json())
-      .then((j: { ok?: boolean; women?: CalendarWoman[] }) => { if (live) setCal(j.ok ? { state: "ok", women: j.women ?? [] } : { state: "failed", women: [] }); })
-      .catch(() => { if (live) setCal({ state: "failed", women: [] }); });
+      .then((j: { ok?: boolean; women?: BoardWoman[] }) => { if (live) setBoard(j.ok ? { state: "ok", women: j.women ?? [] } : { state: "failed", women: [] }); })
+      .catch(() => { if (live) setBoard({ state: "failed", women: [] }); });
     return () => { live = false; };
   }, [ownerName]);
-  const bw = groupBookingWomen(
-    bookings.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)),
-    parseMs, cal.state === "ok" ? cal.women : null);
-  const dBookings = sortNewestFirst(bw.rows);
+  const dBookings = sortNewestFirst(board.state === "ok"
+    ? boardBookingRows(board.women, (d) => inRange(d))
+    : groupBookingWomen(bookings.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)), parseMs));
   const dLeads = sortNewestFirst(leads.filter((r) => normalize(String(r.business ?? r.name ?? "")) === cn2 && inRange(r.date)));
   const dCalls = sortNewestFirst(calls.filter((r) => normalize(String(r.client_name ?? "")) === cn2 && inRange(r.date)));
 
@@ -138,11 +138,10 @@ export function ActivityTabs({ clientName, ownerName, deposits, bookings, leads,
         rows={dBookings}
         empty="No bookings matched."
         subtitle={
-          <span title="Our list gets a new row each time a booking is made or changed. Each woman is shown once. With her calendar read: women whose every booking was cancelled are left out, and the number is her kept bookings.">
-            One line per woman
-            {cal.state === "loading" ? " · checking her calendar…"
-              : cal.state === "failed" ? " · calendar not checked"
-              : bw.cancelledOnly > 0 ? ` · ${bw.cancelledOnly} left out (only cancelled)` : " · checked with her calendar"}
+          <span title="Paying clients on her GHL board (Deposit Collected, Session Done, 5-star review), one line each. Right side: her kept bookings on the calendar, or her stage when none is kept.">
+            {board.state === "loading" ? "One line per client · checking her board…"
+              : board.state === "failed" ? "One line per woman from our list · board not checked"
+              : "Paying clients on her board · one line each"}
           </span>
         }
         render={(r) => (
@@ -150,7 +149,7 @@ export function ActivityTabs({ clientName, ownerName, deposits, bookings, leads,
             <span className="text-[#697a91] whitespace-nowrap">{formatDate(String(r.date ?? ""))}</span>
             <span className="flex-1 text-[#1f3559] truncate px-2">{String(r.name ?? "—")}</span>
             <span className="text-[#697a91] whitespace-nowrap">
-              {Number(r.bookings ?? 1)} {Number(r.bookings ?? 1) === 1 ? "booking" : "bookings"}
+              {String(r.right ?? "")}
             </span>
           </>
         )}
