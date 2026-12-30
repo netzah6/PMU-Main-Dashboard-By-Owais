@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { missedFrom, lastRunDay } from "./pps-retry-missed-alert";
-import { isRetryDue, pacificDay } from "./ppa-retry";
+import { missedFrom, lastRunDay, replaysFrom } from "./pps-retry-missed-alert";
+import { isRetryDue, pacificDay, isReplayedAnswer, REPLAY_MARK } from "./ppa-retry";
 
 // Real case 12/30/2026: the run read its list at 18:00:04 UTC (10:00:04 PT);
 // one client's retry was set to 18:00:23 the same day → the old "to the second"
@@ -36,4 +36,23 @@ test("box only for a due client the run left no line for", () => {
   assert.equal(m[0].key, "pps_retry_missed:client a");
   assert.match(m[0].title, /did not try it/);
   assert.deepEqual(missedFrom(rows, new Set(["client a", "client b"]), "2026-12-30"), []);
+  // Tried by hand that day (no run-log line, last try time set) → no box.
+  const byHand = [{ ...rows[0], last_attempt_at: "2026-12-30T18:37:36Z" }];
+  assert.deepEqual(missedFrom(byHand, new Set(), "2026-12-30"), []);
+});
+
+test("an old Square answer is not a new try (11/15 problem); a fresh one is", () => {
+  const now = Date.parse("2026-12-30T18:00:30Z");
+  assert.equal(isReplayedAnswer("2026-12-30T18:00:29Z", now), false); // made 1 s ago = real try
+  assert.equal(isReplayedAnswer("2026-11-09T18:00:00Z", now), true); // replayed old decline
+  assert.equal(isReplayedAnswer(null, now), false);
+});
+
+test("box when the last try was not a new try; none after a real try", () => {
+  const bad = { owner_key: "client a", last_attempt_at: "2026-12-30T18:00:30Z", last_error: `${REPLAY_MARK} (Square sent back its answer from 2026-11-09 18:00 UTC) — declined` };
+  const ok = { owner_key: "client b", last_attempt_at: "2026-12-30T18:00:30Z", last_error: "Square payment failed (400): declined" };
+  const m = replaysFrom([bad, ok]);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].key, "pps_retry_missed:replay:client a");
+  assert.match(m[0].title, /did NOT reach the bank/);
 });

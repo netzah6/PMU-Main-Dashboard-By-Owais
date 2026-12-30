@@ -37,6 +37,16 @@ export type NormalCheck = {
 };
 
 export const ALERT_NORMAL_CHECKS = {
+  discovery_no_reminder: {
+    normal: [
+      "call cancelled → skipped, an open box closes",
+      "booked less than 9 hours before the call → skipped (too late for the 2-hour reminder)",
+      "Test Ignore / test contacts → skipped",
+      "call more than 90 minutes away → not due yet",
+      "a read that fails → no new box, and an open box is left as it is",
+    ],
+    live: "GHL discovery calendars + the artist's full text and email history",
+  },
   low_open_times: {
     normal: [
       "Paused / not-Live studio (Clients Master) → skipped",
@@ -275,6 +285,8 @@ export const ALERT_NORMAL_CHECKS = {
     normal: [
       "skipped on purpose (payment link just paid or processing, card already tried today by the Monday run, Square could not answer) → the run writes a line with the reason → no box",
       "retries paid, cancelled or used up → no longer in a retry loop → no box",
+      "card tried by hand with the Charge button that day → counts as tried → no box",
+      "second kind of box: her last try got an OLD answer back from Square (not a new try) → box until a real new try",
       "before 11 AM Pacific the box looks at yesterday's run, after 11 AM at today's",
     ],
     live: "card retry list + PPS Billing run log",
