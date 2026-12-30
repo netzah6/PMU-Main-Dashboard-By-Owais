@@ -3,7 +3,7 @@
    Run: npx tsx --test src/lib/ai-back-on-order.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { orderCandidates } from "@/lib/ai-back-on";
+import { orderCandidates, unreadStreaks, unreadAlarmState } from "@/lib/ai-back-on";
 
 describe("AI back on: reading order", () => {
   const cut = 1000;
@@ -50,5 +50,42 @@ describe("AI back on: reading order", () => {
       for (const c of recent.slice(0, 550)) read.add(c.contactId);
     }
     assert.ok(read.size < 600); // the 780 older leads hardly ever reached — what the new order fixes
+  });
+});
+
+describe("AI back on: 'did not finish its list' alarm (#382)", () => {
+  it("counts runs in a row unread; a woman who was read starts over", () => {
+    let s = unreadStreaks({}, ["a", "b"]);
+    s = unreadStreaks(s, ["a"]);           // b was read
+    s = unreadStreaks(s, ["a", "b"]);
+    assert.deepEqual(s, { a: 3, b: 1 });
+  });
+  it("fires when a woman is left more than 2 runs in a row (starved)", () => {
+    let s: Record<string, number> = {};
+    for (let i = 0; i < 3; i++) s = unreadStreaks(s, ["a", "b"]);
+    assert.deepEqual(unreadAlarmState(s), { starved: 2, worst: 3 });
+  });
+  it("stays quiet when the list is read (2 runs is the limit)", () => {
+    let s: Record<string, number> = {};
+    for (let i = 0; i < 2; i++) s = unreadStreaks(s, ["a"]);
+    assert.equal(unreadAlarmState(s).starved, 0);
+    assert.equal(unreadAlarmState(unreadStreaks(s, [])).starved, 0); // whole list read → closes
+  });
+  it("real numbers: queue order + 550 read per run → quiet; old order → fires", () => {
+    const all = Array.from({ length: 1300 }, (_, i) => ({ contactId: `c${i}`, activity: i < 520 ? 5000 + i : i }));
+    let carry = new Set<string>(); let s: Record<string, number> = {}; let fired = 0;
+    for (let run = 0; run < 12; run++) {
+      const { list } = orderCandidates(all, 4000, carry);
+      const left = list.slice(550).map((c) => c.contactId);
+      carry = new Set(left); s = unreadStreaks(s, left);
+      if (unreadAlarmState(s).starved) fired++;
+    }
+    assert.equal(fired, 0);
+    s = {};
+    for (let run = 0; run < 4; run++) {
+      const old = [...all].sort((a, b) => b.activity - a.activity); // newest always first
+      s = unreadStreaks(s, old.slice(550).map((c) => c.contactId));
+    }
+    assert.ok(unreadAlarmState(s).starved > 500);
   });
 });

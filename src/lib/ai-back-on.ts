@@ -1275,7 +1275,10 @@ export async function runAiBackOn(svc: Svc, opts: {
       // Women left from an earlier run (the Mac Mini was busy): hand them over now.
       await flushAiOn(svc, { by: "reply helper" }).then((f) => { res.miniTasks = f.tasks.length; }).catch(() => undefined);
     }
-    if (!dryRun && !opts.only) await saveCarry(svc, cands.slice(next).map((c) => c.contactId)).catch(() => undefined);
+    if (!dryRun && !opts.only) {
+      const streak = await saveCarry(svc, cands.slice(next).map((c) => c.contactId)).catch(() => null);
+      if (streak) await unreadAlarm(svc, streak, res.candidates).catch((e) => res.errors.push(`unread alarm: ${e instanceof Error ? e.message : String(e)}`));
+    }
   }
 }
 
@@ -1300,6 +1303,47 @@ async function loadCarry(svc: Svc): Promise<Set<string>> {
   const v = (data?.value ?? null) as { ids?: string[] } | null;
   return new Set(Array.isArray(v?.ids) ? v!.ids : []);
 }
-async function saveCarry(svc: Svc, ids: string[]) {
-  await svc.from("app_settings").upsert({ key: CARRY_KEY, value: { at: new Date().toISOString(), ids: ids.slice(0, 2000) }, updated_by: "ai back on (hourly)", updated_at: new Date().toISOString() });
+/* Saves the left-over list and, per woman on it, how many runs IN A ROW she was left unread
+   (#382: the fix must notice by itself if it breaks again). Returns that count per woman. */
+async function saveCarry(svc: Svc, ids: string[]): Promise<Record<string, number>> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", CARRY_KEY).maybeSingle();
+  const prev = ((data?.value ?? null) as { streak?: Record<string, number> } | null)?.streak ?? {};
+  const kept = ids.slice(0, 2000);
+  const streak = unreadStreaks(prev, kept);
+  await svc.from("app_settings").upsert({ key: CARRY_KEY, value: { at: new Date().toISOString(), ids: kept, streak }, updated_by: "ai back on (hourly)", updated_at: new Date().toISOString() });
+  return streak;
+}
+
+/* Runs in a row each woman on the new left-over list has been left unread: one more than last
+   run if she was left then too, else 1. A woman who was read (or is no longer a candidate) drops out. */
+export function unreadStreaks(prev: Record<string, number>, leftOver: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const id of leftOver) out[id] = (prev[id] ?? 0) + 1;
+  return out;
+}
+
+/* The alarm (#382, owner via Max 12/30/2026): a woman left unread MORE than 2 runs in a row
+   (3 runs = more than an hour at 3 runs an hour) means the helper no longer finishes its list. */
+export const UNREAD_ALARM_RUNS = 2;
+export function unreadAlarmState(streak: Record<string, number>): { starved: number; worst: number } {
+  let starved = 0, worst = 0;
+  for (const n of Object.values(streak)) { if (n > UNREAD_ALARM_RUNS) starved++; worst = Math.max(worst, n); }
+  return { starved, worst };
+}
+const UNREAD_ALARM_KEY = "ai_back_on:unread_list";
+/* One self-closing box on the Alerts tab; no texts to anyone. Closes on the first run where
+   nobody is past the limit. */
+async function unreadAlarm(svc: Svc, streak: Record<string, number>, candidates: number) {
+  const { starved, worst } = unreadAlarmState(streak);
+  if (!starved) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (reply helper read its whole list again)", resolved_at: new Date().toISOString() })
+      .eq("type", "ai_back_on").eq("source_key", UNREAD_ALARM_KEY).eq("status", "open");
+    return;
+  }
+  await fileAlert(svc, {
+    type: "ai_back_on", severity: "high", source_key: UNREAD_ALARM_KEY, resurfaceAfterDays: 1 / 24,
+    title: "Reply helper did not finish its list",
+    detail: `${starved} of ${candidates} women were left unread more than ${UNREAD_ALARM_RUNS} runs in a row (longest: ${worst} runs). Women who wrote last may wait without an answer. Nothing was sent to anyone. This box closes by itself when the runs catch up.`,
+    meta: { starved, worst, candidates },
+  });
 }
