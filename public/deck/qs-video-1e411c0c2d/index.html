@@ -36,6 +36,11 @@ body.m-words #rec{height:100vh;border-bottom:0}
 body.m-slides{background:#fff}
 body.m-words #fit,body.m-words #grid{display:none!important}
 #recx{flex:none}
+#recl{flex:none}
+#recr{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#recmeta .pc{color:#ffd84d;font-size:16px}
+#recmeta .last{color:#7fe3e3}
+body.m-words #recwords{display:flex;flex-direction:column;justify-content:center;padding:4px 0 0}
 #recopen{font:inherit;color:#07090b;background:#ffd84d;border:0;border-radius:6px;padding:1px 9px;cursor:pointer;margin-right:10px}
 #reclink.on{color:#4ade80}#reclink.no{color:#f87171}
 #stage{width:1600px;height:900px;position:absolute;left:50%;top:50%;transform-origin:center center;background:#fff;
@@ -1194,7 +1199,11 @@ function paginate(){
   var U=WORDS[i].u,k=0;pages=[];REC.style.fontSize=fsz+"px";
   if(RECBOX.classList.contains("off")){pages=[{a:0,html:""}];return;}
   U=U.slice();
-  function over(x){REC.innerHTML=x;return REC.scrollHeight>REC.clientHeight+1;}
+  /* words window: ONE short piece at a time, at most MAXL lines, cut at sentence ends (owner 12/30/2026) */
+  var MAXL=(typeof MODE!=="undefined"&&MODE==="words")?3:0;
+  function over(x){REC.innerHTML='<div id="recin">'+x+'</div>';
+    if(REC.scrollHeight>REC.clientHeight+1)return true;
+    return MAXL>0&&REC.firstChild.offsetHeight>fsz*1.22*(MAXL+0.45);}
   function fix(x){var o=null;x.replace(/<(\/?)(b|i)[^>]*>/g,function(m,c,g){o=c?null:[m,g];});return o?[x+"</"+o[1]+">",o[0]]:[x,""];}
   while(k<U.length){var a=k,h="";
     while(k<U.length){var t=h+(k>a?(U[k].p?'<span class="pb"></span>':" "):"")+U[k].h;
@@ -1209,7 +1218,8 @@ function paginate(){
     pages.push({a:a,html:h});}
   if(!pages.length)pages=[{a:0,html:""}];
 }
-function draw(){REC.innerHTML=pages[pg].html;REC.scrollTop=0;
+function draw(){REC.innerHTML='<div id="recin">'+pages[pg].html+'</div>';REC.scrollTop=0;
+  if(typeof MODE!=="undefined"&&MODE==="words"){RECL.innerHTML="<b>Slide "+(i+1)+" of "+nodes.length+"</b> · <b class=pc>"+(pg+1)+" of "+pages.length+"</b>"+(pg<pages.length-1?' <span class="more">▶ more on this slide</span>':' <span class="last">■ last piece · → next slide</span>');return;}
   RECL.innerHTML="<b>Slide "+(i+1)+" of "+nodes.length+"</b> · "+WORDS[i].name+(pages.length>1?" · <b>part "+(pg+1)+" of "+pages.length+"</b>":"")+(pg<pages.length-1?' <span class="more">· more words on this slide ▶</span>':"");}
 function repage(){var a=pages[pg]?pages[pg].a:0;paginate();pg=0;for(var k=0;k<pages.length;k++)if(pages[k].a<=a)pg=k;draw();}
 var _show=show;
