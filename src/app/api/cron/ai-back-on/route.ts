@@ -7,7 +7,8 @@ export const fetchCache = "force-no-store";
 // Each check-in is followed by ~1.5 min of keeping the AI on through CloseBot's shutoff.
 export const maxDuration = 300;
 
-/* Hourly: AI back on after the artist's hand text (src/lib/ai-back-on.ts).
+/* 3 times an hour (:15, :35, :55 — #378, 12/30/2026: one run reads ~550 of ~1,300 leads, and each run
+   starts with the ones the last run left): AI back on after the artist's hand text (src/lib/ai-back-on.ts).
    Ships OFF (app_settings "ai_back_on"). ?dry=1 shows who WOULD get the
    check-in now and writes nothing — for the cron secret or an admin;
    &skips=1 also lists every skipped lead with the reason; &answer=1 also

@@ -848,7 +848,7 @@ async function herLastLeads(tok: string, locationId: string, now: number): Promi
 }
 
 /* Each real run's short summary (12/18/2026, Max): how many leads it reached and skipped, so a run that
-   runs out of time is visible. app_settings "ai_back_on_runs": { last, history (newest first, 48) }. */
+   runs out of time is visible. app_settings "ai_back_on_runs": { last, history (newest first, 144 = 48 h at 3 runs an hour) }. */
 export const RUNS_KEY = "ai_back_on_runs";
 export function runSummary(res: AiBackOnRun, at: string) {
   return {
@@ -862,7 +862,7 @@ async function saveRunSummary(svc: Svc, res: AiBackOnRun) {
   const { data } = await svc.from("app_settings").select("value").eq("key", RUNS_KEY).maybeSingle();
   const prev = ((data?.value ?? {}) as { history?: unknown[] }).history ?? [];
   const last = runSummary(res, at);
-  await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { last, history: [last, ...prev].slice(0, 48) }, updated_at: at }, { onConflict: "key" });
+  await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { last, history: [last, ...prev].slice(0, 144) }, updated_at: at }, { onConflict: "key" });
 }
 
 /* One run at a time: a lease row in app_settings, taken with a conditional
@@ -1062,8 +1062,8 @@ export async function runAiBackOn(svc: Svc, opts: {
       }));
     }
     // A real run has ~2.5 min to check leads (the rest is kept for switching AIs back on), so it may not
-    // reach everyone (Kaliyah, Sally Nails, 12/18: 3 daytime runs, never checked). Leads active in the last
-    // 48 h go first, newest first — that is where the 4-hour "sorry for the wait" leads are; the rest shuffled.
+    // reach everyone (Kaliyah, Sally Nails, 12/18: 3 daytime runs, never checked). The leads the last run
+    // never reached go first (orderCandidates), and the round runs 3 times an hour (vercel.json, #378).
     const uniq = [...new Map(cands.map((c) => [c.contactId, c])).values()];
     const recentCut = now - QUIET_MS;
     const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
@@ -1282,17 +1282,26 @@ export async function runAiBackOn(svc: Svc, opts: {
       // Women left from an earlier run (the Mac Mini was busy): hand them over now.
       await flushAiOn(svc, { by: "reply helper" }).then((f) => { res.miniTasks = f.tasks.length; }).catch(() => undefined);
     }
-    if (!dryRun && !opts.only) await saveCarry(svc, cands.slice(next).map((c) => c.contactId)).catch(() => undefined);
+    if (!dryRun && !opts.only) {
+      const streak = await saveCarry(svc, cands.slice(next).map((c) => c.contactId)).catch(() => null);
+      if (streak) await unreadAlarm(svc, streak, res.candidates).catch((e) => res.errors.push(`unread alarm: ${e instanceof Error ? e.message : String(e)}`));
+    }
   }
 }
 
-/* Reading order: active in the last 48 h (newest first), then the leads the last
-   cut-off run never reached, then everyone else shuffled. */
+/* Reading order (#378, 12/30/2026): the leads the last cut-off run never reached go FIRST, in the
+   order that run had them (a queue: what was left longest is read first); then the rest active in the
+   last 48 h (newest first); then everyone else shuffled.
+   Before, the ~500 last-48-h leads always went first and filled the ~150 s, so a woman who had waited
+   2–6 days was read about one hour in five (44 of 48 runs cut off, 12/28–12/30). Now no lead waits more
+   than one extra run: what a run leaves, the next run reads first. */
 export function orderCandidates<T extends { contactId: string; activity?: number }>(uniq: T[], recentCut: number, carry: Set<string>): { list: T[]; carried: number } {
-  const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
-  const older = uniq.filter((c) => (c.activity ?? 0) < recentCut);
-  const carried = older.filter((c) => carry.has(c.contactId));
-  return { list: [...recent, ...carried, ...shuffle(older.filter((c) => !carry.has(c.contactId)))], carried: carried.length };
+  const byId = new Map(uniq.map((c) => [c.contactId, c]));
+  const carried = [...carry].map((id) => byId.get(id)).filter((c): c is T => !!c);
+  const rest = uniq.filter((c) => !carry.has(c.contactId));
+  const recent = rest.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
+  const older = rest.filter((c) => (c.activity ?? 0) < recentCut);
+  return { list: [...carried, ...recent, ...shuffle(older)], carried: carried.length };
 }
 
 /* The leads a cut-off run never reached (newest run only; an empty list clears it). */
@@ -1301,6 +1310,47 @@ async function loadCarry(svc: Svc): Promise<Set<string>> {
   const v = (data?.value ?? null) as { ids?: string[] } | null;
   return new Set(Array.isArray(v?.ids) ? v!.ids : []);
 }
-async function saveCarry(svc: Svc, ids: string[]) {
-  await svc.from("app_settings").upsert({ key: CARRY_KEY, value: { at: new Date().toISOString(), ids: ids.slice(0, 2000) }, updated_by: "ai back on (hourly)", updated_at: new Date().toISOString() });
+/* Saves the left-over list and, per woman on it, how many runs IN A ROW she was left unread
+   (#382: the fix must notice by itself if it breaks again). Returns that count per woman. */
+async function saveCarry(svc: Svc, ids: string[]): Promise<Record<string, number>> {
+  const { data } = await svc.from("app_settings").select("value").eq("key", CARRY_KEY).maybeSingle();
+  const prev = ((data?.value ?? null) as { streak?: Record<string, number> } | null)?.streak ?? {};
+  const kept = ids.slice(0, 2000);
+  const streak = unreadStreaks(prev, kept);
+  await svc.from("app_settings").upsert({ key: CARRY_KEY, value: { at: new Date().toISOString(), ids: kept, streak }, updated_by: "ai back on (hourly)", updated_at: new Date().toISOString() });
+  return streak;
+}
+
+/* Runs in a row each woman on the new left-over list has been left unread: one more than last
+   run if she was left then too, else 1. A woman who was read (or is no longer a candidate) drops out. */
+export function unreadStreaks(prev: Record<string, number>, leftOver: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const id of leftOver) out[id] = (prev[id] ?? 0) + 1;
+  return out;
+}
+
+/* The alarm (#382, owner via Max 12/30/2026): a woman left unread MORE than 2 runs in a row
+   (3 runs = more than an hour at 3 runs an hour) means the helper no longer finishes its list. */
+export const UNREAD_ALARM_RUNS = 2;
+export function unreadAlarmState(streak: Record<string, number>): { starved: number; worst: number } {
+  let starved = 0, worst = 0;
+  for (const n of Object.values(streak)) { if (n > UNREAD_ALARM_RUNS) starved++; worst = Math.max(worst, n); }
+  return { starved, worst };
+}
+const UNREAD_ALARM_KEY = "ai_back_on:unread_list";
+/* One self-closing box on the Alerts tab; no texts to anyone. Closes on the first run where
+   nobody is past the limit. */
+async function unreadAlarm(svc: Svc, streak: Record<string, number>, candidates: number) {
+  const { starved, worst } = unreadAlarmState(streak);
+  if (!starved) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (reply helper read its whole list again)", resolved_at: new Date().toISOString() })
+      .eq("type", "ai_back_on").eq("source_key", UNREAD_ALARM_KEY).eq("status", "open");
+    return;
+  }
+  await fileAlert(svc, {
+    type: "ai_back_on", severity: "high", source_key: UNREAD_ALARM_KEY, resurfaceAfterDays: 1 / 24,
+    title: "Reply helper did not finish its list",
+    detail: `${starved} of ${candidates} women were left unread more than ${UNREAD_ALARM_RUNS} runs in a row (longest: ${worst} runs). Women who wrote last may wait without an answer. Nothing was sent to anyone. This box closes by itself when the runs catch up.`,
+    meta: { starved, worst, candidates },
+  });
 }
