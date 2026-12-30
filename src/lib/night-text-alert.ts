@@ -98,7 +98,7 @@ async function accountTz(loc: string, H7: Record<string, string>): Promise<strin
   return "America/New_York"; // eastern-most: a missing zone can only make 8 AM come early, never hide a 9 PM text
 }
 
-export async function scanNightTexts(svc: SupabaseClient, opts: { dryRun?: boolean; sinceMs?: number } = {}) {
+export async function scanNightTexts(svc: SupabaseClient, opts: { dryRun?: boolean; sinceMs?: number; budgetMs?: number } = {}) {
   const now = Date.now();
   const since = opts.dryRun && opts.sinceMs ? opts.sinceMs : Math.max(now - LOOK_BACK_MS, FIX_AT);
   const studios = await nightTextStudios(svc);
@@ -139,9 +139,9 @@ export async function scanNightTexts(svc: SupabaseClient, opts: { dryRun?: boole
     } catch { unread.push(s.loc); }
   };
   const queue = [...studios];
-  /* Stop starting studios after 230 s (the cron has 300 s); the rest count as unread and wait for the next hour. */
+  /* Stop starting studios after the time budget (default 230 s of the cron's 300 s); the rest count as unread and wait for the next hour. */
   await Promise.all(Array.from({ length: 6 }, async () => {
-    for (let s = queue.shift(); s; s = queue.shift()) { if (Date.now() - now > 230_000) { unread.push(s.loc); continue; } await checkStudio(s); }
+    for (let s = queue.shift(); s; s = queue.shift()) { if (Date.now() - now > (opts.budgetMs ?? 230_000)) { unread.push(s.loc); continue; } await checkStudio(s); }
   }));
 
   const list = [...found].map(([loc, f]) => ({ loc, name: f.name, count: f.items.length, sample: f.items[0] }));
