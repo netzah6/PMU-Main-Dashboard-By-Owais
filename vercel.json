@@ -65,10 +65,6 @@
       "schedule": "15,45 * * * *"
     },
     {
-      "path": "/api/cron/night-texts",
-      "schedule": "25 * * * *"
-    },
-    {
       "path": "/api/cron/alerts-scan",
       "schedule": "*/30 * * * *"
     },
