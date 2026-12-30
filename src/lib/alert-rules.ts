@@ -88,6 +88,21 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "the live booking page is loaded and read",
   },
+  night_text: {
+    normal: [
+      "a reply: any text within 20 min after the lead wrote → not counted (replies stay as they are, owner rule)",
+      "the first texts right after sign-up (within 20 min of the thread start, or the \"Hi, this is…\" / \"I just received a request\" texts of a repeat sign-up) → not counted",
+      "texts typed by a person (phone app, web app) → not counted; only automatic senders (automation, CloseBot, our own sends)",
+      "booking confirmations and appointment reminders (appointment, confirm, reminder, booked…) → not counted",
+      "alerts to the artist herself (\"New Opportunity! Contact ASAP\") → not counted: not a text to a lead",
+      "test leads (Test, Ignore) → skipped",
+      "V1 studios, Alluring, Yeni, Demo, not Live → not watched",
+      "studio time zone = her GHL account time zone (missing → Eastern, so a 9 PM text is never hidden)",
+      "texts sent before the daytime step went live (12/30/2026) → not counted",
+      "studio not read this sweep → its box stays as it is (unknown is not clean)",
+    ],
+    live: "her real GHL conversations, read live every hour (sender, time, direction of each text)",
+  },
   ig_link: {
     normal: [
       "grid switched off by a person on purpose (off-topic feed, too few PMU pictures) → no box; switched off because the account was gone → box",
