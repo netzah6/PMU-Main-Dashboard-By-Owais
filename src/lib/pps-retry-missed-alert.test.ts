@@ -36,4 +36,7 @@ test("box only for a due client the run left no line for", () => {
   assert.equal(m[0].key, "pps_retry_missed:client a");
   assert.match(m[0].title, /did not try it/);
   assert.deepEqual(missedFrom(rows, new Set(["client a", "client b"]), "2026-12-30"), []);
+  // Tried by hand that day (no run-log line, last try time set) → no box.
+  const byHand = [{ ...rows[0], last_attempt_at: "2026-12-30T18:37:36Z" }];
+  assert.deepEqual(missedFrom(byHand, new Set(), "2026-12-30"), []);
 });

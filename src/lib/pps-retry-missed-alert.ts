@@ -10,7 +10,8 @@ import { pacificDay } from "@/lib/ppa-retry";
 
    The box: a client in an ACTIVE card-retry loop whose retry day is the last
    10 AM run's day (or earlier), and that run left NO line for her in the
-   charge run log (no charge, no decline, no "skipped because…"). Skips on
+   charge run log (no charge, no decline, no "skipped because…") and no hand
+   try that day either (Charge button: last try time on the retry list). Skips on
    purpose (payment link just paid, card already tried today, Square could
    not answer) always leave a line, so they never open a box.
    Closes by itself when a run tries her, or her loop ends (paid, cancelled,
@@ -18,7 +19,7 @@ import { pacificDay } from "@/lib/ppa-retry";
    Team dashboard only. No texts, no emails, nothing charged. */
 
 type Svc = SupabaseClient;
-export type RetryRow = { owner_key: string; attempts: number; next_attempt_at: string | null };
+export type RetryRow = { owner_key: string; attempts: number; next_attempt_at: string | null; last_attempt_at?: string | null };
 export type Missed = { key: string; title: string; detail: string; meta: Record<string, unknown> };
 
 // The 10 AM Pacific run plus a margin: before this time today, the last run
@@ -38,6 +39,10 @@ export function missedFrom(rows: RetryRow[], loggedOwnersOnRunDay: Set<string>, 
     const dueDay = pacificDay(r.next_attempt_at);
     if (dueDay > runDay) continue;
     if (loggedOwnersOnRunDay.has(r.owner_key)) continue;
+    // Her card was tried by hand (Charge button) that day: hand tries write
+    // no run-log line, only the retry list's last try time (12/30/2026: all 5
+    // were charged by hand at 10:37 PT, one still showed a box).
+    if (r.last_attempt_at && pacificDay(r.last_attempt_at) === runDay) continue;
     const late = dueDay < runDay ? ` (due since ${dueDay})` : "";
     out.push({
       key: `pps_retry_missed:${r.owner_key}`,
@@ -52,7 +57,7 @@ export function missedFrom(rows: RetryRow[], loggedOwnersOnRunDay: Set<string>, 
 export async function syncPpsRetryMissedAlerts(svc: Svc, opts: { dry?: boolean; now?: Date } = {}): Promise<{ missed: Missed[]; opened: number; updated: number; closed: number }> {
   const now = opts.now ?? new Date();
   const runDay = lastRunDay(now);
-  const { data: rows, error } = await svc.from("ppa_charge_retries").select("owner_key, attempts, next_attempt_at").eq("status", "active").not("next_attempt_at", "is", null);
+  const { data: rows, error } = await svc.from("ppa_charge_retries").select("owner_key, attempts, next_attempt_at, last_attempt_at").eq("status", "active").not("next_attempt_at", "is", null);
   if (error) throw new Error(`retry list: ${error.message}`);
   // Run log lines written on the run day (Pacific). A 2-day UTC window is
   // wide enough; the exact day is checked below.
