@@ -59,6 +59,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   paused_spend: { label: "Our ads spend for a paused client", icon: "💸", chip: "bg-red-50 text-red-700 border-red-200" },
   ad_no_spend: { label: "Campaign on, spends $0", icon: "🪫", chip: "bg-red-50 text-red-700 border-red-200" },
   low_open_times: { label: "No open times soon", icon: "📅", chip: "bg-red-50 text-red-700 border-red-200" },
+  discovery_no_reminder: { label: "No call reminder", icon: "⏰", chip: "bg-red-50 text-red-700 border-red-200" },
   ab_zero: { label: "Test has an empty side", icon: "🧪", chip: "bg-red-50 text-red-700 border-red-200" },
   client_guard: { label: "Client check", icon: "🛡️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   campaign_pause: { label: "Pause dates failed", icon: "⏸", chip: "bg-red-50 text-red-700 border-red-200" },
