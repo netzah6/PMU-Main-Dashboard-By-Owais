@@ -109,7 +109,7 @@ describe("full run (fake GHL, nothing real)", () => {
     const f = fakeDb([]);
     const realFetch = globalThis.fetch;
     let tags: string[] = ["booked", "ai off"];
-    let apptStatus = "invalid"; // the AI's unconfirmed hold (Dr. Jenn, 12/30)
+    const apptStatus = "invalid"; // the AI's unconfirmed hold (Dr. Jenn, 12/30)
     globalThis.fetch = (async (url: string) => {
       if (String(url).includes("/contacts/C1/appointments")) return new Response(JSON.stringify({ events: [{ startTime: "2026-12-31 09:00:00", appointmentStatus: apptStatus }] }), { status: 200 });
       if (String(url).includes("/contacts/C1")) return new Response(JSON.stringify({ contact: { tags } }), { status: 200 });
