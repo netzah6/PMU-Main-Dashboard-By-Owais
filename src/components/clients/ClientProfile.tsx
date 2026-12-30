@@ -856,6 +856,7 @@ export function ClientProfile({
         <Section icon={null} title="" actions={<RangePicker range={activityRange} onChange={setActivityRange} />}>
           <ActivityTabs
             clientName={String(localClient.business_name ?? "")}
+            ownerName={String(localClient.owner_name ?? "")}
             deposits={deposits}
             bookings={bookings}
             leads={leads}
