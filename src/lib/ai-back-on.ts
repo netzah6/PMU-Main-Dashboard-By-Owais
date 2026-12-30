@@ -225,6 +225,8 @@ export type Msg = { id: string; at: number; dir: "inbound" | "outbound" | ""; ty
 const NOT_A_MESSAGE = /ACTIVITY|COMMENT/i;
 const isCall = (m: Msg) => /CALL/i.test(m.type);
 const isEmail = (m: Msg) => /EMAIL/i.test(m.type);
+/** A text message (SMS/MMS; a missing type is read as text). Calls, Facebook, Instagram etc. are not. */
+const isText = (m: Msg) => !m.type || /SMS|MMS/i.test(m.type);
 const byCloseBot = (m: Msg) => m.dir === "outbound" && /closebot/i.test(m.app);
 /** A person typed it (or called): outbound, no app name, not an automation. Emails never count. */
 export const byPerson = (m: Msg) =>
@@ -692,6 +694,11 @@ export async function decideCatch(ctx: CatchCtx, locationId: string, contactId: 
   const lastIn = msgs.find((m) => m.dir === "inbound" && !isCall(m) && !isEmail(m));
   if (!lastIn) return { kind: "skip", why: "catch: she never wrote" };
   if (msgs.some((m) => m.dir === "outbound" && !isEmail(m) && m.at > lastIn.at)) return { kind: "skip", why: "someone answered her" };
+  /* CloseBot answers only her LAST message, and only on text: a newer call / Facebook / Instagram
+     message gets "No AI agent replied: the message's channel is not enabled" even after the switch
+     (CloseBot log 12/29, 2 of 21 switched women). So she is left for the artist (Max 12/30, #360). */
+  const newestIn = msgs.find((m) => m.dir === "inbound" && !isEmail(m));
+  if (newestIn && !isText(newestIn)) return { kind: "skip", why: "catch: her last message is not a text (call / Facebook / Instagram) — left for the artist" };
   const waited = now - lastIn.at;
   if (waited < (ctx.answerWaitMs ?? ANSWER_WAIT_MS)) return { kind: "later", why: "her text unanswered under 4 h" };
   if (lastIn.at < ctx.catchOldestAt) return { kind: "skip", why: "catch: older than the window (no backlog)" };
