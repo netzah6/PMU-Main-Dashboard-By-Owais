@@ -256,6 +256,14 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "billing tab client list + ✍️ E-Sign signed papers + money sheet months + cash list payments + Signed Agreements list",
   },
+  pps_retry_missed: {
+    normal: [
+      "skipped on purpose (payment link just paid or processing, card already tried today by the Monday run, Square could not answer) → the run writes a line with the reason → no box",
+      "retries paid, cancelled or used up → no longer in a retry loop → no box",
+      "before 11 AM Pacific the box looks at yesterday's run, after 11 AM at today's",
+    ],
+    live: "card retry list + PPS Billing run log",
+  },
   pps_billing_gap: {
     normal: [
       "Onboarding / Offboarded client: matched, hidden from the billing tab on purpose → no box",
