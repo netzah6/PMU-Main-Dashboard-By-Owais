@@ -52,6 +52,26 @@ describe("the catch: she wrote last, nobody answered", () => {
     assert.equal(d.kind === "send" && d.mode, "catch");
     assert.equal(d.kind === "send" && d.text, "Hi Sarah, sorry for the wait! Let me help you with that 😊");
   });
+  // CloseBot answers only her last message, and only on text (Max 12/30, #360).
+  it("she texted, then called → left for the artist (the AI can't answer a call)", async () => {
+    const l = lead(6); l.msgs.push({ at: NOW - 5 * H, dir: "inbound", type: "TYPE_CALL", body: "" });
+    fakeGhl(l);
+    const d = await decideCatch(ctx(), "loc1", "c1");
+    assert.equal(d.kind, "skip");
+    assert.match(d.kind === "skip" ? d.why : "", /not a text/);
+  });
+  it("her last message came on Facebook / Instagram → left for the artist", async () => {
+    for (const type of ["TYPE_FACEBOOK", "TYPE_INSTAGRAM"]) {
+      const l = lead(6); l.msgs[l.msgs.length - 1].type = type;
+      fakeGhl(l);
+      assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "skip", type);
+    }
+  });
+  it("a call earlier, her text is the last message → still caught", async () => {
+    const l = lead(6); l.msgs.splice(3, 0, { at: NOW - 8 * H, dir: "inbound", type: "TYPE_CALL", body: "" });
+    fakeGhl(l);
+    assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
+  });
   it("no (v3) mark, she came back with a question → still caught", async () => {
     fakeGhl(lead(6, "Do you have Saturday?", { tags: ["ai off"] }));
     assert.equal((await decideCatch(ctx(), "loc1", "c1")).kind, "send");
