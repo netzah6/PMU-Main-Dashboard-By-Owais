@@ -4,6 +4,7 @@ import { healPaidTags, resolvePaidAlerts } from "@/lib/paid-tag-heal";
 import { sendMissedPurchases } from "@/lib/purchase-safety-net";
 import { bookStepReachable, selfOrigin } from "@/lib/self-origin";
 import { fileOrAppendAlert } from "@/lib/alerts";
+import { checkPaidReachedGhl } from "@/lib/paid-ghl-alarm";
 
 // Room for the booking fallback: up to 4 leads a run, each a live look at GHL plus one booking call.
 export const maxDuration = 300;
@@ -44,6 +45,11 @@ export async function GET(req: NextRequest) {
   /* After the heal (which may book a paid lead): deposits whose Purchase
      never reached Meta from the browser get it from the server. */
   const purchases = await sendMissedPurchases(svc).catch((e) => ({ error: e instanceof Error ? e.message : "failed" }));
+  /* #391 (12/30/2026): paid on our page but her GHL contact has no paid label
+     30 min later — the payment never reached the studio's account (Envy:
+     wrong payment link, nothing on the Deposits list, so the heal above
+     could not see it). One self-closing Alerts box per woman; read-only. */
+  const ghlReach = await checkPaidReachedGhl(svc).catch((e) => ({ error: e instanceof Error ? e.message : "failed" }));
 
   const now = new Date().toISOString();
   const wasUnreachable = (prev.reach as { ok?: boolean } | undefined)?.ok === false;
@@ -76,5 +82,5 @@ export async function GET(req: NextRequest) {
     console.error("[paid-tag-heal] reach alert:", e instanceof Error ? e.message : e);
   }
   if (result.errors.length) console.error("[paid-tag-heal] errors:", JSON.stringify(result.errors.slice(0, 10)));
-  return NextResponse.json({ timestamp: now, origin, reach, ...result, resolved, purchases });
+  return NextResponse.json({ timestamp: now, origin, reach, ...result, resolved, purchases, ghlReach });
 }
