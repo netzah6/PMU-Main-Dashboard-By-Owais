@@ -9,6 +9,7 @@ import { scanFbNoAccess } from "@/lib/fb-access-alert";
 import { scanIgLink } from "@/lib/ig-link-alert";
 import { scanAbZero } from "@/lib/ab-zero-alert";
 import { scanLowOpenTimes } from "@/lib/open-times-alert";
+import { scanDiscoveryReminders } from "@/lib/discovery-reminder-alert";
 
 export const maxDuration = 300;
 
@@ -40,6 +41,8 @@ export async function GET(req: NextRequest) {
   // 🧪 Owner 12/13 (via Max): a running A/B test with 0 leads on a side after 6 h — DB-only read.
   const abZero = await timed("scanAbZero", () => scanAbZero(svc));
   const lowOpenTimes = await timed("scanLowOpenTimes", () => scanLowOpenTimes(svc));
+  // ⏰ Owner 12/30 (INBOX 399): a booked discovery artist who got no reminder before the call.
+  const discReminders = await timed("scanDiscoveryReminders", () => scanDiscoveryReminders(svc));
   // Outside services (Apify, Claude, Google, GHL, Square…) — owner 11/27/2026.
   const serviceHealth = await timed("scanServiceHealth", () => scanServiceHealth(svc));
   // Merge exact duplicate Clients Master rows first, so the scans below see one row per client.
@@ -60,5 +63,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, lowOpenTimes });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, lowOpenTimes, discReminders });
 }
