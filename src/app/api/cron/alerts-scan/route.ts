@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { scanComplianceSynced, scanComplianceDeep, scanMakeScenarios, scanOnboardingPipeline, scanDuplicateLeads, scanIngestHealth, scanAgreementMissing, scanLeadsWhileNotLive, scanSilentLeads, scanDoubleBookings, scanLiveNoPayDate, scanOneboxNotifyMissing, scanClientShownTwice, scanPaidNets, scanFunnelWords } from "@/lib/alerts";
+import { scanComplianceSynced, scanComplianceDeep, scanMakeScenarios, scanOnboardingPipeline, scanDuplicateLeads, scanIngestHealth, scanAgreementMissing, scanLeadsWhileNotLive, scanSilentLeads, scanDoubleBookings, scanLiveNoPayDate, scanOneboxNotifyMissing, scanPaidNets, scanFunnelWords } from "@/lib/alerts";
 import { autoMergeClientDuplicates } from "@/lib/client-dupes";
 import { scanFirstCycleLogins } from "@/lib/first-cycle";
 import { scanServiceHealth } from "@/lib/service-health";
@@ -60,7 +60,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  // Owner 12/30 (INBOX 390): a studio shown twice in the Clients list — runs after the auto-merge above.
-  const clientTwice = await timed("scanClientShownTwice", () => scanClientShownTwice(svc));
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, clientTwice, highDeclining, fbNoAccess, igLink, abZero, lowOpenTimes });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, lowOpenTimes });
 }

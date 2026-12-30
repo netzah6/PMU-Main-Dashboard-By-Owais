@@ -1,5 +1,4 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { collapseClients, findTwiceShown } from "@/lib/client-list-collapse";
 import { cancelAppointmentQuietly } from "@/lib/appointment-cancel";
 import { getV3Accounts, type V3Account } from "@/lib/ghl-ingest";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -875,46 +874,6 @@ export async function scanLiveNoPayDate(svc: Svc): Promise<{ live: number; filed
     await svc.from("alerts").update({ status: "resolved", resolved_by: "system (payment date filled / no date needed / not Live)", resolved_at: new Date().toISOString() }).in("id", toClose);
   }
   return { live: live.length, filed, resolved: toClose.length };
-}
-
-/* A studio shown twice in the Clients list (owner 12/30/2026, INBOX 390/382:
-   "Only show one per client, no duplicates" + a box that closes by itself).
-   Same folding as the Clients page (lib/client-list-collapse.ts); what is
-   still twice after folding opens one box per pair. Normal, skipped: all rows
-   Offboarded/VOID, placeholder business names, test/Demo rows. DB read only. */
-export async function scanClientShownTwice(svc: Svc): Promise<{ shown: number; filed: number; resolved: number; error?: string }> {
-  const rows: Array<Record<string, unknown>> = [];
-  for (let i = 0; ; i += 1000) {
-    const { data, error } = await svc.from("clients_master").select("data").range(i, i + 999);
-    if (error) return { shown: 0, filed: 0, resolved: 0, error: error.message };
-    rows.push(...((data ?? []) as Array<{ data: Record<string, unknown> }>).map((r) => r.data ?? {}));
-    if (!data || data.length < 1000) break;
-  }
-  // An empty read means the sync failed, not that the list is clean.
-  if (!rows.length) return { shown: 0, filed: 0, resolved: 0, error: "clients_master empty — skipped" };
-  const shown = collapseClients(rows.filter((r) => String(r.col_1 ?? "").toUpperCase() !== "VOID"));
-  const twice = findTwiceShown(shown);
-  const flagged = new Set<string>();
-  let filed = 0;
-  for (const t of twice) {
-    flagged.add(t.key);
-    const ok = await fileAlert(svc, {
-      type: "data_quality",
-      severity: "medium",
-      title: `Clients list shows ${t.business} twice`,
-      detail: `${t.rows.map((r) => `${r.business} — ${r.owner} (${r.status || "no status"}, sheet row ${r.row})`).join("; ")}. Same studio by ${t.why}. Merge the rows (Clients tab, Merge) or fix the sheet. Closes by itself once it shows once.`,
-      source_key: t.key,
-      meta: { rows: t.rows, why: t.why },
-      resurfaceAfterDays: 3,
-    });
-    if (ok) filed++;
-  }
-  const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "data_quality").eq("status", "open").like("source_key", "client-twice:%");
-  const toClose = (open ?? []).filter((o) => !flagged.has(o.source_key)).map((o) => o.id);
-  if (toClose.length) {
-    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (studio shows once now)", resolved_at: new Date().toISOString() }).in("id", toClose);
-  }
-  return { shown: shown.length, filed, resolved: toClose.length };
 }
 
 /* A live one-box client whose GHL account has no published "CC - One-Box
