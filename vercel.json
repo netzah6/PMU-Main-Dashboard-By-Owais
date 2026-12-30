@@ -380,6 +380,24 @@
       ]
     },
     {
+      "source": "/deck/qs-video-1e411c0c2d",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
+      "source": "/deck/qs-video-1e411c0c2d/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/deck/assets/(.*)",
       "headers": [
         {
@@ -415,6 +433,10 @@
     {
       "source": "/deck/launch-ppa",
       "destination": "/deck/launch-ppa/index.html"
+    },
+    {
+      "source": "/deck/qs-video-1e411c0c2d",
+      "destination": "/deck/qs-video-1e411c0c2d/index.html"
     },
     {
       "source": "/deck/call-script",
