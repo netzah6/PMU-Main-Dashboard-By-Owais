@@ -93,14 +93,15 @@ export const AUTOMATIONS: Def[] = [
     key: "qs-noshow",
     name: "Quick Start no-show → rebook",
     workflowIds: ["48e64b10-dc81-4a83-96c3-9328188e7112"],
-    version: { "48e64b10-dc81-4a83-96c3-9328188e7112": 4 },
+    version: { "48e64b10-dc81-4a83-96c3-9328188e7112": 5 },
     state: "running",
     stateNote: "Starts by itself when a coach moves her to Quick Start No Show. The AI offers new times when she replies.",
     startLabel: "noshow qs ai",
-    firstTextMatch: [/sorry we missed each other for your setup call/i],
+    // Second pattern = new words since 12/29/2026 (INBOX 367); the first still finds artists texted before that.
+    firstTextMatch: [/sorry we missed each other for your setup call/i, /we missed each other for your new pmu profit funnel setup call/i],
     stages: [{ id: "7ca9012d-8905-4488-87b1-52880be7c605", name: "Quick Start No Show (Client Journey)" }],
     messages: [
-      { day: "1 hour after", ch: "text", text: "Hi {first name}, it's {coach} from PMU Bookings On Demand. Sorry we missed each other for your setup call! I can still get your ads and bookings started this week. Want me to send you a few new times?" },
+      { day: "1 hour after", ch: "text", text: "Hi {first name}, it's {coach} from PMU Bookings On Demand. We missed each other for your new PMU profit funnel setup call! I can still get started this week. Want me to send you a few new times?" },
       { day: "Day 2", ch: "text", text: "Hi {first name}, just checking in. Your spot to start getting new PMU clients is still open. Reply here and I'll find a time that works for you." },
       { day: "Day 5", ch: "text", text: "Hi {first name}, last check from me for now. Whenever you're ready to start, just text me here and we'll set up your call. {coach}" },
     ],

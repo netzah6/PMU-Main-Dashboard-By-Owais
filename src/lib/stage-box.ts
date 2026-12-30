@@ -46,7 +46,7 @@ export const SERIES: Record<string, Series> = {
     { day: "Day 4", ch: "text", text: "Hey {first name}, just checking back to see if you saw my last text?" },
     { day: "Day 8", ch: "text", text: "Hi {first name}, should I save you a spot on our demo calendar this month? Just reply YES and I'll send you a few times." },
   ] },
-  qsNoShow: { key: "qsNoShow", name: "Quick Start no-show texts", approved: false, status: "On", messages: card("qs-noshow").messages },
+  qsNoShow: { key: "qsNoShow", name: "Quick Start no-show texts", approved: true, /* owner 12/29/2026 (INBOX 365) */ status: "On", messages: card("qs-noshow").messages },
 };
 
 /** One part of a row: one message series and its numbers. null = we can't count it. */
