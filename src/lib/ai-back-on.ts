@@ -848,7 +848,7 @@ async function herLastLeads(tok: string, locationId: string, now: number): Promi
 }
 
 /* Each real run's short summary (12/18/2026, Max): how many leads it reached and skipped, so a run that
-   runs out of time is visible. app_settings "ai_back_on_runs": { last, history (newest first, 144 = 48 h at 3 runs an hour) }. */
+   runs out of time is visible. app_settings "ai_back_on_runs": { last, history (newest first, 192 = 48 h at 4 runs an hour) }. */
 export const RUNS_KEY = "ai_back_on_runs";
 export function runSummary(res: AiBackOnRun, at: string) {
   return {
@@ -862,7 +862,7 @@ async function saveRunSummary(svc: Svc, res: AiBackOnRun) {
   const { data } = await svc.from("app_settings").select("value").eq("key", RUNS_KEY).maybeSingle();
   const prev = ((data?.value ?? {}) as { history?: unknown[] }).history ?? [];
   const last = runSummary(res, at);
-  await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { last, history: [last, ...prev].slice(0, 144) }, updated_at: at }, { onConflict: "key" });
+  await svc.from("app_settings").upsert({ key: RUNS_KEY, value: { last, history: [last, ...prev].slice(0, 192) }, updated_at: at }, { onConflict: "key" });
 }
 
 /* One run at a time: a lease row in app_settings, taken with a conditional
@@ -1063,7 +1063,7 @@ export async function runAiBackOn(svc: Svc, opts: {
     }
     // A real run has ~2.5 min to check leads (the rest is kept for switching AIs back on), so it may not
     // reach everyone (Kaliyah, Sally Nails, 12/18: 3 daytime runs, never checked). The leads the last run
-    // never reached go first (orderCandidates), and the round runs 3 times an hour (vercel.json, #378).
+    // never reached go first (orderCandidates), and the round runs 4 times an hour (vercel.json, #378).
     const uniq = [...new Map(cands.map((c) => [c.contactId, c])).values()];
     const recentCut = now - QUIET_MS;
     const recent = uniq.filter((c) => (c.activity ?? 0) >= recentCut).sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0));
@@ -1329,9 +1329,10 @@ export function unreadStreaks(prev: Record<string, number>, leftOver: string[]):
   return out;
 }
 
-/* The alarm (#382, owner via Max 12/30/2026): a woman left unread MORE than 2 runs in a row
-   (3 runs = more than an hour at 3 runs an hour) means the helper no longer finishes its list. */
-export const UNREAD_ALARM_RUNS = 2;
+/* The alarm (#382, owner via Max 12/30/2026): a woman left unread MORE than 3 runs in a row
+   (4 runs = an hour at 4 runs an hour) means the helper no longer reads everyone within the hour.
+   It counts runs, not minutes: with 3 runs an hour the limit was 2 (12/30 live: 46 women at 3 runs → box). */
+export const UNREAD_ALARM_RUNS = 3;
 export function unreadAlarmState(streak: Record<string, number>): { starved: number; worst: number } {
   let starved = 0, worst = 0;
   for (const n of Object.values(streak)) { if (n > UNREAD_ALARM_RUNS) starved++; worst = Math.max(worst, n); }

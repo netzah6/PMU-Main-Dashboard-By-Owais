@@ -106,7 +106,7 @@
     },
     {
       "path": "/api/cron/ai-back-on",
-      "schedule": "15,35,55 * * * *"
+      "schedule": "5,20,35,50 * * * *"
     },
     {
       "path": "/api/cron/lfu-backfill",
