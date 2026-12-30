@@ -5,7 +5,7 @@ import { creditBalances, consumeCredit } from "@/lib/credits";
 import { calendarStartRaw, visitDayOver } from "@/lib/pps-day-over";
 import { closeLinksForShows, linksByOwner, type OpenLinkInfo } from "@/lib/ppa-links";
 import { getPpaRoster, notesHaveAmount, type V3Client } from "@/lib/ppa";
-import { failureGeneration, noteFailedAttempt } from "@/lib/ppa-retry";
+import { failureGeneration, noteFailedAttempt, isReplayedAnswer, REPLAY_MARK } from "@/lib/ppa-retry";
 import { expiringCardNote, flagStopsAutoCharge } from "@/lib/ppa-card-flags";
 import {
   listCards,
@@ -875,7 +875,16 @@ export async function executeChargeForRow(row: VerifyRow, chargedBy: string): Pr
     });
   } catch (e) {
     if (e instanceof SquarePaymentError && e.httpStatus >= 400 && e.httpStatus < 500) {
-      await noteFailedAttempt(row.ownerKey, e.message).catch(() => {});
+      // Owner #397: every try must be a NEW try the bank sees. If Square
+      // answered with a payment made minutes or days ago, it replayed an old
+      // answer (same payment key) and the card was NOT tried. Say so in the
+      // message, which lands in the run log and the retry list, where the
+      // Alerts box finds it.
+      const err = isReplayedAnswer(e.payment?.createdAt ?? null, Date.now())
+        ? new SquarePaymentError(`${REPLAY_MARK} (Square sent back its answer from ${e.payment!.createdAt.slice(0, 16).replace("T", " ")} UTC, payment ${e.payment!.id}) — ${e.message}`, e.httpStatus, e.codes, e.payment)
+        : e;
+      await noteFailedAttempt(row.ownerKey, err.message).catch(() => {});
+      throw err;
     }
     throw e;
   }

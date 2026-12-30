@@ -9,6 +9,18 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 export const RETRY_OFFSETS_DAYS = [1, 3, 3];
 
+// ── "Written down, but not a new try" (owner #397, 12/30/2026) ──────────────
+// Every try must reach the bank as a NEW payment. If Square answers with a
+// failed payment made more than 5 minutes ago, it replayed an old answer
+// (same payment key, the 11/15/2026 problem) and the card was not tried.
+/** Words put in front of such a failure (run log + retry list). */
+export const REPLAY_MARK = "NOT A NEW TRY";
+export function isReplayedAnswer(createdAt: string | null, nowMs: number): boolean {
+  if (!createdAt) return false;
+  const t = Date.parse(createdAt);
+  return Number.isFinite(t) && nowMs - t > 5 * 60 * 1000;
+}
+
 // ── Due by DAY, not by second (owner #394, 12/30/2026) ──────────────────────
 // next_attempt_at = the failed attempt's time + N days, to the second. A run
 // works through its clients one by one, so the 5th client failed at 10:00:59

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { pacificDay } from "@/lib/ppa-retry";
+import { pacificDay, REPLAY_MARK } from "@/lib/ppa-retry";
 
 /* Alerts tab box (owner #394 + his #382 rule "a fix must notice by itself if
    it breaks", 12/30/2026): "Card retry due today, not tried."
@@ -54,6 +54,18 @@ export function missedFrom(rows: RetryRow[], loggedOwnersOnRunDay: Set<string>, 
   return out;
 }
 
+/** Pure: clients whose LAST card try was not a new try (Square replayed an
+ *  old answer). Closes when a real try replaces it. Any loop status: a hand
+ *  Charge with no retry loop counts too. */
+export function replaysFrom(rows: Array<{ owner_key: string; last_error: string | null; last_attempt_at: string | null }>): Missed[] {
+  return rows.filter((r) => (r.last_error ?? "").includes(REPLAY_MARK)).map((r) => ({
+    key: `pps_retry_missed:replay:${r.owner_key}`,
+    title: `${r.owner_key}: card try on ${r.last_attempt_at ? pacificDay(r.last_attempt_at) : "?"} did NOT reach the bank as a new try`,
+    detail: `Square answered her last card try with an OLD answer (same payment key), so the card was not really tried — only written down as tried.\n\nSquare's words: ${(r.last_error ?? "").slice(0, 300)}\n\nWhat to check: the payment in Square, then try her card again from the PPS Billing tab (a new try gets a new key). Nothing was charged by this box. It closes by itself after a real new try.`,
+    meta: { owner_key: r.owner_key, last_attempt_at: r.last_attempt_at },
+  }));
+}
+
 export async function syncPpsRetryMissedAlerts(svc: Svc, opts: { dry?: boolean; now?: Date } = {}): Promise<{ missed: Missed[]; opened: number; updated: number; closed: number }> {
   const now = opts.now ?? new Date();
   const runDay = lastRunDay(now);
@@ -65,7 +77,12 @@ export async function syncPpsRetryMissedAlerts(svc: Svc, opts: { dry?: boolean; 
   const { data: logs, error: logErr } = await svc.from("ppa_autocharge_log").select("owner_key, run_at").gte("run_at", since);
   if (logErr) throw new Error(`run log: ${logErr.message}`);
   const logged = new Set(((logs ?? []) as Array<{ owner_key: string; run_at: string }>).filter((l) => pacificDay(l.run_at) === runDay).map((l) => l.owner_key));
-  const missed = missedFrom((rows ?? []) as RetryRow[], logged, runDay);
+  const { data: lastTries, error: ltErr } = await svc.from("ppa_charge_retries").select("owner_key, last_error, last_attempt_at").ilike("last_error", `%${REPLAY_MARK}%`);
+  if (ltErr) throw new Error(`last tries: ${ltErr.message}`);
+  const missed = [
+    ...missedFrom((rows ?? []) as RetryRow[], logged, runDay),
+    ...replaysFrom((lastTries ?? []) as Array<{ owner_key: string; last_error: string | null; last_attempt_at: string | null }>),
+  ];
   let opened = 0, updated = 0, closed = 0;
   if (opts.dry) return { missed, opened, updated, closed };
 

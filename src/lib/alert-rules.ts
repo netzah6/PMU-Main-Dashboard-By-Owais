@@ -261,6 +261,7 @@ export const ALERT_NORMAL_CHECKS = {
       "skipped on purpose (payment link just paid or processing, card already tried today by the Monday run, Square could not answer) → the run writes a line with the reason → no box",
       "retries paid, cancelled or used up → no longer in a retry loop → no box",
       "card tried by hand with the Charge button that day → counts as tried → no box",
+      "second kind of box: her last try got an OLD answer back from Square (not a new try) → box until a real new try",
       "before 11 AM Pacific the box looks at yesterday's run, after 11 AM at today's",
     ],
     live: "card retry list + PPS Billing run log",
