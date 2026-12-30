@@ -12,8 +12,8 @@ import { fileAlert, ghlContactUrl, isTestContact } from "@/lib/alerts";
    Every 30 minutes (the alerts sweep), read only towards GHL:
    - calls on our 3 discovery calendars that start in the next 90 minutes
      (the 2-hour reminder must be out by then) or started in the last 48 hours
-   - cancelled calls, test contacts, and calls booked less than 4 hours before
-     (the booking text was just sent) are left out
+   - cancelled calls, test contacts, and calls booked less than 9 hours before
+     (too late for the 2-hour reminder) are left out
    - a reminder = an outbound text or email after the booking, in the 26 hours
      before the call, with the reminder words; the 5-minute text does not count
    One box per call. It closes by itself when a reminder is found, the call is
@@ -30,7 +30,7 @@ export const DISCOVERY_CALENDARS = [
 const HOUR = 3600_000;
 export const DUE_BEFORE_MS = 1.5 * HOUR;
 export const KEEP_AFTER_MS = 48 * HOUR;
-export const MIN_NOTICE_MS = 4 * HOUR;
+export const MIN_NOTICE_MS = 9 * HOUR; // unconfirmed artists reach the reminders ~6.5 h after booking; the last one goes 2 h before
 const OFF = new Set(["cancelled", "canceled", "invalid"]);
 
 export type Call = { id: string; contactId: string; start: number; booked: number; status: string };

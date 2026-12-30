@@ -40,7 +40,7 @@ export const ALERT_NORMAL_CHECKS = {
   discovery_no_reminder: {
     normal: [
       "call cancelled → skipped, an open box closes",
-      "booked less than 4 hours before the call → skipped (the booking text was just sent)",
+      "booked less than 9 hours before the call → skipped (too late for the 2-hour reminder)",
       "Test Ignore / test contacts → skipped",
       "call more than 90 minutes away → not due yet",
       "a read that fails → no new box, and an open box is left as it is",
