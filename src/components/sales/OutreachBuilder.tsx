@@ -180,7 +180,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
             const t = (f?.people ?? []).find((p: { name: string }) => /test ignore/i.test(p.name));
             if (!t) { setMsg({ ok: false, text: "No contact named Test Ignore found." }); return; }
             if (!window.confirm(`Send text 1 as a test to ${t.name} (…${String(t.phone).slice(-4)})?`)) return;
-            const j = await call("test", { contactId: t.id, step: 0 }); if (j?.ok) setMsg({ ok: true, text: `Test sent to ${t.name}.` });
+            const j = await call("test", { contactId: t.id, step: 0 }); if (j?.ok) { setMsg({ ok: true, text: `Test to ${t.name} goes out within a minute. See it under 4.` }); refresh(); }
           }} className={`${btn} ml-auto text-[#34568a]`}>Send a test to Test Ignore</button>
         </div>
         {!approved && <div className="mt-1 text-[11px] text-[#b45309]">Nothing goes out until you approve the words and press Start.</div>}

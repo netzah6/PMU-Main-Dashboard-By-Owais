@@ -129,10 +129,11 @@ export function StageBox({ initial = null, openSeries = null, openLeft = null }:
                 {d.other.map((o) => <span key={o.stage}>{o.stage} <b className="text-[#1f3559]">{n(o.people)}</b></span>)}
               </div>
             </details>
-            <OutreachBuilderLoader />
             <div className="mt-1 text-right"><button onClick={load} disabled={busy} className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#34568a] disabled:opacity-50"><RefreshCw size={10} /> Read again</button></div>
           </>
         )}
+        {/* own button, outside the slow list: that one takes a minute or more to load */}
+        <OutreachBuilderLoader />
       </div>
     </details>
   );

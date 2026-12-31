@@ -266,7 +266,7 @@ export async function runOutreach(svc: SupabaseClient, opts: Opts = {}) {
   const store = opts.store ?? dbStore(svc);
   const now = opts.now ?? Date.now();
   const live = (await store.runs("sending")).filter((r) => r.status === "sending");
-  const ready = (r: Run) => r.people.filter((p) => !!p.claim || (opts.testOnly ? nextDue(p, r.steps, now) : mayGoNow(p, r.steps, now)));
+  const ready = (r: Run) => r.people.filter((p) => !!p.claim || (opts.testOnly || r.test ? nextDue(p, r.steps, now) : mayGoNow(p, r.steps, now)));
   const toSend = live.some((r) => ready(r).length > 0);
   const toTrack = !opts.dry && (await store.runs(trackWindow(now))).length > 0;
   // a run that Stop ended, or where everyone is finished, gets its last status saved
@@ -292,8 +292,9 @@ async function sendDue(svc: SupabaseClient, store: Store, opts: Opts, now: numbe
   let tok = "", cl: ClientSets | null = null;
   for (const run of runs) {
     if (run.status === "sending") {
+      const testRun = !!opts.testOnly || !!run.test;
       const quick = (p: RunPerson) => (isQuick(run, p.log.length) ? 0 : 1);
-      const queue = run.people.filter((p) => !!p.claim || (opts.testOnly ? nextDue(p, run.steps, now) : mayGoNow(p, run.steps, now))).sort((a, b) => quick(a) - quick(b));
+      const queue = run.people.filter((p) => !!p.claim || (testRun ? nextDue(p, run.steps, now) : mayGoNow(p, run.steps, now))).sort((a, b) => quick(a) - quick(b));
       if (queue.length && !cl) { tok = await token(); cl = await clientSets(svc, tok, await stageOptions(tok)); }
       for (let q = 0; q < queue.length && Date.now() - t0 < SEND_MS; ) {
         // people who must wait for room are skipped, the quick follow-ups still go
@@ -302,7 +303,7 @@ async function sendDue(svc: SupabaseClient, store: Store, opts: Opts, now: numbe
         while (q < queue.length && batch.length < CHUNK) { const p = queue[q++]; if (p.claim || isQuick(run, p.log.length)) batch.push(p); else if (r > 0) { r--; batch.push(p); } }
         if (!batch.length) break;
         checked += batch.length;
-        const go = (await pool(batch, CHUNK, async (p) => ((await check(tok, cl!, run, p, clock(), !!opts.testOnly)) ? p : null))).filter((p): p is RunPerson => !!p);
+        const go = (await pool(batch, CHUNK, async (p) => ((await check(tok, cl!, run, p, clock(), testRun)) ? p : null))).filter((p): p is RunPerson => !!p);
         if (opts.dry) { for (const p of go) { log.push(`${p.name}: text ${p.log.length + 1}`); sent++; if (!isQuick(run, p.log.length)) room--; } continue; }
         const stop = await store.stopped(run.id);
         if (stop) { Object.assign(run, { status: "stopped", stoppedAt: stop.at, stoppedBy: stop.by }); break; }

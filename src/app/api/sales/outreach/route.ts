@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/ppa";
 import { SERIES } from "@/lib/stage-box";
 import {
-  buildAudience, findPeople, firstNameOf, ghlSend, isApproved, nameOf, newRun, render, stageOptions, trackNow, unknownFills, wordsKey, LOC,
+  buildAudience, findPeople, firstNameOf, isApproved, nameOf, newRun, stageOptions, trackNow, unknownFills, wordsKey, LOC,
 } from "@/lib/sales-outreach";
 import { finalSend, summarize, MAX_DAYS, MAX_MIN, type Run, type Step } from "@/lib/sales-outreach-track";
 import { dbStore } from "@/lib/sales-outreach-store";
@@ -34,7 +34,7 @@ function cleanSteps(raw: unknown): Step[] | string {
 }
 
 /** The list shows numbers only; the people come when a send is opened. */
-const row = (r: Run) => ({ id: r.id, startedAt: r.startedAt, status: r.status, texts: r.steps.length, sum: summarize(r) });
+const row = (r: Run) => ({ id: r.id, test: r.test, startedAt: r.startedAt, status: r.status, texts: r.steps.length, sum: summarize(r) });
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth();
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       }
       case "start": {
         if (!isApproved(st.draft)) return NextResponse.json({ error: "Approve the words first." }, { status: 400 });
-        const going = async () => (await store.runs("sending")).some((r) => r.status === "sending");
+        const going = async () => (await store.runs("sending")).some((r) => r.status === "sending" && !r.test);
         if (await going()) return NextResponse.json({ error: "Texts are already going out. Stop that first." }, { status: 400 });
         const aud = await buildAudience(svc, { stageIds: st.draft.stageIds, contactIds: st.draft.contactIds });
         const list = finalSend(aud, b.skipBusy !== false); // "leave them out" is ON unless he unticks it
@@ -118,8 +118,10 @@ export async function POST(req: NextRequest) {
         if (!c || !/test ignore/i.test(`${c.firstName ?? ""} ${c.lastName ?? ""}`)) return NextResponse.json({ error: "Tests go only to a contact named Test Ignore." }, { status: 400 });
         const i = Math.max(0, Math.min(st.draft.steps.length - 1, Number(b.step) || 0));
         const step = st.draft.steps[i]; if (!step) return NextResponse.json({ error: "Save the texts first." }, { status: 400 });
-        const s = await ghlSend(token, c.id, render(step.text, "Test", Date.now()));
-        return NextResponse.json(s.ok ? { ok: true } : { error: s.error }, { status: s.ok ? 200 : 502 });
+        // the same road as a real send (saved, sent by the timer within a minute, tracked), for this one contact
+        const run: Run = { ...newRun([{ afterDays: 0, text: step.text }], [{ id: c.id, name: nameOf(c), first: "Test" }], who), test: true };
+        await store.saveRun(run);
+        return NextResponse.json({ ok: true, run: { id: run.id } });
       }
       default:
         return NextResponse.json({ error: "unknown action" }, { status: 400 });
