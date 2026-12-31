@@ -192,6 +192,27 @@ async function openOrUpdateAlert(svc: Svc, sourceKey: string, title: string, det
   await svc.from("alerts").insert({ type: "client_guard", severity, title: title.slice(0, 300), detail, source_key: sourceKey, meta });
 }
 
+/** Pure: the Alerts box for the label check, or null when everything was fixed by itself. */
+export function guardBoxLines(removeErrors: string[], listOnly: GuardPlan["listOnly"]): { title: string; detail: string } | null {
+  if (!removeErrors.length && !listOnly.length) return null;
+  const lines = [
+    ...removeErrors.map((e) => `Could NOT take the label off: ${e} — please do it by hand`),
+    ...listOnly.map((x) => `${x.name || "?"} (client: ${x.business}, ${x.status || "?"}) got the 2 missed-call texts — check by hand, nothing more goes out from us`),
+  ];
+  const title = removeErrors.length
+    ? `Client check: ${removeErrors.length} client contact(s) still have an AI or text label`
+    : `Client check: ${listOnly.length} client contact(s) got the missed-call texts`;
+  return { title, detail: `${lines.join("\n")}\n\nThese contacts match a client by phone, email or contact id.` };
+}
+
+/** Read the contact back: which of these labels are still on? null = could not read (no box from a failed read). */
+async function labelsStillOn(tok: string, contactId: string, labels: string[]): Promise<string[] | null> {
+  const r = await fetch(`${BASE}/contacts/${contactId}`, { cache: "no-store", headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28" } });
+  if (!r.ok) return null;
+  const tags = (((await r.json()) as { contact?: { tags?: string[] } }).contact?.tags ?? []).map((t) => t.toLowerCase());
+  return labels.filter((l) => tags.includes(l.toLowerCase()));
+}
+
 export type GuardResult = { dry: boolean; checkedAt: string; contacts: number; clientRows: number; matched: number;
   labelled: number; labelErrors: string[]; removed: GuardPlan["remove"]; removeErrors: string[];
   keptFormerOffer: number; listOnly: GuardPlan["listOnly"]; nameOnly: GuardPlan["nameOnly"]; plannedLabels?: number };
@@ -223,14 +244,19 @@ export async function runGuard(svc: Svc, opts: { dry?: boolean; now?: number } =
   await inPool(plan.remove, 4, async (x) => { const e = await tagCall(token, x.contactId, "DELETE", x.labels); if (e) res.removeErrors.push(`${x.name}: ${e}`); else res.removed.push(x); });
 
   const day = res.checkedAt.slice(0, 10);
-  if (res.removed.length || res.removeErrors.length || plan.listOnly.length) {
-    const lines = [
-      ...res.removed.map((x) => `Took off ${x.labels.map((l) => `"${l}"`).join(", ")} from ${x.name || "?"} (client: ${x.business}, ${x.status || "?"})`),
-      ...res.removeErrors.map((e) => `Could NOT take the label off: ${e} — please do it by hand`),
-      ...plan.listOnly.map((x) => `${x.name || "?"} (client: ${x.business}, ${x.status || "?"}) got the 2 missed-call texts — check by hand, nothing more goes out from us`),
-    ];
-    await openOrUpdateAlert(svc, `labels:${day}`, `Client check: ${res.removed.length} client contact(s) had an AI or text label`, `${lines.join("\n")}\n\nThese contacts match a client by phone, email or contact id. They now carry "client match", so our AIs and text lists skip them.`, "high", { removed: res.removed, listOnly: plan.listOnly });
-  }
+  /* Owner 12/31/2026 (INBOX 419): "I don't need to get that kind of alert
+     anymore" — a label the check took off by itself gets NO box. A box opens
+     only when something still needs a person: a label that could not be taken
+     off (or is still on when read back), or a contact who already got the
+     missed-call texts. Alarm rule: a failed fix always opens a box. */
+  await inPool(res.removed.slice(), 4, async (x) => {
+    const still = await labelsStillOn(token, x.contactId, x.labels);
+    if (still === null || !still.length) return;
+    res.removed = res.removed.filter((r) => r !== x);
+    res.removeErrors.push(`${x.name}: ${still.map((l) => `"${l}"`).join(", ")} still on after the check (client: ${x.business}, ${x.status || "?"})`);
+  });
+  const box = guardBoxLines(res.removeErrors, plan.listOnly);
+  if (box) await openOrUpdateAlert(svc, `labels:${day}`, box.title, box.detail, "high", { removeErrors: res.removeErrors, listOnly: plan.listOnly });
   if (plan.nameOnly.length) {
     const lines = plan.nameOnly.slice(0, 25).map((x) => `${x.name} — same name as the owner of ${x.business} (${x.status || "?"})`);
     await openOrUpdateAlert(svc, `${NAME_BOX_PREFIX}${day}`, nameBoxTitle(plan.nameOnly.length), `${lines.join("\n")}${plan.nameOnly.length > 25 ? `\n…and ${plan.nameOnly.length - 25} more` : ""}\n\n${NAME_BOX_NOTE}`, "medium", { nameOnly: plan.nameOnly });
