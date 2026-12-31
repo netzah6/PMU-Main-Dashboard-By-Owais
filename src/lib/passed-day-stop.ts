@@ -5,6 +5,7 @@ import { dashboardUrl } from "@/lib/agent-notify";
 import { CLOSEBOT_SIGN_IN } from "@/lib/closebot-signin";
 import { dndOn, tagStop } from "@/lib/later-leads";
 import { nightTextStudios } from "@/lib/night-text-alert";
+import { getSurveyFieldMap, parseReservedTime, wallToIso } from "@/lib/onebox";
 import type { Msg } from "@/lib/passed-date-alert";
 
 /* ── ✋ Passed-day hard stop for the AI check-ins (#337, INBOX 427, 12/31/2026) ──
@@ -33,7 +34,8 @@ import type { Msg } from "@/lib/passed-date-alert";
 
    Never: Alluring, Yeni, V1, not-Live, Demo (nightTextStudios); test names; DND;
    booked / closed / opted-out labels; a lead the artist took over ("ai off");
-   a lead who wrote after our text.
+   a lead who wrote after our text; a lead who paid, or whose own picked time is
+   still ahead (her check-in stays stopped until that time is over).
    Ships OFF: app_settings "passed_day_stop" = {"on": true} turns it on. While
    off it reads and writes nothing. */
 
@@ -487,7 +489,7 @@ export async function runPassedDayStop(svc: Svc, opts: { budgetMs?: number; now?
     const due = dueNow(st, now);
     for (const l of due.send) {
       if (picks.length >= MAX_TEXTS || Date.now() - t0 > budgetMs * 0.9) break;
-      const p = await sendPick(l, sources.get(l.loc)!, budget).catch((e) => ({ later: e instanceof Error ? e.message : "read failed" }));
+      const p = await sendPick(svc, l, sources.get(l.loc)!, budget).catch((e) => ({ later: e instanceof Error ? e.message : "read failed" }));
       if ("later" in p) l.why = p.later;
       else if ("never" in p) { l.status = "wait"; l.checkAt = now + DAY; l.why = p.never; } // no text, but her check-in stays stopped
       else picks.push(p);
@@ -519,8 +521,27 @@ export function notHer(tags: string[], events: Appt[], now: number): string | nu
   return live.some((e) => Date.parse(`${String(e.startTime).slice(0, 19).replace(" ", "T")}Z`) > now - DAY) ? "she has an appointment" : null;
 }
 
+export type PickRow = { slot_iso: string | null; picked_time_at: string | null; created_at: string; paid_at: string | null };
+/** Her own picked time while it is ahead (pure), same order as her pay page: the reserved time on her contact, else her newest
+    pick on the booking page. 12/31: two leads with a pick on Jan 9 / Jan 15 were offered 3 other times. */
+export function pickedAhead(reservedIso: string, rows: PickRow[], now: number): number | null {
+  const ahead = (iso: string | null | undefined) => { const ms = Date.parse(String(iso ?? "")); return ms > now ? ms : null; };
+  const at = (r: PickRow) => Date.parse(r.picked_time_at ?? r.created_at);
+  const newest = rows.filter((r) => r.slot_iso).sort((a, b) => at(b) - at(a))[0];
+  return ahead(reservedIso) ?? ahead(newest?.slot_iso);
+}
+async function pickStop(svc: Svc, l: Lead, c: Contact, h: Heads, tz: string, now: number): Promise<{ paid: boolean; picked: number | null }> {
+  const { data, error } = await svc.from("onebox_leads").select("slot_iso, picked_time_at, created_at, paid_at").eq("ghl_contact_id", l.contactId).eq("location_id", l.loc);
+  if (error) throw new Error(`lead rows: ${error.message}`); // → next run, never a text on a guess
+  const rows = (data ?? []) as PickRow[];
+  const field = (await getSurveyFieldMap(l.loc, h.H7.Authorization.replace(/^Bearer /, ""))).reserved_time;
+  const val = field ? ((c.customFields as { id?: string; value?: unknown }[] | undefined) ?? []).find((x) => x.id === field)?.value : undefined;
+  const local = val ? parseReservedTime(String(val)) : "";
+  return { paid: rows.some((r) => r.paid_at), picked: pickedAhead(local ? wallToIso(local, tz) : "", rows, now) };
+}
+
 /** Every live check for one text + its words. later = try the next run, never = nothing more for this offer. */
-export async function sendPick(l: Lead, sourceId: string, budget: { retries: number }, allowTest = false): Promise<StopPick | { later: string } | { never: string }> {
+export async function sendPick(svc: Svc, l: Lead, sourceId: string, budget: { retries: number }, allowTest = false): Promise<StopPick | { later: string } | { never: string }> {
   const h = await studioHeads(l.loc), now = Date.now();
   const tz = await studioTz(l.loc, h, budget);
   const w = wall(now, tz);
@@ -532,6 +553,8 @@ export async function sendPick(l: Lead, sourceId: string, budget: { retries: num
   const { events } = await ghlJson<{ events?: Appt[] }>(`${GHL}/contacts/${l.contactId}/appointments`, h.H7, budget);
   const no = notHer(((c.tags as string[] | undefined) ?? []).map((x) => String(x).toLowerCase()), events ?? [], now);
   if (no) return { never: no };
+  const pick = await pickStop(svc, l, c, h, tz, now);
+  if (pick.paid) return { never: "she paid" };
   const first = String(c.firstName ?? "").trim().split(/\s+/)[0];
   const cal = await studioCalendar(l.loc, h, budget);
   const free = await studioSlots(l.loc, h, now, budget, cal);
@@ -543,6 +566,8 @@ export async function sendPick(l: Lead, sourceId: string, budget: { retries: num
     }
     taken = l.spot;
   }
+  /* Only a pick that someone else really took may be replaced by other times. */
+  if (pick.picked && !(taken && pick.picked === spotMs(taken, tz))) return { never: "her picked time is still ahead" };
   const times = threeTimes(free, now);
   return { key: `${l.loc}:${l.contactId}`, op: "send", contactId: l.contactId, sourceId, text: stopText(first ? first[0].toUpperCase() + first.slice(1) : "there", times, taken) };
 }
