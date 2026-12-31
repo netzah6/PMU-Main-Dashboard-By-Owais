@@ -44,10 +44,14 @@ type Ranges = Record<Range, AdBreakdown>;
 type Range = (typeof RANGES)[number];
 /* leads / deposits null = client has no one-box funnel: shown as "—". */
 /* fbLeads / fbDeposits: Facebook's OWN count for the same ad and days (Task 135b, owner 12/19/2026), shown small under ours. */
-type Nums = { spend: number | null; leads: number | null; deposits: number | null; fbLeads?: number | null; fbDeposits?: number | null };
+type Nums = { spend: number | null; leads: number | null; deposits: number | null; fbLeads?: number | null; fbDeposits?: number | null; fbOnlyLeads?: number; fbOnlyDeposits?: number };
 const FB_TIP = "FB = Facebook's own count: it credits the ad when she clicked it in the last 7 days or saw it in the last day, even if she came back later through the studio's page or a post. Our number = the woman's own ad click (her first one counts too).";
 const Fb = ({ v }: { v?: number | null }) => (v == null ? null : <div className="text-[9px] font-normal text-[#8595a8]" title={FB_TIP}>FB {Math.round(v)}</div>);
 const ZERO: Nums = { spend: null, leads: 0, deposits: 0 };
+/* #429 (owner yes 12/31/2026): deposits from women who came from Facebook with no ad name, on a day the studio ran this one campaign only. Apart from our sure count. */
+const FB_ONLY_TIP = "From Facebook, not the ad link: she came from the Facebook app, but the link had no ad name, so she can't be tied to an ad. The studio ran only this campaign that day, so she is shown here — apart from the sure count, never added to it.";
+const FbOnly = ({ d, l }: { d?: number; l?: number }) => (!d ? null
+  : <div className="text-[9px] font-semibold text-[#b45309]" title={`${FB_ONLY_TIP} (${l ?? d} lead${(l ?? d) === 1 ? "" : "s"}, ${d} deposit${d === 1 ? "" : "s"})`}>+{d} from Facebook, not the ad link</div>);
 
 /* Same colors and limits as the Performance and Cost/Deposit tables
    (owner 12/07/2026: "add colors so we know when it's high, when it's okay"). */
@@ -72,7 +76,7 @@ function NumCells({ n }: { n: Nums }) {
       <td className={td}>{n.spend != null ? usd(n.spend) : "—"}</td>
       <td className={td}>{n.leads ?? "—"}<Fb v={n.fbLeads} /></td>
       <td className={cn(td, cpl != null && "font-semibold")} style={paint(cplTone(cpl))}>{cpl != null ? usd(cpl) : "—"}</td>
-      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits ?? "—"}<Fb v={n.fbDeposits} /></td>
+      <td className={cn(td, "font-bold text-[#0e8f88]")}>{n.deposits ?? "—"}<Fb v={n.fbDeposits} /><FbOnly d={n.fbOnlyDeposits} l={n.fbOnlyLeads} /></td>
       <td className={cn(td, cpd != null && "font-semibold")} style={paint(cpdTone(cpd))}>{cpd != null ? usd(cpd) : "—"}</td>
       <td className={cn("py-0.5 px-2 text-right", paid != null && "font-semibold")} style={paint(paidTone(paid))}>{paid != null ? `${Math.round(paid)}%` : n.leads == null ? "—" : "0%"}</td>
     </>
@@ -249,7 +253,7 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
   const campNums = (r: Range, id: string): Nums => {
     const c = data?.[r].campaigns.find((x) => x.campaignId === id);
     if (all?.spendOnly) return { spend: c?.spend ?? 0, leads: null, deposits: null };
-    return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits, fbLeads: c.fbLeads, fbDeposits: c.fbDeposits } : { ...ZERO, spend: 0 };
+    return c ? { spend: c.spend, leads: c.leads, deposits: c.deposits, fbLeads: c.fbLeads, fbDeposits: c.fbDeposits, fbOnlyLeads: c.fbOnlyLeads, fbOnlyDeposits: c.fbOnlyDeposits } : { ...ZERO, spend: 0 };
   };
 
   return (
@@ -353,7 +357,7 @@ export function AdsPanel({ slug, biz, acct, sheetRow, pauses, onPauseChanged }: 
                       </div>
                     </div>
                   ) : (
-                    <span className="text-[#8595a8]" title="These leads did not click an ad: they came from her Facebook or Instagram page, a post, her bio or a shared link (checked 12/18/2026: Facebook's own click code had no ad in it). Rarely, a real ad whose link settings are wrong also lands here.">Not from an ad (Facebook page, post or link)</span>
+                    <span className="text-[#8595a8]" title="These leads came with no ad name on the page link, so they can't be tied to one ad. Many came from the Facebook app (owner 12/31/2026: all campaigns are paid ads); when the studio ran one campaign that day, the campaign row shows them as “from Facebook, not the ad link”. Others came with no Facebook mark at all (her bio, a text, a typed address).">No ad name on the link</span>
                   )} />
                 ))}
               </table>
