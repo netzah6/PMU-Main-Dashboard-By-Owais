@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { scanBadNumbers } from "@/lib/bad-number";
 import { scanPassedDates } from "@/lib/passed-date-alert";
 import { runPassedDayStop } from "@/lib/passed-day-stop";
+import { checkPassedDayStop } from "@/lib/passed-day-stop-alarm";
 
 export const maxDuration = 300;
 
@@ -26,5 +27,7 @@ export async function GET(req: NextRequest) {
   const passedDates = await scanPassedDates(svc, { dryRun, budgetMs: Math.max(0, 240_000 - (Date.now() - t0)) }).catch((e) => ({ error: String(e) }));
   /* ✋ Passed-day hard stop (INBOX 427): off until app_settings "passed_day_stop" = {"on": true}. */
   const passedDayStop = dryRun ? null : await runPassedDayStop(svc, { budgetMs: Math.min(120_000, 270_000 - (Date.now() - t0)) }).catch((e) => ({ error: String(e) }));
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun, hours, ...out, passedDates, passedDayStop });
+  /* 🔔 Its same-day alarm: runs even when the stop above failed. */
+  const passedDayAlarm = dryRun ? null : await checkPassedDayStop(svc).catch((e) => ({ error: String(e) }));
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun, hours, ...out, passedDates, passedDayStop, passedDayAlarm });
 }

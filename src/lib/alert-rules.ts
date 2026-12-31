@@ -135,6 +135,17 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "each save is read back from her GHL contact right after it is made",
   },
+  passed_day_stop: {
+    normal: [
+      "someone else really took her picked time → the 'just taken' text is meant to go, no box",
+      "she picked or paid after our text → no box",
+      "the Mac Mini is busy with a client setup → no box until lists wait 6 hours",
+      "nothing to check, or the stop is switched off on purpose → no 'stands still' box",
+      "texts before the pick check went live (12/31 22:55 UTC) → never counted",
+      "no wrong text in the last 24 hours and the lists come back → the box closes by itself",
+    ],
+    live: "the log of texts CloseBot really sent, against her picks and payments on the booking page, every 30 minutes",
+  },
   fb_no_ad_name: {
     normal: [
       "a few women without the ad name every day is normal (4–14% across all studios, 11/16–12/31) → box only when HALF or more of a studio's Facebook leads in 3 days have no ad name",
