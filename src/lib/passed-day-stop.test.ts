@@ -1,7 +1,7 @@
 /* Passed-day stop: reading days, the lead's steps, and the Mac Mini function against a fake CloseBot. Run: npx tsx --test src/lib/passed-day-stop.test.ts */
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { dueNow, firstOver, maybeSame, mergeResults, noteOffers, notHer, reallyTaken, savedSpot, spotMs, stopScript, takenBy, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
+import { dueNow, firstOver, maybeSame, mergeResults, noteOffers, notHer, pickedAhead, reallyTaken, savedSpot, spotMs, stopScript, takenBy, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
 
 const NY = "America/New_York";
 const over = (t: string, at: string) => { const x = firstOver(t, at, NY); return x === null ? null : new Date(x).toISOString(); };
@@ -206,6 +206,18 @@ describe("who gets no text", () => {
     assert.equal(notHer(["ai on"], [ap("confirmed")], now), "she has an appointment");
     assert.equal(notHer(["booked", "deposit collected"], [], now), "label deposit collected");
     assert.equal(notHer(["onebox-booked"], [], now), "label onebox-booked");
+  });
+  it("a picked time still ahead is found, a passed or replaced one is not", () => {
+    const row = (slot_iso: string | null, picked_time_at: string) => ({ slot_iso, picked_time_at, created_at: picked_time_at, paid_at: null });
+    const jan9 = row("2027-01-09T13:00:00-08:00", "2026-12-22T21:53:07Z"), dec28 = row("2026-12-28T10:00:00-08:00", "2026-12-26T10:00:00Z");
+    assert.equal(pickedAhead("", [jan9], now), Date.parse("2027-01-09T21:00:00Z"));
+    assert.equal(pickedAhead("", [jan9, jan9], now), Date.parse("2027-01-09T21:00:00Z"));
+    assert.equal(pickedAhead("", [jan9, dec28], now), null); // her newest pick is over
+    assert.equal(pickedAhead("", [row(null, "2026-12-30T10:00:00Z"), jan9], now), Date.parse("2027-01-09T21:00:00Z"));
+    assert.equal(pickedAhead("2027-01-05T13:00:00-08:00", [jan9], now), Date.parse("2027-01-05T21:00:00Z")); // the reserved time wins
+    assert.equal(pickedAhead("2026-12-19T13:00:00-08:00", [jan9], now), Date.parse("2027-01-09T21:00:00Z"));
+    assert.equal(pickedAhead("", [], now), null);
+    assert.equal(pickedAhead("not a time", [row("bad", "2026-12-30T10:00:00Z")], now), null);
   });
   it("a taken spot goes first in the next list", () => {
     const l = (contactId: string, overAt: number, taken?: boolean) => ({ loc: "L", contactId, textAt: "2026-12-30T15:00:00Z", overAt, status: "check" as const, rounds: 0, tries: 0, ...(taken ? { taken } : {}) });
