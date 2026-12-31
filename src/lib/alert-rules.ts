@@ -408,6 +408,14 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "CloseBot agents and Sources list, read by the AI Agent (matched by location id)",
   },
+  live_build_failed: {
+    normal: [
+      "a TEST build failing (branch / pull request) → never a box; only the live site's build counts",
+      "the old second Vercel copy (pmu-main-dashboard-by-owais) failing → ignored; only the real site (owais1) counts",
+      "a later live build passes → the box closes by itself",
+    ],
+    live: "GitHub's own record of the live Vercel build (deployment status), sent the moment it finishes",
+  },
 } satisfies Record<NewAlert["type"], NormalCheck>;
 
 /* ── Helpers the scans share ──────────────────────────────────────────────── */

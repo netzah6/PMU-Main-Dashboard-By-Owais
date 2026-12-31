@@ -1,0 +1,27 @@
+# Live-site update alarm (owner 12/31/2026, INBOX 426): when Vercel reports the
+# REAL site's live build (Production – pmu-main-dashboard-by-owais1) as failed,
+# open a red box on the dashboard's Alerts tab; when it passes, close it.
+# Test builds and the old second copy are ignored. Sends no email or text.
+name: Live build alarm
+
+on: deployment_status
+
+jobs:
+  report:
+    if: github.event.deployment.environment == 'Production – pmu-main-dashboard-by-owais1' && contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Tell the dashboard
+        env:
+          KEY: ${{ secrets.DASHBOARD_CRON_SECRET }}
+          STATE: ${{ github.event.deployment_status.state }}
+          ENVIRONMENT: ${{ github.event.deployment.environment }}
+          SHA: ${{ github.event.deployment.sha }}
+          URL: ${{ github.event.deployment_status.target_url }}
+          AT: ${{ github.event.deployment_status.created_at }}
+        run: |
+          if [ -z "$KEY" ]; then echo "DASHBOARD_CRON_SECRET not set"; exit 1; fi
+          body=$(jq -n --arg s "$STATE" --arg e "$ENVIRONMENT" --arg h "$SHA" --arg u "$URL" --arg a "$AT" '{state:$s, environment:$e, sha:$h, url:$u, at:$a}')
+          curl -sS --fail-with-body -m 30 -X POST https://book.pmu-care.com/api/cron/deploy-status \
+            -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d "$body"
