@@ -24,6 +24,13 @@ import type { Msg } from "@/lib/passed-date-alert";
         turns its AI off after a planned text (Demo 12/31), so the same run turns
         it back on and reads it back. She answers → the AI goes on as always.
 
+   "Your spot was taken" (Netzah 12/31, INBOX 429: add scarcity, only when true):
+   her one saved time is still ahead, but someone ELSE has a confirmed booking on
+   it, made in the last 3 days, and the calendar no longer offers it. Then her
+   check-in is stopped too and the text says so, with 3 other free times. A day
+   that simply passed never says "taken". A booker with her phone, email or first
+   name may be herself on a second contact card → never "taken".
+
    Never: Alluring, Yeni, V1, not-Live, Demo (nightTextStudios); test names; DND;
    booked / closed / opted-out labels; a lead the artist took over ("ai off");
    a lead who wrote after our text.
@@ -108,7 +115,39 @@ export function firstOver(body: string, sentIso: string, tz: string): number | n
   return overs.length ? Math.min(...overs) : null;
 }
 
-export type Seen = { offer: { textAt: string; overAt: number } | null; lastIn: string | null };
+/** "Your Monday, Jan 4 at 1 PM time isn't booked yet" / "You picked Thu, Dec 24 at 10:00 AM" → her ONE saved time, studio clock ("2027-01-04T13:00"). Two days on offer = no saved time. */
+export function savedSpot(body: string, sentIso: string, tz: string): string | null {
+  const timed = [...body.matchAll(DATE_RE), ...body.matchAll(NTH_RE)];
+  if (timed.length !== 1 || [...body.matchAll(WEEKDAY_RE)].length || SAYS_OVER_RE.test(body)) return null;
+  const m = timed[0], clock = m[0].match(/(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i);
+  if (!clock || !/\b(?:your|you\s+(?:picked|chose))\b[^.?!]{0,30}$/i.test(body.slice(0, m.index))  && !/^your\b/i.test(m[0])) return null;
+  const at = firstOver(body, sentIso, tz);
+  if (at === null) return null;
+  const w = wall(at, tz);
+  return `${w.ymd}T${String(Math.floor(w.minutes / 60)).padStart(2, "0")}:${String(w.minutes % 60).padStart(2, "0")}`;
+}
+export const spotMs = (spot: string, tz: string) => wallToUtc(spot.slice(0, 10), Number(spot.slice(11, 13)) * 60 + Number(spot.slice(14, 16)), tz);
+
+export type Booking = { contactId?: string; startTime: string; endTime: string; appointmentStatus?: string; appoinmentStatus?: string; deleted?: boolean; dateAdded?: string };
+const JUST_MS = 3 * DAY; // the text says "just taken"
+/** Someone else's confirmed booking on her time, made in the last 3 days, and the time is no longer offered (pure). */
+export function takenBy(at: number, contactId: string, bookings: Booking[], free: string[], now: number): Booking | null {
+  if (at <= now || free.some((s) => Date.parse(s) === at)) return null;
+  return bookings.find((b) => !b.deleted && !!b.contactId && b.contactId !== contactId
+    && ["confirmed", "showed"].includes(String(b.appointmentStatus ?? b.appoinmentStatus ?? "").toLowerCase())
+    && Date.parse(b.startTime) <= at && at < Date.parse(b.endTime)
+    && now - Date.parse(String(b.dateAdded ?? "")) <= JUST_MS) ?? null;
+}
+/** Could the booker be the lead herself on a second contact card? Unsure = yes. */
+export function maybeSame(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const digits = (c: Record<string, unknown>) => String(c.phone ?? "").replace(/\D/g, "").slice(-10);
+  const low = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  const first = (c: Record<string, unknown>) => low(c.firstName).split(/\s+/)[0];
+  if (!first(a) || !first(b)) return true;
+  return (!!digits(a) && digits(a) === digits(b)) || (!!low(a.email) && low(a.email) === low(b.email)) || first(a) === first(b);
+}
+
+export type Seen = { offer: { textAt: string; overAt: number; spot?: string } | null; lastIn: string | null };
 /** Per lead: our last text that offers a day, and when she last wrote. Her answer does NOT close the offer: the old day stays in the chat, and the AI can still copy it. */
 export function openOffers(msgs: Msg[], tz: string): Map<string, Seen> {
   const out = new Map<string, Seen>();
@@ -119,7 +158,10 @@ export function openOffers(msgs: Msg[], tz: string): Map<string, Seen> {
     if (m.direction === "inbound") cur.lastIn = m.dateAdded;
     else if (m.direction === "outbound") {
       const overAt = firstOver(m.body, m.dateAdded, tz);
-      if (overAt !== null) cur.offer = { textAt: m.dateAdded, overAt };
+      if (overAt !== null) {
+        const spot = savedSpot(m.body, m.dateAdded, tz);
+        cur.offer = { textAt: m.dateAdded, overAt, ...(spot ? { spot } : {}) };
+      }
     }
     out.set(c, cur);
   }
@@ -143,8 +185,9 @@ export function threeTimes(slots: string[], now: number): [string, string, strin
   for (const s of ok) if (got.length < 3 && got.every((g) => Math.abs(Date.parse(g) - Date.parse(s)) >= 2.5 * H)) got.push(s);
   return got.length === 3 ? (got.sort((a, b) => Date.parse(a) - Date.parse(b)) as [string, string, string]) : null;
 }
-/* Words wait for the owner's yes (12/31/2026). Nothing is sent while the switch is off. */
-export function stopText(first: string, t: [string, string, string] | null): string {
+/* Nothing is sent while the switch is off. taken = her saved time, only when someone else really booked it. */
+export function stopText(first: string, t: [string, string, string] | null, taken?: string): string {
+  if (taken && t) return `Hi ${first}, your ${slotWords(taken)} spot was just taken. I still have ${slotWords(t[0])}, ${slotWords(t[1])} or ${slotWords(t[2])} open. Which one works best for you?`;
   const hi = `Hi ${first}, just checking in.`;
   if (!t) return `${hi} Are you still thinking about getting this done? Tell me which days work best for you and I'll find you a time.`;
   return `${hi} I have ${slotWords(t[0])}, ${slotWords(t[1])} or ${slotWords(t[2])} open. Which one works best for you?`;
@@ -185,7 +228,7 @@ export function stopScript(src: string | StopPick[], post: string | null, dry = 
     }
     return at;
   };
-  const OURS = /just checking in\\. (I have .* open\\. Which one works best for you|Are you still thinking about getting this done)/;
+  const OURS = /spot was just taken\\. I still have .* open\\. Which one works best for you|just checking in\\. (I have .* open\\. Which one works best for you|Are you still thinking about getting this done)/;
   const isOff = (x) => (x.tags || []).some((t) => String(t).toLowerCase() === "ai off") || x.mostRecentFailureReason === "ai_off";
   const plan = (x) => (x.instances || []).filter((i) => i.followUpTime).map((i) => ({ botId: i.botId, at: toUtc(i.followUpTime, i.followUpTimezone) }));
   const pending = async (id) => { const l = await json(await api("/lead/" + id + "/scheduled-message")); return Array.isArray(l) ? l.filter((s) => String(s.status || "").toLowerCase() === "pending") : null; };
@@ -256,6 +299,8 @@ export type Lead = {
   loc: string; contactId: string; textAt: string; overAt: number;
   status: "check" | "wait" | "held" | "done";
   checkAt?: number; // "wait": look at her check-in again from here
+  spot?: string;    // her one saved time, studio clock
+  taken?: boolean;  // someone else really booked it
   due?: string;     // "held": when the check-in would have gone out
   lastIn?: string;  // her last text we know of
   rounds: number; tries: number; nones?: number; again?: boolean; why?: string;
@@ -352,13 +397,38 @@ export async function studioTexts(loc: string, h: Heads, sinceIso: string, budge
   }
   throw new Error("too many messages to read");
 }
-/** The studio's own booking calendar (the one the AI books on) → its free times, read now. */
-export async function studioSlots(loc: string, h: Heads, now: number, budget: { retries: number }): Promise<string[]> {
+/** The studio's own booking calendar: the one the AI books on. */
+async function studioCalendar(loc: string, h: Heads, budget: { retries: number }): Promise<string> {
   const v = await ghlJson<{ customValues?: { fieldKey?: string; value?: string }[] }>(`${GHL}/locations/${loc}/customValues`, h.H7, budget);
   const cal = (v.customValues ?? []).find((x) => /cc__permanent_makeup_transformation_calendar_id/.test(String(x.fieldKey ?? "")))?.value?.trim();
   if (!cal) throw new Error("no booking calendar");
+  return cal;
+}
+/** Its free times, read now. */
+export async function studioSlots(loc: string, h: Heads, now: number, budget: { retries: number }, cal?: string): Promise<string[]> {
+  cal ??= await studioCalendar(loc, h, budget);
   const j = await ghlJson<Record<string, { slots?: string[] }>>(`${GHL}/calendars/${encodeURIComponent(cal)}/free-slots?startDate=${now}&endDate=${now + SLOT_DAYS * DAY}`, h.H4, budget);
   return Object.entries(j).filter(([k, x]) => /^\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(x?.slots)).flatMap(([, x]) => x.slots!);
+}
+
+/** Every booking on it from now on (a booking already running counts too). */
+async function studioBookings(loc: string, h: Heads, now: number, budget: { retries: number }, cal: string): Promise<Booking[]> {
+  const j = await ghlJson<{ events?: Booking[] }>(`${GHL}/calendars/events?locationId=${loc}&calendarId=${encodeURIComponent(cal)}&startTime=${now - DAY}&endTime=${now + 120 * DAY}`, h.H4, budget);
+  if (!Array.isArray(j.events)) throw new Error("bookings unreadable");
+  return j.events;
+}
+type Contact = Record<string, unknown>;
+const readContact = async (id: string, h: Heads, budget: { retries: number }) => (await ghlJson<{ contact: Contact }>(`${GHL}/contacts/${id}`, h.H7, budget)).contact;
+/** Did someone ELSE really take her saved time? Any doubt = false. */
+export async function reallyTaken(l: { loc: string; contactId: string; spot?: string }, me: Contact | null, h: Heads, tz: string, now: number, budget: { retries: number }, cal?: { bookings: Booking[]; free: string[] }): Promise<boolean> {
+  if (!l.spot) return false;
+  if (!cal) {
+    const id = await studioCalendar(l.loc, h, budget);
+    cal = { bookings: await studioBookings(l.loc, h, now, budget, id), free: await studioSlots(l.loc, h, now, budget, id) };
+  }
+  const b = takenBy(spotMs(l.spot, tz), l.contactId, cal.bookings, cal.free, now);
+  if (!b) return false;
+  return !maybeSame(me ?? await readContact(l.contactId, h, budget), await readContact(b.contactId!, h, budget));
 }
 
 export async function runPassedDayStop(svc: Svc, opts: { budgetMs?: number; now?: number } = {}): Promise<Record<string, unknown>> {
@@ -398,6 +468,13 @@ export async function runPassedDayStop(svc: Svc, opts: { budgetMs?: number; now?
         const since = st.read[s.loc] ? Date.parse(st.read[s.loc]) - 2 * H : now - LOOK_BACK_DAYS * DAY;
         noteOffers(st, s.loc, await studioTexts(s.loc, h, new Date(since).toISOString(), budget), tz);
         st.read[s.loc] = at; read++;
+        /* Saved times still ahead: did someone else book one? Then her next check-in is stopped now. */
+        const open = Object.values(st.leads).filter((l) => l.loc === s.loc && l.spot && !l.taken && l.status !== "done" && spotMs(l.spot, tz) > now);
+        if (open.length) {
+          const id = await studioCalendar(s.loc, h, budget);
+          const cal = { bookings: await studioBookings(s.loc, h, now, budget, id), free: await studioSlots(s.loc, h, now, budget, id) };
+          for (const l of open) if (await reallyTaken(l, null, h, tz, now, budget, cal)) { l.taken = true; l.overAt = now; if (l.status === "wait") l.status = "check"; }
+        }
       } catch { failed.push(s.name); }
     }
   }));
@@ -432,9 +509,10 @@ export async function runPassedDayStop(svc: Svc, opts: { budgetMs?: number; now?
 /** Every live check for one text + its words. later = try the next run, never = nothing more for this offer. */
 export async function sendPick(l: Lead, sourceId: string, budget: { retries: number }, allowTest = false): Promise<StopPick | { later: string } | { never: string }> {
   const h = await studioHeads(l.loc), now = Date.now();
-  const w = wall(now, await studioTz(l.loc, h, budget));
+  const tz = await studioTz(l.loc, h, budget);
+  const w = wall(now, tz);
   if (!allowTest && (w.minutes < SEND_FROM || w.minutes >= SEND_TO)) return { later: "outside texting hours" };
-  const { contact: c } = await ghlJson<{ contact: Record<string, unknown> }>(`${GHL}/contacts/${l.contactId}`, h.H7, budget);
+  const c = await readContact(l.contactId, h, budget);
   const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`;
   if (!allowTest && /\b(test|ignore)\b/i.test(name)) return { never: "test lead" };
   if (dndOn(c)) return { never: "do not text" };
@@ -444,8 +522,18 @@ export async function sendPick(l: Lead, sourceId: string, budget: { retries: num
   /* No zone on these times: a day of slack, "booked" wins when unsure. */
   if ((events ?? []).some((e) => !e.deleted && Date.parse(`${String(e.startTime).slice(0, 19).replace(" ", "T")}Z`) > now - DAY && !["cancelled", "invalid", "noshow"].includes(String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase()))) return { never: "she has an appointment" };
   const first = String(c.firstName ?? "").trim().split(/\s+/)[0];
-  const times = threeTimes(await studioSlots(l.loc, h, now, budget), now);
-  return { key: `${l.loc}:${l.contactId}`, op: "send", contactId: l.contactId, sourceId, text: stopText(first ? first[0].toUpperCase() + first.slice(1) : "there", times) };
+  const cal = await studioCalendar(l.loc, h, budget);
+  const free = await studioSlots(l.loc, h, now, budget, cal);
+  let taken: string | undefined;
+  if (l.taken && l.spot && spotMs(l.spot, tz) > now) { // still ahead: read the bookings again. The day passed since = the normal text.
+    if (!(await reallyTaken(l, c, h, tz, now, budget, { bookings: await studioBookings(l.loc, h, now, budget, cal), free }))) {
+      l.taken = false; l.overAt = spotMs(l.spot, tz);
+      return { never: "her time is not taken any more" };
+    }
+    taken = l.spot;
+  }
+  const times = threeTimes(free, now);
+  return { key: `${l.loc}:${l.contactId}`, op: "send", contactId: l.contactId, sourceId, text: stopText(first ? first[0].toUpperCase() + first.slice(1) : "there", times, taken) };
 }
 
 // ── The Mac Mini's card and its signed link ─────────────────────────────────
@@ -464,7 +552,7 @@ async function queueCard(svc: Svc, id: string, picks: StopPick[]) {
   const sends = picks.filter((p) => p.op === "send").length, at = new Date().toISOString();
   const { error } = await svc.from("agent_proposals").insert({
     id, conversation_id: CONV_ID, message_id: `day-stop#${id.slice(0, 8)}`, contact_id: null, contact_name: "Passed-day stop (CloseBot)", channel: null,
-    client_message: `Passed-day stop: check ${picks.length - sends} planned AI check-ins, send ${sends} approved texts with 3 free times.`,
+    client_message: `Passed-day stop: check ${picks.length - sends} planned AI check-ins, send ${sends} texts with 3 free times.`,
     summary: `CloseBot: passed-day stop (${picks.length - sends} checks, ${sends} texts)`,
     action_type: "account_change", proposed_reply: null,
     action_detail: "Run the given function in CloseBot. It does everything itself. Click nothing, type no message.",

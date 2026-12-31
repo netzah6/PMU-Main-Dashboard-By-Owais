@@ -1,7 +1,7 @@
 /* Passed-day stop: reading days, the lead's steps, and the Mac Mini function against a fake CloseBot. Run: npx tsx --test src/lib/passed-day-stop.test.ts */
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { dueNow, firstOver, mergeResults, noteOffers, stopScript, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
+import { dueNow, firstOver, maybeSame, mergeResults, noteOffers, reallyTaken, savedSpot, spotMs, stopScript, takenBy, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
 
 const NY = "America/New_York";
 const over = (t: string, at: string) => { const x = firstOver(t, at, NY); return x === null ? null : new Date(x).toISOString(); };
@@ -134,5 +134,62 @@ describe("Mac Mini: passed-day stop in CloseBot", () => {
   it("our own text left the AI off → the next look turns it on; an artist's 'ai off' stays", async () => {
     const ours = lead({ tags: ["ai off"], last: SEND.text }); await run(ours, HOLD); assert.equal(ours.toggles, 1);
     const hers = lead({ tags: ["ai off"], last: "Hi it's me, call me" }); await run(hers, HOLD); assert.equal(hers.toggles, 0);
+  });
+});
+
+describe("her saved time was taken (Netzah 12/31, INBOX 429)", () => {
+  const AT = "2026-12-31T15:00:00Z", now = Date.parse(AT);
+  const mine = Date.parse("2027-01-04T13:00:00-05:00");
+  const bk = (o = {}) => ({ contactId: "other", startTime: "2027-01-04T13:00:00-05:00", endTime: "2027-01-04T13:30:00-05:00", appointmentStatus: "confirmed", dateAdded: "2026-12-31T12:00:00.000Z", ...o });
+
+  it("one saved time only: hers, not two days on offer, not a question", () => {
+    assert.equal(savedSpot("Your Monday, Jan 4 at 1 PM time isn't booked yet. Tap here", AT, NY), "2027-01-04T13:00");
+    assert.equal(savedSpot("Hi Noreli! You picked Mon, Jan 4 at 1:00 PM for your eyebrow permanent makeup.", AT, NY), "2027-01-04T13:00");
+    assert.equal(savedSpot("Your Monday the 4th at 1:30 PM spot is still open", AT, NY), "2027-01-04T13:30");
+    assert.equal(savedSpot("I have Monday, Jan 4 at 1 PM or Tuesday, Jan 5 at 2 PM open.", AT, NY), null);
+    assert.equal(savedSpot("Would Monday, Jan 4 at 1 PM work for you?", AT, NY), null);
+    assert.equal(savedSpot("Your Monday, Jan 4 time isn't booked yet", AT, NY), null);
+    assert.equal(spotMs("2027-01-04T13:00", NY), mine);
+  });
+
+  it("taken = a confirmed booking of someone else, new, and the time is not offered", () => {
+    assert.ok(takenBy(mine, "me", [bk()], [], now));
+    assert.equal(takenBy(mine, "me", [bk()], ["2027-01-04T13:00:00-05:00"], now), null); // still offered
+    assert.equal(takenBy(mine, "me", [], [], now), null); // blocked or closed is not "taken"
+    assert.equal(takenBy(mine, "me", [bk({ contactId: "me" })], [], now), null); // hers
+    assert.equal(takenBy(mine, "me", [bk({ appointmentStatus: "new" })], [], now), null); // an unpaid hold
+    assert.equal(takenBy(mine, "me", [bk({ appointmentStatus: "cancelled" })], [], now), null);
+    assert.equal(takenBy(mine, "me", [bk({ dateAdded: "2026-12-20T12:00:00.000Z" })], [], now), null); // not "just"
+    assert.equal(takenBy(mine, "me", [bk({ startTime: "2027-01-04T13:30:00-05:00", endTime: "2027-01-04T14:00:00-05:00" })], [], now), null); // next slot
+    assert.equal(takenBy(mine, "me", [bk()], [], mine + H), null); // the day passed: never "taken"
+  });
+
+  it("the booker may be herself on a second card", async () => {
+    assert.equal(maybeSame({ firstName: "Ana", phone: "+12065550100" }, { firstName: "Eva", phone: "(206) 555-0100" }), true);
+    assert.equal(maybeSame({ firstName: "Ana", email: "a@x.co" }, { firstName: "Eva", email: "A@x.co" }), true);
+    assert.equal(maybeSame({ firstName: "Ana Maria" }, { firstName: "ana" }), true);
+    assert.equal(maybeSame({ firstName: "Ana" }, {}), true);
+    assert.equal(maybeSame({ firstName: "Ana", phone: "+12065550100" }, { firstName: "Eva", phone: "+12065550111" }), false);
+    const real = globalThis.fetch;
+    const run = async (first: string) => {
+      globalThis.fetch = (async () => new Response(JSON.stringify({ contact: { firstName: first, phone: "+12065550111" } }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+      try { return await reallyTaken({ loc: "L", contactId: "me", spot: "2027-01-04T13:00" }, { firstName: "Ana", phone: "+12065550100" }, { H4: {}, H7: {} }, NY, now, { retries: 0 }, { bookings: [bk()], free: [] }); } finally { globalThis.fetch = real; }
+    };
+    assert.equal(await run("Eva"), true);
+    assert.equal(await run("Ana"), false);
+  });
+
+  it("the words, and the new text puts her 3 times on the table, not the taken one as saved", () => {
+    const t = threeTimes(["2027-01-05T10:00:00-05:00", "2027-01-06T13:00:00-05:00", "2027-01-07T16:00:00-05:00"], now);
+    const text = stopText("Ana", t, "2027-01-04T13:00");
+    assert.equal(text, "Hi Ana, your Monday, Jan 4 at 1:00 PM spot was just taken. I still have Tuesday, Jan 5 at 10:00 AM, Wednesday, Jan 6 at 1:00 PM or Thursday, Jan 7 at 4:00 PM open. Which one works best for you?");
+    assert.equal(savedSpot(text, AT, NY), null);
+    assert.doesNotMatch(stopText("Ana", t), /taken/);
+    assert.doesNotMatch(stopText("Ana", null, "2027-01-04T13:00"), /taken/);
+    const st: State = { leads: {}, read: {} };
+    noteOffers(st, "L", [msg("1", "outbound", "2026-12-31T14:00:00Z", "Your Monday, Jan 4 at 1 PM time isn't booked yet.")], NY);
+    assert.equal(st.leads["L:c1"].spot, "2027-01-04T13:00");
+    noteOffers(st, "L", [msg("2", "outbound", "2026-12-31T14:30:00Z", text)], NY);
+    assert.equal(st.leads["L:c1"].spot, undefined);
   });
 });
