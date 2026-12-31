@@ -1,6 +1,7 @@
 import { clickFrom, firstAdFrom, partialSwitch } from "@/lib/partial-leads";
 import { NextRequest, NextResponse } from "next/server";
 import { trustArm } from "@/lib/trust-box";
+import { totalArm } from "@/lib/total-price";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { capiTokens, sendCapiWithTokens, recordCapi, pickFbc, fbclidOf } from "@/lib/meta-capi";
@@ -238,6 +239,10 @@ export async function POST(req: NextRequest) {
     delete answers.trust;
     const tr = String((body as Record<string, unknown>).trust ?? "");
     if ((tr === "a" || tr === "b") && tr === trustArm(phone)) answers.trust = tr;
+    /* Total price test (lib/total-price): same rule. */
+    delete answers.total;
+    const tt = String((body as Record<string, unknown>).total ?? "");
+    if ((tt === "a" || tt === "t") && tt === totalArm(phone)) answers.total = tt;
   }
   const disqualified = !isB2B && (answers.commutable === "No" || answers.seriousness === "0-2");
   const surveyTag = isB2B ? (extras.b2b?.tag || "b2b-onebox-survey") : "onebox-survey";
