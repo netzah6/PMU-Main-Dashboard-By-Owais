@@ -1614,7 +1614,7 @@ export async function filePaidNotBookedAlert(
       : `${a.name} paid ${biz} but is NOT on the calendar (${when})`,
     detail: `${a.what ?? "GoHighLevel refused the booking"}: "${a.error}". She paid the deposit and picked ${when}. ${next}`,
     source_key: `paid-not-booked:${a.slug}:${a.contactId ?? a.name}`,
-    meta: { slug: a.slug, location_id: a.locationId, contact_id: a.contactId, slot_iso: a.slotIso, link: a.contactId ? ghlContactUrl(a.locationId, a.contactId) : null },
+    meta: { slug: a.slug, location_id: a.locationId, contact_id: a.contactId, slot_iso: a.slotIso, link: a.contactId ? ghlContactUrl(a.locationId, a.contactId) : null, ...(a.otherTime ? { other_time: true } : {}) },
     /* A box someone closed must come back if she is still not booked a day
        later (without this a closed box silenced that lead for good). A
        "needs a person" box is filed once per case (her rows are closed to
