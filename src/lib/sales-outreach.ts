@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { SET_ASIDE } from "@/lib/qs-picture";
+import {
+  STOP_WORDS, addReply, applyMessages, mayGoNow, nextDue, statusOf,
+  type Audience, type Busy, type Draft, type LeftKey, type Msg, type Run, type RunPerson, type StageOpt, type Step,
+} from "@/lib/sales-outreach-track";
+import { dbStore, type Store } from "@/lib/sales-outreach-store";
 
 /* Sales tab "Send texts" (owner orders 297 + 298, 12/28/2026): "I will decide who to
    send, which group ... I will manage it from there" / "Yes, add it".
@@ -9,34 +14,19 @@ import { SET_ASIDE } from "@/lib/qs-picture";
    Always left out: clients / closed / signed, stop or do-not-contact, no US or Canada
    phone, test names. No "already got an offer" rule (owner dropped it, 297).
    Texts go out from our agency account, Mon–Fri 10 AM–6 PM in her own time zone.
-   A text after the first one goes only if she has not replied, booked or stopped. */
+   A text after the first one goes only if she has not replied, booked or stopped.
+   Waits in minutes or days, and tracking per person and per text (owner 432, 12/31/2026):
+   the pure rules live in sales-outreach-track.ts, the saving in sales-outreach-store.ts. */
 
 export const LOC = "SfpNMJ5YU9lBkxss47lK";
 const BASE = "https://services.leadconnectorhq.com";
-export const STATE_KEY = "sales_outreach";
 const SALES = "YA9eFBz6BVKNN8381dbx";
 export const QS_NOSHOW_STAGE = "7ca9012d-8905-4488-87b1-52880be7c605"; // Client Journey · Quick Start No Show
 const CLIENT_STAGE_NAMES = ["closed paying client", "pay per appointment closed", "closed custom price"];
 export const STOP_LABELS = ["ppa opt out", "do not contact", "stop", "opted out"];
 export const CLIENT_LABELS = ["client match", "signed"];
-export const PER_RUN = 40;
-
-export type Step = { afterDays: number; text: string };
-export type Draft = { stageIds: string[]; contactIds: string[]; names?: Record<string, string>; from?: string; steps: Step[]; approved?: { by: string; at: string; key: string } | null; savedAt?: string };
-export type Done = "replied" | "booked" | "stop" | "client" | "failed" | "finished" | "stopped";
-export type RunPerson = { id: string; name: string; first: string; tz?: string; sent: number; lastAt?: string; done?: Done; err?: string };
-export type Run = { id: string; startedAt: string; startedBy: string; steps: Step[]; people: RunPerson[]; status: "sending" | "stopped" | "done"; stoppedAt?: string; stoppedBy?: string; lastRunAt?: string; lastNote?: string };
-export type State = { draft: Draft; runs: Run[]; lockUntil?: number };
-export type LeftKey = "client" | "stop" | "notInterested" | "noPhone" | "test" | "dq";
-/** busy: people in "send" who already get other texts now, or are planned for other texts (owner decides; left out by default). */
-export type Busy = { now: { id: string; name: string; why: string }[]; planned: { id: string; name: string; why: string }[] };
-export type Audience = { checkedAt: string; send: { id: string; name: string; stage: string }[]; left: Record<LeftKey, { id: string; name: string }[]>; unread: number; busy?: Busy };
-/** Who really gets it: everyone in send, minus the busy people when "leave them out" is ticked. */
-export function finalSend(a: Pick<Audience, "send" | "busy">, skipBusy: boolean) {
-  if (!skipBusy || !a.busy) return a.send;
-  const out = new Set([...a.busy.now, ...a.busy.planned].map((p) => p.id));
-  return a.send.filter((p) => !out.has(p.id));
-}
+/** At most this many NEW starts and day-later texts in 10 minutes. Texts that follow within minutes are not held back. */
+export const PER_10_MIN = 40;
 
 export const LEFT_NAMES: Record<LeftKey, string> = {
   client: "Clients, closed or signed",
@@ -66,7 +56,6 @@ export function leftOut(c: Contact, cl: ClientSets, pickedDq: boolean): LeftKey 
 }
 
 /** Her own written replies (owner 304): "stop" words → never texted; only "not interested" → left out unless added back by name. */
-const STOP_WORDS = /\b(stop|unsubscribe|remove me|wrong number|take me off)\b/i;
 const WRITTEN = /SMS|EMAIL|Email|FACEBOOK|INSTAGRAM|WHATSAPP/;
 export type ChatMsg = { direction?: string; messageType?: string; body?: string };
 export function saidInChat(msgs: ChatMsg[]): "stop" | "notInterested" | null {
@@ -74,6 +63,19 @@ export function saidInChat(msgs: ChatMsg[]): "stop" | "notInterested" | null {
   if (ins.some((m) => STOP_WORDS.test(m.body ?? ""))) return "stop";
   if (ins.some((m) => /not interested/i.test(m.body ?? ""))) return "notInterested";
   return null;
+}
+type FullMsg = ChatMsg & { id: string; status?: string; dateAdded: string; error?: string };
+/** Her newest messages, live. null = could not be read (then nobody texts her this round). */
+async function readChat(tok: string, id: string): Promise<FullMsg[] | null> {
+  const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${id}`);
+  if (!conv) return null;
+  const out: FullMsg[] = [];
+  for (const cv of conv.conversations ?? []) {
+    const m = await ghl<{ messages?: { messages?: FullMsg[] } }>(tok, `/conversations/${cv.id}/messages?limit=100`);
+    if (!m) return null;
+    out.push(...(m.messages?.messages ?? []));
+  }
+  return out;
 }
 async function chatSays(tok: string, id: string): Promise<"stop" | "notInterested" | null> {
   const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${id}`);
@@ -98,24 +100,8 @@ export function render(text: string, first: string, now: number, tz = "America/L
   return text.replaceAll("{first name}", first || "there").replaceAll("{month}", month).replace(/\s+([,.!?])/g, "$1");
 }
 export const unknownFills = (text: string) => (text.match(/\{[^}]*\}/g) ?? []).filter((f) => !FILLS.includes(f));
-export const wordsKey = (steps: Step[]) => JSON.stringify(steps.map((s) => [s.afterDays, s.text.trim()]));
+export const wordsKey = (steps: Step[]) => JSON.stringify(steps.map((s) => [s.afterMin ? `${s.afterMin}m` : s.afterDays, s.text.trim()]));
 export const isApproved = (d: Draft) => !!d.approved && d.approved.key === wordsKey(d.steps);
-
-/** Mon–Fri, 10 AM to 6 PM in her own time zone (unknown zone: Central). */
-export function inWindow(now: number, tz?: string): boolean {
-  let zone = tz || "America/Chicago";
-  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); } catch { zone = "America/Chicago"; }
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "numeric", hour12: false }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
-  const h = Number(p.hour) % 24;
-  return !["Sat", "Sun"].includes(p.weekday) && h >= 10 && h < 18;
-}
-
-/** Is her next text due? (does not look at the clock window) */
-export function nextDue(p: RunPerson, steps: Step[], now: number): boolean {
-  if (p.done || p.sent >= steps.length) return false;
-  if (p.sent === 0) return true;
-  return now >= Date.parse(p.lastAt ?? "") + steps[p.sent].afterDays * 86_400_000;
-}
 
 /* ── GHL ── */
 async function ghl<T>(tok: string, path: string, init?: RequestInit, version = "2021-07-28"): Promise<T | null> {
@@ -148,7 +134,6 @@ async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Prom
   return out;
 }
 
-export type StageOpt = { id: string; name: string };
 export async function stageOptions(tok?: string): Promise<StageOpt[]> {
   const t = tok ?? (await token());
   const pl = await ghl<{ pipelines?: { id: string; stages: { id: string; name: string }[] }[] }>(t, `/opportunities/pipelines?locationId=${LOC}`);
@@ -222,10 +207,10 @@ export async function buildAudience(svc: SupabaseClient, pick: { stageIds: strin
 /** Which of these people already get other texts now, or are planned for them (rebook / "10 spots"). Reads only. */
 async function busyPeople(svc: SupabaseClient, send: { id: string; name: string }[]): Promise<Busy> {
   const { loadQsOutreach } = await import("@/lib/qs-outreach");
-  const [{ data: pic }, { data: dor }, st, qs] = await Promise.all([
+  const [{ data: pic }, { data: dor }, runs, qs] = await Promise.all([
     svc.from("app_settings").select("value").eq("key", "qs_picture").maybeSingle(),
     svc.from("app_settings").select("value").eq("key", "daily_outreach").maybeSingle(),
-    loadState(svc),
+    dbStore(svc).runs("sending"),
     loadQsOutreach(svc).catch(() => null),
   ]);
   const p = (pic?.value ?? {}) as { cache?: Record<string, { ns?: { kind?: string }; path?: unknown }>; groups?: Record<string, string[] | undefined> };
@@ -238,7 +223,7 @@ async function busyPeople(svc: SupabaseClient, send: { id: string; name: string 
   for (const id of Object.keys(sent)) if (!nowWhy.has(id)) nowWhy.set(id, "rebook / \"10 spots\" texts already started");
   const ad = qs?.cards.find((c) => c.key === "after-demo");
   for (const x of ad?.lists.inNow ?? []) if (!nowWhy.has(x.id)) nowWhy.set(x.id, "after-demo texts");
-  for (const r of st.runs) if (r.status === "sending") for (const x of r.people) if (!x.done && !nowWhy.has(x.id)) nowWhy.set(x.id, "another Send texts group");
+  for (const r of runs) if (r.status === "sending") for (const x of r.people) if (!x.done && !nowWhy.has(x.id)) nowWhy.set(x.id, "another Send texts group");
   const plan: [string, string][] = [["disc", "rebook texts (old missed calls) from 01/05"], ["demo", "rebook texts (old missed demos) from 01/05"], ["g2", "\"10 spots\" texts (paused)"]];
   for (const [g, why] of plan) for (const id of p.groups?.[g] ?? []) if (!sent[id] && !planWhy.has(id)) planWhy.set(id, why);
   const ten = qs?.cards.find((c) => c.key === "t148");
@@ -258,88 +243,171 @@ export async function findPeople(q: string): Promise<{ id: string; name: string;
   return (d?.contacts ?? []).map((c) => ({ id: c.id, name: nameOf(c), phone: c.phone ?? "" }));
 }
 
-/* ── state ── */
-export async function loadState(svc: SupabaseClient): Promise<State> {
-  const { data } = await svc.from("app_settings").select("value").eq("key", STATE_KEY).maybeSingle();
-  const v = (data?.value as State | null) ?? null;
-  return { draft: v?.draft ?? { stageIds: [], contactIds: [], steps: [] }, runs: v?.runs ?? [], lockUntil: v?.lockUntil };
-}
-export async function saveState(svc: SupabaseClient, st: State) {
-  const { error } = await svc.from("app_settings").upsert({ key: STATE_KEY, value: st, updated_at: new Date().toISOString() });
-  if (error) throw new Error(error.message);
-}
-
-export type Sender = (tok: string, contactId: string, message: string) => Promise<{ ok: boolean; error?: string }>;
+/* ── sending ── */
+export type Sender = (tok: string, contactId: string, message: string) => Promise<{ ok: boolean; id?: string; error?: string }>;
 export const ghlSend: Sender = async (tok, contactId, message) => {
   const r = await fetch(`${BASE}/conversations/messages`, { method: "POST", headers: { Authorization: `Bearer ${tok}`, Version: "2021-04-15", "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ type: "SMS", contactId, message }) });
-  return r.ok ? { ok: true } : { ok: false, error: `HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}` };
+  if (!r.ok) return { ok: false, error: `HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}` };
+  const j = (await r.json().catch(() => ({}))) as { messageId?: string };
+  return { ok: true, id: j.messageId };
 };
 
-/** Every 10 minutes: send the texts that are due. Re-checks each person live right before. */
-/** testOnly (team tests): sends ONLY to contacts named "Test Ignore", ignores the clock window. */
-export async function runOutreach(svc: SupabaseClient, opts: { now?: number; send?: Sender; dry?: boolean; testOnly?: boolean } = {}) {
+export function newRun(steps: Step[], people: Pick<RunPerson, "id" | "name" | "first" | "tz">[], by: string, now = Date.now()): Run {
+  const at = new Date(now).toISOString();
+  return { id: `r${now}`, startedAt: at, startedBy: by, steps, status: "sending", lastSendAt: at, trackedAt: at, people: people.map((p) => ({ ...p, log: [] })) };
+}
+
+type Opts = { now?: number; send?: Sender; dry?: boolean; testOnly?: boolean; store?: Store };
+const LOCK_MS = 6 * 60_000, SEND_MS = 220_000, CHUNK = 5;
+
+/** Every minute: send the texts that are due, then (every 10 minutes) read delivery and replies.
+    testOnly (team tests): sends ONLY to contacts named "Test Ignore", ignores the clock window. */
+export async function runOutreach(svc: SupabaseClient, opts: Opts = {}) {
+  const store = opts.store ?? dbStore(svc);
   const now = opts.now ?? Date.now();
-  const st = await loadState(svc);
-  const live = st.runs.filter((r) => r.status === "sending");
-  if (!live.length) return { sent: 0, note: "nothing started" };
-  if (!opts.dry && st.lockUntil && st.lockUntil > now) return { sent: 0, note: "another run is busy" };
-  if (!opts.dry) { st.lockUntil = now + 8 * 60_000; await saveState(svc, st); }
-  const tok = await token();
+  const live = (await store.runs("sending")).filter((r) => r.status === "sending");
+  const ready = (r: Run) => r.people.filter((p) => !!p.claim || (opts.testOnly ? nextDue(p, r.steps, now) : mayGoNow(p, r.steps, now)));
+  const toSend = live.some((r) => ready(r).length > 0);
+  const toTrack = !opts.dry && (await store.runs(trackWindow(now))).length > 0;
+  // a run that Stop ended, or where everyone is finished, gets its last status saved
+  const toClose = !opts.dry && (await store.runs("sending")).some((r) => r.status === "stopped" || r.people.every((p) => p.done));
+  if (!toSend && !toTrack && !toClose) return { sent: 0, note: live.length ? "nobody due now" : "nothing started" };
+  if (opts.dry) return sendDue(svc, store, opts, now);
+  if (!(await store.lock(LOCK_MS))) return { sent: 0, note: "another run is busy" };
+  try {
+    const out = toSend || toClose ? await sendDue(svc, store, opts, now) : { sent: 0 };
+    const tracked = toTrack ? await trackRuns(store, now) : undefined;
+    return { ...out, tracked };
+  } finally { await store.unlock(); }
+}
+
+async function sendDue(svc: SupabaseClient, store: Store, opts: Opts, now: number) {
+  const t0 = Date.now(), clock = () => (opts.now === undefined ? Date.now() : now);
   const send = opts.send ?? ghlSend;
-  const stages = await stageOptions(tok);
-  const cl = await clientSets(svc, tok, stages);
   let sent = 0, checked = 0;
   const log: string[] = [];
-  for (const run of live) {
-    for (const p of run.people) {
-      if (sent >= PER_RUN || Date.now() - now > 240_000) break;
-      if (!nextDue(p, run.steps, now) || (!opts.testOnly && !inWindow(now, p.tz))) continue;
-      checked++;
-      const c = (await ghl<{ contact?: Contact }>(tok, `/contacts/${p.id}`))?.contact;
-      if (!c) continue;
-      const isTest = /test ignore/i.test(`${c.firstName ?? ""} ${c.lastName ?? ""}`);
-      if (opts.testOnly && !isTest) continue; // a test never texts a real person
-      const k = opts.testOnly ? leftOut({ ...c, id: p.id, firstName: "", lastName: "", contactName: "" }, cl, true) : leftOut({ ...c, id: p.id }, cl, true);
-      if (k === "client") { p.done = "client"; continue; }
-      if (k) { p.done = "stop"; continue; }
-      if ((await chatSays(tok, p.id)) === "stop") { p.done = "stop"; continue; }
-      p.tz = c.timezone || p.tz;
-      if (!opts.testOnly && !inWindow(now, p.tz)) continue;
-      if (p.sent > 0) {
-        const since = Date.parse(run.startedAt);
-        const conv = await ghl<{ conversations?: { id: string }[] }>(tok, `/conversations/search?locationId=${LOC}&contactId=${p.id}`);
-        let replied = false;
-        for (const cv of conv?.conversations ?? []) {
-          const m = await ghl<{ messages?: { messages?: { direction?: string; dateAdded: string; messageType?: string }[] } }>(tok, `/conversations/${cv.id}/messages?limit=50`);
-          if ((m?.messages?.messages ?? []).some((x) => x.direction === "inbound" && Date.parse(x.dateAdded) > since && !/ACTIVITY/.test(x.messageType ?? ""))) replied = true;
+  const runs = await store.runs("sending"); // read again: we hold the lock now
+  const isQuick = (r: Run, i: number) => i > 0 && !!r.steps[i].afterMin;
+  let room = PER_10_MIN - (await store.runs("recent")).flatMap((r) => r.people.flatMap((p) => p.log.filter((s) => !isQuick(r, s.step) && Date.parse(s.at) > now - 10 * 60_000))).length;
+  let tok = "", cl: ClientSets | null = null;
+  for (const run of runs) {
+    if (run.status === "sending") {
+      const quick = (p: RunPerson) => (isQuick(run, p.log.length) ? 0 : 1);
+      const queue = run.people.filter((p) => !!p.claim || (opts.testOnly ? nextDue(p, run.steps, now) : mayGoNow(p, run.steps, now))).sort((a, b) => quick(a) - quick(b));
+      if (queue.length && !cl) { tok = await token(); cl = await clientSets(svc, tok, await stageOptions(tok)); }
+      for (let q = 0; q < queue.length && Date.now() - t0 < SEND_MS; ) {
+        // people who must wait for room are skipped, the quick follow-ups still go
+        const batch: RunPerson[] = [];
+        let r = room;
+        while (q < queue.length && batch.length < CHUNK) { const p = queue[q++]; if (p.claim || isQuick(run, p.log.length)) batch.push(p); else if (r > 0) { r--; batch.push(p); } }
+        if (!batch.length) break;
+        checked += batch.length;
+        const go = (await pool(batch, CHUNK, async (p) => ((await check(tok, cl!, run, p, clock(), !!opts.testOnly)) ? p : null))).filter((p): p is RunPerson => !!p);
+        if (opts.dry) { for (const p of go) { log.push(`${p.name}: text ${p.log.length + 1}`); sent++; if (!isQuick(run, p.log.length)) room--; } continue; }
+        const stop = await store.stopped(run.id);
+        if (stop) { Object.assign(run, { status: "stopped", stoppedAt: stop.at, stoppedBy: stop.by }); break; }
+        for (const p of go) p.claim = { step: p.log.length, at: new Date(clock()).toISOString() };
+        await store.saveRun(run); // saved BEFORE sending
+        for (const p of go) {
+          const i = p.log.length, at = clock();
+          const r2 = await send(tok, p.id, render(run.steps[i].text, p.first, at, p.tz)).catch((e: unknown) => ({ ok: false, id: undefined, error: e instanceof Error ? e.message : "failed", unsure: true }));
+          if ("unsure" in r2) continue; // no answer from GHL: the claim stays, next round looks in her chat
+          const iso = new Date(at).toISOString();
+          delete p.claim;
+          p.log.push({ step: i, at: iso, status: r2.ok ? "sent" : "failed", ...(r2.id ? { msgId: r2.id } : {}), ...(r2.error ? { err: r2.error } : {}) });
+          run.lastSendAt = iso;
+          if (!isQuick(run, i)) room--;
+          if (r2.ok) sent++;
+          if (!r2.ok) { p.done = "failed"; p.err = r2.error; } else if (p.log.length >= run.steps.length) p.done = "finished";
+          if (!opts.send) await new Promise((res) => setTimeout(res, 400));
         }
-        if (replied) { p.done = "replied"; continue; }
-        const ap = await ghl<{ events?: { appointmentStatus?: string; dateAdded?: string; deleted?: boolean }[] }>(tok, `/contacts/${p.id}/appointments`);
-        if ((ap?.events ?? []).some((e) => !e.deleted && e.appointmentStatus !== "cancelled" && Date.parse(e.dateAdded ?? "") > since)) { p.done = "booked"; continue; }
+        await store.saveRun(run);
       }
-      const text = render(run.steps[p.sent].text, p.first, now, p.tz);
-      if (opts.dry) { log.push(`${p.name}: text ${p.sent + 1}`); sent++; continue; }
-      const r = await send(tok, p.id, text);
-      if (r.ok) { p.sent++; p.lastAt = new Date(now).toISOString(); sent++; if (p.sent >= run.steps.length) p.done = "finished"; }
-      else { p.done = "failed"; p.err = r.error; }
-      await new Promise((res) => setTimeout(res, 400));
     }
-    if (run.people.every((p) => p.done)) run.status = "done";
+    if (opts.dry) continue;
+    if (run.status === "sending" && run.people.every((p) => p.done)) run.status = "done";
     run.lastRunAt = new Date(now).toISOString();
-    run.lastNote = `${sent} sent this round`;
+    await store.saveRun(run);
   }
-  if (opts.dry) return { sent, checked, note: "dry run: nothing sent or saved", log };
-  st.lockUntil = 0;
-  // keep edits made while we were sending (stop button): re-read and merge only people progress
-  const fresh = await loadState(svc);
-  for (const run of live) {
-    const f = fresh.runs.find((r) => r.id === run.id);
-    if (!f) continue;
-    f.people = run.people;
-    f.lastRunAt = run.lastRunAt; f.lastNote = run.lastNote;
-    if (f.status === "sending" && run.status === "done") f.status = "done";
+  return opts.dry ? { sent, checked, note: "dry run: nothing sent or saved", log } : { sent, checked };
+}
+
+/** Live check of one person right before a text. true = send it. Marks why not on the person. */
+async function check(tok: string, cl: ClientSets, run: Run, p: RunPerson, now: number, testOnly: boolean): Promise<boolean> {
+  const c = (await ghl<{ contact?: Contact }>(tok, `/contacts/${p.id}`))?.contact;
+  if (!c) return false;
+  const isTest = /test ignore/i.test(`${c.firstName ?? ""} ${c.lastName ?? ""}`);
+  if (testOnly && !isTest) return false; // a test never texts a real person
+  const chat = await readChat(tok, p.id);
+  if (!chat) return false;
+  if (p.claim) {
+    // the last round broke while sending this one: did it go out?
+    const { step, at } = p.claim, from = Date.parse(at) - 10_000;
+    const want = render(run.steps[step].text, p.first, Date.parse(at), p.tz).trim();
+    const hit = chat.find((m) => m.direction === "outbound" && Date.parse(m.dateAdded) >= from && (m.body ?? "").trim() === want);
+    delete p.claim;
+    if (hit) {
+      p.log.push({ step, at: hit.dateAdded, msgId: hit.id, status: statusOf(hit.status) });
+      if (p.log.length >= run.steps.length) p.done = "finished";
+      return false;
+    }
   }
-  fresh.lockUntil = 0;
-  await saveState(svc, fresh);
-  return { sent, checked };
+  const k = testOnly ? leftOut({ ...c, id: p.id, firstName: "", lastName: "", contactName: "" }, cl, true) : leftOut({ ...c, id: p.id }, cl, true);
+  if (k) { p.done = k === "client" ? "client" : "stop"; return false; }
+  if (p.log.length) {
+    const ins = chat.filter((m) => m.direction === "inbound" && !/ACTIVITY/.test(m.messageType ?? "") && Date.parse(m.dateAdded) > Date.parse(run.startedAt));
+    for (const m of ins) if (WRITTEN.test(m.messageType ?? "")) addReply(p, m.dateAdded, m.body ?? "");
+    if (saidInChat(chat) === "stop") { p.done = "stop"; return false; }
+    if (ins.length) { p.done = "replied"; return false; }
+    // the text before did not arrive: no point in sending the next one
+    const last = p.log[p.log.length - 1], m = chat.find((x) => x.id === last.msgId);
+    if (m) { last.status = statusOf(m.status); if (m.error) last.err = m.error.slice(0, 160); }
+    if (last.status === "failed") { p.done = "failed"; p.err = last.err; return false; }
+    const ap = await ghl<{ events?: { appointmentStatus?: string; dateAdded?: string; deleted?: boolean }[] }>(tok, `/contacts/${p.id}/appointments`);
+    if (!ap) return false;
+    if ((ap.events ?? []).some((e) => !e.deleted && e.appointmentStatus !== "cancelled" && Date.parse(e.dateAdded ?? "") > Date.parse(run.startedAt))) { p.done = "booked"; return false; }
+  } else if (saidInChat(chat) === "stop") { p.done = "stop"; return false; }
+  p.tz = c.timezone || p.tz;
+  return testOnly ? nextDue(p, run.steps, now) : mayGoNow(p, run.steps, now);
+}
+
+/* ── tracking: delivered / failed / replied, read from GHL ── */
+const TRACK_DAYS = 14;
+const trackWindow = (now: number) => ({ trackDue: new Date(now - 9.5 * 60_000).toISOString(), sentAfter: new Date(now - TRACK_DAYS * 86_400_000).toISOString() });
+
+/** All text messages of our account since `from`. null = could not read them all. */
+export async function readTexts(from: number): Promise<Msg[] | null> {
+  const tok = await token();
+  const out: Msg[] = []; let cur = "";
+  for (let pg = 0; pg < 80; pg++) {
+    const j = await ghl<{ messages?: Msg[]; nextCursor?: string }>(tok, `/conversations/messages/export?locationId=${LOC}&channel=SMS&limit=500&sortBy=createdAt&sortOrder=desc&startDate=${new Date(from).toISOString()}${cur ? `&cursor=${encodeURIComponent(cur)}` : ""}`, undefined, "2021-04-15");
+    if (!j) return null;
+    out.push(...(j.messages ?? []));
+    if (!j.nextCursor) return out;
+    cur = j.nextCursor;
+  }
+  return null;
+}
+
+/** Needs the lock. Looks back a day more than the last look, because "delivered" can come late. */
+async function trackRuns(store: Store, now: number, only?: string) {
+  const runs = only ? [await store.run(only)].filter((r): r is Run => !!r) : await store.runs(trackWindow(now));
+  if (!runs.length) return { runs: 0 };
+  const from = Math.min(...runs.map((r) => Math.max(Date.parse(r.startedAt), Date.parse(r.trackedAt) - 86_400_000))) - 60_000;
+  const msgs = await readTexts(from);
+  if (!msgs) return { runs: 0, error: "could not read the messages in GHL" };
+  for (const r of runs) {
+    applyMessages(r, msgs, (p, step, at) => render(r.steps[step].text, p.first, at, p.tz));
+    r.trackedAt = new Date(now).toISOString();
+    await store.saveRun(r);
+  }
+  return { runs: runs.length, texts: msgs.length };
+}
+/** The "Read again" button. */
+export async function trackNow(svc: SupabaseClient, id: string, store: Store = dbStore(svc)): Promise<{ run: Run | null; note?: string }> {
+  if (!(await store.lock(LOCK_MS))) return { run: await store.run(id), note: "Texts are going out right now. Try again in a minute." };
+  try {
+    const r = await trackRuns(store, Date.now(), id);
+    return { run: await store.run(id), note: "error" in r ? "Could not read the messages in GHL. Try again." : undefined };
+  } finally { await store.unlock(); }
 }

@@ -4,7 +4,8 @@ import { runOutreach } from "@/lib/sales-outreach";
 
 export const maxDuration = 300;
 
-// Every 10 minutes: sends the Sales tab texts the owner started (297 + 298).
+// Every minute (waits can be a few minutes): sends the Sales tab texts the owner started
+// (297 + 298), and every 10 minutes reads delivery and replies for them (432).
 // Does nothing until someone approved the words and pressed Start.
 // ?dry=1 = says who would get a text now; sends and saves nothing.
 export async function GET(req: NextRequest) {

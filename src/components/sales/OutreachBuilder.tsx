@@ -1,13 +1,15 @@
 "use client";
 import { useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { finalSend, type Audience, type Run, type Step, type StageOpt, type Draft, type LeftKey } from "@/lib/sales-outreach";
+import { finalSend, MAX_DAYS, MAX_MIN, type Audience, type Run, type Step, type StageOpt, type Draft, type LeftKey } from "@/lib/sales-outreach-track";
+import { OutreachTracking, type RunRow } from "@/components/sales/OutreachTracking";
 
 /* Sales tab "Send texts" (owner 297 + 298): 1) pick who, 2) pick / change the
-   words, 3) approve the words and press Start. Nothing goes out before step 3. */
+   words and the waits (minutes or days), 3) approve the words and press Start.
+   Nothing goes out before step 3. 4) see who got it and who replied (owner 432). */
 
 type SeriesOpt = { key: string; name: string; steps: Step[] };
-export type BuilderData = { stages: StageOpt[]; series: SeriesOpt[]; state: { draft: Draft; approvedNow: boolean; runs: Run[] } };
+export type BuilderData = { stages: StageOpt[]; series: SeriesOpt[]; state: { draft: Draft; approvedNow: boolean; runs: RunRow[] } };
 const LEFT: Record<LeftKey, string> = {
   client: "Clients, closed or signed",
   stop: "Asked to stop / do not contact",
@@ -19,7 +21,7 @@ const LEFT: Record<LeftKey, string> = {
 const btn = "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50";
 const when = (s?: string) => (s ? new Date(s).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "");
 
-export function OutreachBuilder({ data, initialAudience = null, initialEdit = null, initialOpenLeft = null }: { data: BuilderData; initialAudience?: Audience | null; initialEdit?: number | null; initialOpenLeft?: string | null }) {
+export function OutreachBuilder({ data, initialAudience = null, initialEdit = null, initialOpenLeft = null, initialRun = null }: { data: BuilderData; initialAudience?: Audience | null; initialEdit?: number | null; initialOpenLeft?: string | null; initialRun?: Run | null }) {
   const d0 = data.state.draft;
   const [stageIds, setStageIds] = useState<string[]>(d0.stageIds);
   const [people, setPeople] = useState<{ id: string; name: string }[]>(d0.contactIds.map((id) => ({ id, name: d0.names?.[id] ?? "1 person" })));
@@ -32,7 +34,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [q, setQ] = useState(""); const [found, setFound] = useState<{ id: string; name: string; phone: string }[]>([]);
-  const [runs, setRuns] = useState<Run[]>(data.state.runs);
+  const [runs, setRuns] = useState<RunRow[]>(data.state.runs);
   const [openLeft, setOpenLeft] = useState<string | null>(initialOpenLeft);
   const [skipBusy, setSkipBusy] = useState(true); // owner decides; ON by default (no two series at once)
   const list = aud ? finalSend(aud, skipBusy) : [];
@@ -45,9 +47,10 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "failed" }); return null; } finally { setBusy(null); }
   };
   const changeWords = (s: Step[]) => { setSteps(s); setDirty(true); setApproved(null); };
+  const setWait = (i: number, n: number, min: boolean) => changeWords(steps.map((x, k) => (k === i ? (min ? { text: x.text, afterDays: 0, afterMin: n } : { text: x.text, afterDays: n }) : x)));
   const toggle = (id: string) => { setStageIds((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id])); setAud(null); };
   const save = async () => { const j = await call("save", { steps, from }); if (j?.ok) { setDirty(false); setMsg({ ok: true, text: "Saved." }); } return !!j?.ok; };
-  const refresh = async () => { const r = await fetch("/api/sales/outreach"); if (r.ok) setRuns((await r.json()).state.runs); };
+  const refresh = async () => { const r = await fetch("/api/sales/outreach?runs=1"); if (r.ok) setRuns((await r.json()).runs); };
   const start = async () => {
     if (!aud) return;
     if (!window.confirm(`Send to ${list.length} artists?\n\nText 1 goes out Mon–Fri, 10 AM–6 PM in each artist's time zone.`)) return;
@@ -143,8 +146,9 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
             <li key={i} className="rounded border border-[#e4ebf2] px-2 py-1">
               <div className="flex items-center gap-2 text-[11px] font-semibold text-[#34568a]">
                 <span>Text {i + 1}</span>
-                {i === 0 ? <span className="font-normal text-[#697a91]">first day</span> : (
-                  <span className="font-normal text-[#697a91]"><input type="number" min={1} max={30} value={s.afterDays} onChange={(e) => changeWords(steps.map((x, k) => (k === i ? { ...x, afterDays: Number(e.target.value) } : x)))} className="w-10 rounded border border-[#d5dfeb] px-1" /> days after the last text</span>
+                {i === 0 ? <span className="font-normal text-[#697a91]">goes out first</span> : (
+                  <span className="font-normal text-[#697a91]"><input type="number" min={1} max={s.afterMin ? MAX_MIN : MAX_DAYS} value={(s.afterMin ?? s.afterDays) || ""} onChange={(e) => setWait(i, Number(e.target.value), s.afterMin !== undefined)} className="w-12 rounded border border-[#d5dfeb] px-1" />{" "}
+                    <select value={s.afterMin !== undefined ? "min" : "day"} onChange={(e) => setWait(i, e.target.value === "min" ? 5 : 3, e.target.value === "min")} className="rounded border border-[#d5dfeb] px-0.5"><option value="min">minutes</option><option value="day">days</option></select> after text {i}</span>
                 )}
                 <button onClick={() => setEdit(edit === i ? null : i)} title="Change the words" className="ml-auto text-[#34568a]"><Pencil size={13} /></button>
                 <button onClick={() => { changeWords(steps.filter((_, k) => k !== i)); setEdit(null); }} title="Remove" className="text-[#be123c]"><Trash2 size={13} /></button>
@@ -158,7 +162,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
         <div className="mt-1.5 flex items-center gap-2">
           <button onClick={() => { changeWords([...steps, { afterDays: 3, text: "" }]); setEdit(steps.length); }} disabled={steps.length >= 6} className={`${btn} text-[#34568a]`}><Plus size={12} /> Add a text</button>
           <button onClick={save} disabled={!dirty || !!busy} className={`${btn} bg-[#e8eef7] text-[#34568a]`}>{busy === "save" && <Loader2 size={12} className="animate-spin" />} Save words</button>
-          <span className="text-[11px] text-[#697a91]">Write {"{first name}"} for her name. Later texts go only if she did not reply, book or say stop.</span>
+          <span className="text-[11px] text-[#697a91]">Write {"{first name}"} for her name. Later texts go only if she did not reply, book or say stop. Never at night: what is left at 6 PM waits for the next workday, 10 AM.</span>
         </div>
       </section>
 
@@ -184,25 +188,7 @@ export function OutreachBuilder({ data, initialAudience = null, initialEdit = nu
 
       {msg && <div className={`rounded px-2 py-1 text-[12px] ${msg.ok ? "bg-[#e7f6ec] text-[#15803d]" : "bg-[#fde8ee] text-[#be123c]"}`}>{msg.text}</div>}
 
-      {runs.length > 0 && (
-        <section className="rounded-md bg-white p-2">
-          <div className="mb-1 font-semibold">Sending now and before</div>
-          {runs.slice(0, 5).map((r) => {
-            const n = (f: (p: Run["people"][number]) => boolean) => r.people.filter(f).length;
-            return (
-              <div key={r.id} className="flex flex-wrap items-center gap-x-3 border-t border-[#eef2f7] py-1 text-[11px] first:border-0">
-                <span className="font-semibold">{when(r.startedAt)}</span>
-                <span>{r.people.length} artists · {r.steps.length} texts</span>
-                <span>text 1 sent {n((p) => p.sent >= 1)}</span>
-                <span className="text-[#15803d]">replied {n((p) => p.done === "replied")} · booked {n((p) => p.done === "booked")}</span>
-                <span className="text-[#697a91]">stopped {n((p) => p.done === "stop" || p.done === "client")}{n((p) => p.done === "failed") ? ` · failed ${n((p) => p.done === "failed")}` : ""}</span>
-                <span className={r.status === "sending" ? "font-semibold text-[#15803d]" : "text-[#697a91]"}>{r.status === "sending" ? "sending" : r.status === "stopped" ? "stopped" : "done"}</span>
-                {r.status === "sending" && <button onClick={async () => { if (window.confirm("Stop these texts? Nobody gets another one.")) { const j = await call("stop", { runId: r.id }); if (j?.ok) refresh(); } }} className={`${btn} ml-auto border border-[#be123c] text-[#be123c]`}>■ Stop</button>}
-              </div>
-            );
-          })}
-        </section>
-      )}
+      <OutreachTracking rows={runs} onChange={refresh} initialOpen={initialRun} />
     </div>
   );
 }
