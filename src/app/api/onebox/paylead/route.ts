@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { getSurveyFieldMap, liveAppointmentsOnCalendar, parseReservedTime, wallToIso } from "@/lib/onebox";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { externalIdHash } from "@/lib/meta-capi";
+import { slotStillFree } from "@/lib/slot-still-free";
 
 // Payment-link lookup: the AI's follow-up message sends the lead
 //   {{custom_values.cc__deposit_funnel_url}}?t={{contact.id}}
@@ -64,10 +65,12 @@ export async function GET(req: NextRequest) {
   // team) already made one — the time she actually agreed to in chat.
   let booked = "";
   let tz = "";
+  let ghlToken = "";
   const paidIds = new Set(((paidRows ?? []) as { ghl_appointment_id: string | null }[]).map((r) => String(r.ghl_appointment_id)));
   try {
     const tok = await getAppLocationToken(client.location_id as string);
     if (tok.token) {
+      ghlToken = tok.token;
       const calendarId = String((client.config as Record<string, string> | null)?.calendarId ?? "");
       const [fieldMap, r, appts] = await Promise.all([
         getSurveyFieldMap(client.location_id as string, tok.token),
@@ -111,7 +114,16 @@ export async function GET(req: NextRequest) {
   const funnelPick = String(lead?.slot_iso ?? "");
   // The reserved-time field is the studio's wall clock; judge it in her tz.
   const reserved = ghl?.reserved ? (tz ? ahead(wallToIso(ghl.reserved, tz)) : ghl.reserved) : "";
-  const slotIso = booked || reserved || ahead(funnelPick);
+  let slotIso = booked || reserved || ahead(funnelPick);
+  /* Her old funnel pick (no appointment or hold of hers behind it): only
+     while GHL still lists that time as open. Otherwise the page took her
+     deposit for a time GHL then refused to book (12/29, #423). Taken → no time → the page shows the calendar, like a passed
+     time. A failed look keeps the old behaviour (null). */
+  let slotGone = false;
+  if (slotIso && !booked && !reserved && ghlToken) {
+    const calendarId = String((client.config as Record<string, string> | null)?.calendarId ?? "");
+    if (calendarId && (await slotStillFree(calendarId, slotIso, ghlToken)) === false) { slotIso = ""; slotGone = true; }
+  }
   const email = String((lead?.answers as { email?: string } | null)?.email ?? "") || ghl?.email || "";
   /* "Next available times" test (A/B #5): the side saved on her lead, so a
      pay link opened in another browser shows the same booking step she is
@@ -149,7 +161,7 @@ export async function GET(req: NextRequest) {
     xid = externalIdHash((fbcRow ?? rows.find((r) => r.visitor_id))?.visitor_id);
   } catch { /* the page works without them */ }
   return NextResponse.json(
-    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, fbc, xid, soon, price, area, hadPmu, trust },
+    { ok: true, name: String(lead?.full_name ?? "") || ghl?.name || "", phone: String(lead?.phone ?? "") || ghl?.phone || "", email, slotIso, slotGone, fbc, xid, soon, price, area, hadPmu, trust },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
