@@ -32,11 +32,12 @@ function Words({ s }: { s: Series }) {
   );
 }
 
-export function StageBox({ initial = null, openSeries = null }: { initial?: Data | null; openSeries?: string | null } = {}) {
+export function StageBox({ initial = null, openSeries = null, openLeft = null }: { initial?: Data | null; openSeries?: string | null; openLeft?: string | null } = {}) {
   const [d, setD] = useState<Data | null>(initial);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(openSeries);
+  const [leftOpen, setLeftOpen] = useState<string | null>(openLeft);
   const load = async () => {
     setBusy(true); setErr(null);
     try { const r = await fetch("/api/sales/stage-box"); const j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); setD(j); }
@@ -58,20 +59,24 @@ export function StageBox({ initial = null, openSeries = null }: { initial?: Data
             {/* fixed widths: an opened message must not push the columns around */}
             <table className="w-full table-fixed border-collapse text-[12px] text-[#1f3559]">
               <colgroup>
-                <col className="w-[15%]" /><col className="w-[7%]" /><col className="w-[34%]" />
-                <col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[11%]" />
+                <col className="w-[13%]" /><col className="w-[6%]" /><col className="w-[29%]" />
+                <col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[11%]" /><col className="w-[11%]" />
               </colgroup>
               <thead>
                 <tr className="border-b border-[#e4ebf2]">
                   <th className={th}>Stage</th><th className={`${th} text-right`}>People</th><th className={th}>Messages they get</th>
-                  <th className={`${th} text-right`}>In it now</th><th className={`${th} text-right`}>Waiting</th>
-                  <th className={`${th} text-right`}>Signed up</th><th className={`${th} text-right`}>Did not sign</th>
+                  <th className={`${th} text-right`}>Getting the messages now</th><th className={`${th} text-right`}>On the list, not started yet</th><th className={`${th} text-right`}>Left out</th>
+                  <th className={`${th} text-right`}>Booked a Quick Start call</th><th className={`${th} text-right`}>Ended, no call booked</th>
                 </tr>
               </thead>
               <tbody>
                 {d.rows.map((r) => {
                   const parts = r.parts.length ? r.parts : [null];
-                  return parts.map((p, i) => {
+                  // Opened words / "left out" rows go AFTER the stage's own rows: a row
+                  // put between them breaks the cells that span the stage's rows (12/28).
+                  const openI = parts.findIndex((_, i) => open === `${r.stage}-${i}`);
+                  const openS = openI >= 0 && parts[openI] ? d.series[parts[openI]!.series] : null;
+                  return <Fragment key={r.stage}>{parts.map((p, i) => {
                     const s = p ? d.series[p.series] : null;
                     const key = `${r.stage}-${i}`;
                     return (
@@ -89,16 +94,32 @@ export function StageBox({ initial = null, openSeries = null }: { initial?: Data
                                   : <span className="rounded bg-[#fde8ee] px-1 text-[10px] font-semibold text-[#be123c]">not approved</span>}
                               </button>
                             ) : <span className="text-[#8a99ab]">None</span>}
+                            {p?.next && <div className="mt-0.5 text-[10px] text-[#697a91]">🕒 {p.next}</div>}
                           </td>
                           <td className={`${td} text-right`}>{p ? n(p.inNow) : ""}</td>
                           <td className={`${td} text-right`}>{p ? n(p.waiting) : ""}</td>
+                          {i === 0 && <td className={`${td} text-right`} rowSpan={parts.length}>
+                            {r.left ? <button onClick={() => setLeftOpen(leftOpen === r.stage ? null : r.stage)} className="font-semibold text-[#b45309] underline decoration-dotted underline-offset-2">{n(r.left.total)}</button> : "—"}
+                          </td>}
                           <td className={`${td} text-right`}>{p ? n(p.signed) : ""}</td>
                           <td className={`${td} text-right`}>{p ? n(p.notSigned) : ""}</td>
                         </tr>
-                        {s && open === key && <tr><td /><td /><td colSpan={5} className="break-words px-2 pb-2"><Words s={s} /></td></tr>}
+                        {i === parts.length - 1 && openS && <tr><td /><td /><td colSpan={6} className="break-words px-2 pb-2"><Words s={openS} /></td></tr>}
+                        {i === parts.length - 1 && r.left && leftOpen === r.stage && (
+                          <tr><td /><td /><td colSpan={6} className="px-2 pb-2">
+                            <div className="rounded-md border border-[#f3dcb4] bg-[#fffaf1] px-2 py-1.5 text-[11px]">
+                              <div className="mb-1 font-semibold text-[#92400e]">{r.stage}: {n(r.people)} = {n(parts.reduce((a, x) => a + (x?.inNow ?? 0), 0))} getting messages now + {n(parts.reduce((a, x) => a + (x?.waiting ?? 0), 0))} on the list + {n(r.left.total)} left out</div>
+                              <ul className="space-y-0.5">
+                                {r.left.reasons.map((x) => (
+                                  <li key={x.why}><b>{n(x.n)}</b> {x.why}{x.names.length ? <details className="ml-4 inline-block align-top"><summary className="cursor-pointer text-[#34568a]">names</summary><div className="text-[#46607f]">{x.names.join(", ")}{x.n > x.names.length ? " …" : ""}</div></details> : null}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </td></tr>
+                        )}
                       </Fragment>
                     );
-                  });
+                  })}</Fragment>;
                 })}
               </tbody>
             </table>

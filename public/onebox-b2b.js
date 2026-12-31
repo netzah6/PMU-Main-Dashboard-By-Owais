@@ -59,12 +59,12 @@
   var PPS = C.variant === "pps";
   var STD_FUNNEL = C.standardFunnelUrl || "https://www.pmu-bookings.com/bookings-3-6131";
   var HEADLINE = C.headline || (PPS
-    ? "Get Booked With Qualified PMU Clients — <span class=\"hl\">Pay Only For The Ones Who Show Up</span>"
+    ? "Get Booked With Qualified PMU Clients — <span class=\"hl\">You Only Pay After You Get Paid</span>"
     : "15–30 Financially Qualified Bookings Every Month <span class=\"hl\">On Autopilot</span> With Our AI System");
   /* PPS sub: explicit two-line break + a tighter clamp (PPS CSS below) so
      it never wraps to a third line on a phone — scroll depth matters. */
   var SUB = C.sub || (PPS
-    ? "No Retainer. No Upfront Fee.<br>You Pay A Small Fee Per Appointment That Shows Up."
+    ? "No Retainer. No Upfront Fee."
     : "<mark class=\"subhl\">Without Discount Services… GUARANTEED Or 100% Money-Back</mark>");
   /* Page copy that differs between the two offers. */
   var T = PPS ? {

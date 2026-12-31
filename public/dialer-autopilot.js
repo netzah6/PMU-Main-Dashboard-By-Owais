@@ -38,6 +38,12 @@
  *   - call over and the rep never spoke        → no answer, next lead in 3 s
  *   - both sides spoke                         → asks "Did you talk to them?"
  * If it cannot listen (no sound seen for a call) it behaves as before.
+ * TEXTS BLOCKED (12/29/2026): a lead with DND on texts (GHL sets it by itself after a
+ * carrier error) had an open text task. GHL refused Send ("Cannot send message as DND
+ * is active for SMS"), the task stayed open, came first again, and the helper sat on it.
+ * Now: the dashboard says "blocked" for such a lead → the helper takes her out of the
+ * dialer (GHL deletes her open task with it — tested 12/29 on a test contact) and goes
+ * on. Same if GHL shows that error after Send, or a text task we already sent opens again.
  * Softphone buttons seen live 11/24/2026: big panel "End Call" = button.end-call-button;
  * small top bar = div.cursor-pointer around svg.text-error-500; "Done" = button.end-call-btn.
  */
@@ -63,7 +69,7 @@
      list. Stop only if the SAME task opens again or 3 foreign tasks come in a row,
      so another rep's lead is never dialed over and over. */
   var skipId = "", skipAt = 0, skipSeen = {}, skipRow = 0;
-  var stats = { calls: 0, texts: 0, talked: 0 }, emptySince = 0, lastStart = 0, lastRefresh = 0, offListSince = 0, lastFilter = 0, timers = [];
+  var stats = { calls: 0, texts: 0, talked: 0, skipped: 0 }, emptySince = 0, lastStart = 0, lastRefresh = 0, offListSince = 0, lastFilter = 0, timers = [];
 
   var vis = function (e) { return !!(e && e.offsetParent !== null); };
   var txt = function (e) { return ((e && e.innerText) || "").replace(/\s+/g, " ").trim(); };
@@ -102,6 +108,26 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return true;
     } catch (x) { return false; }
+  }
+  function dndPopup() {                          // GHL's "Failed sending message … DND is active" box
+    var box = q("div, section").filter(vis).filter(function (e) { var t = txt(e); return t.length < 300 && /DND is active|Failed sending message/i.test(t); })[0];
+    return box || null;
+  }
+  function closePopup(box) {
+    var ok = null, root = box, g;
+    for (g = 0; root && g < 6 && !ok; g++, root = root.parentElement) ok = Array.prototype.slice.call(root.querySelectorAll("button")).filter(function (b) { return vis(b) && /^(ok|close|×)$/i.test(txt(b) || b.getAttribute("aria-label") || ""); })[0] || null;
+    try { if (ok) ok.click(); } catch (e) {}
+  }
+  function skipLead(id, why) {                    // texts blocked: take the lead out of the dialer (her open task goes with it)
+    var s = st[id]; if (!s || s.skipping) return;
+    s.skipping = true; s.skipAt = Date.now(); say(why);
+    var box = dndPopup(); if (box) closePopup(box);
+    var r = run, cid = contactId();
+    stopLead(cid).then(function (ok) {
+      if (r !== run) return;
+      if (!ok) { halt("⚠ Texts are blocked for this lead and she could not be taken out. Ask your manager to delete her task in Manual Actions, then press Start."); return; }
+      stats.skipped++; if (s.sent) stats.texts = Math.max(0, stats.texts - 1); say("Texts blocked → lead taken out, next lead"); later(function () { toMyList(); }, 1500);
+    });
   }
   function startBtn() { var b = document.getElementById("manual-actions-let-start-button"); return vis(b) && !b.disabled ? b : null; }
   function param(k) { return new URLSearchParams(location.search).get(k) || ""; }
@@ -279,16 +305,22 @@
         if (s.live !== live) { s.live = live; say(e2.pickAt ? "Someone picked up" : "Ringing…"); render(); }
         return;
       }
+      if (s.skipping) {                             // taken out: GHL deletes the task; if it still opens, stop
+        if (now - s.skipAt > 25000) halt("⚠ A lead with blocked texts keeps opening — stopped. Ask your manager to delete her task in Manual Actions, then press Start.");
+        return;
+      }
+      if (s.sent && (s.away || dndPopup())) { skipLead(id, "GHL did not send the text (texts blocked) → taking this lead out"); return; }
       if (s.call || s.sent || s.blocked) return;    // call task (ringing / talking), or text already handled
       var c = composer();
       if (!c || !c.text || now - s.seen < 2500) return;
       if (s.want === undefined) {                   // ask the dashboard for this lead's text, once
         s.want = null; say("Checking the text…");
         var r = run, cid = contactId();
-        call("text", cid).then(function (j) { if (r !== run) return; s.rawWant = j && j.ok ? String(j.text || "") : ""; s.want = norm(s.rawWant); });
+        call("text", cid).then(function (j) { if (r !== run) return; s.noText = !!(j && j.ok && j.blocked); s.rawWant = j && j.ok ? String(j.text || "") : ""; s.want = norm(s.rawWant); });
         return;
       }
       if (s.want === null) return;
+      if (s.noText) { skipLead(id, "Texts blocked for this lead → taking her out"); return; }
       if (s.want && c.text !== s.want && !s.fixTried) {   // owner 11/27: an old draft / hand text left in the box → put ours in, check again
         s.fixTried = true; s.seen = now; s.textAt = 0;
         if (putText(c.input, s.rawWant)) say("Old text in the box → replaced with ours, checking…");
@@ -302,6 +334,7 @@
     }
     if (onList()) {
       offListSince = 0;
+      for (var k in st) if (st[k].sent) st[k].away = true;   // a sent text task that opens AGAIN after this = GHL did not send it
       if (!mineOnly()) {                            // never press Let's Start on someone else's list
         if (now - lastFilter > FILTER_WAIT_MS) { lastFilter = now; if (!forceMine()) { halt("⚠ Could not filter to your own leads. Pick your name in \"Select Assignee\", then press Start."); return; } }
         say("Showing only your leads…"); return;
@@ -356,7 +389,7 @@
     bar.innerHTML = "";
     bar.style.background = /^⚠/.test(msg) ? "#b91c1c" : "#111827";
     var t = document.createElement("div");
-    t.textContent = "📞 Autopilot " + (on ? "ON" : "OFF") + " · " + msg + " · " + stats.calls + " calls, " + stats.texts + " texts";
+    t.textContent = "📞 Autopilot " + (on ? "ON" : "OFF") + " · " + msg + " · " + stats.calls + " calls, " + stats.texts + " texts" + (stats.skipped ? ", " + stats.skipped + " skipped" : "");
     bar.appendChild(t);
     if (ask && !ask.stopping) {
       bar.appendChild(btn("✅ We talked — stop calling", "#16a34a", function () { answer(true); }));

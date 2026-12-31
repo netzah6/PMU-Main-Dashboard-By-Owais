@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { buildVerifyReport, executeChargeForRow, ChargeRefused } from "@/lib/ppa-verify";
-import { advanceRetry, resolveRetry, isDeclineError } from "@/lib/ppa-retry";
+import { advanceRetry, resolveRetry, isDeclineError, isRetryDue, pacificDay } from "@/lib/ppa-retry";
 import { squareConfigured } from "@/lib/square";
 import { settleOpenLinks } from "@/lib/ppa-links";
 
@@ -34,32 +34,50 @@ export async function GET(req: NextRequest) {
   }
 
   const svc = createServiceClient();
+  // Due = her retry day is today (Pacific) or earlier — compared by DAY, not
+  // by second (owner #394: 5 clients slipped a day each time, see ppa-retry).
   const { data } = await svc
     .from("ppa_charge_retries")
-    .select("owner_key, attempts")
+    .select("owner_key, attempts, next_attempt_at, last_attempt_at")
     .eq("status", "active")
-    .lte("next_attempt_at", new Date().toISOString());
-  const due = (data ?? []) as Array<{ owner_key: string; attempts: number }>;
+    .not("next_attempt_at", "is", null);
+  const now = new Date();
+  const due = ((data ?? []) as Array<{ owner_key: string; attempts: number; next_attempt_at: string | null; last_attempt_at: string | null }>)
+    .filter((r) => isRetryDue(r.next_attempt_at, now));
   if (!due.length) return NextResponse.json({ due: 0 });
 
-  const runAt = new Date().toISOString();
+  const runAt = now.toISOString();
+  const today = pacificDay(now);
   const log: Array<Record<string, unknown>> = [];
   const results: Array<Record<string, unknown>> = [];
+  // Every due client leaves ONE line in the run log (charged, failed or
+  // skipped + why), so the "due today, not tried" Alerts box can tell a
+  // forgotten client from one skipped on purpose.
+  const skip = (r: { owner_key: string; attempts: number }, outcome: string, detail: string) => {
+    results.push({ run_at: runAt, owner_key: r.owner_key, outcome });
+    log.push({ run_at: runAt, owner_key: r.owner_key, owner_name: r.owner_key, status: "skipped", amount: null, shows: null, square_payment_id: null, detail: `retry #${r.attempts + 1} not tried today: ${detail}` });
+  };
 
   for (const r of due) {
     const base = { run_at: runAt, owner_key: r.owner_key };
+    // Her card was already tried today (the Monday run tries retry clients
+    // too, at the same 10 AM): a second try the same day only adds a decline.
+    if (r.last_attempt_at && pacificDay(r.last_attempt_at) === today) {
+      skip(r, "already_tried_today", "her card was already tried today (Monday run) — next try tomorrow");
+      continue;
+    }
     try {
       // If Square can't answer about her payment links, skip today — don't
       // advance the schedule or charge.
       let settled;
       try { settled = await settleOpenLinks(r.owner_key); } catch (e) {
-        results.push({ ...base, outcome: "link_check_failed", error: e instanceof Error ? e.message : String(e) });
+        skip(r, "link_check_failed", `Square could not answer about her payment links (${e instanceof Error ? e.message : String(e)}) — tried again tomorrow`);
         continue;
       }
       // A link was just recorded or is paid-but-unrecorded: leave the card
       // alone today. Tomorrow's run sees the new bill (or resolves the loop
       // below when nothing is left to collect).
-      if (settled.length) { results.push({ ...base, outcome: "link_activity_skip_today" }); continue; }
+      if (settled.length) { skip(r, "link_activity_skip_today", "a payment link of hers was just paid or is processing — card left alone today"); continue; }
       const report = await buildVerifyReport(r.owner_key);
       const row = report.clients[0];
       // Nothing left to collect (voided, or paid another way) — loop is over.

@@ -36,7 +36,23 @@ export function parseSnapshotConvId(conversationId: string | null | undefined): 
    A "starts with" rule made the AI Agent refuse it and Kelsey Goode's setup
    stopped. So read the agency's snapshots live and hand the AI Agent the exact
    current name; match on "Demo (V2/V3)" anywhere in the name, any date. */
-const SNAPSHOT_MATCH = /demo\s*\(v2\s*\/\s*v3\)/i;
+const SNAPSHOT_MATCH = /demo\s*(\(\s*v2\s*\/\s*v3\s*\)|v2\s*-\s*v3)/i;
+/* GHL no longer accepts "(" or "/" in a new snapshot name (12/31/2026), so
+   newer copies are named like "Demo V2-V3 Snapshop 12-31-26". When one of
+   those exists, hand the AI Agent only the newest of them (date read as
+   month-day-year), so a new account never gets the older copy by mistake. */
+const NEW_STYLE = /demo\s*v2\s*-\s*v3/i;
+function nameDate(n: string): number {
+  const m = n.match(/(\d{1,2})-(\d{1,2})-(\d{2,4})\s*$/);
+  if (!m) return 0;
+  const y = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
+  return Date.UTC(y, Number(m[1]) - 1, Number(m[2]));
+}
+export function preferredSnapshotNames(names: string[]): string[] {
+  const fresh = names.filter((n) => NEW_STYLE.test(n));
+  if (!fresh.length) return names;
+  return [fresh.slice().sort((a, b) => nameDate(b) - nameDate(a))[0]];
+}
 export async function currentSnapshotNames(): Promise<string[]> {
   try {
     const a = await getAppAgencyToken();
@@ -46,7 +62,7 @@ export async function currentSnapshotNames(): Promise<string[]> {
     });
     if (!r.ok) return [];
     const j = (await r.json()) as { snapshots?: Array<{ name?: string }> };
-    return (j.snapshots ?? []).map((s) => String(s.name ?? "")).filter((n) => SNAPSHOT_MATCH.test(n));
+    return preferredSnapshotNames((j.snapshots ?? []).map((s) => String(s.name ?? "")).filter((n) => SNAPSHOT_MATCH.test(n)));
   } catch {
     return [];
   }
@@ -66,7 +82,7 @@ export function snapshotLoadPlan(locationId: string, poolName: string, snapshotN
     `Find the sub-account named "${poolName}" (location id ${locationId}). Open its Actions (⋮ or the Manage/Actions menu on the row) and choose "Load Snapshot".`,
     pickSnapshotStep(snapshotNames),
     `Once GHL says the snapshot is being pushed, you are done with the load. Do NOT load it a second time. GHL applies it over several minutes, and the account is only usable once ALL of it is in (Brows by Susan, 10/22/2026: a half-applied load had no calendar). Wait 3 minutes, then open Calendars: https://app.gohighlevel.com/v2/location/${locationId}/settings/calendars and check that a calendar named "Permanent Makeup Transformation" is listed. If it is not there yet, wait 3 more minutes and look again, up to 4 looks in all. Take ONE screenshot of the final look ("after-1.png"). Calendar listed → report status done. Still missing after the 4th look → report status done with the summary "load triggered, GHL still applying it" — the dashboard verifies the account itself.`,
-    `If "Load Snapshot" is not offered to this user, or NO snapshot with "Demo (V2/V3)" in its name is in the picker, stop and report exactly what the screen shows (status needs_teammate).`,
+    `If "Load Snapshot" is not offered to this user, or NO snapshot with "Demo (V2/V3)" or "Demo V2-V3" in its name is in the picker, stop and report exactly what the screen shows (status needs_teammate).`,
   ];
 }
 

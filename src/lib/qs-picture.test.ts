@@ -49,3 +49,24 @@ test("no-show kinds", () => {
   assert.equal(nsKind({ ...base, msgs: [out("2026-12-20T17:00:00Z", "Friendly reminder: your call is in 1 hour")] }, NOW).kind, "never");
   assert.equal(nsKind({ ...base, tags: ["noshow outreach start"] }, NOW).kind, "inNow");
 });
+
+test("asked to stop vs only not interested (owner 304)", async () => {
+  const { saidInChat } = await import("./qs-picture");
+  const inn = (b: string): Msg => ({ d: "inbound", t: "TYPE_SMS", at: "2026-12-01T00:00:00Z", b, src: "app" });
+  assert.equal(saidInChat([inn("STOP")]), "stop");
+  assert.equal(saidInChat([inn("Please remove me")]), "stop");
+  assert.equal(saidInChat([inn("I'm not interested, thanks")]), "notInterested");
+  assert.equal(saidInChat([inn("Not interested"), inn("stop")]), "stop");
+  assert.equal(saidInChat([inn("Yes send me times")]), undefined);
+  assert.equal(nsKind({ name: "A", tags: [], phone: "", email: "", blocked: false, msgs: [inn("not interested right now")], movedAt: "2026-11-01T00:00:00Z", clients: [], contactId: "x" }, NOW).kind, "notInterested");
+  assert.equal(nsKind({ name: "A", tags: [], phone: "", email: "", blocked: true, msgs: [inn("not interested")], movedAt: "2026-11-01T00:00:00Z", clients: [], contactId: "x" }, NOW).kind, "stop");
+});
+
+test("rebook row next line: early starts + the rest (owner 312)", async () => {
+  const { rebookNext } = await import("./stage-box");
+  const sent = { a: { d: "2026-12-28", g: "disc" }, b: { d: "2026-12-28", g: "disc" }, c: { d: "2026-12-28", g: "demo" } };
+  const line = rebookNext("disc", sent, Date.parse("2026-12-28T16:00:00Z"));
+  assert.match(line, /^Next: 2 started Mon, 12\/28/);
+  assert.match(line, /the rest start Thu, 01\/07/);
+  assert.match(rebookNext("demo", {}, Date.parse("2026-12-28T16:00:00Z")), /^Next: text 1 starts Tue, 01\/05/);
+});

@@ -94,27 +94,60 @@ export function trustFacts(row: {
 
 const PAID = ["booked", "paid", "paid-not-booked", "paid-followup"];
 export type TrustSide = { leads: number; picked: number; paid: number };
-export type TrustSummary = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide };
+/* One studio's page: both sides, counted exactly like the card total
+   (owner 12/28/2026, Task 330: "a breakdown … all the clients … track it on each one"). */
+export type TrustStudio = { slug: string; name: string; a: { leads: number; paid: number }; b: { leads: number; paid: number } };
+export type TrustSummary = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide; studios?: TrustStudio[] };
 
-/** Funnels tab readout: per side — leads, picked a time, paid. */
+/** Funnels tab readout: per side — leads, picked a time, paid — and the
+    same per studio (owner 12/28/2026, Task 330). Counted per PERSON: a woman
+    who fills the form twice on one page is one lead (her phone, else her GHL
+    contact), and she counts as picked / paid if any of her rows did. Before
+    12/28 every form row counted, so repeat fills showed as extra deposits
+    (live GHL check, Leila Beauty: 11 rows "paid" = 8 real deposits). */
 export async function trustBoxSummary(svc: SupabaseClient): Promise<TrustSummary> {
   const s = await getTrustBox(svc);
   const empty = (): TrustSide => ({ leads: 0, picked: 0, paid: 0 });
-  if (!s.since) return { on: s.on, since: null, endedAt: s.endedAt ?? null, a: empty(), b: empty() };
-  const count = async (v: "a" | "b", kind: "leads" | "picked" | "paid") => {
-    let q = svc.from("onebox_leads").select("id", { count: "exact", head: true })
-      .gte("created_at", s.since as string).eq("answers->>trust", v).not("slug", "ilike", "%demo%");
+  if (!s.since) return { on: s.on, since: null, endedAt: s.endedAt ?? null, a: empty(), b: empty(), studios: [] };
+  type Row = { id: number | string; slug: string; trust: string; phone: string | null; ghl_contact_id: string | null; ghl_status: string | null; picked_time_at: string | null };
+  const people = new Map<string, { slug: string; v: "a" | "b"; picked: boolean; paid: boolean }>();
+  for (let from = 0; ; from += 1000) {
+    let q = svc.from("onebox_leads").select("id, slug, trust:answers->>trust, phone, ghl_contact_id, ghl_status, picked_time_at")
+      .gte("created_at", s.since).in("answers->>trust", ["a", "b"]).not("slug", "ilike", "%demo%")
+      .order("id", { ascending: true }).range(from, from + 999);
     if (s.endedAt) q = q.lt("created_at", s.endedAt);
-    if (kind === "picked") q = q.or(`picked_time_at.not.is.null,ghl_status.in.(${PAID.join(",")})`);
-    if (kind === "paid") q = q.in("ghl_status", PAID);
-    const { count: n, error } = await q;
+    const { data, error } = await q;
     if (error) throw new Error(error.message);
-    return n ?? 0;
-  };
-  const side = async (v: "a" | "b"): Promise<TrustSide> => {
-    const [leads, picked, paid] = await Promise.all([count(v, "leads"), count(v, "picked"), count(v, "paid")]);
-    return { leads, picked, paid };
-  };
-  const [a, b] = await Promise.all([side("a"), side("b")]);
-  return { on: s.on, since: s.since, endedAt: s.endedAt ?? null, a, b };
+    for (const r of (data ?? []) as Row[]) {
+      const v = r.trust === "b" ? "b" : r.trust === "a" ? "a" : null;
+      if (!v) continue;
+      const ph = String(r.phone ?? "").replace(/\D/g, "").slice(-10);
+      const key = `${r.slug}|${ph.length === 10 ? ph : r.ghl_contact_id || `row${r.id}`}|${v}`;
+      const paid = PAID.includes(String(r.ghl_status));
+      const p = people.get(key) ?? { slug: r.slug, v, picked: false, paid: false };
+      p.paid ||= paid;
+      p.picked ||= paid || r.picked_time_at != null;
+      people.set(key, p);
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+  const a = empty(), b = empty();
+  const by = new Map<string, TrustStudio>();
+  for (const p of people.values()) {
+    const tot = p.v === "a" ? a : b;
+    tot.leads++; if (p.picked) tot.picked++; if (p.paid) tot.paid++;
+    const row = by.get(p.slug) ?? { slug: p.slug, name: p.slug, a: { leads: 0, paid: 0 }, b: { leads: 0, paid: 0 } };
+    row[p.v].leads++; if (p.paid) row[p.v].paid++;
+    by.set(p.slug, row);
+  }
+  const slugs = [...by.keys()];
+  for (let i = 0; i < slugs.length; i += 200) {
+    const { data } = await svc.from("onebox_clients").select("slug, client_name, config").in("slug", slugs.slice(i, i + 200));
+    for (const c of (data ?? []) as { slug: string; client_name: string | null; config: Record<string, string> | null }[]) {
+      const row = by.get(c.slug);
+      if (row) row.name = String(c.config?.biz || c.client_name || c.slug).trim();
+    }
+  }
+  const studios = [...by.values()].sort((x, y) => (y.a.leads + y.b.leads) - (x.a.leads + x.b.leads) || x.name.localeCompare(y.name));
+  return { on: s.on, since: s.since, endedAt: s.endedAt ?? null, a, b, studios };
 }

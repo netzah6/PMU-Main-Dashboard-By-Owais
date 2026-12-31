@@ -587,7 +587,11 @@ export type ChargeResult = {
  *  a limit…). Distinct from a network failure, where we can't know whether the
  *  payment happened — only an answered failure is safe to retry on a NEW key. */
 export class SquarePaymentError extends Error {
-  constructor(message: string, readonly httpStatus: number, readonly codes: string[]) {
+  constructor(message: string, readonly httpStatus: number, readonly codes: string[],
+    /** The FAILED payment Square answered with, when it sent one: its id and
+     *  creation time. An old time = Square replayed an earlier answer instead
+     *  of trying the card again (same payment key, 11/15/2026). */
+    readonly payment: { id: string; createdAt: string } | null = null) {
     super(message);
     this.name = "SquarePaymentError";
   }
@@ -623,10 +627,12 @@ export async function createCardPayment(args: {
   };
   if (!r.ok || !j.payment) {
     const detail = (j.errors ?? []).map((e) => e.detail || e.code).filter(Boolean).join("; ");
+    const failed = j.payment && j.payment.id ? { id: String(j.payment.id), createdAt: String(j.payment.created_at ?? "") } : null;
     throw new SquarePaymentError(
       `Square payment failed (${r.status}): ${detail || "unknown error"}`,
       r.status,
       (j.errors ?? []).map((e) => e.code ?? "").filter(Boolean),
+      failed,
     );
   }
   const p = j.payment;

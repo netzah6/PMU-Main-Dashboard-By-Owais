@@ -45,7 +45,7 @@ export type AlertRow = {
 type Svc = ReturnType<typeof createServiceClient>;
 
 export type NewAlert = {
-  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_ai_name" | "high_declining" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "still_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number" | "funnel_words" | "missed_booking" | "funnel_pixel" | "fb_no_access" | "ig_link" | "ad_problem" | "pay_link" | "ab_zero" | "low_open_times" | "texting_blocked" | "login_back_on" | "campaign_pause" | "client_guard" | "paused_spend" | "ad_no_spend" | "pps_billing_gap" | "ppa_facts_gap" | "cleanup_leftovers" | "cleanup_closebot" | "ppa_agreement";
+  type: "compliance_text" | "upset_client" | "make_scenario" | "onboarding" | "data_quality" | "agreement" | "status" | "coach_tracker" | "silent_leads" | "paid_not_synced" | "paid_not_booked" | "double_booking" | "ig_drop" | "closebot_missing" | "closebot_not_v3" | "closebot_ai_name" | "high_declining" | "closebot_check" | "agent_logins" | "funnel_widgets" | "pay_date" | "onebox_notify" | "discovery_no_call" | "sms_limit" | "ai_back_on" | "rebook_sms" | "still_sms" | "apify_limit" | "service_down" | "address_fix" | "client_change" | "knowledge_box" | "bad_number" | "funnel_words" | "missed_booking" | "funnel_pixel" | "fb_no_access" | "ig_link" | "ad_problem" | "pay_link" | "ab_zero" | "low_open_times" | "texting_blocked" | "login_back_on" | "campaign_pause" | "client_guard" | "paused_spend" | "ad_no_spend" | "pps_billing_gap" | "ppa_facts_gap" | "cleanup_leftovers" | "cleanup_closebot" | "ppa_agreement" | "ltv_guard" | "pps_retry_missed" | "discovery_no_reminder" | "night_text" | "passed_date" | "live_build_failed" | "fb_no_ad_name";
   severity?: "high" | "medium";
   title: string;
   detail?: string;
@@ -1614,7 +1614,7 @@ export async function filePaidNotBookedAlert(
       : `${a.name} paid ${biz} but is NOT on the calendar (${when})`,
     detail: `${a.what ?? "GoHighLevel refused the booking"}: "${a.error}". She paid the deposit and picked ${when}. ${next}`,
     source_key: `paid-not-booked:${a.slug}:${a.contactId ?? a.name}`,
-    meta: { slug: a.slug, location_id: a.locationId, contact_id: a.contactId, slot_iso: a.slotIso, link: a.contactId ? ghlContactUrl(a.locationId, a.contactId) : null },
+    meta: { slug: a.slug, location_id: a.locationId, contact_id: a.contactId, slot_iso: a.slotIso, link: a.contactId ? ghlContactUrl(a.locationId, a.contactId) : null, ...(a.otherTime ? { other_time: true } : {}) },
     /* A box someone closed must come back if she is still not booked a day
        later (without this a closed box silenced that lead for good). A
        "needs a person" box is filed once per case (her rows are closed to

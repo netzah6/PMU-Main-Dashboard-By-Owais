@@ -34,6 +34,16 @@ function Kpi({ label, value, bg }: { label: string; value: string; bg: string })
 interface ClientLtv { name: string; signed: string; ltv: number; dep?: Dep }
 // Lead deposits we took for this client, minus refunds (owner, 11/25/2026) — /api/ltv/deposits.
 type Dep = { deposits: number; refunds: number; count: number; businesses: string[] };
+type LiveResp = {
+  builtAt: string; cutoff: string; warnings: string[];
+  counts: { sheetKept: number; sheetSquare2026Dropped: number; square: number; squareNoName: number };
+  rows: Array<Record<string, unknown>>;
+  clients: Array<{ name: string; signed: string; ltv: number; payments: number }>;
+  total: number; oldTotal: number;
+  compare: Array<{ month: string; old: number; real: number }>;
+  inputs: { goal?: unknown; adSpent?: unknown };
+  ppaStart?: { byName: Record<string, { name: string; since: string; dep?: Dep }>; noPayment: Array<{ name: string; since: string; dep?: Dep }> };
+};
 
 export default function LtvPage() {
   const [activeTab, setActiveTab] = useState<"payments" | "summary">("payments");
@@ -43,8 +53,23 @@ export default function LtvPage() {
   useEffect(() => {
     if (!roleLoading && role !== "admin") router.replace("/clients");
   }, [roleLoading, role, router]);
-  const { data: payments, loading: lp, error: ep } = useTableData<Record<string, unknown>>({ table: "ltv_sheet1" });
-  const { data: summary, loading: ls, error: es } = useTableData<Record<string, unknown>>({ table: "ltv_sheet2" });
+  // Real payments (owner 12/28/2026, INBOX #309): sheet history before 2026 +
+  // live Square from 01/01/2026 (src/lib/ltv-live.ts). The sheet's Summary
+  // still gives the goal inputs and "signed up" names.
+  const { data: summary, loading: ls0, error: es0 } = useTableData<Record<string, unknown>>({ table: "ltv_sheet2" });
+  const [live, setLive] = useState<LiveResp | null>(null);
+  const [liveErr, setLiveErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (role !== "admin") return;
+    fetch("/api/ltv/live").then(async (r) => {
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error ?? `HTTP ${r.status}`);
+      setLive(j as LiveResp);
+    }).catch((e) => setLiveErr(String(e instanceof Error ? e.message : e)));
+  }, [role]);
+  const payments = useMemo(() => (live?.rows ?? []) as unknown as Record<string, unknown>[], [live]);
+  const lp = !live && !liveErr, ep = liveErr;
+  const ls = ls0 || lp, es = es0 || liveErr;
   const [deps, setDeps] = useState<Record<string, Dep>>({});
   useEffect(() => {
     if (role !== "admin") return;
@@ -52,6 +77,9 @@ export default function LtvPage() {
   }, [role]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("All");
+  // Owner 12/28/2026 (INBOX #313): only clients who were pay per appointment from the start.
+  const [ppaOnly, setPpaOnly] = useState(false);
+  const ppaBy = useMemo(() => live?.ppaStart?.byName ?? {}, [live]);
 
   // ── Payments: newest first, filter by source + client search ──
   const paymentSources = useMemo(
@@ -61,6 +89,7 @@ export default function LtvPage() {
   const paymentsRows = useMemo(() => {
     let rows = sortNewestFirst(payments);
     if (sourceFilter !== "All") rows = rows.filter((r) => String(r["Source"] ?? "").trim() === sourceFilter);
+    if (ppaOnly) rows = rows.filter((r) => !!ppaBy[String(r["Full Name (On Payment)"] ?? "")]);
     if (search) {
       const q = search.toLowerCase();
       rows = rows.filter((r) =>
@@ -68,7 +97,7 @@ export default function LtvPage() {
       );
     }
     return rows;
-  }, [payments, search, sourceFilter]);
+  }, [payments, search, sourceFilter, ppaOnly, ppaBy]);
 
   const paymentTotal = useMemo(
     () => paymentsRows.reduce((s, r) => s + (numv(r["Amount"]) ?? 0), 0),
@@ -88,12 +117,26 @@ export default function LtvPage() {
         return <span className="inline-block px-3 py-0.5 rounded-full text-xs font-semibold" style={{ background: st.bg, color: st.text }}>{s}</span>;
       },
     },
+    { key: "Kind", header: "Type", render: (r) => {
+      const k = String(r["Kind"] ?? "");
+      return k && k !== "Sheet" && k !== "Square" ? <span className="text-xs text-[#34568a]">{k}</span> : <span className="text-[#a6b3c4]">—</span>;
+    } },
   ], []);
 
   // ── Summary KPI aggregates (rows 2 & 4, columns E–J) ──
   const kpis = useMemo(() => {
-    const r2 = summary.find((r) => Number(r._row_number) === 2) ?? {};
-    const r4 = summary.find((r) => Number(r._row_number) === 4) ?? {};
+    const r2: Record<string, unknown> = { ...(summary.find((r) => Number(r._row_number) === 2) ?? {}) };
+    const r4: Record<string, unknown> = { ...(summary.find((r) => Number(r._row_number) === 4) ?? {}) };
+    // Money boxes come from the real payments; goal + ad spend stay the owner's sheet inputs.
+    if (live) {
+      const n = live.clients.filter((x) => x.ltv > 0).length;
+      const goal = numv(r2["Goal"]), ad = numv(r2["Ad Spent"]);
+      r2["Collected"] = live.total;
+      r2["Average LTV"] = n ? live.total / n : null;
+      r2["Goal %"] = goal ? live.total / goal : null;
+      r2["ROI"] = ad ? live.total / ad : null;
+      r4["Collected"] = goal != null ? goal - live.total : null;
+    }
     const c = (v: unknown) => (numv(v) != null ? formatCurrency(numv(v)!) : "—");
     return [
       { label: "Average LTV", value: c(r2["Average LTV"]), bg: "#ffe2ad" },
@@ -109,19 +152,17 @@ export default function LtvPage() {
       { label: "Discoveries Goal", value: numv(r4["Ad Spent"]) != null ? String(numv(r4["Ad Spent"])) : "—", bg: "#5fe6ff" },
       { label: "New Clients/mo", value: numv(r4["ROI"]) != null ? String(numv(r4["ROI"])) : "—", bg: "#5fe6ff" },
     ];
-  }, [summary]);
+  }, [summary, live]);
 
   const clients = useMemo<ClientLtv[]>(() => {
-    return summary
-      .map((r) => ({
-        name: String(r["(Name On Payment)"] ?? "").trim(),
-        signed: String(r["(Name on Signed Up)"] ?? "").trim(),
-        ltv: numv(r["Lifetime Value"]) ?? NaN,
-        dep: deps[String(r["(Name On Payment)"] ?? "").trim()],
-      }))
-      .filter((c) => c.name && !isNaN(c.ltv))
-      .sort((a, b) => b.ltv - a.ltv);
-  }, [summary, deps]);
+    const list = (live?.clients ?? [])
+      // In the pay-per-appointment group the deposits come from her own business (owner 12/28/2026, INBOX #315).
+      .map((c) => ({ name: c.name, signed: c.signed, ltv: Math.round(c.ltv * 100) / 100, dep: ppaOnly ? ppaBy[c.name]?.dep : deps[c.name], since: ppaBy[c.name]?.since }))
+      .filter((c) => c.name && !isNaN(c.ltv) && (!ppaOnly || !!c.since));
+    // Pay-per-appointment starters with no payment yet still belong in the group, at $0.
+    if (ppaOnly) for (const n of live?.ppaStart?.noPayment ?? []) list.push({ name: n.name, signed: "", ltv: 0, dep: n.dep, since: n.since });
+    return list.sort((a, b) => b.ltv - a.ltv);
+  }, [live, deps, ppaOnly, ppaBy]);
 
   const filteredClients = useMemo(() => {
     if (!search) return clients;
@@ -129,11 +170,14 @@ export default function LtvPage() {
     return clients.filter((c) => `${c.name} ${c.signed}`.toLowerCase().includes(q));
   }, [clients, search]);
 
-  const totalLtv = useMemo(() => clients.reduce((s, c) => s + c.ltv, 0), [clients]);
+  const filteredTotal = useMemo(() => filteredClients.reduce((s, c) => s + c.ltv, 0), [filteredClients]);
+  const netDep = (d?: Dep) => (d ? Math.max(0, d.deposits - d.refunds) : 0);
+  const filteredDeposits = useMemo(() => filteredClients.reduce((s, c) => s + netDep(c.dep), 0), [filteredClients]);
 
   const clientCols = useMemo<Column<Record<string, unknown>>[]>(() => [
     { key: "name", header: "Name (On Payment)", render: (r) => <span className="font-medium text-[#1f3559]">{String(r.name)}</span> },
     { key: "signed", header: "Name (Signed Up)", render: (r) => (r.signed ? String(r.signed) : <span className="text-[#a6b3c4]">—</span>) },
+    ...(ppaOnly ? [{ key: "since", header: "Pay per appt. since", render: (r: Record<string, unknown>) => (r.since ? `${String(r.since).slice(5)}/${String(r.since).slice(0, 4)}` : "—") }] : []),
     { key: "ltv", header: "Lifetime Value + Deposits", render: (r) => {
       const d = r.dep as Dep | undefined;
       const net = d ? Math.max(0, d.deposits - d.refunds) : 0;
@@ -149,7 +193,7 @@ export default function LtvPage() {
         </span>
       );
     } },
-  ], []);
+  ], [ppaOnly]);
 
   // Hold rendering until the role resolves; non-admins are redirected above.
   if (roleLoading || role !== "admin") return null;
@@ -173,6 +217,11 @@ export default function LtvPage() {
           <input type="text" placeholder={activeTab === "summary" ? "Search client…" : "Search client or email…"} value={search} onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-8 pr-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#1f3559] placeholder:text-[#8595a8] focus:outline-none focus:border-[#15B7AE]" />
         </div>
+        <select value={ppaOnly ? "ppa" : "all"} onChange={(e) => setPpaOnly(e.target.value === "ppa")}
+          className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
+          <option value="all">All clients</option>
+          <option value="ppa">Started as pay per appointment</option>
+        </select>
         {activeTab === "payments" && (
           <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}
             className="px-3 py-2 bg-white border border-[#e4ebf2] rounded-lg text-sm text-[#34568a] focus:outline-none focus:border-[#15B7AE]">
@@ -180,6 +229,17 @@ export default function LtvPage() {
           </select>
         )}
       </div>
+
+      {live && (
+        <p className="text-xs text-[#697a91]">
+          From 01/01/2026: real Square payments, read live (refunds taken off). Before: the LTV sheet. Lead $50 deposits are not in this list.
+          {live.warnings.length > 0 && <span className="text-[#b45309]"> · {live.warnings.join(" · ")}</span>}
+        </p>
+      )}
+
+      {ppaOnly && (
+        <p className="text-xs text-[#34568a]">Started as pay per appointment = the Financing sheet marks her pay per appointment, and no month or payment before that shows the standard program (visit fees do not count). Clients who switched later are left out. Purple = $50 lead deposits we collected for her business, minus refunds; in this view they count in her total. On the main view deposits stay apart.</p>
+      )}
 
       {activeTab === "payments" ? (
         <>
@@ -195,9 +255,33 @@ export default function LtvPage() {
               {kpis.map((k) => <Kpi key={k.label} {...k} />)}
             </div>
           )}
+          {live && (
+            <details className="bg-white border border-[#e4ebf2] rounded-lg">
+              <summary className="px-3 py-2 text-sm font-semibold text-[#34568a] cursor-pointer">Old sheet vs real payments, by month</summary>
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-xs text-[#697a91]"><th className="px-3 py-1">Month</th><th className="px-3 py-1 text-right">Old (sheet)</th><th className="px-3 py-1 text-right">Real</th><th className="px-3 py-1 text-right">Difference</th></tr></thead>
+                <tbody>
+                  {live.compare.map((m) => (
+                    <tr key={m.month} className="border-t border-[#eef2f6]">
+                      <td className="px-3 py-1">{m.month.slice(5)}/{m.month.slice(0, 4)}</td>
+                      <td className="px-3 py-1 text-right">{formatCurrency(m.old)}</td>
+                      <td className="px-3 py-1 text-right font-semibold text-[#0e8f88]">{formatCurrency(m.real)}</td>
+                      <td className={cn("px-3 py-1 text-right", m.real - m.old > 0 ? "text-[#0e8f88]" : m.real - m.old < 0 ? "text-[#b42318]" : "text-[#697a91]")}>{m.real - m.old >= 0 ? "+" : "−"}{formatCurrency(Math.abs(m.real - m.old))}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t-2 border-[#e4ebf2] font-semibold">
+                    <td className="px-3 py-1">All time</td>
+                    <td className="px-3 py-1 text-right">{formatCurrency(live.oldTotal)}</td>
+                    <td className="px-3 py-1 text-right text-[#0e8f88]">{formatCurrency(live.total)}</td>
+                    <td className="px-3 py-1 text-right">{live.total - live.oldTotal >= 0 ? "+" : "−"}{formatCurrency(Math.abs(live.total - live.oldTotal))}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </details>
+          )}
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#34568a]">Client Lifetime Value</h2>
-            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(totalLtv)}</strong></span>
+            <span className="text-xs text-[#697a91]">{filteredClients.length} clients · total <strong className="text-[#0e8f88]">{formatCurrency(filteredTotal)}</strong>{ppaOnly && <> <strong className="text-[#6d28d9]">+ {formatCurrency(filteredDeposits)} deposits</strong> = <strong className="text-[#1f3559]">{formatCurrency(filteredTotal + filteredDeposits)}</strong></>}{ppaOnly && filteredClients.length > 0 && <> · average <strong className="text-[#1f3559]">{formatCurrency((filteredTotal + filteredDeposits) / filteredClients.length)}</strong></>}</span>
           </div>
           <DataTable columns={clientCols} data={filteredClients as unknown as Record<string, unknown>[]} loading={ls} error={es} exportFilename="ltv-summary.csv" emptyMessage="No client LTV data" />
         </div>

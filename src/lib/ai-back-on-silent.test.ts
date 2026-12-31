@@ -65,6 +65,12 @@ describe("AI back on: the AI is on, she wrote last, no answer for 4 hours", () =
     fakeGhl(quiet(50));
     assert.equal((await decide(ctx(), "loc1", "c1")).kind, "skip");
   });
+  it("7-day window on (#314b): 4 days unanswered → sorry text; off → skip like before", async () => {
+    fakeGhl(quiet(96));
+    assert.equal((await decide({ ...ctx(), answerOldestAt: NOW - 7 * 24 * H }, "loc1", "c1")).kind, "send");
+    fakeGhl(quiet(96));
+    assert.equal((await decide(ctx(), "loc1", "c1")).kind, "skip");
+  });
   it("only ok / thanks → nothing to answer", async () => {
     fakeGhl(quiet(5, "Ok thanks"));
     assert.deepEqual(await decide(ctx(), "loc1", "c1"), { kind: "skip", why: "her text needs no answer (ok / thanks)" });

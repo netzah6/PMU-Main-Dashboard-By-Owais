@@ -1,5 +1,5 @@
 /* Run: npx tsx --test src/lib/client-match.test.ts */
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import { clientRowOf, matchContacts, summarize, AI_LABEL, planGuard } from "./client-match";
 
@@ -53,4 +53,14 @@ describe("weekly guard plan", () => {
     assert.ok(!plan.addLabel.some((x) => ["C", "D", "E"].includes(x.contactId)));
     assert.deepEqual(plan.currentIds, ["A"]);
   });
+});
+
+test("label box: none when the check fixed everything; opens on a failed fix or missed-call texts", async () => {
+  const { guardBoxLines } = await import("./client-match");
+  assert.equal(guardBoxLines([], []), null);
+  const f = guardBoxLines(["Ana Lopez: 422"], []);
+  assert.match(f!.title, /1 client contact\(s\) still have/);
+  assert.match(f!.detail, /Could NOT take the label off: Ana Lopez/);
+  const l = guardBoxLines([], [{ contactId: "B", name: "Bea", business: "S", status: "Live", labels: ["noshow outreach start"] }]);
+  assert.match(l!.title, /missed-call texts/);
 });

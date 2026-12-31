@@ -9,6 +9,35 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 export const RETRY_OFFSETS_DAYS = [1, 3, 3];
 
+// ── "Written down, but not a new try" (owner #397, 12/30/2026) ──────────────
+// Every try must reach the bank as a NEW payment. If Square answers with a
+// failed payment made more than 5 minutes ago, it replayed an old answer
+// (same payment key, the 11/15/2026 problem) and the card was not tried.
+/** Words put in front of such a failure (run log + retry list). */
+export const REPLAY_MARK = "NOT A NEW TRY";
+export function isReplayedAnswer(createdAt: string | null, nowMs: number): boolean {
+  if (!createdAt) return false;
+  const t = Date.parse(createdAt);
+  return Number.isFinite(t) && nowMs - t > 5 * 60 * 1000;
+}
+
+// ── Due by DAY, not by second (owner #394, 12/30/2026) ──────────────────────
+// next_attempt_at = the failed attempt's time + N days, to the second. A run
+// works through its clients one by one, so the 5th client failed at 10:00:59
+// and got 10:00:59 three days later — but the next run reads its list at
+// 10:00:04, so she was "not due yet" and slipped a whole day (5 clients,
+// on 12/22, 12/26 and 12/30). A retry is
+// now due on its CALENDAR day (Pacific, the day the 10 AM run happens).
+export function pacificDay(d: Date | string): string {
+  // en-CA formats as YYYY-MM-DD, so plain string compare orders days.
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
+}
+
+/** Due in the run of `now`'s Pacific day (or overdue from an earlier day). */
+export function isRetryDue(nextAttemptAt: string | null, now: Date = new Date()): boolean {
+  return !!nextAttemptAt && pacificDay(nextAttemptAt) <= pacificDay(now);
+}
+
 // Card-level failures worth retrying. Config errors (bad token, missing
 // scope) are NOT — retrying those just fails identically.
 export function isDeclineError(message: string): boolean {

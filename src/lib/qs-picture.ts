@@ -95,6 +95,14 @@ const WRITTEN = new Set(["TYPE_SMS", "SMS", "TYPE_EMAIL", "Email", "TYPE_FACEBOO
 const SMS = new Set(["TYPE_SMS", "SMS"]);
 const NO = /^\W*(no\b|nope|stop\b|not (now|interested|at the moment|right now)|no thank)|\b(i'?ll pass|i will pass|not interested|take me off|too expensive|rather run|run ads? (by )?myself|i don'?t do (eye)?brows)\b/i;
 const STOP = /\b(stop|unsubscribe|remove me|wrong number|take me off)\b/i;
+const NOT_INT = /not interested/i;
+/** What her own written replies say: asked to stop, only "not interested", or neither. Pure: tested. */
+export function saidInChat(msgs: Msg[]): "stop" | "notInterested" | undefined {
+  const ins = msgs.filter((m) => m.d === "inbound" && WRITTEN.has(m.t ?? "") && (m.b ?? "").trim());
+  if (ins.some((m) => STOP.test(m.b ?? ""))) return "stop";
+  if (ins.some((m) => NOT_INT.test(m.b ?? ""))) return "notInterested";
+  return undefined;
+}
 export function pathStep(offer: Offer, msgs: Msg[], appts: Appt[], blocked: boolean, now: number): { step: PathStep; aiCheckIns: boolean } {
   const def = OFFERS[offer];
   const ms = msgs.filter((m) => m.at && m.at.slice(0, 10) >= def.from).sort((a, b) => a.at.localeCompare(b.at));
@@ -120,7 +128,7 @@ export function pathStep(offer: Offer, msgs: Msg[], appts: Appt[], blocked: bool
 }
 
 /* ── Panel 3 · one person on a no-show column (pure: tested) ── */
-export type NsKind = "test" | "client" | "rebooked" | "stop" | "inNow" | "ended" | "never";
+export type NsKind = "test" | "client" | "rebooked" | "stop" | "notInterested" | "inNow" | "ended" | "never";
 const REMIND = /your (demo |discovery )?call is in|did you get the zoom|reply .?confirm|call.s booked|appointment is confirmed|one more day until|friendly reminder|starts in 1 hour/i;
 export function nsKind(p: { name: string; tags: string[]; phone: string; email: string; blocked: boolean; msgs: Msg[]; movedAt: string; clients: ClientRec[]; contactId: string; futureBooked?: boolean }, now: number): { kind: NsKind; lastAuto?: string } {
   const tags = lower(p.tags);
@@ -129,7 +137,9 @@ export function nsKind(p: { name: string; tags: string[]; phone: string; email: 
   if (tags.includes("client match") || p.clients.some((c) => c.contactId === p.contactId || (!!ph && c.phone === ph) || (!!em && c.email === em))) return { kind: "client" };
   if (p.futureBooked) return { kind: "rebooked" };
   const ins = p.msgs.filter((m) => m.d === "inbound" && WRITTEN.has(m.t ?? "") && (m.b ?? "").trim());
-  if (p.blocked || ins.some((m) => STOP.test(m.b ?? "") || /not interested/i.test(m.b ?? ""))) return { kind: "stop" };
+  // owner 304: asking to stop and only saying "not interested" are two different groups (both get nothing)
+  if (p.blocked || ins.some((m) => STOP.test(m.b ?? ""))) return { kind: "stop" };
+  if (ins.some((m) => NOT_INT.test(m.b ?? ""))) return { kind: "notInterested" };
   const auto = p.msgs.filter((m) => m.at.slice(0, 19) > p.movedAt.slice(0, 19) && m.src === "workflow" && m.d !== "inbound" && !REMIND.test(m.b ?? "")).map((m) => m.at).sort();
   const lastAuto = auto[auto.length - 1];
   if ((lastAuto && now - Date.parse(lastAuto) <= 14 * DAY) || (tags.includes("noshow outreach start") && !tags.includes("noshow outreach done"))) return { kind: "inNow", lastAuto };
@@ -138,7 +148,11 @@ export function nsKind(p: { name: string; tags: string[]; phone: string; email: 
 
 /* ── saved state ── */
 export type CacheRow = { at: number; tags: string[]; phone: string; email: string; blocked: boolean; name: string;
-  ns?: { kind: NsKind; movedAt: string }; path?: { offer: Offer; step: PathStep; ai: boolean } };
+  ns?: { kind: NsKind; movedAt: string }; path?: { offer: Offer; step: PathStep; ai: boolean };
+  /** after-demo person: why she is or isn't on the ready list (Sales tab 'Left out', owner 303) */
+  g2k?: G2Kind | "handOffered" | "handNo" | "saidStop" | "notInterested";
+  /** after-demo person: what her own replies say (read with her chat, owner 304) */
+  said?: "stop" | "notInterested" | null };
 export type QsPicture = {
   checkedAt: string; hand: typeof HAND;
   g2: { live: number; ready: number; running: number; offeredBefore: number; stop: number; client: number; pastClient: number; noUs: number; unread: number; byHand: number };
@@ -225,8 +239,8 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   const need: { id: string; kind: "g2" | "path" | "ns" }[] = [];
   for (const id of offerOf.keys()) need.push({ id, kind: "path" });
   const stale = (id: string, ms: number) => !cache[id] || now - cache[id].at > ms;
-  for (const id of [...demoNs, ...discNs]) if (stale(id, 12 * 3600_000) || cache[id]?.ns?.movedAt !== movedAt.get(id)) need.push({ id, kind: "ns" });
-  for (const id of g2Ids) if (!offerOf.has(id) && stale(id, 24 * 3600_000)) need.push({ id, kind: "g2" });
+  for (const id of [...demoNs, ...discNs]) if (stale(id, 12 * 3600_000) || cache[id]?.ns?.movedAt !== movedAt.get(id) || cache[id]?.said === undefined) need.push({ id, kind: "ns" });
+  for (const id of g2Ids) if (!offerOf.has(id) && (stale(id, 24 * 3600_000) || cache[id]?.said === undefined)) need.push({ id, kind: "g2" });
   need.sort((a, b) => (a.kind === "path" ? -1 : 0) - (b.kind === "path" ? -1 : 0) || (cache[a.id]?.at ?? 0) - (cache[b.id]?.at ?? 0));
   let next = 0;
   const worker = async () => {
@@ -237,14 +251,15 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
         if (!c) continue;
         const row: CacheRow = { at: now, tags: c.tags ?? [], phone: c.phone ?? "", email: c.email ?? "", name: `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim(),
           blocked: !!c.dnd || Object.values(c.dndSettings ?? {}).some((v) => ["active", "permanent"].includes((v?.status ?? "").toLowerCase())) };
-        if (kind !== "g2") {
+        {
           const conv = await ghl<{ conversations?: { id: string }[] }>(token, `/conversations/search?locationId=${LOC}&contactId=${id}`);
           const msgs: Msg[] = [];
           for (const cv of conv?.conversations ?? []) {
             const r = await ghl<{ messages?: { messages?: { direction?: string; messageType?: string; dateAdded: string; body?: string; source?: string }[] } }>(token, `/conversations/${cv.id}/messages?limit=100`);
             for (const m of r?.messages?.messages ?? []) msgs.push({ d: m.direction, t: m.messageType, at: m.dateAdded, b: (m.body ?? "").slice(0, 300), src: m.source });
           }
-          const ap = await ghl<{ events?: { calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean }[] }>(token, `/contacts/${id}/appointments`);
+          const ap = kind === "g2" ? null : await ghl<{ events?: { calendarId?: string; appointmentStatus?: string; dateAdded?: string; startTime?: string; deleted?: boolean }[] }>(token, `/contacts/${id}/appointments`);
+          row.said = saidInChat(msgs) ?? null;
           if (kind === "path") {
             const offer = offerOf.get(id)!;
             const s = pathStep(offer, msgs, (ap?.events ?? []).map((e) => ({ cal: e.calendarId, st: e.appointmentStatus, add: e.dateAdded, del: e.deleted })), row.blocked, now);
@@ -267,6 +282,9 @@ export async function runQsPicture(svc: Svc, opts: { now?: number; dry?: boolean
   for (const id of g2Ids) {
     const c = cache[id]; if (!c) { g2.unread++; continue; }
     const k = g2Kind({ contactId: id, opps: byContact.get(id) ?? [], tags: c.tags, phone: c.phone, email: c.email, blocked: c.blocked, offeredIds, runningIds: new Set(offerOf.keys()), clients, pastIds });
+    // her own replies (owner 304): asked to stop / only "not interested" → never on the ready list
+    if ((k.kind === "ready" || k.kind === "offered") && c.said) { c.g2k = c.said === "stop" ? "saidStop" : "notInterested"; g2.stop++; continue; }
+    c.g2k = k.kind === "ready" && HAND_OFFERED.has(id) ? "handOffered" : k.kind === "ready" && HAND_NO.has(id) ? "handNo" : k.kind;
     if (k.kind === "ready" && HAND_OFFERED.has(id)) { g2.offeredBefore++; g2.byHand++; continue; }
     if (k.kind === "ready" && HAND_NO.has(id)) { g2.stop++; g2.byHand++; continue; }
     if (k.kind === "ready") readyIds.push(id);

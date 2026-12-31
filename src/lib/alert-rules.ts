@@ -37,6 +37,16 @@ export type NormalCheck = {
 };
 
 export const ALERT_NORMAL_CHECKS = {
+  discovery_no_reminder: {
+    normal: [
+      "call cancelled → skipped, an open box closes",
+      "booked less than 9 hours before the call → skipped (too late for the 2-hour reminder)",
+      "Test Ignore / test contacts → skipped",
+      "call more than 90 minutes away → not due yet",
+      "a read that fails → no new box, and an open box is left as it is",
+    ],
+    live: "GHL discovery calendars + the artist's full text and email history",
+  },
   low_open_times: {
     normal: [
       "Paused / not-Live studio (Clients Master) → skipped",
@@ -87,6 +97,43 @@ export const ALERT_NORMAL_CHECKS = {
       "page did not load → can't tell, nothing filed",
     ],
     live: "the live booking page is loaded and read",
+  },
+  night_text: {
+    normal: [
+      "a reply: any text within 20 min after the lead wrote → not counted (replies stay as they are, owner rule)",
+      "the first texts right after sign-up (within 20 min of the thread start, or the \"Hi, this is…\" / \"I just received a request\" texts of a repeat sign-up) → not counted",
+      "texts typed by a person (phone app, web app) → not counted; only automatic senders (automation, CloseBot, our own sends)",
+      "booking confirmations and appointment reminders (appointment, confirm, reminder, booked…) → not counted",
+      "alerts to the artist herself (\"New Opportunity! Contact ASAP\") → not counted: not a text to a lead",
+      "test leads (Test, Ignore) → skipped",
+      "V1 studios, Alluring, Yeni, Demo, not Live → not watched",
+      "studio time zone = her GHL account time zone (missing → Eastern, so a 9 PM text is never hidden)",
+      "texts sent before the daytime step went live (12/30/2026) → not counted",
+      "studio not read this sweep → its box stays as it is (unknown is not clean)",
+    ],
+    live: "her real GHL conversations, read live every hour (sender, time, direction of each text)",
+  },
+  passed_date: {
+    normal: [
+      "a day that is today in the studio's time zone → not counted",
+      "a day with no year that is more than 60 days back → read as next year, not counted",
+      "the text itself says the day has passed → not counted: that is the right thing to say",
+      "texts typed by a person or sent by our automations → not counted; only texts the AI (CloseBot) sent",
+      "test leads (Test, Ignore) → skipped",
+      "V1 studios, Alluring, Yeni, Demo, not Live → not watched",
+      "studio not read this sweep → its box stays as it is (unknown is not clean)",
+    ],
+    live: "her real GHL messages of the last 26 hours, read live every 30 minutes",
+  },
+  fb_no_ad_name: {
+    normal: [
+      "a few women without the ad name every day is normal (4–14% across all studios, 11/16–12/31) → box only when HALF or more of a studio's Facebook leads in 3 days have no ad name",
+      "fewer than 6 Facebook leads in 3 days → too few to judge, no box",
+      "not live / B2B funnels → not watched",
+      "test leads (Test, Ignore) → not counted",
+      "a box closed by hand with 'don't show again' → not re-made",
+    ],
+    live: "the page address each woman arrived on (saved with her lead): Facebook's click id + the ad name, same as the Performance tab reads",
   },
   ig_link: {
     normal: [
@@ -192,6 +239,10 @@ export const ALERT_NORMAL_CHECKS = {
     normal: ["no date needed for this program", "not Live → closes"],
     live: "Clients Master",
   },
+  ltv_guard: {
+    normal: ["paid upfront / Grace / paused / need more bookings / pay-per-visit → no monthly payment due, skipped", "test rows skipped", "paid by Zelle, PayPal or Fanbasis → not read live, said in the box", "Square payer under another name or email → listed as a payment on no client"],
+    live: "live Square (LTV tab) + Clients Master + Financing sheet",
+  },
   status: {
     normal: ["getting leads while PAUSED is the point of this alert; ads may still be finishing"],
     live: "lead counts + Clients Master status",
@@ -251,6 +302,16 @@ export const ALERT_NORMAL_CHECKS = {
       "switched from the standard program (standard month on the money sheet, a $250+ payment before pay per appointment, or an older agreement) → no box (owner 12/21)",
     ],
     live: "billing tab client list + ✍️ E-Sign signed papers + money sheet months + cash list payments + Signed Agreements list",
+  },
+  pps_retry_missed: {
+    normal: [
+      "skipped on purpose (payment link just paid or processing, card already tried today by the Monday run, Square could not answer) → the run writes a line with the reason → no box",
+      "retries paid, cancelled or used up → no longer in a retry loop → no box",
+      "card tried by hand with the Charge button that day → counts as tried → no box",
+      "second kind of box: her last try got an OLD answer back from Square (not a new try) → box until a real new try",
+      "before 11 AM Pacific the box looks at yesterday's run, after 11 AM at today's",
+    ],
+    live: "card retry list + PPS Billing run log",
   },
   pps_billing_gap: {
     normal: [
@@ -356,6 +417,14 @@ export const ALERT_NORMAL_CHECKS = {
       "a new client already took the account → its CloseBot source is theirs now",
     ],
     live: "CloseBot agents and Sources list, read by the AI Agent (matched by location id)",
+  },
+  live_build_failed: {
+    normal: [
+      "a TEST build failing (branch / pull request) → never a box; only the live site's build counts",
+      "the old second Vercel copy (pmu-main-dashboard-by-owais) failing → ignored; only the real site (owais1) counts",
+      "a later live build passes → the box closes by itself",
+    ],
+    live: "GitHub's own record of the live Vercel build (deployment status), sent the moment it finishes",
   },
 } satisfies Record<NewAlert["type"], NormalCheck>;
 

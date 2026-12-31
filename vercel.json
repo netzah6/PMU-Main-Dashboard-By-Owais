@@ -1,4 +1,5 @@
 {
+  "ignoreCommand": "bash scripts/vercel-ignore-build.sh",
   "crons": [
     {
       "path": "/api/cron/client-match",
@@ -106,7 +107,7 @@
     },
     {
       "path": "/api/cron/ai-back-on",
-      "schedule": "35 * * * *"
+      "schedule": "5,20,35,50 * * * *"
     },
     {
       "path": "/api/cron/lfu-backfill",
@@ -115,6 +116,10 @@
     {
       "path": "/api/cron/rebook-sms",
       "schedule": "8-59/15 * * * *"
+    },
+    {
+      "path": "/api/cron/open-times-field",
+      "schedule": "4,19,34,49 * * * *"
     },
     {
       "path": "/api/cron/still-sms",
@@ -305,6 +310,10 @@
       "schedule": "0 15 * * *"
     },
     {
+      "path": "/api/cron/ltv-guard",
+      "schedule": "30 15 * * *"
+    },
+    {
       "path": "/api/cron/reply-wait",
       "schedule": "*/5 * * * *"
     },
@@ -380,6 +389,24 @@
       ]
     },
     {
+      "source": "/deck/qs-video-1e411c0c2d",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
+      "source": "/deck/qs-video-1e411c0c2d/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/deck/assets/(.*)",
       "headers": [
         {
@@ -415,6 +442,10 @@
     {
       "source": "/deck/launch-ppa",
       "destination": "/deck/launch-ppa/index.html"
+    },
+    {
+      "source": "/deck/qs-video-1e411c0c2d",
+      "destination": "/deck/qs-video-1e411c0c2d/index.html"
     },
     {
       "source": "/deck/call-script",

@@ -209,10 +209,18 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
 
 /** "Trust box on the pay page" (lib/trust-box, owner 12/19/2026): one 50/50 per lead (her phone). Card added 12/27/2026 (Task 271). */
 export type TrustSide = { leads: number; picked: number; paid: number };
-export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide };
+export type TrustStudio = { slug: string; name: string; a: { leads: number; paid: number }; b: { leads: number; paid: number } };
+export type TrustTest = { on: boolean; since: string | null; endedAt: string | null; a: TrustSide; b: TrustSide; studios?: TrustStudio[] };
+/* Team preview of a studio's deposit step (read only, no lead made, never
+   counted): &trust=b forces the side with the box, without it = today's step. */
+const trustPreview = (slug: string, withBox: boolean) => `https://book.pmu-care.com/f/${encodeURIComponent(slug)}?preview=deposit${withBox ? "&trust=b" : ""}`;
+const BTN = "inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap hover:opacity-80";
 export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): ReactNode {
   if ("error" in trust) return failed("Trust box on the pay page", trust);
-  const per100 = (s: TrustSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
+  /* Owner 12/28 (INBOX 331): only studios with trust-box results, no empty rows. */
+  const both = (trust.studios ?? []).filter((r) => r.a.leads > 0 && r.b.leads > 0);
+  const oneSide = (trust.studios ?? []).filter((r) => (r.a.leads > 0) !== (r.b.leads > 0)).length;
+  const per100 = (s: TrustSide) => (s.leads > 0 ? `${Math.round((s.paid / s.leads) * 1000) / 10}%` : "—");
   const status = trust.on
     ? <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">Running</span>
     : <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">{trust.since ? "Stopped" : "Ready, switched off"}</span>;
@@ -226,7 +234,7 @@ export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): Reac
       <div className="mb-1 text-xs text-[#4a5a6e]">Half of the leads see a small box above the card box on the deposit step: the studio’s photo, name, Google rating and address. The other half see today’s deposit step. (V1), form-only pages, Alluring, Yeni and the other kept-out studios are not in it.</div>
       <table className="w-full text-xs">
         <thead><tr className="text-left text-[#697a91]">
-          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads × 100, so far">Paid per 100 leads</th>
+          <th className={TH}>Side</th><th className={TH}>Leads</th><th className={TH}>Picked a time</th><th className={TH}>Paid</th><th className={TH} title="Paid ÷ leads, so far">Deposit %</th>
         </tr></thead>
         <tbody>
           {([["B — with trust box", trust.b], ["A — without (today’s step)", trust.a]] as [string, TrustSide][]).map(([side, s]) => (
@@ -237,7 +245,38 @@ export function TrustBoxTestCard({ trust }: { trust: TrustTest | Failed }): Reac
           ))}
         </tbody>
       </table>
-      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on paid per 100 leads. Demo pages are left out.</div>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge on deposit % (paid ÷ leads). Each woman counts once per page, even if she filled the form twice. Demo pages are left out.</div>
+      {both.length > 0 && (
+        <details className="mt-2 border-t border-[#f0f4f8] pt-1.5">
+          <summary className="cursor-pointer text-xs font-medium text-[#2563eb]">See each studio ({n(both.length)})</summary>
+          <div className="mt-1 text-[11px] text-[#8595a8]">Deposit % for each group (deposits / leads). Only studios with test leads in both groups{oneSide > 0 ? ` (${oneSide} with leads in one group only are left out)` : ""}. Few leads per studio, so one studio alone can not decide the test. The buttons open her deposit step as a team preview: nothing is saved or counted.</div>
+          <div className="mt-1 max-h-[420px] overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-white"><tr className="text-left text-[#697a91]">
+                <th className={TH}>Studio</th><th className={TH}>B · with box</th><th className={TH}>A · without</th>
+              </tr></thead>
+              <tbody>
+                {both.map((r) => {
+                  const cell = (x: { leads: number; paid: number }) => <><span className="font-semibold text-[#1c2b3a]">{Math.round((x.paid / x.leads) * 1000) / 10}%</span> <span className="text-[#697a91]">({n(x.paid)}/{n(x.leads)})</span></>;
+                  return (
+                    <tr key={r.slug} className="border-t border-[#f0f4f8]">
+                      <td className={`${TD} pr-2 text-[#1c2b3a]`}>
+                        <div>{r.name}</div>
+                        <div className="mt-0.5">
+                          <a href={trustPreview(r.slug, true)} target="_blank" rel="noreferrer" className={`${BTN} mr-1 border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d]`}>Page with box ↗</a>
+                          <a href={trustPreview(r.slug, false)} target="_blank" rel="noreferrer" className={`${BTN} border-[#cbd5e1] bg-[#f1f5f9] text-[#475569]`}>Without ↗</a>
+                        </div>
+                      </td>
+                      <td className={`${TD} pr-2 whitespace-nowrap align-top`}>{cell(r.b)}</td>
+                      <td className={`${TD} whitespace-nowrap align-top`}>{cell(r.a)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </div>
   );
 }

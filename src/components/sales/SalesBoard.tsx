@@ -384,11 +384,12 @@ export function SalesBoardView() {
   const qs = b.discCal?.outreach?.find((o) => o.tracker)?.tracker;
   return (
     <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
+      {/* owner 12/28 (INBOX 312): one tab, top to bottom: Messages by stage → map (with the AI coverage check) → Offers tracker → AI agents */}
+      {!b.scope && <StageBox />}
       {!b.scope && b.boardFlow && <BoardViews f={b.boardFlow} />}
+      {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       {!b.scope && <AiAgents />}
       {!b.scope && b.qsPicture && <QsPicture p={b.qsPicture} daily={b.dailyOutreach ?? null} />}
-      {!b.scope && <StageBox />}
-      {qs && <QuickStartTracker t={qs} checkedAt={b.discCal?.checkedAt} showChat={!b.scope} blasts={b.discCal?.qsBlasts} />}
       <StuckAfterCall />
       {/* Every filter on ONE line, scrolls sideways on a phone (owner 10/31/2026). */}
       <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5 [&>*]:shrink-0 [&_button]:whitespace-nowrap">

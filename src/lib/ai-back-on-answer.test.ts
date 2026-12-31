@@ -155,6 +155,24 @@ describe("AI back on: she wrote after the artist, no answer for 4 hours", () => 
     assert.deepEqual(d, { kind: "skip", why: "her text unanswered over 48 h (no backlog)" });
   });
 
+  /* #314b (12/28/2026): the 7-day window, only once answerWideSince is set; no backlog from before it. */
+  it("7-day window on: a 5-day-old unanswered text gets the sorry text", async () => {
+    fakeGhl(afterHand(130, 120));
+    const d = await decide({ ...ctx(), answerOldestAt: NOW - 7 * 24 * H }, "loc1", "c1");
+    assert.equal(d.kind, "send");
+    assert.equal(d.kind === "send" && d.mode, "answer");
+  });
+  it("7-day window on: a text from before (switch-on − 48 h) stays skipped", async () => {
+    fakeGhl(afterHand(130, 120));
+    const d = await decide({ ...ctx(), answerOldestAt: NOW - 72 * H }, "loc1", "c1");
+    assert.deepEqual(d, { kind: "skip", why: "her text too old for the 7-day window (no backlog)" });
+  });
+  it("7-day window on: over 7 days → skip", async () => {
+    fakeGhl(afterHand(170, 169));
+    const d = await decide({ ...ctx(), maxAgeMs: 8 * 24 * H, answerOldestAt: NOW - 7 * 24 * H }, "loc1", "c1");
+    assert.equal(d.kind, "skip");
+  });
+
   it("once ever: our check-in or this text already in the thread → skip", async () => {
     for (const body of ["Hi Sarah, sorry for the wait! Let me help you with that 😊", "Hi Sarah, still thinking about your Eyebrows? Happy to answer any questions 💜"]) {
       const lead = afterHand(10, 9);
