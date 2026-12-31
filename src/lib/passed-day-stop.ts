@@ -47,7 +47,7 @@ const LOCATION = "closebot-later"; // the worker's "run this fixed CloseBot func
 const GHL = "https://services.leadconnectorhq.com";
 const H = 3600_000, DAY = 24 * H;
 const LINK_MS = 4 * H;
-const CHUNK = 40;
+const CHUNK = 120; // 40 checks took the Mac Mini about a minute (12/31); what it can not reach goes in the next list
 const MAX_TEXTS = 18; // per list: each text takes the function about 90 s to see out
 const LOOK_BACK_DAYS = 14;
 const FORGET_MS = 30 * DAY;
@@ -357,7 +357,7 @@ export function mergeResults(st: State, picks: StopPick[], results: StopResult[]
 export function dueNow(st: State, now: number): { hold: Lead[]; send: Lead[] } {
   const all = Object.values(st.leads);
   return {
-    hold: all.filter((l) => l.status === "check" || (l.status === "wait" && (l.checkAt ?? 0) <= now)).sort((a, b) => a.overAt - b.overAt),
+    hold: all.filter((l) => l.status === "check" || (l.status === "wait" && (l.checkAt ?? 0) <= now)).sort((a, b) => Number(!!b.taken) - Number(!!a.taken) || a.overAt - b.overAt), // "just taken" first: it is only true for a few days
     send: all.filter((l) => l.status === "held" && Date.parse(l.due!) <= now).sort((a, b) => a.due!.localeCompare(b.due!)),
   };
 }
@@ -506,6 +506,19 @@ export async function runPassedDayStop(svc: Svc, opts: { budgetMs?: number; now?
   return { on: true, read, failed, watching: Object.keys(st.leads).length, held: n("held"), list: task ? { hold: picks.filter((p) => p.op === "hold").length, send: picks.filter((p) => p.op === "send").length } : null, waitingForMini: openCard };
 }
 
+type Appt = { startTime: string; appointmentStatus?: string; appoinmentStatus?: string; deleted?: boolean };
+/** Labels and appointments that mean "no text for her" (pure). The AI's unpaid hold leaves the label "booked" behind when it
+    runs out (28 of 173 watched leads, 12/31): when such a dead hold explains it and she has no live
+    appointment, that label alone does not count. No appointment at all = the artist may have put it there by hand, so it counts. */
+export function notHer(tags: string[], events: Appt[], now: number): string | null {
+  const is = (e: Appt) => String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase();
+  const live = events.filter((e) => !e.deleted && !["cancelled", "invalid", "noshow"].includes(is(e)));
+  const stop = tagStop(live.length || !events.some((e) => is(e) === "invalid") ? tags : tags.filter((t) => t !== "booked"));
+  if (stop) return `label ${stop}`;
+  /* No zone on these times: a day of slack, "booked" wins when unsure. */
+  return live.some((e) => Date.parse(`${String(e.startTime).slice(0, 19).replace(" ", "T")}Z`) > now - DAY) ? "she has an appointment" : null;
+}
+
 /** Every live check for one text + its words. later = try the next run, never = nothing more for this offer. */
 export async function sendPick(l: Lead, sourceId: string, budget: { retries: number }, allowTest = false): Promise<StopPick | { later: string } | { never: string }> {
   const h = await studioHeads(l.loc), now = Date.now();
@@ -516,11 +529,9 @@ export async function sendPick(l: Lead, sourceId: string, budget: { retries: num
   const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`;
   if (!allowTest && /\b(test|ignore)\b/i.test(name)) return { never: "test lead" };
   if (dndOn(c)) return { never: "do not text" };
-  const stop = tagStop(((c.tags as string[] | undefined) ?? []).map((t) => String(t).toLowerCase()));
-  if (stop) return { never: `label ${stop}` };
-  const { events } = await ghlJson<{ events?: { startTime: string; appointmentStatus?: string; appoinmentStatus?: string; deleted?: boolean }[] }>(`${GHL}/contacts/${l.contactId}/appointments`, h.H7, budget);
-  /* No zone on these times: a day of slack, "booked" wins when unsure. */
-  if ((events ?? []).some((e) => !e.deleted && Date.parse(`${String(e.startTime).slice(0, 19).replace(" ", "T")}Z`) > now - DAY && !["cancelled", "invalid", "noshow"].includes(String(e.appointmentStatus ?? e.appoinmentStatus ?? "").toLowerCase()))) return { never: "she has an appointment" };
+  const { events } = await ghlJson<{ events?: Appt[] }>(`${GHL}/contacts/${l.contactId}/appointments`, h.H7, budget);
+  const no = notHer(((c.tags as string[] | undefined) ?? []).map((x) => String(x).toLowerCase()), events ?? [], now);
+  if (no) return { never: no };
   const first = String(c.firstName ?? "").trim().split(/\s+/)[0];
   const cal = await studioCalendar(l.loc, h, budget);
   const free = await studioSlots(l.loc, h, now, budget, cal);
