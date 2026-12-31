@@ -1,7 +1,7 @@
 /* Passed-day stop: reading days, the lead's steps, and the Mac Mini function against a fake CloseBot. Run: npx tsx --test src/lib/passed-day-stop.test.ts */
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { dueNow, firstOver, maybeSame, mergeResults, noteOffers, reallyTaken, savedSpot, spotMs, stopScript, takenBy, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
+import { dueNow, firstOver, maybeSame, mergeResults, noteOffers, notHer, reallyTaken, savedSpot, spotMs, stopScript, takenBy, stopText, threeTimes, type State, type StopPick } from "@/lib/passed-day-stop";
 
 const NY = "America/New_York";
 const over = (t: string, at: string) => { const x = firstOver(t, at, NY); return x === null ? null : new Date(x).toISOString(); };
@@ -191,5 +191,24 @@ describe("her saved time was taken (Netzah 12/31, INBOX 429)", () => {
     assert.equal(st.leads["L:c1"].spot, "2027-01-04T13:00");
     noteOffers(st, "L", [msg("2", "outbound", "2026-12-31T14:30:00Z", text)], NY);
     assert.equal(st.leads["L:c1"].spot, undefined);
+  });
+});
+
+describe("who gets no text", () => {
+  const now = Date.parse("2026-12-31T15:00:00Z"), ap = (appointmentStatus: string, startTime = "2027-01-04 13:00:00") => ({ startTime, appointmentStatus });
+  it("an old 'booked' label from an unpaid hold that ran out does not count, a real booking does", () => {
+    assert.equal(notHer(["ai on", "booked"], [ap("invalid")], now), null);
+    assert.equal(notHer(["ai on", "booked"], [], now), "label booked"); // maybe put there by the artist
+    assert.equal(notHer(["booked"], [ap("cancelled")], now), "label booked");
+    assert.equal(notHer(["booked"], [ap("confirmed")], now), "label booked");
+    assert.equal(notHer(["booked"], [ap("new")], now), "label booked"); // the AI holds a time for her now
+    assert.equal(notHer(["booked"], [ap("showed", "2026-12-01 13:00:00")], now), "label booked");
+    assert.equal(notHer(["ai on"], [ap("confirmed")], now), "she has an appointment");
+    assert.equal(notHer(["booked", "deposit collected"], [], now), "label deposit collected");
+    assert.equal(notHer(["onebox-booked"], [], now), "label onebox-booked");
+  });
+  it("a taken spot goes first in the next list", () => {
+    const l = (contactId: string, overAt: number, taken?: boolean) => ({ loc: "L", contactId, textAt: "2026-12-30T15:00:00Z", overAt, status: "check" as const, rounds: 0, tries: 0, ...(taken ? { taken } : {}) });
+    assert.deepEqual(dueNow({ leads: { a: l("a", 1), b: l("b", now, true) }, read: {} }, now).hold.map((x) => x.contactId), ["b", "a"]);
   });
 });
