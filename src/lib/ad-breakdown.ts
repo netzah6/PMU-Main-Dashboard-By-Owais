@@ -42,6 +42,10 @@ export type CampaignLine = {
   budgetOnCampaign?: boolean;
   /* #369: the ad account's own name, and true when Facebook has that account off (disabled, closed, unpaid…), so an old account's campaign can be told apart and hidden. */
   accountName?: string | null; accountOff?: boolean;
+  /* #429 (owner yes 12/31/2026): women who came from Facebook (the visit carried Facebook's click id) but
+     with NO ad name, on a day this studio's ad account ran exactly ONE campaign. Shown apart as
+     "from Facebook, not the ad link" — never added to leads / deposits above. */
+  fbOnlyLeads?: number; fbOnlyDeposits?: number;
 };
 export type AdBreakdown = {
   since: string; trackedSince: string; leads: number; deposits: number; ads: AdLine[]; namesFound: boolean;
@@ -159,6 +163,7 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
 
   const byAd = new Map<string, AdLine>();
   let paidTotal = 0;
+  const noName: NoName[] = [];
   for (const l of people) {
     const own = l.click ?? {};
     const c = adClick(own, firstAd.get(phoneKey(l.phone)));
@@ -176,14 +181,52 @@ export async function adBreakdown(svc: SupabaseClient, slug: string, days: numbe
     }
     line.leads++;
     if (returned && adId) line.returned = (line.returned ?? 0) + 1;
-    if (leadPaid(l, deps, freeBooking)) { line.deposits++; paidTotal++; }
+    const paid = leadPaid(l, deps, freeBooking);
+    if (paid) { line.deposits++; paidTotal++; }
+    if (!adId && own.fbclid) noName.push({ at: l.created_at, paid });
   }
 
   const ads = [...byAd.values()];
   const namesFound = await fillAdNames(svc, ads);
   const { campaigns, spendFound, spendUpdatedAt } = await fillAdStats(svc, ads, since);
+  await creditOneCampaign(svc, campaigns, noName).catch((e) => console.error("[ad-breakdown] one-campaign credit failed:", e instanceof Error ? e.message : e));
   ads.sort((a, b) => (a.adId ? 0 : 1) - (b.adId ? 0 : 1) || b.deposits - a.deposits || b.leads - a.leads || (b.spend ?? 0) - (a.spend ?? 0));
   return { since, trackedSince: AD_TRACKING_SINCE, leads: people.length, deposits: paidTotal, ads, namesFound, campaigns, spendFound, spendUpdatedAt };
+}
+
+/* #429: a woman whose visit came from Facebook (Facebook's click id on the page address) but with no
+   ad name can't be tied to an ad. 12/31/2026, Brows Beauty & Beyond: 3 of 4 deposits in 30 days, while
+   the studio ran one campaign. So: when the studio's ad account(s) spent on exactly ONE campaign on her
+   day, that campaign gets her, in its own "from Facebook" count. Her day = the UTC date of the form and
+   the day before (the ad account's own day is US time), and both must show that one campaign only.
+   Two campaigns, or no spend read for those days → nobody is credited (never a guess). */
+export type NoName = { at: string; paid: boolean };
+const dayOf = (iso: string, back = 0) => new Date(Date.parse(iso.slice(0, 10) + "T00:00:00Z") - back * 86400_000).toISOString().slice(0, 10);
+export function oneCampaignFor(at: string, spentByDay: Map<string, Set<string>>): string | null {
+  const camps = new Set<string>();
+  for (const d of [dayOf(at), dayOf(at, 1)]) for (const c of spentByDay.get(d) ?? []) camps.add(c);
+  return camps.size === 1 ? [...camps][0] : null;
+}
+async function creditOneCampaign(svc: SupabaseClient, campaigns: CampaignLine[], noName: NoName[]): Promise<void> {
+  const accts = [...new Set(campaigns.map((c) => c.accountId).filter((x): x is string => !!x))];
+  if (!noName.length || !accts.length) return;
+  const days = [...new Set(noName.flatMap((n) => [dayOf(n.at), dayOf(n.at, 1)]))];
+  const rows = await allRows<{ campaign_id: string | null; day: string; spend: number | null }>((a, b) => svc.from("meta_ad_daily")
+    .select("campaign_id, day, spend").in("account_id", accts).in("day", days).gt("spend", 0).order("ad_id").order("day").range(a, b));
+  const spentByDay = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!r.campaign_id) continue;
+    const d = String(r.day).slice(0, 10);
+    if (!spentByDay.has(d)) spentByDay.set(d, new Set());
+    spentByDay.get(d)!.add(r.campaign_id);
+  }
+  const byId = new Map(campaigns.map((c) => [c.campaignId, c]));
+  for (const n of noName) {
+    const c = byId.get(oneCampaignFor(n.at, spentByDay) ?? "");
+    if (!c) continue;
+    c.fbOnlyLeads = (c.fbOnlyLeads ?? 0) + 1;
+    if (n.paid) c.fbOnlyDeposits = (c.fbOnlyDeposits ?? 0) + 1;
+  }
 }
 
 /* Names and pictures come only from the saved list that the nightly job

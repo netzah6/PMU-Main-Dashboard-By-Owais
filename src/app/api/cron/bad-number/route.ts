@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { scanBadNumbers } from "@/lib/bad-number";
 import { scanPassedDates } from "@/lib/passed-date-alert";
+import { runPassedDayStop } from "@/lib/passed-day-stop";
 
 export const maxDuration = 300;
 
@@ -23,5 +24,7 @@ export async function GET(req: NextRequest) {
      makes the production deploy fail (PR #1878). It runs after the number check,
      in the time that is left, and can never change that result. */
   const passedDates = await scanPassedDates(svc, { dryRun, budgetMs: Math.max(0, 240_000 - (Date.now() - t0)) }).catch((e) => ({ error: String(e) }));
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun, hours, ...out, passedDates });
+  /* ✋ Passed-day hard stop (INBOX 427): off until app_settings "passed_day_stop" = {"on": true}. */
+  const passedDayStop = dryRun ? null : await runPassedDayStop(svc, { budgetMs: Math.min(120_000, 270_000 - (Date.now() - t0)) }).catch((e) => ({ error: String(e) }));
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms: Date.now() - t0, dryRun, hours, ...out, passedDates, passedDayStop });
 }

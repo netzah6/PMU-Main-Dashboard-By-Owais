@@ -125,6 +125,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "her real GHL messages of the last 26 hours, read live every 30 minutes",
   },
+  fb_no_ad_name: {
+    normal: [
+      "a few women without the ad name every day is normal (4–14% across all studios, 11/16–12/31) → box only when HALF or more of a studio's Facebook leads in 3 days have no ad name",
+      "fewer than 6 Facebook leads in 3 days → too few to judge, no box",
+      "not live / B2B funnels → not watched",
+      "test leads (Test, Ignore) → not counted",
+      "a box closed by hand with 'don't show again' → not re-made",
+    ],
+    live: "the page address each woman arrived on (saved with her lead): Facebook's click id + the ad name, same as the Performance tab reads",
+  },
   ig_link: {
     normal: [
       "grid switched off by a person on purpose (off-topic feed, too few PMU pictures) → no box; switched off because the account was gone → box",
