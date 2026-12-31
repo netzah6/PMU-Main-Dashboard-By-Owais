@@ -1,47 +1,99 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getPpaRoster } from "@/lib/ppa";
+import { getSheetsClient, getTabNames } from "@/lib/sheets";
+import { pickLatestMonthTab, mapColumns, isSkipRow, FINANCING_SHEET_ID } from "@/lib/payments";
+import { makeFinancingMatcher } from "@/lib/financing-match";
+import { normalizeOwnerKey } from "@/lib/normalizers";
 
-/* Alerts tab box (owner yes 12/19/2026, Task 145): "Pay-per-appointment
-   client on the sheet but missing from the billing tab." Paula found it by
-   hand on 12/19: 66 PPS rows on the money sheet, 56 on the PPS Billing tab.
-   9 were left out by design (4 Onboarding, 5 Offboarded); the real gap was
-   Jhon-Jhon, whose sheet name did not match the client list.
+/* Alerts tab box "Pay-per-appointment client missing from billing"
+   (Task 145, turned around 12/31/2026 by owner order, INBOX 412/413).
 
-   The box: a PPS row on the money sheet that matches NO client on the
-   client list (by owner name, or the name in brackets) → the billing tab
-   does not show her and her visits are not billed. Closes when names match.
-   Left out by design: Onboarding and Offboarded clients (they match, the tab
-   hides them on purpose).
-   NOT a box (checked 12/19): "Live but no start date saved". The tab bills
-   from June when no start date is saved, so that is normal; 6 such Live
-   clients on 12/19 had no finished visit yet, or the visit was already on
-   the tab ready to charge.
+   Owner's words: bring this box "only if there is a client in the dashboard
+   but you don't see him on the financing Google Sheet. But not opposite."
+   The Clients Master sheet is not used any more; only the dashboard and the
+   money sheet "Financing - PMU Bookings On Demand 2026" count.
+
+   One box per pay-per-appointment client ON THE DASHBOARD who has NO row on
+   the money sheet's latest month tab (read live from the sheet, not the
+   database copy). With no row there, nobody bills her visits.
+   Pay-per-appointment on the dashboard = program "V3" on her client row, or
+   marked pay-per-appointment in the billing tab's settings.
+   Counted: Live and Paused clients. Left out on purpose (same as before):
+   Onboarding and Offboarded clients, and rows with no owner name.
+   A name on the money sheet with no dashboard client gets NO box (owner).
+   Names are matched with every alias on both sides ("Ah Ra Cho (Estee Cho)",
+   nicknames in brackets, partners on one row).
    Team dashboard only. No texts, no emails, nothing charged. */
 
 type Svc = SupabaseClient;
-export type Gap = { kind: "name"; key: string; title: string; detail: string; meta: Record<string, unknown> };
+export type DashClient = { owner: string; business: string; status: string; version: string };
+export type Gap = { kind: "missing"; key: string; title: string; detail: string; meta: Record<string, unknown> };
 const keyOf = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-export function gapsFrom(roster: { missingFromMaster: string[] }): Gap[] {
+/** Pay-per-appointment client on the dashboard, in the counted statuses. */
+export function counted(c: DashClient, ppaKeys: Set<string>): boolean {
+  if (!c.owner.trim()) return false;
+  if (c.status !== "live" && c.status !== "paused") return false;
+  return /v3/i.test(c.version) || ppaKeys.has(c.owner.trim().toLowerCase()) || ppaKeys.has(normalizeOwnerKey(c.owner));
+}
+
+export function gapsFrom(clients: DashClient[], ppaKeys: Set<string>, sheetNames: string[], tab: string): Gap[] {
+  const match = makeFinancingMatcher(sheetNames.map((client_name) => ({ client_name })));
   const out: Gap[] = [];
-  for (const name of roster.missingFromMaster) {
+  const seen = new Set<string>();
+  for (const c of clients) {
+    if (!counted(c, ppaKeys)) continue;
+    const key = `pps_gap:missing:${keyOf(c.owner)}`;
+    if (seen.has(key) || match(c.owner, c.business)) continue;
+    seen.add(key);
+    const who = c.business ? `${c.owner} (${c.business})` : c.owner;
     out.push({
-      kind: "name", key: `pps_gap:name:${keyOf(name)}`,
-      title: `${name}: on the money sheet as pay-per-appointment, missing from the billing tab`,
-      detail: `The money sheet has "${name}" as PPS, but no client on the client list has that owner name, so the billing tab does not show her and her visits are not billed.\n\nWhat to do: write the client-list owner name in brackets after her name on the money sheet (like "Ah Ra Cho (Estee Cho)"), or fix the name on the client list. This box closes by itself when the names match.`,
-      meta: { sheet_name: name },
+      kind: "missing", key,
+      title: `${who}: pay-per-appointment client on the dashboard, missing from the money sheet`,
+      detail: `${who} is a ${c.status === "paused" ? "Paused" : "Live"} pay-per-appointment client on the dashboard, but the money sheet ("${tab}" tab) has no row for her, so her visits are not billed.\n\nWhat to do: add her row on the money sheet, or fix the name there so it matches the dashboard. This box closes by itself when her row is found.`,
+      meta: { owner: c.owner, business: c.business, status: c.status, version: c.version, tab },
     });
   }
   return out;
 }
 
-export async function syncPpsBillingGapAlerts(svc: Svc, opts: { dry?: boolean } = {}): Promise<{ gaps: Gap[]; opened: number; updated: number; closed: number }> {
-  const roster = await getPpaRoster();
-  const gaps = gapsFrom(roster);
+async function loadSheetNames(): Promise<{ tab: string; names: string[] }> {
+  const tab = pickLatestMonthTab(await getTabNames(FINANCING_SHEET_ID));
+  if (!tab) throw new Error("money sheet: no month tab found");
+  const sheets = await getSheetsClient();
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: FINANCING_SHEET_ID, range: `'${tab}'!A1:H1000`, valueRenderOption: "UNFORMATTED_VALUE" });
+  const rows = (res.data.values ?? []) as string[][];
+  const cols = mapColumns(rows);
+  if (!cols) throw new Error(`money sheet: no header row in "${tab}"`);
+  const names: string[] = [];
+  for (let i = cols.headerRow + 1; i < rows.length; i++) {
+    const n = String(rows[i]?.[cols.name] ?? "").trim();
+    if (!isSkipRow(n)) names.push(n);
+  }
+  // A near-empty read means the sheet did not load; never open boxes for everyone.
+  if (names.length < 20) throw new Error(`money sheet: only ${names.length} names on "${tab}"`);
+  return { tab, names };
+}
+
+export async function syncPpsBillingGapAlerts(svc: Svc, opts: { dry?: boolean } = {}): Promise<{ gaps: Gap[]; counted: number; opened: number; updated: number; closed: number }> {
+  const [{ tab, names }, { data: cm, error: cmErr }, { data: cfg }] = await Promise.all([
+    loadSheetNames(),
+    svc.from("clients_master").select("data"),
+    svc.from("ppa_config").select("owner_key, is_ppa"),
+  ]);
+  if (cmErr) throw new Error(`client list: ${cmErr.message}`);
+  const ppaKeys = new Set(((cfg ?? []) as Array<{ owner_key: string; is_ppa: boolean }>).filter((r) => r.is_ppa).map((r) => r.owner_key));
+  const clients: DashClient[] = ((cm ?? []) as Array<{ data: Record<string, unknown> }>).map(({ data: d }) => ({
+    owner: String(d?.["Owner Full Name"] ?? "").trim(),
+    business: String(d?.["Business Name"] ?? "").trim(),
+    status: String(d?.["col_1"] ?? "").trim().toLowerCase(),
+    version: String(d?.["Version"] ?? ""),
+  }));
+  const gaps = gapsFrom(clients, ppaKeys, names, tab);
+  const countedN = clients.filter((c) => counted(c, ppaKeys)).length;
   let opened = 0, updated = 0, closed = 0;
-  if (opts.dry) return { gaps, opened, updated, closed };
+  if (opts.dry) return { gaps, counted: countedN, opened, updated, closed };
   const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", "pps_billing_gap").eq("status", "open");
-  const openByKey = new Map(((open ?? []) as Array<{ id: number; source_key: string }>).map((a) => [a.source_key, a.id]));
+  const openByKey = new Map(((open ?? []) as Array<{ id: string; source_key: string }>).map((a) => [a.source_key, a.id]));
   const seen = new Set<string>();
   for (const g of gaps) {
     seen.add(g.key);
@@ -54,8 +106,10 @@ export async function syncPpsBillingGapAlerts(svc: Svc, opts: { dry?: boolean } 
   }
   for (const [key, id] of openByKey) {
     if (seen.has(key)) continue;
-    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (names match now — she is on the billing tab)", resolved_at: new Date().toISOString() }).eq("id", id);
+    // Old-style boxes ("on the money sheet, no dashboard client") close here too: owner 12/31 said no box that way.
+    const why = key.startsWith("pps_gap:missing:") ? "system (her row is on the money sheet now)" : "system (owner 12/31: no box for a money-sheet name without a dashboard client)";
+    await svc.from("alerts").update({ status: "resolved", resolved_by: why, resolved_at: new Date().toISOString() }).eq("id", id);
     closed++;
   }
-  return { gaps, opened, updated, closed };
+  return { gaps, counted: countedN, opened, updated, closed };
 }

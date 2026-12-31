@@ -11,7 +11,7 @@ export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 /* Alerts tab boxes (owner 12/19/2026): "Our ads spend for a paused client" and
-   "Pay-per-appointment client missing from billing".
+   "Pay-per-appointment client missing from the money sheet" (one way only, owner 12/31).
    After the nightly Facebook spend copy, and twice more a day so a box closes
    soon after the client is set Live. Database only. ?dry=1 = list, change nothing. */
 export async function GET(req: NextRequest) {

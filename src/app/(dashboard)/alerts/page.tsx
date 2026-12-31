@@ -53,7 +53,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   cleanup_leftovers: { label: "Cleanup could not finish", icon: "🧹", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   cleanup_closebot: { label: "Cleanup: CloseBot still connected", icon: "🤖", chip: "bg-red-50 text-red-700 border-red-200" },
   ppa_facts_gap: { label: "Deposits not reaching the visit bills", icon: "🧾", chip: "bg-red-50 text-red-700 border-red-200" },
-  pps_billing_gap: { label: "Pay-per-appointment client missing from billing", icon: "🧾", chip: "bg-red-50 text-red-700 border-red-200" },
+  pps_billing_gap: { label: "Pay-per-appointment client missing from the money sheet", icon: "🧾", chip: "bg-red-50 text-red-700 border-red-200" },
   ppa_agreement: { label: "Pay per appointment: agreement not signed", icon: "✍️", chip: "bg-red-50 text-red-700 border-red-200" },
   pps_retry_missed: { label: "Card retry not really tried", icon: "🔁", chip: "bg-red-50 text-red-700 border-red-200" },
   paused_spend: { label: "Our ads spend for a paused client", icon: "💸", chip: "bg-red-50 text-red-700 border-red-200" },
