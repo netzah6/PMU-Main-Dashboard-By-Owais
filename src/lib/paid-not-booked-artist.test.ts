@@ -2,7 +2,7 @@
    Run: npx tsx --test src/lib/paid-not-booked-artist.test.ts */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { boxesDue, artistText, studioHour, whenText, WAIT_MS, type PaidBox } from "@/lib/paid-not-booked-artist";
+import { boxesDue, artistText, amountText, timeTaken, studioHour, whenText, WAIT_MS, type PaidBox } from "@/lib/paid-not-booked-artist";
 
 const now = Date.parse("2027-01-04T17:00:00Z"); // 12 PM Eastern
 const box = (o: Partial<PaidBox> & { meta?: Record<string, unknown> } = {}): PaidBox => ({
@@ -33,9 +33,18 @@ describe("boxesDue", () => {
 
 describe("text", () => {
   it("studio hour from the slot offset", () => assert.equal(studioHour("2027-01-06T10:00:00-05:00", now), 12));
-  it("name, time and phone", () => {
-    assert.equal(whenText("2027-01-06T10:00:00-05:00"), "Wed, Jan 6 at 10:00 AM");
-    assert.equal(artistText("Ann Lee", "2027-01-06T10:00:00-05:00", "+12675551234"),
-      "Heads up: Ann Lee paid her deposit for Wed, Jan 6 at 10:00 AM, but she is NOT on your calendar (that time was no longer open). Please call her today to set her time: (267) 555-1234");
+  it("name, time and phone", () => assert.equal(whenText("2027-01-06T10:00:00-05:00"), "Wed, Jan 6 at 10:00 AM"));
+  it("taken time, with amount (owner words)", () => {
+    assert.equal(artistText({ artistName: "Ann Artist", leadName: "Bea Lee", slotIso: "2027-01-06T10:00:00-05:00", phone: "+12675551234", taken: true, amount: "$50" }),
+      "Hi Ann, it's Nicolas from PMU Care. Bea Lee paid her $50 deposit for Wed, Jan 6 at 10:00 AM, but she is NOT on your calendar: that time was no longer open when she paid. Nobody has told her yet. Please reach out to her today to set her time: (267) 555-1234. Thank you!");
+  });
+  it("other failure, no amount found", () => {
+    assert.equal(artistText({ artistName: "", leadName: "Bea Lee", slotIso: "2027-01-06T10:00:00-05:00", phone: "2675551234", taken: false, amount: "" }),
+      "Hi there, it's Nicolas from PMU Care. Bea Lee paid her deposit for Wed, Jan 6 at 10:00 AM, but she is NOT on your calendar: our system could not book her. Nobody has told her yet. Please reach out to her today to set her time: (267) 555-1234. Thank you!");
+  });
+  it("amount and reason helpers", () => {
+    assert.equal(amountText("$50"), "$50"); assert.equal(amountText("37.5"), "$37.50"); assert.equal(amountText(""), "");
+    assert.equal(timeTaken('refused: "The slot you have selected is no longer available."'), true);
+    assert.equal(timeTaken('refused: "timeout"'), false);
   });
 });

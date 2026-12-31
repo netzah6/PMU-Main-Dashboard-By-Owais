@@ -26,6 +26,8 @@ const MAX_PER_RUN = 5;
 
 export type PaidBox = { id: string; created_at: string; title: string; detail: string | null; meta: Record<string, unknown> | null };
 
+/** The time she paid for was taken (GHL: "no longer available"). */
+export const timeTaken = (detail: string | null) => /no longer available/i.test(detail ?? "");
 /** A taken time or "needs a person": no retry will fix it, so tell her now. */
 export const noRetryCanFix = (detail: string | null) => /no longer available|needs a person|NOT be booked automatically|not booked automatically/i.test(detail ?? "");
 /** The box for "she IS booked, but at another time" — not this text. */
@@ -51,9 +53,21 @@ const prettyPhone = (p: string) => {
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p;
 };
 
-export function artistText(leadName: string, slotIso: string, phone: string): string {
-  return `Heads up: ${leadName} paid her deposit for ${whenText(slotIso)}, but she is NOT on your calendar (that time was no longer open). ` +
-    `Please call her today to set her time: ${prettyPhone(phone)}`;
+export const REASON_TAKEN = "that time was no longer open when she paid";
+export const REASON_OTHER = "our system could not book her";
+
+/** "$50" from a Deposits row's Amount ("$50", "50", "50.00"); "" when unknown. */
+export function amountText(raw: unknown): string {
+  const n = Number(String(raw ?? "").replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? `$${Number.isInteger(n) ? n : n.toFixed(2)}` : "";
+}
+
+/** The owner-approved words (12/31/2026, #423), signed Nicolas. */
+export function artistText(p: { artistName: string; leadName: string; slotIso: string; phone: string; taken: boolean; amount: string }): string {
+  const first = p.artistName.trim().split(/\s+/)[0] || "there";
+  const dep = p.amount ? `her ${p.amount} deposit` : "her deposit";
+  return `Hi ${first}, it's Nicolas from PMU Care. ${p.leadName} paid ${dep} for ${whenText(p.slotIso)}, but she is NOT on your calendar: ` +
+    `${p.taken ? REASON_TAKEN : REASON_OTHER}. Nobody has told her yet. Please reach out to her today to set her time: ${prettyPhone(p.phone)}. Thank you!`;
 }
 
 /** Which open boxes get a text in this run (pure: no reads, no writes). */
@@ -91,15 +105,23 @@ export async function textArtistsForPaidBoxes(svc: Svc, now = Date.now(), opts: 
     const m = b.meta ?? {};
     const loc = String(m.location_id), cid = String(m.contact_id ?? ""), slug = String(m.slug ?? ""), slot = String(m.slot_iso);
     try {
-      const { data: lead } = await svc.from("onebox_leads").select("full_name, phone")
+      const { data: lead } = await svc.from("onebox_leads").select("full_name, phone, answers")
         .eq("slug", slug).eq("ghl_contact_id", cid).order("created_at", { ascending: false }).limit(1).maybeSingle();
-      const l = lead as { full_name: string | null; phone: string | null } | null;
+      const l = lead as { full_name: string | null; phone: string | null; answers: { email?: string } | null } | null;
+      // Her payment on the Deposits list (by her email, newest first) gives the amount.
+      const email = String(l?.answers?.email ?? "").trim();
+      let amount = "";
+      if (email) {
+        const { data: dep } = await svc.from("deposits").select("data").ilike("data->>Email", email.replace(/[\\%_]/g, "\\$&"))
+          .order("synced_at", { ascending: false }).limit(1).maybeSingle();
+        amount = amountText((dep as { data?: Record<string, unknown> } | null)?.data?.["Amount"]);
+      }
       const name = (l?.full_name ?? "").trim() || b.title.split(" paid ")[0];
       const phone = String(l?.phone ?? "");
       if (phone.replace(/\D/g, "").length < 10) { out.errors.push(`${b.id}: no client phone`); continue; }
       const artist = await findArtistUser(loc);
       if (!artist) { out.errors.push(`${b.id}: no studio user with a phone`); continue; }
-      const text = artistText(name, slot, phone);
+      const text = artistText({ artistName: artist.name, leadName: name, slotIso: slot, phone, taken: timeTaken(b.detail), amount });
       if (dry) { out.wouldSend.push({ box: b.id, to: artist.name || artist.phone, text }); continue; }
       // Mark first: a crash after the send must never text her twice.
       const { error: mErr } = await svc.from("alerts").update({ meta: { ...m, artist_texted_at: new Date(now).toISOString() } }).eq("id", b.id);
