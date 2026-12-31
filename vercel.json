@@ -350,6 +350,10 @@
       "schedule": "5,35 * * * *"
     },
     {
+      "path": "/api/cron/sales-outreach",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/daily-outreach",
       "schedule": "0 16,17 * * 1-5"
     },
