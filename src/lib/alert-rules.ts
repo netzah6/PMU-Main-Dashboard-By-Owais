@@ -125,6 +125,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "her real GHL messages of the last 26 hours, read live every 30 minutes",
   },
+  open_times_write: {
+    normal: [
+      "one or two lost saves in a run → no box (each is listed in the run's status and tried again on the next pass)",
+      "a field made a moment ago → the job waits 3 s before the first save, so a new studio is not a false box",
+      "a save that lands on the second try → counted as saved, no box",
+      "dry runs and Demo test runs → never file a box",
+      "next run that saves every contact → the box closes by itself",
+    ],
+    live: "each save is read back from her GHL contact right after it is made",
+  },
   fb_no_ad_name: {
     normal: [
       "a few women without the ad name every day is normal (4–14% across all studios, 11/16–12/31) → box only when HALF or more of a studio's Facebook leads in 3 days have no ad name",

@@ -8,6 +8,7 @@ import { AGENCY_LOCATION } from "@/lib/ask-conversations";
 import { hasGoodbyeTag } from "@/lib/goodbye-detect";
 import { STOP_TAGS, appointmentsOf, DEAD_APPT, AI_HOLD } from "@/lib/rebook-sms";
 import { slotStillFree } from "@/lib/slot-still-free";
+import { fileAlert } from "@/lib/alerts";
 
 /* ── 3 real open times for the AI (#337 / INBOX 427, owner 12/31/2026) ──────
    The AI (CloseBot) kept texting leads "Your Monday, Dec 28 … time isn't
@@ -67,7 +68,8 @@ export function pickThreeDays(slots: string[], now: number): string[] {
 export const openTimesText = (isos: string[]) => isos.map(fmtOpenTime).join("; ");
 
 export type Change = { contactId: string; slug: string; locationId: string; name: string; why: "passed" | "taken"; oldTime: string; clearReserved: boolean; times: string[]; text: string };
-export type Run = { enabled: boolean; dryRun: boolean; checked: number; wouldChange: number; changed: number; changes: Change[]; skipped: Record<string, number>; studios: number; errors: string[] };
+export type Failed = { contactId: string; slug: string; why: string };
+export type Run = { enabled: boolean; dryRun: boolean; checked: number; wouldChange: number; changed: number; failed: Failed[]; changes: Change[]; skipped: Record<string, number>; studios: number; errors: string[] };
 
 type Svc = SupabaseClient;
 
@@ -84,16 +86,17 @@ async function freeSlotList(calendarId: string, token: string, now: number): Pro
   } catch { return null; }
 }
 
-async function findOrMakeField(loc: string, token: string, make: boolean): Promise<string | null> {
+async function findOrMakeField(loc: string, token: string, make: boolean): Promise<{ id: string; made: boolean } | null> {
   const H = { Authorization: `Bearer ${token}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" };
   const r = await fetch(`https://services.leadconnectorhq.com/locations/${loc}/customFields`, { headers: H }).catch(() => null);
   if (!r || !r.ok) return null;
   const f = (((await r.json()) as { customFields?: { id?: string; name?: string }[] }).customFields ?? []).find((x) => String(x.name ?? "").trim().toLowerCase() === FIELD_NAME.toLowerCase());
-  if (f?.id) return f.id;
-  if (!make) return "";
+  if (f?.id) return { id: f.id, made: false };
+  if (!make) return { id: "", made: false };
   const c = await fetch(`https://services.leadconnectorhq.com/locations/${loc}/customFields`, { method: "POST", headers: H, body: JSON.stringify({ name: FIELD_NAME, dataType: "TEXT", model: "contact" }) }).catch(() => null);
   if (!c || !c.ok) return null;
-  return (((await c.json()) as { customField?: { id?: string } }).customField?.id) ?? null;
+  const id = (((await c.json()) as { customField?: { id?: string } }).customField?.id) ?? null;
+  return id ? { id, made: true } : null;
 }
 
 export async function runOpenTimesField(svc: Svc, opts: { dryRun?: boolean; now?: number; testContacts?: string[]; testSlugs?: string[]; limit?: number } = {}): Promise<Run> {
@@ -101,7 +104,7 @@ export async function runOpenTimesField(svc: Svc, opts: { dryRun?: boolean; now?
   const { data: sw } = await svc.from("app_settings").select("value").eq("key", SWITCH_KEY).maybeSingle();
   const s = (sw?.value ?? {}) as { enabled?: boolean; versions?: string[] };
   const testMode = !!opts.testContacts?.length && !!opts.testSlugs?.length;
-  const res: Run = { enabled: s.enabled === true, dryRun: false, checked: 0, wouldChange: 0, changed: 0, changes: [], skipped: {}, studios: 0, errors: [] };
+  const res: Run = { enabled: s.enabled === true, dryRun: false, checked: 0, wouldChange: 0, changed: 0, failed: [], changes: [], skipped: {}, studios: 0, errors: [] };
   // Writes only when switched on, or in a test run that names Demo contacts. Everything else is a dry run.
   res.dryRun = !!opts.dryRun || (!res.enabled && !testMode);
   if (!res.enabled && !testMode && !opts.dryRun) return res; // off: the timed run reads nothing
@@ -138,7 +141,7 @@ export async function runOpenTimesField(svc: Svc, opts: { dryRun?: boolean; now?
   }
 
   const toks = new Map<string, string | null>(); const tzs = new Map<string, string>(); const slotsByCal = new Map<string, string[] | null>(); const fields = new Map<string, string | null>();
-  const studios = new Set<string>();
+  const studios = new Set<string>(); const madeNow = new Set<string>();
   /* Up to MAX_PER_RUN contacts a run. The rest are not starved: each run
      starts one page further on (pages turn every 15 minutes), so a few
      hundred leads are all looked at within a couple of hours. */
@@ -200,7 +203,11 @@ export async function runOpenTimesField(svc: Svc, opts: { dryRun?: boolean; now?
     const times = pickThreeDays(slots, now);
     if (!times.length) { skip("no_open_days"); continue; }
     const text = openTimesText(times);
-    if (!fields.has(loc)) fields.set(loc, await findOrMakeField(loc, tok, !res.dryRun));
+    if (!fields.has(loc)) {
+      const got = await findOrMakeField(loc, tok, !res.dryRun);
+      fields.set(loc, got?.id ?? null);
+      if (got?.made) madeNow.add(loc);
+    }
     const fid = fields.get(loc);
     const current = fid ? String(cf.find((x) => x.id === fid)?.value ?? "") : "";
     const clearReserved = !!(rf?.value && fm.reserved_time);
@@ -210,14 +217,61 @@ export async function runOpenTimesField(svc: Svc, opts: { dryRun?: boolean; now?
     res.changes.push(ch);
     if (res.dryRun) continue;
     if (!fid) { res.errors.push(`${newest.slug}: could not find or make the "${FIELD_NAME}" field`); continue; }
-    const customFields = [{ id: fid, value: text }, ...(clearReserved ? [{ id: fm.reserved_time, value: "" }] : [])];
-    const pu = await fetch(`https://services.leadconnectorhq.com/contacts/${cid}`, {
-      method: "PUT", headers: { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ customFields }),
-    }).catch(() => null);
-    if (!pu || !pu.ok) { res.errors.push(`${newest.slug}/${cid}: write ${pu?.status ?? "failed"}`); continue; }
+    if (madeNow.has(loc)) { madeNow.delete(loc); await sleep(FRESH_FIELD_WAIT_MS); } // a field made a moment ago drops values (12/31 first run)
+    const w = await writeAndCheck(cid, tok, fid, text, clearReserved ? fm.reserved_time! : null);
+    if (w !== "ok") { res.failed.push({ contactId: cid, slug: newest.slug, why: w }); res.errors.push(`${newest.slug}/${cid}: ${w}`); continue; }
     res.changed++;
   }
   res.studios = studios.size;
+  if (!res.dryRun && !testMode) await failAlarm(svc, res);
   return res;
+}
+
+// ── Write, then read back (Max 12/31: the first live run counted 2 writes that GHL dropped) ──
+const G = "https://services.leadconnectorhq.com";
+export const FRESH_FIELD_WAIT_MS = 3_000;
+export const FAIL_ALARM_AT = 3; // this many lost writes in one run → Alerts box
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Fetch = typeof fetch;
+
+/** True when her contact really holds the 3 times (and the old saved time is gone, when we emptied it). */
+export function writeLanded(contact: { customFields?: { id?: string; value?: unknown }[] } | null | undefined, fieldId: string, text: string, reservedId: string | null): boolean {
+  if (!contact) return false;
+  const v = (id: string) => String((contact.customFields ?? []).find((x) => x.id === id)?.value ?? "");
+  return v(fieldId) === text && (!reservedId || v(reservedId) === "");
+}
+
+/** Save, read her contact back, try once more if the values are not there. "ok" or why it failed. */
+export async function writeAndCheck(cid: string, tok: string, fieldId: string, text: string, reservedId: string | null, f: Fetch = fetch, wait = sleep): Promise<string> {
+  const H = { Authorization: `Bearer ${tok}`, Version: "2021-07-28", Accept: "application/json", "Content-Type": "application/json" };
+  const body = JSON.stringify({ customFields: [{ id: fieldId, value: text }, ...(reservedId ? [{ id: reservedId, value: "" }] : [])] });
+  let why = "";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt === 2) await wait(3_000);
+    const pu = await f(`${G}/contacts/${cid}`, { method: "PUT", headers: H, body }).catch(() => null);
+    if (!pu || !pu.ok) { why = `save refused (${pu?.status ?? "no answer"})`; continue; }
+    await wait(1_500);
+    const g = await f(`${G}/contacts/${cid}`, { headers: H }).catch(() => null);
+    if (!g || !g.ok) { why = `read-back failed (${g?.status ?? "no answer"})`; continue; }
+    const c = ((await g.json().catch(() => ({}))) as { contact?: { customFields?: { id?: string; value?: unknown }[] } }).contact;
+    if (writeLanded(c, fieldId, text, reservedId)) return "ok";
+    why = "saved but the values are not on her contact";
+  }
+  return `${why}, after 2 tries`;
+}
+
+/** Many lost writes in one run → one Alerts box; it closes by itself on the next run that writes with none lost. */
+async function failAlarm(svc: Svc, res: Run): Promise<void> {
+  const key = "open-times-write";
+  if (res.failed.length >= FAIL_ALARM_AT) {
+    await fileAlert(svc, {
+      type: "open_times_write", severity: "medium", source_key: key, resurfaceAfterDays: 1,
+      title: `3 open times: ${res.failed.length} of ${res.failed.length + res.changed} saves did not land on the contact`,
+      detail: `The job that gives the AI 3 real open times saved values that were not there when read back. Those leads may still see an old date. ${res.failed.slice(0, 10).map((x) => `${x.slug}/${x.contactId}: ${x.why}`).join(" · ")}`,
+      meta: { failed: res.failed.slice(0, 50), changed: res.changed },
+    }).catch(() => undefined);
+  } else if (res.changed > 0 && res.failed.length === 0) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (next run saved every contact)", resolved_at: new Date().toISOString() })
+      .eq("type", "open_times_write").eq("source_key", key).eq("status", "open");
+  }
 }

@@ -68,6 +68,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   passed_date: { label: "AI named a passed date", icon: "📆", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   ig_link: { label: "Instagram link broken", icon: "📷", chip: "bg-pink-50 text-pink-700 border-pink-200" },
   fb_no_ad_name: { label: "Facebook leads without ad name", icon: "🏷️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
+  open_times_write: { label: "3 open times not saved", icon: "🗓️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
   texting_blocked: { label: "Texts not going out", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },
   login_back_on: { label: "Login on again", icon: "🔓", chip: "bg-red-50 text-red-700 border-red-200" },
