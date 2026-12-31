@@ -113,6 +113,18 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "her real GHL conversations, read live every hour (sender, time, direction of each text)",
   },
+  passed_date: {
+    normal: [
+      "a day that is today in the studio's time zone → not counted",
+      "a day with no year that is more than 60 days back → read as next year, not counted",
+      "the text itself says the day has passed → not counted: that is the right thing to say",
+      "texts typed by a person or sent by our automations → not counted; only texts the AI (CloseBot) sent",
+      "test leads (Test, Ignore) → skipped",
+      "V1 studios, Alluring, Yeni, Demo, not Live → not watched",
+      "studio not read this sweep → its box stays as it is (unknown is not clean)",
+    ],
+    live: "her real GHL messages of the last 26 hours, read live every 30 minutes",
+  },
   ig_link: {
     normal: [
       "grid switched off by a person on purpose (off-topic feed, too few PMU pictures) → no box; switched off because the account was gone → box",
