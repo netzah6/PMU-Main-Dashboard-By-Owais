@@ -118,6 +118,10 @@
       "schedule": "8-59/15 * * * *"
     },
     {
+      "path": "/api/cron/open-times-field",
+      "schedule": "4,19,34,49 * * * *"
+    },
+    {
       "path": "/api/cron/still-sms",
       "schedule": "11-59/15 * * * *"
     },
