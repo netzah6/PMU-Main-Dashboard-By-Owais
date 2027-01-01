@@ -600,6 +600,31 @@
       });
     } catch (e) { return Promise.reject(e); }
   }
+  /* Where artists stop (owner 01/01/2027, INBOX 467): a random visitor number
+     and the step reached, nothing personal, no pixel. Not for ?preview pages
+     or our own phones (open the link once with ?me=1; ?me=0 undoes it), and a
+     "Test Ignore" visit is marked as skipped. Every line is guarded: if this
+     fails, the page and the video go on as if it was not here. */
+  var watchSec = 0;
+  function watch(step, more) {
+    try {
+      if (!NEW || !VID || params.has("preview") || params.has("obpreview")) return;
+      if (params.get("me") === "1") localStorage.setItem("ob_me", "1");
+      if (params.get("me") === "0") localStorage.removeItem("ob_me");
+      if (localStorage.getItem("ob_me") === "1") return;
+      var b = { slug: C.slug || "", visitorId: VID, step: step };
+      for (var k in more || {}) b[k] = more[k];
+      if (/\b(test|testing|ignore|demo)\b/i.test(S.name || "")) b.skip = 1;
+      var j = JSON.stringify(b);
+      if (navigator.sendBeacon && navigator.sendBeacon(api("watch"), new Blob([j], { type: "application/json" }))) return;
+      post("watch", b).catch(function () {});
+    } catch (e) {}
+  }
+  /* The furthest second, at most every 15 seconds; "now" = she is leaving. */
+  function watchAt(sec, now) {
+    sec = Math.floor(sec || 0);
+    if (sec > watchSec && (now || sec - watchSec >= 15)) { watchSec = sec; watch("sec", { sec: sec }); }
+  }
   /* The visitor's IANA timezone — rides on every submit/book so the GHL
      contact records where the artist actually is (they book a remote call
      from anywhere; reminder timing depends on it). */
@@ -664,6 +689,7 @@
     b.email = S.email;
     b.pageUrl = location.href;
     post("submit", b).catch(function () {});
+    watch("survey", { path: isQuick() ? "quick" : "discovery" });
   }
 
   /* ---------- QA phase ---------- */
@@ -1087,6 +1113,7 @@
         S.booking = false;
         if (j && j.ok) {
           S.booked = { iso: S.slot };
+          watch("booked");
           showDone();
         } else {
           toast("That time was just taken — please pick another.");
@@ -1202,7 +1229,11 @@
       '<div class="obtoast" id="ob-toast"></div></div>';
     window.scrollTo(0, 0);
 
-    var vid = $("qs-vid"), box = $("qs-vbox"), lastSave = 0;
+    var vid = $("qs-vid"), box = $("qs-vbox"), lastSave = 0, played = false;
+    watch("video");
+    watchSec = Math.floor(Q.pos);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") watchAt(Q.pos, true); });
+    window.addEventListener("pagehide", function () { watchAt(Q.pos, true); });
     function openCal() {
       if (!$("qs-cal").hidden) return;
       $("qs-cal").hidden = false;
@@ -1216,11 +1247,12 @@
       $("qs-prog").style.width = (vid.currentTime / vid.duration * 100) + "%";
       if (vid.currentTime >= QS_OPEN) openCal();
       Q.pos = vid.currentTime;
+      watchAt(Q.pos, Q.pos >= QS_OPEN && watchSec < QS_OPEN);
       if (Math.abs(Q.pos - lastSave) > 5) { lastSave = Q.pos; quickSave(); }
     });
     vid.addEventListener("ended", openCal);
-    vid.addEventListener("play", function () { box.classList.add("on"); box.setAttribute("aria-label", "Pause video"); });
-    vid.addEventListener("pause", function () { box.classList.remove("on"); box.setAttribute("aria-label", "Play video"); });
+    vid.addEventListener("play", function () { if (!played) { played = true; watch("play"); } box.classList.add("on"); box.setAttribute("aria-label", "Pause video"); });
+    vid.addEventListener("pause", function () { watchAt(Q.pos, true); box.classList.remove("on"); box.setAttribute("aria-label", "Play video"); });
     vid.addEventListener("error", function () { $("qs-hint").textContent = "The video did not load. Please refresh the page."; });
     if (Q.pos > 1) vid.addEventListener("loadedmetadata", function () { if (Q.pos < vid.duration - 1) vid.currentTime = Q.pos; }, { once: true });
     function play() { if (vid.paused) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); } else vid.pause(); }
@@ -1289,7 +1321,7 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         S.booking = false;
-        if (j && j.ok) { S.booked = { iso: S.slot }; quickSave(); quickDone(); return; }
+        if (j && j.ok) { S.booked = { iso: S.slot }; watch("booked"); quickSave(); quickDone(); return; }
         toast("That time was just taken — please pick another.");
         S.slot = null;
         cal.loaded = false;
@@ -1433,6 +1465,7 @@
       post("hit", { slug: C.slug || "", visitorId: VID, experimentId: C.experimentId || "", variantKey: C.variantKey || "" }).catch(function () {});
     }
   } catch (e) {}
+  watch("view");
 
   /* ---------- boot ---------- */
   if ("scrollRestoration" in history) { try { history.scrollRestoration = "manual"; } catch (e) {} }

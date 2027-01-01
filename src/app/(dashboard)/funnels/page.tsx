@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WatchBox } from "@/components/funnels/WatchBox";
 import { FeeWordEndedRow, ReplyEndedRow, LaterLeadsCard, MoreActiveTestCards, PickEndedRow, PriceTestCard, RebookEndedRow, SoonEndedRow, TimesTestCard, TrustBoxTestCard, WinbackPilotCard, type LaterTest, type Pilot, type PriceTest, type Split, type TimesTest, type TrustTest, type WinbackPilot } from "@/components/funnels/MoreTestCards";
 import { useUser } from "@/lib/hooks/useUser";
 import { Loader2, RefreshCw, Plus, ExternalLink, Stethoscope, Check, X, Search, Trash2, Info } from "lucide-react";
@@ -2788,6 +2789,9 @@ export default function FunnelsPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Where artists stop on the new artist page + its video (owner, INBOX 467). */}
+              {isAdmin && f.slug === "pmu-bookings" && <WatchBox slug={f.slug} />}
 
               {progFor === f.slug && f.program && (
                 <div className="mt-2 border border-[#e4ebf2] rounded-lg bg-[#f6f9fc] p-2.5 flex flex-wrap items-center gap-2 text-xs">
