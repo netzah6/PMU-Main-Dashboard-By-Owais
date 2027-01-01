@@ -70,6 +70,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   time_reply_end: { label: "Time reply test still sending", icon: "⏹️", chip: "bg-red-50 text-red-700 border-red-200" },
   fb_no_ad_name: { label: "Facebook leads without ad name", icon: "🏷️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   open_times_write: { label: "3 open times not saved", icon: "🗓️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
+  pick_not_v3: { label: "Night pickers skipped", icon: "🌙", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   fb_no_access: { label: "Facebook refuses tracking", icon: "📡", chip: "bg-red-50 text-red-700 border-red-200" },
   texting_blocked: { label: "Texts not going out", icon: "📵", chip: "bg-red-50 text-red-700 border-red-200" },
   login_back_on: { label: "Login on again", icon: "🔓", chip: "bg-red-50 text-red-700 border-red-200" },
