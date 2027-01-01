@@ -254,6 +254,7 @@
 ".sec-sub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 40px;font-size:16.5px}" +
 ".truststrip{padding:34px 20px 6px;text-align:center}" +
 ".truststrip .stars{width:150px;margin:0 auto 8px}" +
+"@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" +
 ".truststrip p{color:var(--muted);font-size:14.5px;font-weight:600}" +
 ".results-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}" +
 "@media (max-width:820px){.results-grid{grid-template-columns:1fr;max-width:420px;margin:0 auto}}" +
@@ -375,7 +376,7 @@
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
     "</div></div>" +
-    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 permanent makeup artists across the USA</p></div>' +
+    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 PMU artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
     '<div class="rescard"><img src="' + IMG.res1 + '" alt="Ad results" loading="lazy"><div class="cap"><b>183</b> booking opportunities in 30 days — <b>$7.94</b> each</div></div>' +
