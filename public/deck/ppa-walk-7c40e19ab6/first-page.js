@@ -145,7 +145,7 @@
 ".ob-track{flex:1;height:7px;border-radius:99px;background:#e8f0ee;overflow:hidden}" +
 ".ob-fill{height:100%;border-radius:99px;background:var(--grad);width:8%;transition:width .45s cubic-bezier(.22,1,.36,1)}" +
 ".ob-steplabel{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}" +
-".ob-body{padding:22px 26px 26px;min-height:330px;position:relative}" +
+".ob-body{padding:22px 26px 26px;position:relative}" +
 "@media (max-width:520px){.ob-body{padding:20px 18px 22px}.ob-head{padding:16px 18px 0}}" +
 ".slide{opacity:0}.slide.in{animation:obslidein .3s cubic-bezier(.22,1,.36,1) forwards}.slide.in.back{animation-name:obslideback}" +
 "@keyframes obslidein{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}" +
@@ -252,8 +252,11 @@
 ".eyebrow{font-family:var(--font-head);font-weight:800;font-size:13px;letter-spacing:.18em;color:var(--teal-deep);text-transform:uppercase;text-align:center;margin-bottom:10px}" +
 ".sec-title{font-size:clamp(24px,3.4vw,34px);font-weight:800;text-align:center;margin-bottom:14px}" +
 ".sec-sub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 40px;font-size:16.5px}" +
-".truststrip{padding:34px 20px 6px;text-align:center}" +
+/* Owner 01/01/2027: the same room under the stars on every question, so Results is not on the first screen; a bit more room between the other sections. */
+"body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
+".truststrip{padding:34px 20px 222px;text-align:center}" +
 ".truststrip .stars{width:150px;margin:0 auto 8px}" +
+"@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" +
 ".truststrip p{color:var(--muted);font-size:14.5px;font-weight:600}" +
 ".results-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}" +
 "@media (max-width:820px){.results-grid{grid-template-columns:1fr;max-width:420px;margin:0 auto}}" +
@@ -375,7 +378,7 @@
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
     "</div></div>" +
-    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 permanent makeup artists across the USA</p></div>' +
+    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 PMU artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
     '<div class="rescard"><img src="' + IMG.res1 + '" alt="Ad results" loading="lazy"><div class="cap"><b>183</b> booking opportunities in 30 days — <b>$7.94</b> each</div></div>' +
@@ -465,7 +468,7 @@
   var NON_PMU = "I'm not a permanent makeup artist";
   var SERVICES = ["Permanent Makeup Eyebrows", "Lip Blush", "Eyeliner", "Scar Camouflage", "Scalp Micropigmentation", "Tattoo Removal"];
   var QS_STD = [
-    { key: "area", type: "text", title: "First — what area do you serve?", note: "We partner with one PMU artist per area, so this decides everything.", ph: "e.g. Miami, Austin, Detroit…", btn: "Check My Area" },
+    { key: "area", type: "text", title: "What area do you serve?", ph: "e.g. Miami, Austin, Detroit…", btn: "Check My Area" },
     { key: "spots", type: "radio", title: "How many spots do you need?", opts: ["I'm a single PMU artist", "2 locations", "3 locations", "4 locations", "5+ locations"] },
     { key: "weekly", type: "radio", title: "How many bookings can you handle every week?", opts: ["10–20 bookings", "20–50 bookings", "50–100 bookings", "100–200 bookings", "200+ bookings"] },
     { key: "start", type: "radio", title: "If accepted, how soon are you ready to start receiving qualified booking opportunities?", opts: ["I'm ready right now", "I'm ready in a few weeks", "I'm ready in a few months"] },
