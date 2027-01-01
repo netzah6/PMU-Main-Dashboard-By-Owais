@@ -144,6 +144,15 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "each save is read back from her GHL contact right after it is made",
   },
+  time_reply_end: {
+    normal: [
+      "the test switch turned back on by a person on purpose → no box",
+      "leads picked in the last hour before the end keep their test side until their 60-minute window closes (about 21:12 UTC 01/01/2027) → no box",
+      "a window closed up to 20 minutes late (the closing job runs every 2 minutes, GHL can be slow) → no box",
+      "a box closed by hand with 'don't show again' → not re-made",
+    ],
+    live: "the time reply table: test sides given after the end, windows left open, and the new text read in her GHL thread",
+  },
   fb_no_ad_name: {
     normal: [
       "a few women without the ad name every day is normal (4–14% across all studios, 11/16–12/31) → box only when HALF or more of a studio's Facebook leads in 3 days have no ad name",

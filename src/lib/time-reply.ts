@@ -38,6 +38,12 @@ const MATURE_MS = 7 * 86400_000;
 const MAX_CLOSE_TRIES = 30;
 /* Never part of any fleet change: Yeni (owner, 11/22/2026, kept 12/06/2026).
    Alluring PMU was on this list too until the owner lifted it on 12/06/2026. */
+/* Owner 01/01/2027 (INBOX 460): "end the time reply test and keep the old
+   reply". The switch went off at this moment (app_settings time_reply,
+   enabled false); the Funnels card moves to the Ended box and the alarm in
+   lib/time-reply-end-alert watches that no lead still gets the new text. */
+export const TIME_REPLY_END = "2027-01-01T20:11:29Z";
+
 export const NEVER_LOCATIONS = new Set(["bfrgIDvy4mFHwaQ2TOOq"]);
 
 export type TimeReplyArm = "new" | "same";

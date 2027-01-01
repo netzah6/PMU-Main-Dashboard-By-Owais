@@ -67,6 +67,7 @@ const TYPE_META: Record<string, { label: string; icon: string; chip: string }> =
   night_text: { label: "Automatic text at night", icon: "🌙", chip: "bg-indigo-50 text-indigo-700 border-indigo-200" },
   passed_date: { label: "AI named a passed date", icon: "📆", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   ig_link: { label: "Instagram link broken", icon: "📷", chip: "bg-pink-50 text-pink-700 border-pink-200" },
+  time_reply_end: { label: "Time reply test still sending", icon: "⏹️", chip: "bg-red-50 text-red-700 border-red-200" },
   fb_no_ad_name: { label: "Facebook leads without ad name", icon: "🏷️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   open_times_write: { label: "3 open times not saved", icon: "🗓️", chip: "bg-amber-50 text-amber-700 border-amber-200" },
   pick_not_v3: { label: "Night pickers skipped", icon: "🌙", chip: "bg-amber-50 text-amber-700 border-amber-200" },
