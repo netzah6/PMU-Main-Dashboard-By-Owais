@@ -145,7 +145,7 @@
 ".ob-track{flex:1;height:7px;border-radius:99px;background:#e8f0ee;overflow:hidden}" +
 ".ob-fill{height:100%;border-radius:99px;background:var(--grad);width:8%;transition:width .45s cubic-bezier(.22,1,.36,1)}" +
 ".ob-steplabel{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}" +
-".ob-body{padding:22px 26px 26px;min-height:330px;position:relative}" +
+".ob-body{padding:22px 26px 26px;position:relative}" +
 "@media (max-width:520px){.ob-body{padding:20px 18px 22px}.ob-head{padding:16px 18px 0}}" +
 ".slide{opacity:0}.slide.in{animation:obslidein .3s cubic-bezier(.22,1,.36,1) forwards}.slide.in.back{animation-name:obslideback}" +
 "@keyframes obslidein{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}" +
