@@ -108,7 +108,11 @@ const HIDDEN_FLAGS_EXTRA = new Set(["attributionsReportingEnabled"]);
    GHL now also gives every login 6 online-store items (store.readonly,
    store/funnel.write, store/shipping.*, store/website.write,
    products/collection.write). Not on the permissions screen either. */
-const HIDDEN_SCOPE = /^(events-management\/|restaurants\/|meet\.|store[./]|products\/collection\.)/;
+/* 01/01/2027 (Nakkid Skinn Studio + the 6 other switched-off clients): GHL
+   now also gives every login up to 22 "field-services" items (jobs, visits,
+   timesheets…) and "meet/team-rooms". Not on the permissions screen either;
+   they made every switched-off login read "On" again. */
+const HIDDEN_SCOPE = /^(events-management\/|restaurants\/|meet[./]|store[./]|products\/collection\.|field-services[./])/;
 export const onCount = (u: { permissions?: Record<string, boolean>; scopes?: string[] }) =>
   Object.entries(u.permissions ?? {}).filter(([k, v]) => v === true && !HIDDEN_FLAGS.has(k) && !HIDDEN_FLAGS_EXTRA.has(k)).length
   + (u.scopes ?? []).filter((s) => !HIDDEN_SCOPE.test(s)).length;
