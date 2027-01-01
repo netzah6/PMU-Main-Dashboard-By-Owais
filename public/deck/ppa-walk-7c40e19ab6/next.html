@@ -83,13 +83,13 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
   <span class="tag"><i></i><span id="hi">Good news</span></span>
   <h1>You're a fit for our <span class="l2"><span class="hl">pay-per-appointment</span> program</span><span class="l3" id="inarea" hidden></span></h1>
   <p><mark>You only pay us after you get paid</mark></p>
-  <p class="next">👇 Next step: watch this short video (10 min) to book your call with us</p>
+  <p class="next">👇 Next step: watch this short video (9 min) to book your call with us</p>
 </div></header>
 
 <main class="wrap">
   <section class="video" aria-label="Video">
     <div class="vbox" id="vbox" role="button" tabindex="0" aria-label="Play video"><video id="vid" src="quick-start-v11.mp4" poster="poster-v11.jpg" preload="metadata" playsinline></video><div class="cover"><div class="play" aria-hidden="true"></div></div><div class="bar"><div id="prog"></div></div></div>
-  <p class="hint" id="hint">Booking opens at 10:00 in the video.</p>
+  <p class="hint" id="hint">Booking opens at 9:00 in the video.</p>
   </section>
 
 
@@ -103,8 +103,8 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
         <li>✅ You pay <span class="fee">$65</span> only after she shows up for her first treatment. No show = you pay nothing</li>
         <li>✅ Her second treatment and all upsells are 100% yours</li>
       </ul>
-      <p class="ads">For the ads, we recommend about $20 a day. So there is no risk for you: you only pay after you get paid 🙌</p>
-      <div class="who">45 minutes on Zoom with our client success coach. We set up your account together.</div>
+      <p class="ads">For the ads, we recommend $20 a day. You only pay us after you get paid 🙌</p>
+      <div class="who">About 30 minutes on Zoom with our client success coach. We set up your account together.</div>
       <div class="days" id="days" role="group" aria-label="Pick a day"></div>
       <div class="times" id="times" role="group" aria-label="Pick a time"></div>
       <button class="go" id="go" disabled>Pick a time</button>
@@ -117,7 +117,7 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
 <section class="owner" aria-label="Demo controls"><div class="wrap">
   <h2>Demo controls (not on the live page)</h2>
   <p>Nothing you type or book here is sent or saved.</p>
-  <div class="row"><button class="jump" id="jump">Jump to 9:55 (booking opens at 10:00)</button><button class="jump" id="first">Back to the first page</button></div>
+  <div class="row"><button class="jump" id="jump">Jump to 8:55 (booking opens at 9:00)</button><button class="jump" id="first">Back to the first page</button></div>
 </div></section>
 
 <script>
@@ -137,7 +137,7 @@ const draw=()=>{
 $('days').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;day=+b.dataset.i;time=null;draw()});
 $('times').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;time=b.dataset.t;draw()});
 $('go').addEventListener('click',()=>{$('pick').style.display='none';$('done').style.display='block';$('doneText').textContent=`Your Quick Start Call is ${fmt(days[day])} ${md(days[day])} at ${time}. You'll get a text and an email with the Zoom link.`});
-const vid=$('vid'),OPEN=600; /* seconds: terms + calendar open at 10:00 (owner 01/01/2027) */
+const vid=$('vid'),OPEN=540; /* seconds: terms + calendar open at 9:00 (owner 01/01/2027) */
 
 const openCal=()=>{if(!$('cal').hidden)return;$('cal').hidden=false;$('cal').classList.add('show');$('hint').hidden=true};
 const tick=()=>{if(!vid.duration)return;const p=vid.currentTime/vid.duration*100;$('prog').style.width=p+'%';if(vid.currentTime>=OPEN)openCal()};
@@ -148,7 +148,7 @@ vid.addEventListener('error',()=>{$('hint').textContent='The video did not load.
 const play=()=>{if(vid.paused)vid.play().catch(()=>{});else vid.pause()};
 const seek=t=>{const go=()=>{vid.currentTime=t};if(vid.duration)go();else{vid.addEventListener('loadedmetadata',go,{once:true});vid.load()}};
 $('vbox').addEventListener('click',play);$('vbox').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}});
-$('jump').addEventListener('click',()=>{seek(595);vid.play().catch(()=>{});$('vbox').scrollIntoView({behavior:'smooth',block:'start'})});
+$('jump').addEventListener('click',()=>{seek(535);vid.play().catch(()=>{});$('vbox').scrollIntoView({behavior:'smooth',block:'start'})});
 $('first').addEventListener('click',()=>{location.href='index.html'});
 let n='';try{n=sessionStorage.getItem('walk_first')||''}catch(e){}
 if(n)$('hi').textContent='Good news, '+n;
