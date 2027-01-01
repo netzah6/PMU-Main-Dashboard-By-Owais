@@ -749,8 +749,8 @@
     setTimeout(function () { var e = $("ob-sc2"); if (e) e.classList.add("done"); }, 2100);
     setTimeout(function () {
       if (hasBrows(S.answers) && browPrice(S.answers) < PRICE_LINE) {
-        /* First name only, kept in this browser tab, for the greeting on page 2. */
-        try { sessionStorage.setItem("walk_first", firstName()); } catch (e) {}
+        /* First name and area only, kept in this browser tab, for page 2. */
+        try { sessionStorage.setItem("walk_first", firstName()); sessionStorage.setItem("walk_area", S.answers.area || ""); } catch (e) {}
         location.href = "next.html";
       } else showPremium();
     }, 2650);

@@ -19,7 +19,7 @@ h1,h2,h3{font-family:Montserrat,system-ui,sans-serif;margin:0;line-height:1.1}
 .top .wrap{max-width:740px}
 .tag{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.45);border-radius:99px;padding:5px 13px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;margin-bottom:16px}
 .tag i{width:6px;height:6px;border-radius:50%;background:var(--teal)}
-.top h1{font-size:clamp(25.7px,4.6vw,46px);font-weight:800;letter-spacing:-.5px;text-wrap:balance}.hl{color:var(--teal)}@media(min-width:360px){.hl{white-space:nowrap}}
+.top h1{font-size:clamp(25.7px,4.6vw,42px);font-weight:800;letter-spacing:-.5px;text-wrap:balance}.hl{color:var(--teal)}@media(min-width:360px){.hl{white-space:nowrap}}
 .top p{margin:18px auto 0;max-width:640px;font-size:16.5px;text-wrap:balance}
 .top mark{display:inline;color:#fff;font:800 clamp(21px,3.2vw,30px)/1.5 Montserrat,system-ui,sans-serif;background:linear-gradient(transparent 62%,rgba(0,163,150,.8) 62%,rgba(0,163,150,.8) 88%,transparent 88%);padding:0 4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 main.wrap{max-width:656px}
@@ -67,11 +67,12 @@ main.wrap{padding-bottom:34px}.cal{position:relative;margin:24px 0 0;background:
 .path{margin-top:12px;background:#163b3d;border-radius:12px;padding:12px 14px;font-size:15px}
 .path b{color:var(--teal)}
 button:focus-visible,input:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
+.top h1 .l2{display:block;white-space:nowrap}.l3{display:block;overflow-wrap:anywhere}.l3[hidden]{display:none}
 /* Owner 01/01/2027: less scrolling on a phone — headline 2 lines, pay line 1 line, bigger video, clear next step */
 .next{margin:14px auto 0;font-weight:700;font-size:16.5px;line-height:1.35;text-wrap:balance}
 @media(max-width:600px){
 .top{padding:18px 0 88px}.top .wrap{padding:0 12px}.tag{margin-bottom:10px}
-.top h1{font-size:min(5.9vw,30px);line-height:1.18;text-wrap:wrap}.top h1 .l2{display:block;white-space:nowrap}
+.top h1{font-size:min(5.9vw,30px);line-height:1.18;text-wrap:wrap}
 .top p{margin-top:8px}.top mark{font-size:min(4.75vw,24px);white-space:nowrap}
 .top p.next{margin-top:10px;font-size:16px}
 main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16px}.cal{margin-left:6px;margin-right:6px}}
@@ -80,7 +81,7 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
 <body>
 <header class="top"><div class="wrap">
   <span class="tag"><i></i><span id="hi">Good news</span></span>
-  <h1>You're a fit for our <span class="l2"><span class="hl">pay-per-appointment</span> program</span></h1>
+  <h1>You're a fit for our <span class="l2"><span class="hl">pay-per-appointment</span> program</span><span class="l3" id="inarea" hidden></span></h1>
   <p><mark>You only pay us after you get paid</mark></p>
   <p class="next">👇 Next step: watch this short video (10 min) to book your call with us</p>
 </div></header>
@@ -151,6 +152,11 @@ $('jump').addEventListener('click',()=>{seek(595);vid.play().catch(()=>{});$('vb
 $('first').addEventListener('click',()=>{location.href='index.html'});
 let n='';try{n=sessionStorage.getItem('walk_first')||''}catch(e){}
 if(n)$('hi').textContent='Good news, '+n;
+/* Her own area from the first page; empty (or a whole sentence) = the plain headline. */
+let ar='';try{ar=sessionStorage.getItem('walk_area')||''}catch(e){}
+ar=ar.trim().replace(/\s+/g,' ').replace(/^in /i,'').replace(/[.,!]+$/,'');
+if(ar===ar.toLowerCase())ar=ar.replace(/(^|[\s-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()).replace(/, ([A-Z][a-z])$/,m=>m.toUpperCase());
+if(ar&&ar.length<=40){$('inarea').textContent='in '+ar;$('inarea').hidden=false}
 draw();
 }
 </script>
