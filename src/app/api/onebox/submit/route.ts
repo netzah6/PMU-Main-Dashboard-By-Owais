@@ -232,7 +232,7 @@ export async function POST(req: NextRequest) {
     /* Price test group (12/13/2026): the loop above only keeps lowercase
        keys, so "priceGrp" was dropped and the Funnels readout showed 0. */
     const pg = String((body as Record<string, unknown>).priceGrp ?? "");
-    if (/^[ABC]$/.test(pg) && (answers.price === "a" || answers.price === "p")) answers.priceGrp = pg;
+    if (/^[ABC]$/.test(pg) && (answers.price === "a" || answers.price === "p" || answers.price === "k" || answers.price === "n")) answers.priceGrp = pg;
     /* Trust box test (lib/trust-box): kept on its own so the 10-extra cap
        above can never drop it, and only when it matches her phone. */
     delete answers.trust;

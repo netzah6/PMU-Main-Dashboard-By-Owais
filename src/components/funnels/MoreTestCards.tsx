@@ -174,15 +174,18 @@ export function SoonEndedRow({ soon }: { soon: SoonEnded }): ReactNode {
 
 /** "Price on the booking page" (lib/price-head): three groups by the studio's discounted rate, each its own 50/50. */
 export type PriceSide = { leads: number; picked: number; paid: number };
-export type PriceTest = { on: boolean; since: string | null; endedAt: string | null; groups: { g: string; label: string; a: PriceSide; p: PriceSide }[] };
+export type PriceTest = { on: boolean; since: string | null; endedAt: string | null; kept?: "p" | null; groups: { g: string; label: string; a: PriceSide; p: PriceSide }[] };
 export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNode {
   if ("error" in price) return failed("Price on the booking page", price);
   const per100 = (s: PriceSide) => (s.leads > 0 ? String(Math.round((s.paid / s.leads) * 1000) / 10) : "—");
-  const status = price.on
+  const status = !price.on && price.endedAt && price.kept === "p"
+    ? <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">Ended — tie; price shown kept for everyone (owner 01/01/2027)</span>
+    : price.on
     ? <span className="text-[11px] font-semibold rounded-full border border-[#bfe3cd] bg-[#e7f6ec] text-[#15803d] px-2 py-0.5">Running</span>
     : <span className="text-[11px] font-semibold rounded-full border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] px-2 py-0.5">{price.since ? "Stopped" : "Ready, switched off — waits for the owner’s yes"}</span>;
+  const ended = !price.on && !!price.endedAt && price.kept === "p";
   return (
-    <div className={CARD}>
+    <div className={ended ? "border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5" : CARD}>
       <div className="flex items-center gap-2 mb-1 flex-wrap">
         <span className="text-sm font-medium text-[#1c2b3a]">🧪 Price on the booking page — 3 groups, each 50/50</span>
         {price.since && <span className="text-xs text-[#697a91]">since {usDate(price.since)}{price.endedAt ? ` – ${usDate(price.endedAt)}` : ""}</span>}
@@ -202,7 +205,7 @@ export function PriceTestCard({ price }: { price: PriceTest | Failed }): ReactNo
           )))}
         </tbody>
       </table>
-      <div className="mt-1.5 text-[11px] text-[#8595a8]">Judge each group on paid per 100 leads. A fair answer needs about 2,000 leads a side per group (about 2–3 months; group A is the slowest).</div>
+      <div className="mt-1.5 text-[11px] text-[#8595a8]">{ended ? "Same deposits on both sides in all 3 groups; with the price shown fewer women picked a time but as many paid. Since the end every visitor in the 3 groups sees the price." : "Judge each group on paid per 100 leads. A fair answer needs about 2,000 leads a side per group (about 2–3 months; group A is the slowest)."}</div>
     </div>
   );
 }
