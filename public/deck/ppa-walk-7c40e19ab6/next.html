@@ -67,10 +67,8 @@ main.wrap{padding-bottom:34px}.cal{position:relative;margin:24px 0 0;background:
 .path{margin-top:12px;background:#163b3d;border-radius:12px;padding:12px 14px;font-size:15px}
 .path b{color:var(--teal)}
 button:focus-visible,input:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
-/* Owner 01/01/2027: less scrolling on a phone — headline 2 lines, pay line 1 line, bigger video, clear next step + length */
+/* Owner 01/01/2027: less scrolling on a phone — headline 2 lines, pay line 1 line, bigger video, clear next step */
 .next{margin:14px auto 0;font-weight:700;font-size:16.5px;line-height:1.35;text-wrap:balance}
-.len{position:absolute;right:10px;bottom:14px;background:rgba(12,31,28,.88);color:#fff;border-radius:8px;padding:3px 9px;font:700 14px/1.4 Lato,system-ui,sans-serif}
-.hint b{color:var(--ink);font-variant-numeric:tabular-nums}
 @media(max-width:600px){
 .top{padding:18px 0 88px}.top .wrap{padding:0 12px}.tag{margin-bottom:10px}
 .top h1{font-size:min(5.9vw,30px);line-height:1.18;text-wrap:wrap}.top h1 .l2{display:block;white-space:nowrap}
@@ -84,13 +82,13 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
   <span class="tag"><i></i><span id="hi">Good news</span></span>
   <h1>You're a fit for our <span class="l2"><span class="hl">pay-per-appointment</span> program</span></h1>
   <p><mark>You only pay us after you get paid</mark></p>
-  <p class="next">👇 Next step: watch this short video to book your call with us (13 min)</p>
+  <p class="next">👇 Next step: watch this short video (10 min) to book your call with us</p>
 </div></header>
 
 <main class="wrap">
   <section class="video" aria-label="Video">
-    <div class="vbox" id="vbox" role="button" tabindex="0" aria-label="Play video"><video id="vid" src="quick-start-v11.mp4" poster="poster-v11.jpg" preload="metadata" playsinline></video><div class="cover"><div class="play" aria-hidden="true"></div><span class="len">13:43 min</span></div><div class="bar"><div id="prog"></div></div></div>
-  <p class="hint" id="hint"><b id="time">0:00 / 13:43</b> · Your booking spot opens near the end.</p>
+    <div class="vbox" id="vbox" role="button" tabindex="0" aria-label="Play video"><video id="vid" src="quick-start-v11.mp4" poster="poster-v11.jpg" preload="metadata" playsinline></video><div class="cover"><div class="play" aria-hidden="true"></div></div><div class="bar"><div id="prog"></div></div></div>
+  <p class="hint" id="hint">Your booking spot opens near the end of the video.</p>
   </section>
 
 
@@ -118,7 +116,7 @@ main.wrap{padding-left:6px;padding-right:6px}.video{padding:4px;border-radius:16
 <section class="owner" aria-label="Demo controls"><div class="wrap">
   <h2>Demo controls (not on the live page)</h2>
   <p>Nothing you type or book here is sent or saved.</p>
-  <div class="row"><button class="jump" id="jump">Jump to 90% of the video</button><button class="jump" id="first">Back to the first page</button></div>
+  <div class="row"><button class="jump" id="jump">Jump to 9:55 (booking opens at 10:00)</button><button class="jump" id="first">Back to the first page</button></div>
 </div></section>
 
 <script>
@@ -138,18 +136,18 @@ const draw=()=>{
 $('days').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;day=+b.dataset.i;time=null;draw()});
 $('times').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;time=b.dataset.t;draw()});
 $('go').addEventListener('click',()=>{$('pick').style.display='none';$('done').style.display='block';$('doneText').textContent=`Your Quick Start Call is ${fmt(days[day])} ${md(days[day])} at ${time}. You'll get a text and an email with the Zoom link.`});
-const vid=$('vid'),OPEN=88;const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const vid=$('vid'),OPEN=600; /* seconds: terms + calendar open at 10:00 (owner 01/01/2027) */
+
 const openCal=()=>{if(!$('cal').hidden)return;$('cal').hidden=false;$('cal').classList.add('show');$('hint').hidden=true};
-const tick=()=>{if(!vid.duration)return;const p=vid.currentTime/vid.duration*100;$('prog').style.width=p+'%';if($('time'))$('time').textContent=mmss(vid.currentTime)+' / '+mmss(vid.duration);if(p>=OPEN)openCal()};
+const tick=()=>{if(!vid.duration)return;const p=vid.currentTime/vid.duration*100;$('prog').style.width=p+'%';if(vid.currentTime>=OPEN)openCal()};
 vid.addEventListener('timeupdate',tick);vid.addEventListener('ended',openCal);
 vid.addEventListener('play',()=>{$('vbox').classList.add('on');$('vbox').setAttribute('aria-label','Pause video')});
 vid.addEventListener('pause',()=>{$('vbox').classList.remove('on');$('vbox').setAttribute('aria-label','Play video')});
 vid.addEventListener('error',()=>{$('hint').textContent='The video did not load. Please refresh the page.'});
 const play=()=>{if(vid.paused)vid.play().catch(()=>{});else vid.pause()};
-const seek=f=>{const go=()=>{vid.currentTime=vid.duration*f};if(vid.duration)go();else{vid.addEventListener('loadedmetadata',go,{once:true});vid.load()}};
+const seek=t=>{const go=()=>{vid.currentTime=t};if(vid.duration)go();else{vid.addEventListener('loadedmetadata',go,{once:true});vid.load()}};
 $('vbox').addEventListener('click',play);$('vbox').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}});
-$('jump').addEventListener('click',()=>{seek(.9);openCal();$('cal').scrollIntoView({behavior:'smooth',block:'start'})});
-if(location.hash==='#at90'){seek(.9);openCal()}
+$('jump').addEventListener('click',()=>{seek(595);vid.play().catch(()=>{});$('vbox').scrollIntoView({behavior:'smooth',block:'start'})});
 $('first').addEventListener('click',()=>{location.href='index.html'});
 let n='';try{n=sessionStorage.getItem('walk_first')||''}catch(e){}
 if(n)$('hi').textContent='Good news, '+n;
