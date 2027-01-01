@@ -128,9 +128,15 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
             `Weekly capacity: ${a.weekly}`,
             `Ready to start: ${a.start}`,
             `Experience: ${a.exp}`,
-            `Current revenue: ${a.rev}`,
+            // The new first page (path set) no longer asks the current revenue.
+            ...(a.path ? [] : [`Current revenue: ${a.rev}`]),
             `Desired revenue: ${a.want}`,
             `What sets them apart: ${a.edge}`,
+            ...(a.path ? [
+              `Services: ${a.services}`,
+              ...(a.browprice ? [`Brow price: $${a.browprice}`] : []),
+              `Sent to: ${a.path}`,
+            ] : []),
             ...(a.program ? [
               `Program: ${a.program}`,
               `Services: ${a.services}`,

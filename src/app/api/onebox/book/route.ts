@@ -7,6 +7,7 @@ import { removedHolds } from "@/lib/ai-hold-cleanup";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
 import { capiTokens, sendCapiWithTokens, recordCapi, pickFbc } from "@/lib/meta-capi";
+import { b2bCalendarId, type B2bCalendars } from "@/lib/b2b-calendar";
 import { getSurveyFieldMap, fmtReservedTime, liveAppointmentsOnCalendar, wallToIso, AI_HOLD_STATUS, AI_HOLD_LIVE_MS, type ContactAppointment } from "@/lib/onebox";
 import { ensureContactOwner } from "@/lib/artist-notify";
 import { closeTimeReply } from "@/lib/time-reply";
@@ -56,9 +57,9 @@ export async function POST(req: NextRequest) {
   const cfg = (client?.config ?? {}) as Record<string, string>;
   /* B2B funnel: config lives in extras.b2b (the CV sync owns `config`),
      its own tag, no deposit — a booked call IS the conversion. */
-  const extrasAll = (client?.extras ?? {}) as { template?: string; b2b?: { tag?: string; calendarId?: string } };
+  const extrasAll = (client?.extras ?? {}) as { template?: string; b2b?: B2bCalendars & { tag?: string } };
   const isB2B = extrasAll.template === "b2b";
-  const calendarId = isB2B ? (extrasAll.b2b?.calendarId ?? "") : cfg.calendarId;
+  const calendarId = isB2B ? b2bCalendarId(extrasAll.b2b, body.call) : cfg.calendarId;
   if (!client || client.status === "draft" || client.status === "offboarded" || !calendarId) {
     return NextResponse.json({ ok: false, error: "unknown funnel" }, { status: 404 });
   }

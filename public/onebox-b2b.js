@@ -57,6 +57,13 @@
   var INTRO_VIDEO = { id: "o009b7n55c", thumb: W + "af2125c514399fa1e7fc6102dbb7eb0f" + CROP };
 
   var PPS = C.variant === "pps";
+  /* New first page + Quick Start path (owner, INBOX 444-459, 01/2027). OFF unless
+     the funnel's settings carry quickStart "1" and a Quick Start calendar; off =
+     this page exactly as before. On: shorter first question, services + brow price
+     instead of current revenue, more room under the box, and an artist who offers
+     eyebrows under QS_PRICE goes to the video page with the Quick Start calendar. */
+  var NEW = !PPS && C.quickStart === "1" && !!C.quickStartCalendarId;
+  var QS_PRICE = parseInt(C.quickStartUnder, 10) > 0 ? parseInt(C.quickStartUnder, 10) : 500;
   var STD_FUNNEL = C.standardFunnelUrl || "https://www.pmu-bookings.com/bookings-3-6131";
   var HEADLINE = C.headline || (PPS
     ? "Get Booked With Qualified PMU Clients — <span class=\"hl\">You Only Pay After You Get Paid</span>"
@@ -352,7 +359,11 @@
    room it freed spread as breathing space, so a phone shows logo → headline →
    "Check My Area" in one screen without crowding. */
 ".ob-head{display:none}.ob-body{padding-top:26px}@media (max-width:520px){.ob-body{padding-top:24px}}" +
-".hero .onlyfor{margin-bottom:16px}.hero .sub{margin-top:18px}.hero .sub small{margin-top:10px}.q-title{margin-bottom:8px}");
+".hero .onlyfor{margin-bottom:16px}.hero .sub{margin-top:18px}.hero .sub small{margin-top:10px}.q-title{margin-bottom:8px}") +
+(NEW ? ".ob-body{min-height:0}" +
+"body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
+".truststrip{padding:34px 20px 222px}body.ob-done .truststrip{padding-bottom:6px}" +
+"@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" : "");
 
   /* ---------- page skeleton ---------- */
   var root = document.getElementById("onebox-root");
@@ -385,7 +396,7 @@
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
     "</div></div>" +
-    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 permanent makeup artists across the USA</p></div>' +
+    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 ' + (NEW ? "PMU" : "permanent makeup") + ' artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
     '<div class="rescard"><img src="' + IMG.res1 + '" alt="Ad results" loading="lazy"><div class="cap"><b>183</b> booking opportunities in 30 days — <b>$7.94</b> each</div></div>' +
@@ -538,7 +549,16 @@
     { key: "edge", type: "textarea", title: "What sets YOU apart from other PMU artists in your area?", frame: "With pay-per-appointment <b>you only pay when a client shows up</b> — so the risk is on us, not you. That’s why we don’t work with everyone: we’re careful about who we take on and only partner with artists we’re confident we can fill.", ph: "Tell us in a sentence or two…" },
     { key: "contact", type: "contact", title: "Where should we send your availability report?" },
   ];
-  var QS = PPS ? QS_PPS : QS_STD;
+  /* New first page: same questions, minus the long first line and the current
+     revenue question, plus services and brow price (words from the PPS survey). */
+  var QS_NEW = QS_STD.reduce(function (out, q) {
+    if (q.key === "area") out.push({ key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
+    else if (q.key === "rev") out.push(QS_PPS[2], QS_PPS[3]);
+    else out.push(q);
+    return out;
+  }, []);
+  var QS = PPS ? QS_PPS : NEW ? QS_NEW : QS_STD;
+  function isQuick() { return NEW && hasBrows(S.answers) && browPrice(S.answers) > 0 && browPrice(S.answers) < QS_PRICE; }
   function visibleSteps() { return QS.filter(function (q) { return !q.when || q.when(S.answers); }); }
   function stepPos() { var v = visibleSteps(); return { i: v.indexOf(QS[S.step]), n: v.length }; }
 
@@ -614,6 +634,11 @@
       b.instagram = S.answers.instagram || "";
       b.reviews = S.answers.reviews || "";
       b.program = "PPS";
+    }
+    if (NEW) {
+      b.services = (S.answers.services || []).join(", ");
+      b.browprice = hasBrows(S.answers) ? S.answers.browprice || "" : "";
+      b.path = isQuick() ? "Quick Start Call" : "Discovery Call";
     }
     b.area = S.answers.area || "";
     b.spots = S.answers.spots || "";
@@ -846,23 +871,25 @@
     setTimeout(function () { var e = $("ob-sc0"); if (e) e.classList.add("done"); }, 700);
     setTimeout(function () { var e = $("ob-sc1"); if (e) e.classList.add("done"); }, 1450);
     setTimeout(function () { var e = $("ob-sc2"); if (e) e.classList.add("done"); }, 2100);
-    setTimeout(showBooking, 2650);
+    setTimeout(function () { if (isQuick()) showQuick(false); else showBooking(); }, 2650);
   }
 
   /* ---------- real availability ---------- */
   var cal = { days: [], loaded: false, loading: false, error: false };
   function loadSlots(cb) {
     if (cal.loading) return;
-    cal.loading = true;
+    /* This path's calendar: an answer for the other one that is still on its way must not land here. */
+    var cal0 = cal;
+    cal0.loading = true;
     /* One request covers the next 3 weeks; starts are rounded to 5-min
        buckets so concurrent visitors share the server's edge cache. */
     var start = Math.ceil(Date.now() / 300000) * 300000;
     var end = start + 21 * 86400000;
-    fetch(api("slots") + "?slug=" + encodeURIComponent(C.slug || "") + "&start=" + start + "&end=" + end)
+    fetch(api("slots") + "?slug=" + encodeURIComponent(C.slug || "") + "&start=" + start + "&end=" + end + (cal0.quick ? "&call=quick" : ""))
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        cal.loading = false;
-        if (!j.ok) { cal.error = true; if (cb) cb(); return; }
+        cal0.loading = false;
+        if (!j.ok) { cal0.error = true; if (cb) cb(); return; }
         /* Regroup by the VISITOR's local date, not GHL's calendar-timezone
            date key: time labels are visitor-local (slotLabel), so a slot
            near midnight must sit under the day the visitor will see. */
@@ -878,12 +905,12 @@
         var days = Object.keys(byLocal).sort().map(function (k) {
           return { date: k, slots: byLocal[k].sort() };
         });
-        cal.days = days.slice(0, 10);
-        cal.loaded = true;
-        cal.error = false;
+        cal0.days = days.slice(0, 10);
+        cal0.loaded = true;
+        cal0.error = false;
         if (cb) cb();
       })
-      .catch(function () { cal.loading = false; cal.error = true; if (cb) cb(); });
+      .catch(function () { cal0.loading = false; cal0.error = true; if (cb) cb(); });
   }
   var WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   var MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1076,6 +1103,207 @@
       });
   }
 
+  /* ---------- Quick Start path (owner, INBOX 444-459): offers eyebrows under
+     QS_PRICE -> short video -> terms + the real Quick Start calendar open at
+     9:00 in the video. Same lead, same saving; only the calendar differs. ---------- */
+  var QV = "/deck/quick-start-video/", QS_OPEN = 540;
+  var QS_KEY = "ob_qs_" + (C.slug || "");
+  var QCSS = "" +
+"body.ob-quick{margin:0;overflow-x:clip;background:#fff}" +
+".qsp{--qsoft:#5b6b68;--qline:#e3eae8;--qband:#eafaf8;--qbtn:linear-gradient(135deg,#00ccbb 0%,#00a396 100%);color:#14201e;font:16.5px/1.6 Lato,system-ui,sans-serif}" +
+".qsp *{box-sizing:border-box;min-width:0}" +
+".qsp h1,.qsp h2,.qsp h3{font-family:Montserrat,system-ui,sans-serif;margin:0;line-height:1.1}" +
+".qs-top{background:radial-gradient(120% 90% at 50% 0%,#14534c 0%,#0e3733 55%,#0c1f1c 100%);color:#fff;padding:40px 18px 104px;text-align:center}" +
+".qs-tag{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.45);border-radius:99px;padding:5px 13px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;margin-bottom:16px;max-width:100%;overflow-wrap:anywhere}" +
+".qs-tag i{flex:none;width:6px;height:6px;border-radius:50%;background:#00ccbb}" +
+".qsp .qs-top h1{font-size:clamp(25.7px,4.6vw,42px);font-weight:800;letter-spacing:-.5px;color:#fff;text-wrap:balance}" +
+".qs-top h1 span{display:block}.qs-top h1 .qs-l2{white-space:nowrap}.qs-top h1 .qs-l3{overflow-wrap:anywhere}.qs-top h1 em{font-style:normal;color:#00ccbb}" +
+".qsp .qs-top p{margin:18px auto 0;max-width:640px;font-size:16.5px;text-wrap:balance}" +
+".qs-top mark{color:#fff;font:800 clamp(21px,3.2vw,30px)/1.5 Montserrat,system-ui,sans-serif;background:linear-gradient(transparent 62%,rgba(0,163,150,.8) 62%,rgba(0,163,150,.8) 88%,transparent 88%);padding:0 4px}" +
+".qsp .qs-top p.qs-next{margin-top:14px;font-weight:700;line-height:1.35}" +
+".qs-main{max-width:656px;margin:0 auto;padding:0 18px 34px}" +
+".qs-video{margin-top:-72px;position:relative;background:#fff;border-radius:20px;padding:10px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08)}" +
+".qs-vbox{aspect-ratio:16/9;border-radius:12px;background:#fff;display:grid;place-items:center;position:relative;overflow:hidden;cursor:pointer;box-shadow:0 0 0 1px var(--qline)}" +
+".qs-vbox video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}.qs-vbox.on .qs-play{display:none}" +
+".qs-play{width:68px;height:68px;border-radius:50%;background:var(--qbtn);display:grid;place-items:center;position:relative;box-shadow:0 4px 18px rgba(0,0,0,.35)}" +
+".qs-play::after{content:\"\";border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px}" +
+".qs-bar{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.2)}.qs-bar i{display:block;height:100%;width:0;background:#00ccbb}" +
+".qs-hint{font-size:14.5px;font-weight:600;color:var(--qsoft);text-align:center;margin:10px 0 4px}" +
+".qs-cal{margin:24px 0 0;background:#fff;border-radius:20px;padding:24px 18px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08);animation:qsup .5s ease}.qsp [hidden]{display:none!important}" +
+"@keyframes qsup{from{opacity:0;transform:translateY(12px)}}@media(prefers-reduced-motion:reduce){.qs-cal{animation:none}}" +
+".qsp .qs-cal h2{font-size:22px}.qs-terms{list-style:none;padding:0;margin:14px 0 6px;display:grid;gap:8px;font-size:16px}" +
+".qs-ads{background:var(--qband);border-radius:12px;padding:10px 12px;margin:6px 0 14px;font-size:15px}.qs-who{color:var(--qsoft);font-size:15px;margin:8px 0 14px}" +
+".qs-days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}" +
+".qs-days button,.qs-times button{font:700 15px Lato,system-ui,sans-serif;border:2px solid var(--qline);background:#fff;color:#14201e;border-radius:12px;min-height:44px;cursor:pointer}" +
+".qs-days button{flex:none;width:68px;padding:6px 0;line-height:1.2}.qs-days button span{display:block;font-size:13px;color:var(--qsoft);font-weight:400}" +
+".qs-days button[aria-pressed=true],.qs-times button[aria-pressed=true]{background:#00ccbb;border-color:#00ccbb;color:#06302d}.qs-days button[aria-pressed=true] span{color:#06302d}" +
+".qs-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.qs-msg{text-align:center;font-weight:600;color:var(--qsoft);padding:14px 0;margin:0}" +
+".qs-go{width:100%;margin-top:16px;min-height:52px;border:0;border-radius:99px;background:var(--qbtn);color:#fff;font:800 17.5px Montserrat,system-ui,sans-serif;box-shadow:0 10px 24px -8px rgba(0,180,165,.55);cursor:pointer}.qs-go:disabled{opacity:.5;box-shadow:none;cursor:default}" +
+".qs-note{font-size:13px;color:var(--qsoft);margin:8px 0 0;text-align:center}.qs-done{text-align:center;padding:20px 6px}.qsp .qs-done h3{font-size:22px;margin-bottom:6px}" +
+".qsp button:focus-visible,.qs-vbox:focus-visible{outline:3px solid #ffb000;outline-offset:2px}" +
+"@media(max-width:600px){.qs-top{padding:18px 12px 88px}.qs-tag{margin-bottom:10px}.qsp .qs-top h1{font-size:min(5.9vw,30px);line-height:1.18;text-wrap:wrap}.qsp .qs-top p{margin-top:8px}.qs-top mark{font-size:min(4.75vw,24px);white-space:nowrap}.qsp .qs-top p.qs-next{margin-top:10px;font-size:16px}.qs-main{padding-left:6px;padding-right:6px}.qs-video{padding:4px;border-radius:16px}.qs-cal{margin-left:6px;margin-right:6px}}";
+
+  /* Her own area, "in Miami"; empty or a whole sentence = the plain headline. */
+  function quickArea() {
+    var ar = String(S.answers.area || "").trim().replace(/\s+/g, " ").replace(/^in /i, "").replace(/[.,!]+$/, "");
+    if (ar === ar.toLowerCase()) ar = ar.replace(/(^|[\s-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }).replace(/, ([A-Z][a-z])$/, function (m) { return m.toUpperCase(); });
+    return ar && ar.length <= 40 ? ar : "";
+  }
+  /* A refresh during a 9-minute video must not send her back to question 1:
+     kept in this browser tab only. */
+  var Q = { opened: false, pos: 0 };
+  function quickSave() {
+    try {
+      sessionStorage.setItem(QS_KEY, JSON.stringify({ a: S.answers, n: S.name, p: S.phone, e: S.email, o: Q.opened, t: Q.pos, b: S.booked }));
+    } catch (e) {}
+  }
+  function quickRestore() {
+    if (!NEW) return false;
+    try {
+      var j = JSON.parse(sessionStorage.getItem(QS_KEY) || "null");
+      if (!j || !j.a || !j.n || !j.p) return false;
+      S.answers = j.a; S.name = j.n; S.phone = j.p; S.email = j.e || ""; S.booked = j.b || null;
+      Q.opened = !!j.o; Q.pos = +j.t || 0;
+      return isQuick();
+    } catch (e) { return false; }
+  }
+  function quickWhen(iso) {
+    var d = new Date(iso);
+    return WD[d.getDay()] + " " + (d.getMonth() + 1) + "/" + d.getDate() + " at " + slotLabel(iso);
+  }
+  function showQuick(restored) {
+    S.phase = "quick";
+    S.slot = null; S.dayIdx = 0;
+    cal = { days: [], loaded: false, loading: false, error: false, quick: true };
+    var st = document.createElement("style");
+    st.textContent = QCSS;
+    document.head.appendChild(st);
+    document.body.classList.add("ob-quick");
+    var f = firstName(), ar = quickArea();
+    root.innerHTML = '<div class="qsp"><header class="qs-top"><span class="qs-tag"><i></i>Good news' + (f ? ", " + esc(f) : "") + "</span>" +
+      '<h1>You\'re a fit for our <span class="qs-l2"><em>pay-per-appointment</em> program</span>' + (ar ? '<span class="qs-l3">in ' + esc(ar) + "</span>" : "") + "</h1>" +
+      "<p><mark>You only pay us after you get paid</mark></p>" +
+      '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>' +
+      '<main class="qs-main"><div class="qs-video"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
+      '<video id="qs-vid" src="' + QV + 'quick-start-v11.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
+      '<div class="qs-play" aria-hidden="true"></div><div class="qs-bar"><i id="qs-prog"></i></div></div>' +
+      '<p class="qs-hint" id="qs-hint">Booking opens at 9:00 in the video.</p></div>' +
+      '<div class="qs-cal" id="qs-cal" hidden><div id="qs-pick"><h2>Book your Quick Start Call</h2><ul class="qs-terms">' +
+      "<li>✅ $0 upfront and no monthly fee</li>" +
+      "<li>✅ We run your ads, follow up with every lead, and book them on your calendar</li>" +
+      "<li>✅ The new client pays a $50 deposit when she books. That goes to us</li>" +
+      "<li>✅ You pay $65 only after she shows up for her first treatment. No show = you pay nothing</li>" +
+      "<li>✅ Her second treatment and all upsells are 100% yours</li></ul>" +
+      '<p class="qs-ads">For the ads, we recommend $20 a day. You only pay us after you get paid 🙌</p>' +
+      '<div class="qs-who">About 30 minutes on Zoom with our client success coach. We set up your account together.</div>' +
+      '<div class="qs-days" id="qs-days" role="group" aria-label="Pick a day"></div><div class="qs-times" id="qs-times" role="group" aria-label="Pick a time"></div><div id="qs-state"></div>' +
+      '<button type="button" class="qs-go" id="qs-go" disabled>Pick a time</button><p class="qs-note">All times shown in your local timezone</p></div>' +
+      '<div class="qs-done" id="qs-done" hidden><h3>You\'re booked!</h3><p id="qs-when"></p></div></div></main>' +
+      '<div class="obtoast" id="ob-toast"></div></div>';
+    window.scrollTo(0, 0);
+
+    var vid = $("qs-vid"), box = $("qs-vbox"), lastSave = 0;
+    function openCal() {
+      if (!$("qs-cal").hidden) return;
+      $("qs-cal").hidden = false;
+      $("qs-hint").hidden = true;
+      Q.opened = true;
+      quickSave();
+      if (S.booked) quickDone(); else paintQuick();
+    }
+    vid.addEventListener("timeupdate", function () {
+      if (!vid.duration) return;
+      $("qs-prog").style.width = (vid.currentTime / vid.duration * 100) + "%";
+      if (vid.currentTime >= QS_OPEN) openCal();
+      Q.pos = vid.currentTime;
+      if (Math.abs(Q.pos - lastSave) > 5) { lastSave = Q.pos; quickSave(); }
+    });
+    vid.addEventListener("ended", openCal);
+    vid.addEventListener("play", function () { box.classList.add("on"); box.setAttribute("aria-label", "Pause video"); });
+    vid.addEventListener("pause", function () { box.classList.remove("on"); box.setAttribute("aria-label", "Play video"); });
+    vid.addEventListener("error", function () { $("qs-hint").textContent = "The video did not load. Please refresh the page."; });
+    if (Q.pos > 1) vid.addEventListener("loadedmetadata", function () { if (Q.pos < vid.duration - 1) vid.currentTime = Q.pos; }, { once: true });
+    function play() { if (vid.paused) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); } else vid.pause(); }
+    box.addEventListener("click", play);
+    box.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+    $("qs-go").onclick = bookQuick;
+
+    quickSave();
+    /* The phone's Back button returns to the survey instead of leaving the site. */
+    if (!restored || !(history.state && history.state.obqs)) { try { history.pushState({ obqs: 1 }, ""); } catch (e) {} }
+    window.addEventListener("popstate", function () {
+      try { sessionStorage.removeItem(QS_KEY); } catch (e) {}
+      location.reload();
+    });
+    if (Q.opened || S.booked) openCal();
+    if (!S.booked) loadSlots(paintQuick);
+  }
+  function paintQuick() {
+    var days = $("qs-days"), times = $("qs-times"), state = $("qs-state"), go = $("qs-go");
+    if (!days || S.booked) return;
+    days.innerHTML = times.innerHTML = state.innerHTML = "";
+    if (!cal.loaded) {
+      state.innerHTML = cal.error
+        ? '<p class="qs-msg">Couldn’t load available times. <button type="button" class="backlink" id="qs-retry">Try again</button></p>'
+        : '<p class="qs-msg">Loading open times…</p>';
+      if (cal.error) $("qs-retry").onclick = function () { cal.error = false; loadSlots(paintQuick); paintQuick(); };
+    } else if (!cal.days.length) {
+      state.innerHTML = '<p class="qs-msg">No open times right now — please check back soon.</p>';
+    } else {
+      if (S.dayIdx >= cal.days.length) S.dayIdx = 0;
+      cal.days.forEach(function (d, i) {
+        var p = d.date.split("-"), b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", i === S.dayIdx);
+        b.innerHTML = dayParts(d.date).dw + "<span>" + +p[1] + "/" + +p[2] + "</span>";
+        b.onclick = function () { if (S.booking) return; var x = days.scrollLeft; S.dayIdx = i; S.slot = null; paintQuick(); days.scrollLeft = x; };
+        days.appendChild(b);
+      });
+      cal.days[S.dayIdx].slots.forEach(function (iso) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", S.slot === iso);
+        b.textContent = slotLabel(iso);
+        b.onclick = function () {
+          if (S.booking) return;
+          var x = days.scrollLeft;
+          S.slot = iso;
+          var body = leadBase();
+          body.stage = "slot";
+          body.slotIso = iso;
+          post("submit", body).catch(function () {});
+          paintQuick();
+          days.scrollLeft = x;
+        };
+        times.appendChild(b);
+      });
+    }
+    go.disabled = !S.slot || S.booking;
+    go.textContent = S.booking ? "Booking your call…" : S.slot ? "Book " + quickWhen(S.slot) : "Pick a time";
+  }
+  function bookQuick() {
+    if (!S.slot || S.booking) return;
+    S.booking = true;
+    paintQuick();
+    post("book", { slug: C.slug || "", call: "quick", full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        S.booking = false;
+        if (j && j.ok) { S.booked = { iso: S.slot }; quickSave(); quickDone(); return; }
+        toast("That time was just taken — please pick another.");
+        S.slot = null;
+        cal.loaded = false;
+        loadSlots(paintQuick);
+        paintQuick();
+      })
+      .catch(function () { S.booking = false; toast("Connection hiccup — please try again."); paintQuick(); });
+  }
+  function quickDone() {
+    $("qs-pick").hidden = true;
+    $("qs-done").hidden = false;
+    $("qs-when").textContent = "Your Quick Start Call is " + quickWhen(S.booked.iso) + ". You'll get a text and an email with the Zoom link.";
+  }
+
   /* ---------- done phase ---------- */
   function fmtWhen(iso) {
     var d = new Date(iso);
@@ -1215,8 +1443,9 @@
     var pv = new Date(); pv.setDate(pv.getDate() + 1); pv.setHours(10, 0, 0, 0);
     S.name = "Preview"; S.area = "your area"; S.email = "you@example.com"; S.booked = { iso: pv.toISOString() };
     showDone();
-  } else showStep(false);
+  } else if (quickRestore()) showQuick(true);
+  else showStep(false);
   /* Warm the calendar during the survey — by the time the visitor reaches
      the booking step, availability is already in memory. */
-  setTimeout(function () { if (!cal.loaded && !cal.loading) loadSlots(null); }, 2500);
+  setTimeout(function () { if (S.phase !== "quick" && !cal.loaded && !cal.loading) loadSlots(null); }, 2500);
 })();

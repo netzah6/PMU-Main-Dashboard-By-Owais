@@ -202,6 +202,8 @@ export async function POST(req: NextRequest) {
         instagram: String(body.instagram ?? "").slice(0, 200),
         reviews: String(body.reviews ?? "").slice(0, 80),
         program: String(body.program ?? "").slice(0, 20),
+        // New first page (quickStart): which call she was sent to. Empty on every other page.
+        path: String(body.path ?? "").slice(0, 30),
       }
     : {
         area: String(body.area ?? ""),
