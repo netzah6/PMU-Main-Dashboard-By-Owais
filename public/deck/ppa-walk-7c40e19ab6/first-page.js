@@ -252,9 +252,9 @@
 ".eyebrow{font-family:var(--font-head);font-weight:800;font-size:13px;letter-spacing:.18em;color:var(--teal-deep);text-transform:uppercase;text-align:center;margin-bottom:10px}" +
 ".sec-title{font-size:clamp(24px,3.4vw,34px);font-weight:800;text-align:center;margin-bottom:14px}" +
 ".sec-sub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 40px;font-size:16.5px}" +
-/* Owner 01/01/2027: a full screen of room from the top of the survey box, so Results never shows next to a question; a bit more room between the other sections. */
-"body:not(.ob-done) .surveyspace{min-height:calc(100vh + 24px)}body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
-".truststrip{padding:34px 20px 110px;text-align:center}" +
+/* Owner 01/01/2027: the same room under the stars on every question, so Results is not on the first screen; a bit more room between the other sections. */
+"body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
+".truststrip{padding:34px 20px 222px;text-align:center}" +
 ".truststrip .stars{width:150px;margin:0 auto 8px}" +
 "@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" +
 ".truststrip p{color:var(--muted);font-size:14.5px;font-weight:600}" +
@@ -374,11 +374,11 @@
     (PPS ? "" : '<div class="topbar"><img src="' + IMG.logo + '" alt="PMU Bookings On Demand logo"><span class="wordmark">PMU Bookings On Demand</span></div>') +
     '<header class="hero">' + (PPS ? "" : '<div class="onlyfor"><i></i>Only for permanent makeup artists</div>') + '<h1>' + HEADLINE + '</h1>' +
     '<p class="sub">' + SUB + (T.heroSmall ? '<small>' + T.heroSmall + '</small>' : '') + '</p></header>' +
-    '<div class="surveyspace"><div class="boxwrap" id="boxanchor"><div class="obox" id="obox">' +
+    '<div class="boxwrap" id="boxanchor"><div class="obox" id="obox">' +
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
     "</div></div>" +
-    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 PMU artists across the USA</p></div></div>' +
+    '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 PMU artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
     '<div class="rescard"><img src="' + IMG.res1 + '" alt="Ad results" loading="lazy"><div class="cap"><b>183</b> booking opportunities in 30 days — <b>$7.94</b> each</div></div>' +
