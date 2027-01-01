@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pay-per-appointment next page (demo)</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Lato:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--teal:#00ccbb;--teal2:#00a396;--ink:#14201e;--soft:#5b6b68;--bg:#ffffff;--band:#eafaf8;--line:#e3eae8;--btn:linear-gradient(135deg,#00ccbb 0%,#00a396 100%)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Lato,system-ui,sans-serif;overflow-x:clip;color-scheme:light}
+h1,h2,h3{font-family:Montserrat,system-ui,sans-serif;margin:0;line-height:1.1}
+.wrap{max-width:560px;margin:0 auto;padding:0 18px}
+.top{background:radial-gradient(120% 90% at 50% 0%,#14534c 0%,#0e3733 55%,#0c1f1c 100%);color:#fff;padding:40px 0 104px;text-align:center}
+.top .wrap{max-width:740px}
+.tag{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.45);border-radius:99px;padding:5px 13px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;margin-bottom:16px}
+.tag i{width:6px;height:6px;border-radius:50%;background:var(--teal)}
+.top h1{font-size:clamp(25.7px,4.6vw,46px);font-weight:800;letter-spacing:-.5px;text-wrap:balance}.hl{color:var(--teal)}@media(min-width:360px){.hl{white-space:nowrap}}
+.top p{margin:18px auto 0;max-width:640px;font-size:16.5px;text-wrap:balance}
+.top mark{display:inline;color:#fff;font:800 clamp(21px,3.2vw,30px)/1.5 Montserrat,system-ui,sans-serif;background:linear-gradient(transparent 62%,rgba(0,163,150,.8) 62%,rgba(0,163,150,.8) 88%,transparent 88%);padding:0 4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+main.wrap{max-width:656px}
+.video{margin:-72px 0 0;position:relative;background:#fff;border-radius:20px;padding:10px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08)}
+.vbox{aspect-ratio:16/9;border-radius:12px;background:#10393b;color:#fff;display:grid;place-items:center;text-align:center;position:relative;overflow:hidden}
+.vbox::before{content:none;position:absolute;inset:0;background:radial-gradient(circle at 30% 30%,rgba(0,204,187,.35),transparent 60%)}
+.vbox{cursor:pointer}.vbox video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}.vbox{background:#fff;box-shadow:0 0 0 1px var(--line)}.vbox.on .cover{display:none}.vbox:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
+.play{width:68px;height:68px;border-radius:50%;background:var(--btn);display:grid;place-items:center;margin:0 auto;position:relative;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.play::after{content:"";border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px}
+.vbox small{position:relative;font-size:14px;opacity:.85}
+.vbox b{position:relative;display:block;font-family:Montserrat;font-size:17px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.2)}#prog{height:100%;width:0;background:var(--teal)}
+.hint{font-size:14.5px;font-weight:600;color:var(--soft);text-align:center;margin:10px 0 4px}
+.terms{list-style:none;padding:0;margin:14px 0 6px;display:grid;gap:8px;font-size:16px}
+.ads{background:var(--band);border-radius:12px;padding:10px 12px;margin:6px 0 14px;font-size:15px}
+.cal.show{animation:up .5s ease}@keyframes up{from{opacity:0;transform:translateY(12px)}}@media(prefers-reduced-motion:reduce){.cal.show{animation:none}}
+.jump{font:700 15px Lato;min-height:44px;padding:0 16px;border-radius:10px;border:0;background:var(--teal);color:#06302d;cursor:pointer}
+.steps{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px}
+.steps li{display:flex;gap:12px;align-items:flex-start;background:var(--band);border-radius:12px;padding:12px 14px}
+.steps i{flex:none;width:28px;height:28px;border-radius:50%;background:var(--teal);color:#fff;font:800 14px/28px Montserrat;text-align:center;font-style:normal}
+main.wrap{padding-bottom:34px}.cal{position:relative;margin:24px 0 0;background:#fff;border-radius:20px;padding:24px 18px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08)}
+.cal h2{font-size:22px}
+.who{display:flex;gap:10px;align-items:center;color:var(--soft);font-size:15px;margin:8px 0 14px}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.days button,.times button{font:700 15px Lato;border:2px solid var(--line);background:#fff;color:var(--ink);border-radius:12px;min-height:44px;cursor:pointer}
+.days button{flex:none;width:68px;padding:6px 0;scroll-snap-align:start;line-height:1.2}
+.days button span{display:block;font-size:13px;color:var(--soft);font-weight:400}
+.days button[aria-pressed=true],.times button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.days button[aria-pressed=true] span{color:#fff}
+.times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.go{width:100%;margin-top:16px;min-height:52px;border:0;border-radius:99px;background:var(--btn);color:#fff;font:800 17.5px Montserrat;box-shadow:0 10px 24px -8px rgba(0,180,165,.55);cursor:pointer}
+.go:disabled{opacity:.5;box-shadow:none;cursor:default}
+.note{font-size:13px;color:var(--soft);margin:8px 0 0;text-align:center}
+.done{display:none;text-align:center;padding:20px 6px}
+.done h3{font-size:22px;margin-bottom:6px}
+.trust{text-align:center;color:var(--soft);font-size:14px;margin:18px 0 30px}
+.owner{background:#14201e;color:#e6f4f3;padding:22px 0 30px;margin-top:10px}
+.owner h2{font-size:18px;margin-bottom:4px}
+.owner p{margin:4px 0 12px;font-size:14px;opacity:.85}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.row label{font-weight:700;font-size:15px}
+.owner input[type=number]{font:700 16px Lato;width:110px;min-height:44px;border-radius:10px;border:0;padding:0 10px}
+.seg button{font:700 15px Lato;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid #3c5b5d;background:transparent;color:#e6f4f3;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#06302d}
+.path{margin-top:12px;background:#163b3d;border-radius:12px;padding:12px 14px;font-size:15px}
+.path b{color:var(--teal)}
+button:focus-visible,input:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <span class="tag"><i></i><span id="hi">Good news</span></span>
+  <h1>You're a fit for our <span class="hl">pay-per-appointment</span> program</h1>
+  <p><mark>You only pay us after you get paid</mark></p>
+</div></header>
+
+<main class="wrap">
+  <section class="video" aria-label="Video">
+    <div class="vbox" id="vbox" role="button" tabindex="0" aria-label="Play video"><video id="vid" src="quick-start-v11.mp4" poster="poster-v11.jpg" preload="metadata" playsinline></video><div class="cover"><div class="play" aria-hidden="true"></div></div><div class="bar"><div id="prog"></div></div></div>
+  <p class="hint" id="hint">Your booking spot opens near the end of the video.</p>
+  </section>
+
+
+  <section class="cal" id="cal" hidden>
+    <div id="pick">
+      <h2>Book your Quick Start Call</h2>
+      <ul class="terms">
+        <li>✅ $0 upfront and no monthly fee</li>
+        <li>✅ We run your ads, follow up with every lead, and book them on your calendar</li>
+        <li>✅ The new client pays a $50 deposit when she books. That goes to us</li>
+        <li>✅ You pay <span class="fee">$65</span> only after she shows up for her first treatment. No show = you pay nothing</li>
+        <li>✅ Her second treatment and all upsells are 100% yours</li>
+      </ul>
+      <p class="ads">For the ads, we recommend about $20 a day. So there is no risk for you: you only pay after you get paid 🙌</p>
+      <div class="who">45 minutes on Zoom with our client success coach. We set up your account together.</div>
+      <div class="days" id="days" role="group" aria-label="Pick a day"></div>
+      <div class="times" id="times" role="group" aria-label="Pick a time"></div>
+      <button class="go" id="go" disabled>Pick a time</button>
+      <p class="note">Sample times. The live page shows the real Quick Start calendar.</p>
+    </div>
+    <div class="done" id="done"><h3>You're booked!</h3><p id="doneText"></p><p class="note">Demo only. Nothing was booked.</p></div>
+  </section>
+</main>
+
+<section class="owner" aria-label="Demo controls"><div class="wrap">
+  <h2>Demo controls (not on the live page)</h2>
+  <p>Nothing you type or book here is sent or saved.</p>
+  <div class="row"><button class="jump" id="jump">Jump to 90% of the video</button><button class="jump" id="first">Back to the first page</button></div>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=d=>d.toLocaleDateString('en-US',{weekday:'short'});
+const md=d=>(d.getMonth()+1)+'/'+d.getDate();
+const days=[];let d=new Date();d.setDate(d.getDate()+1);
+while(days.length<7){if(d.getDay()!==0&&d.getDay()!==6)days.push(new Date(d));d.setDate(d.getDate()+1)}
+const slots=['10:00 AM','10:30 AM','11:30 AM','1:00 PM','2:30 PM','4:00 PM'];
+let day=0,time=null;
+const draw=()=>{
+  $('days').innerHTML=days.map((x,i)=>`<button data-i="${i}" aria-pressed="${i===day}">${fmt(x)}<span>${md(x)}</span></button>`).join('');
+  $('times').innerHTML=slots.filter((s,i)=>(i+day)%4!==0).map(s=>`<button data-t="${s}" aria-pressed="${s===time}">${s}</button>`).join('');
+  $('go').disabled=!time;$('go').textContent=time?`Book ${fmt(days[day])} ${md(days[day])} at ${time}`:'Pick a time';
+};
+$('days').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;day=+b.dataset.i;time=null;draw()});
+$('times').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;time=b.dataset.t;draw()});
+$('go').addEventListener('click',()=>{$('pick').style.display='none';$('done').style.display='block';$('doneText').textContent=`Your Quick Start Call is ${fmt(days[day])} ${md(days[day])} at ${time}. You'll get a text and an email with the Zoom link.`});
+const vid=$('vid'),OPEN=88;
+const openCal=()=>{if(!$('cal').hidden)return;$('cal').hidden=false;$('cal').classList.add('show');$('hint').hidden=true};
+const tick=()=>{if(!vid.duration)return;const p=vid.currentTime/vid.duration*100;$('prog').style.width=p+'%';if(p>=OPEN)openCal()};
+vid.addEventListener('timeupdate',tick);vid.addEventListener('ended',openCal);
+vid.addEventListener('play',()=>{$('vbox').classList.add('on');$('vbox').setAttribute('aria-label','Pause video')});
+vid.addEventListener('pause',()=>{$('vbox').classList.remove('on');$('vbox').setAttribute('aria-label','Play video')});
+vid.addEventListener('error',()=>{$('hint').textContent='The video did not load. Please refresh the page.'});
+const play=()=>{if(vid.paused)vid.play().catch(()=>{});else vid.pause()};
+const seek=f=>{const go=()=>{vid.currentTime=vid.duration*f};if(vid.duration)go();else{vid.addEventListener('loadedmetadata',go,{once:true});vid.load()}};
+$('vbox').addEventListener('click',play);$('vbox').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}});
+$('jump').addEventListener('click',()=>{seek(.9);openCal();$('cal').scrollIntoView({behavior:'smooth',block:'start'})});
+if(location.hash==='#at90'){seek(.9);openCal()}
+$('first').addEventListener('click',()=>{location.href='index.html'});
+let n='';try{n=sessionStorage.getItem('walk_first')||''}catch(e){}
+if(n)$('hi').textContent='Good news, '+n;
+draw();
+}
+</script>
+</body>
+</html>
