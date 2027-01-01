@@ -254,6 +254,8 @@
 ".sec-sub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 40px;font-size:16.5px}" +
 ".truststrip{padding:34px 20px 30px;text-align:center}" +
 ".truststrip .stars{width:150px;margin:0 auto 8px}" +
+/* Owner 01/01/2027: only the survey on this page — results, videos, reviews, guarantee, founder and the last button are hidden on every step. A small legal line stays. */
+"#onebox-root>section{display:none!important}#onebox-root .truststrip{padding-bottom:14px}#onebox-root .obfooter{padding:10px 16px 18px;font-size:12px;border:0;background:none}#onebox-root .obfooter .fl{display:none}#onebox-root .obfooter>div{margin-top:4px!important}" +
 "@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" +
 ".truststrip p{color:var(--muted);font-size:14.5px;font-weight:600}" +
 ".results-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}" +
