@@ -1185,7 +1185,7 @@
       "<p><mark>You only pay us after you get paid</mark></p>" +
       '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>' +
       '<main class="qs-main"><div class="qs-video"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
-      '<video id="qs-vid" src="' + QV + 'quick-start-v11.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
+      '<video id="qs-vid" src="' + QV + 'quick-start-v12.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
       '<div class="qs-play" aria-hidden="true"></div><div class="qs-bar"><i id="qs-prog"></i></div></div>' +
       '<p class="qs-hint" id="qs-hint">Booking opens at 9:00 in the video.</p></div>' +
       '<div class="qs-cal" id="qs-cal" hidden><div id="qs-pick"><h2>Book your Quick Start Call</h2><ul class="qs-terms">' +
