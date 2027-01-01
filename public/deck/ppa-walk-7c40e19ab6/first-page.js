@@ -473,7 +473,7 @@
     /* NEW in this demo (not on the live first page): words taken from our own pay-per-appointment survey. */
     { key: "services", type: "multi", title: "Which services do you offer?", note: "We only serve permanent makeup artists.", opts: SERVICES },
     { key: "browprice", type: "price", when: function (a) { return hasBrows(a); }, title: "How much do you charge for permanent makeup eyebrows?", note: "Your price for a first-time (initial) eyebrow treatment — not the touch-up.", ph: "e.g. 350" },
-    { key: "rev", type: "radio", title: "What is your current annual revenue?", opts: ["Less than $60k", "$60k–$100k annually", "$100k–$200k annually", "$200k–$500k annually", "$500k–$1m annually", "Over $1m annually"] },
+    /* Owner 01/01/2027: the "current annual revenue" question is removed in this demo. */
     { key: "want", type: "radio", title: "What is your desired annual revenue?", opts: ["Over $60k annually", "$100–$200k annually", "$200–$500k annually", "$500k–$1m annually", "Over $1m annually"] },
     { key: "edge", type: "textarea", title: "What sets YOU apart from other PMU artists in your area?", frame: "We guarantee bookings or it’s free — if you don’t make money, we don’t either. That’s why we can only work with top artists and accept <b>about 20% of applications</b>.", ph: "Tell us in a sentence or two…" },
     { key: "contact", type: "contact", title: "Where should we send your availability report?" },
