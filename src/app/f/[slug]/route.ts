@@ -222,8 +222,13 @@ export async function GET(
      while the test is off); real visitors flip the coin only while the
      switch is on. A frozen page keeps the page it was frozen on. */
   cfg.priceGrp = priceGroup(cfg.discountedPrice);
-  if (!row.frozen_engine && cfg.priceGrp && !/demo/i.test(row.slug)) {
-    try { if ((await getPriceHead(svc)).on) cfg.priceTest = "1"; } catch { /* page renders without the test */ }
+  if (!row.frozen_engine && cfg.priceGrp) {
+    try {
+      const ph = await getPriceHead(svc);
+      if (ph.on && !/demo/i.test(row.slug)) cfg.priceTest = "1";
+      /* Ended 01/01/2027, price shown kept for everyone (the Demo page too, so the team can check it). */
+      else if (!ph.on && ph.kept === "p") cfg.priceKept = "1";
+    } catch { /* page renders without the price header */ }
   }
   if (PRICE_TEST_INCLUDE.includes(row.slug)) cfg.priceIn = "1";
   /* Shared thank-you video after payment (lib/ty-video, owner 12/16/2026):

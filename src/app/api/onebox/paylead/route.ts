@@ -137,8 +137,10 @@ export async function GET(req: NextRequest) {
   /* Trust box test (lib/trust-box): the side saved on her lead. */
   const trust = ans.trust === "a" || ans.trust === "b" ? ans.trust : "";
   const price = ans.price === "a" || ans.price === "p" ? ans.price : "";
-  const area = price ? String(ans.area ?? "") : "";
-  const hadPmu = price ? String(ans.had_pmu ?? "") : "";
+  /* Since 01/01/2027 the price header stays for everyone (test ended), so her
+     area and "had PMU" ride along on every pay link, not only test leads. */
+  const area = String(ans.area ?? "");
+  const hadPmu = String(ans.had_pmu ?? "");
   /* The ad click kept with her survey (owner 11/10/2026): the pay page
      opens in a browser with no Facebook cookie, so it gets her original
      click id and the same hashed external_id the server events send —

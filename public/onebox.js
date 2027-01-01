@@ -232,7 +232,14 @@
   var PRICE_GRP = /^[ABC]$/.test(String(C.priceGrp || "")) ? String(C.priceGrp) : "";
   /* C.priceIn: a keep-out studio the owner put back into this test only (Yeni, 12/12/2026). */
   var PRICE_ON = String(C.priceTest || "") === "1" && !!PRICE_GRP && !FLOW_V1 && !FREE && (!C.noSoon || String(C.priceIn || "") === "1");
+  /* Test ended 01/01/2027 (owner: "end the price test and keep the price
+     shown"): every visitor of a studio in the 3 groups sees the price
+     header (C.priceKept from the server, app_settings price_head_test
+     kept "p"). No coin; the lead is marked price "k" (header shown) or "n"
+     (no known price for her area, so today's title, as before). */
+  var PRICE_KEPT = !PREVIEW_MODE && !PRICE_ON && String(C.priceKept || "") === "1" && !!PRICE_GRP && !FLOW_V1 && !FREE && (!C.noSoon || String(C.priceIn || "") === "1");
   var PRICE_V = PREVIEW_MODE ? (PRICE_GRP && /[?&]price=p/.test(location.search) ? "p" : "")
+    : PRICE_KEPT ? "p"
     : !PRICE_ON ? "" : (function () {
       try {
         var v = localStorage.getItem("ob_price");
@@ -765,8 +772,8 @@
       shortq2: AB2_ON ? SHORTQ_V : "",
       offer3: OFFER_V,
       igw: IGW_V,
-      price: PRICE_V === "a" || PRICE_V === "p" ? PRICE_V : "",
-      priceGrp: PRICE_V === "a" || PRICE_V === "p" ? PRICE_GRP : "",
+      price: PRICE_KEPT ? (priceRows().length ? "k" : "n") : PRICE_V === "a" || PRICE_V === "p" ? PRICE_V : "",
+      priceGrp: PRICE_KEPT || PRICE_V === "a" || PRICE_V === "p" ? PRICE_GRP : "",
       trust: TRUST_ON && !PREVIEW_MODE ? trustArm(a.phone) : "",
       source: "onebox"
     };
@@ -1942,7 +1949,7 @@
      error while drawing them, goes to /api/onebox/render — the funnel-health
      cron turns it into Alerts. Never in ?preview, never more than once per
      page per kind, and nothing here can break the page. */
-  var ENGINE_V = "147";
+  var ENGINE_V = "148";
   var obReported = {};
   function obReport(kind, data, once) {
     try {
@@ -2405,7 +2412,7 @@
         pixelStart(pud);
         /* Price test: the side her lead is counted under ("" = today's page). */
         if (!PREVIEW_MODE) {
-          PRICE_V = PRICE_ON && (j.price === "a" || j.price === "p") ? j.price : "";
+          PRICE_V = PRICE_KEPT ? "p" : PRICE_ON && (j.price === "a" || j.price === "p") ? j.price : "";
           /* Trust box test: only a lead saved in the test sees a side. */
           TRUST_PAY_V = TRUST_ON && (j.trust === "a" || j.trust === "b") ? j.trust : "";
           if (j.area && !state.answers.area) state.answers.area = j.area;

@@ -23,7 +23,9 @@ export const PRICE_HEAD_KEY = "price_head_test";
    (12/12/2026: "Actually include Yeni as well"). They stay protected for
    every other test and change. */
 export const PRICE_TEST_INCLUDE = ["permanent-make-up-by-yeni"];
-export type PriceHeadSetting = { on: boolean; since?: string | null; endedAt?: string | null };
+/* kept "p" = the test ended and the price header stays for everyone in the
+   3 groups (owner 01/01/2027: "end the price test and keep the price shown"). */
+export type PriceHeadSetting = { on: boolean; since?: string | null; endedAt?: string | null; kept?: "p" | null };
 export type PriceGroup = "A" | "B" | "C";
 export const PRICE_GROUPS: { g: PriceGroup; label: string }[] = [
   { g: "A", label: "Discounted rate under $300" },
@@ -50,13 +52,13 @@ export function priceGroup(discounted: unknown): PriceGroup | "" {
 export async function getPriceHead(svc: SupabaseClient): Promise<PriceHeadSetting> {
   const { data } = await svc.from("app_settings").select("value").eq("key", PRICE_HEAD_KEY).maybeSingle();
   const v = (data?.value ?? {}) as Partial<PriceHeadSetting>;
-  return { on: v.on === true, since: v.since ?? null, endedAt: v.endedAt ?? null };
+  return { on: v.on === true, since: v.since ?? null, endedAt: v.endedAt ?? null, kept: v.kept === "p" ? "p" : null };
 }
 
 const PAID = ["booked", "paid", "paid-not-booked", "paid-followup"];
 export type PriceSide = { leads: number; picked: number; paid: number };
 export type PriceSummary = {
-  on: boolean; since: string | null; endedAt: string | null;
+  on: boolean; since: string | null; endedAt: string | null; kept?: "p" | null;
   groups: { g: PriceGroup; label: string; a: PriceSide; p: PriceSide }[];
 };
 
@@ -84,5 +86,5 @@ export async function priceHeadSummary(svc: SupabaseClient): Promise<PriceSummar
     const [a, p] = await Promise.all([side(g, "a"), side(g, "p")]);
     return { g, label, a, p };
   }));
-  return { on: s.on, since: s.since, endedAt: s.endedAt ?? null, groups };
+  return { on: s.on, since: s.since, endedAt: s.endedAt ?? null, kept: s.kept ?? null, groups };
 }

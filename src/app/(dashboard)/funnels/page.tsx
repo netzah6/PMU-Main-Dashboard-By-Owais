@@ -827,10 +827,13 @@ function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" |
   const pickEnded = !!(x.pick && typeof x.pick === "object" && !("error" in (x.pick as object)) && (x.pick as { endedAt?: string }).endedAt);
   /* Your-time-has-passed text switched off 12/19/2026 (row in the Ended box). */
   const rebookEnded = !!(x.rebook && typeof x.rebook === "object" && !("error" in (x.rebook as object)) && (x.rebook as { endedAt?: string }).endedAt);
+  /* Price on the booking page ended by the owner 01/01/2027 (price shown kept). */
+  const priceEnded = !!(x.price && typeof x.price === "object" && !("error" in (x.price as object)) && !(x.price as { on?: boolean }).on && (x.price as { endedAt?: string | null }).endedAt && (x.price as { kept?: string | null }).kept === "p");
   /* First reply test ended by the owner 01/01/2027 (old reply kept). */
   const replyEnded = !!(x.reply && typeof x.reply === "object" && !("error" in (x.reply as object)) && (x.reply as { endedAt?: string }).endedAt);
   const on = (v: unknown) => (v && typeof v === "object" && !("error" in (v as object)) ? 1 : 0);
   return {
+    priceEnded,
     replyEnded,
     depEnded,
     compEnded,
@@ -838,7 +841,7 @@ function abState(x: Pick<Abtests2, "dep" | "comp" | "words" | "soon" | "still" |
     pickEnded,
     rebookEnded,
     running: (x.words ? 1 : 0) + (x.soon && !soonEnded ? 1 : 0) + (x.still ? 1 : 0) + (x.reply && !replyEnded ? 1 : 0) + (x.pick && !pickEnded ? 1 : 0) + (x.email ? 1 : 0) + (x.rebook && !rebookEnded ? 1 : 0) + ((x.later as { on?: boolean } | undefined)?.on ? 1 : 0) + ((x.winback as { studiosOn?: number } | undefined)?.studiosOn ? 1 : 0) + on(x.times) + (x.lfu ? 1 : 0) + ((x.price as { on?: boolean } | undefined)?.on ? 1 : 0) + ((x.trust as { on?: boolean } | undefined)?.on ? 1 : 0) + (x.dep && !depEnded ? 1 : 0) + (x.comp && !compEnded ? 1 : 0),
-    ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0) + (soonEnded ? 1 : 0) + (pickEnded ? 1 : 0) + (rebookEnded ? 1 : 0) + (replyEnded ? 1 : 0) + 1 /* deposit vs reservation fee word, 12/20 */,
+    ended: (depEnded ? 1 : 0) + (compEnded ? 1 : 0) + (soonEnded ? 1 : 0) + (pickEnded ? 1 : 0) + (rebookEnded ? 1 : 0) + (replyEnded ? 1 : 0) + (priceEnded ? 1 : 0) + 1 /* deposit vs reservation fee word, 12/20 */,
   };
 }
 
@@ -1225,7 +1228,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
      drawn as a plain row when it sits inside the shared Ended box. */
   const CARD = "mb-4 border border-[#e4ebf2] rounded-xl bg-white px-4 py-2.5";
   const ENDED_ROW = "border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5";
-  const { depEnded, compEnded, soonEnded, pickEnded, rebookEnded, replyEnded } = abState(d);
+  const { depEnded, compEnded, soonEnded, pickEnded, rebookEnded, replyEnded, priceEnded } = abState(d);
   const depCard = d.dep && (d.dep.since
       ? <div className={depEnded ? ENDED_ROW : CARD}>
           <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -1296,6 +1299,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
       : <div className="mb-4 border border-dashed border-[#cbd5e1] rounded-xl bg-white px-4 py-2.5 text-xs text-[#697a91]">🧪 <b>Photo compliment (AI), round 2</b> (A: &ldquo;Omg you are so beautiful… slay…&rdquo; vs B: &ldquo;Omg you&rsquo;re going to look so beautiful…&rdquo;, phone ends 0–3) — starts reporting with the first compliment.{compRound1}</div>);
   // Newest ended first, then the older page tests.
   if (show === "ended") return (<>
+    {priceEnded && d.price && <PriceTestCard price={d.price} />}
     {replyEnded && d.reply && !("error" in d.reply) && <ReplyEndedRow reply={d.reply} />}
     <FeeWordEndedRow />
     {rebookEnded && d.rebook && !("error" in d.rebook) && <RebookEndedRow rebook={d.rebook} />}
@@ -1422,7 +1426,7 @@ function Ab2TestCards({ show = "active" }: { show?: "active" | "ended" } = {}) {
     {stillCard}
     {replyCard}
     {wordsCard}
-    {d.price && <PriceTestCard price={d.price} />}
+    {d.price && !priceEnded && <PriceTestCard price={d.price} />}
     {d.trust && <TrustBoxTestCard trust={d.trust} />}
     {d.times && <TimesTestCard times={d.times} />}
     {d.later && <LaterLeadsCard later={d.later} />}

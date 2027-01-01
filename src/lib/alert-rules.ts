@@ -144,6 +144,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "each save is read back from her GHL contact right after it is made",
   },
+  price_kept: {
+    normal: [
+      "a woman whose area has no price set (for example tattoo removal) sees today's title → marked 'no price known', no box",
+      "studios at $400+ or with no discounted rate, (V1), form-only, free booking and Alluring were never in the price test → not watched",
+      "leads in the first 10 minutes after the switch (pages cache for about a minute) → not counted",
+      "test leads (Test, Ignore) → not counted",
+      "the test switched back on by a person on purpose → no box",
+    ],
+    live: "the mark each lead's booking page saves (price shown / no price known), for studios that were in the test",
+  },
   time_reply_end: {
     normal: [
       "the test switch turned back on by a person on purpose → no box",
