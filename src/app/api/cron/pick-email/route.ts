@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuth } from "@/lib/ppa";
 import { createServiceClient } from "@/lib/supabase/server";
 import { runPickEmail, type PickEmailRun } from "@/lib/pick-email";
-import { runPickSms, sendPickSmsTest, type PickSmsRun } from "@/lib/pick-sms";
+import { runPickSms, nightPickAlarm, sendPickSmsTest, type PickSmsRun } from "@/lib/pick-sms";
 
 export const fetchCache = "force-no-store";
 export const maxDuration = 300;
@@ -68,6 +68,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     sms = { error: e instanceof Error ? e.message : String(e) };
   }
+  // Same-day alarm: night pickers skipped as "not V3" again (the 01/01/2027 fix stopped that).
+  if (!dryRun) await nightPickAlarm(svc).catch(() => null);
 
   if (emailError) return NextResponse.json({ error: emailError, sms }, { status: 500 });
   return NextResponse.json({ timestamp: new Date().toISOString(), ...email, sms });
