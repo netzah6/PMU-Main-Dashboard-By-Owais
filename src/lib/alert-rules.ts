@@ -154,6 +154,16 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "the mark each lead's booking page saves (price shown / no price known), for studios that were in the test",
   },
+  quick_start_page: {
+    normal: [
+      "the page's Quick Start switch turned off on purpose → no page box",
+      "one slow answer from the page → checked twice before a box",
+      "the artist booked a Discovery call too → its texts are right, no box",
+      "a Discovery text from before the artist filled the page → no box",
+      "test contacts → no box",
+    ],
+    live: "the real page, its script, video and open Quick Start times; and the artist's own GHL thread and appointments",
+  },
   time_reply_end: {
     normal: [
       "the test switch turned back on by a person on purpose → no box",

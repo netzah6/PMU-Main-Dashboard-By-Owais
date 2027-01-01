@@ -13,6 +13,7 @@ import { scanTimeReplyEnd } from "@/lib/time-reply-end-alert";
 import { scanPriceKept } from "@/lib/price-kept-alert";
 import { scanLowOpenTimes } from "@/lib/open-times-alert";
 import { scanDiscoveryReminders } from "@/lib/discovery-reminder-alert";
+import { scanQuickStartPage } from "@/lib/quick-start-page-alert";
 
 export const maxDuration = 300;
 
@@ -50,6 +51,8 @@ export async function GET(req: NextRequest) {
   const lowOpenTimes = await timed("scanLowOpenTimes", () => scanLowOpenTimes(svc));
   // ⏰ Owner 12/30 (INBOX 399): a booked discovery artist who got no reminder before the call.
   const discReminders = await timed("scanDiscoveryReminders", () => scanDiscoveryReminders(svc));
+  // ⚡ #343 (owner 01/01/2027): the new artist page is fine, and no Quick Start artist gets a Discovery text.
+  const quickStartPage = await timed("scanQuickStartPage", () => scanQuickStartPage(svc));
   // Outside services (Apify, Claude, Google, GHL, Square…) — owner 11/27/2026.
   const serviceHealth = await timed("scanServiceHealth", () => scanServiceHealth(svc));
   // Merge exact duplicate Clients Master rows first, so the scans below see one row per client.
@@ -70,5 +73,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, fbNoName, timeReplyEnd, priceKept, lowOpenTimes, discReminders });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, fbNoName, timeReplyEnd, priceKept, lowOpenTimes, discReminders, quickStartPage });
 }
