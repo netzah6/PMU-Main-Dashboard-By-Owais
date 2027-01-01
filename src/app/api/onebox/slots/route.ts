@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getAppLocationToken } from "@/lib/ghl-app";
+import { b2bCalendarId, type B2bCalendars } from "@/lib/b2b-calendar";
 
 // Never serve cached fetches: Supabase rows and GHL availability must be live.
 export const fetchCache = "force-no-store";
@@ -22,7 +23,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "bad range" }, { status: 400 });
   }
 
-  const memoKey = `${slug}:${start}:${end}`;
+  // "quick" = the Quick Start path of the B2B funnel (its own calendar).
+  const call = req.nextUrl.searchParams.get("call") === "quick" ? "quick" : "";
+  const memoKey = `${slug}:${call}:${start}:${end}`;
   const hit = slotsMemo.get(memoKey);
   if (hit && Date.now() - hit.ts < 30_000) {
     return NextResponse.json(hit.body, { headers: CACHE_HEADERS });
@@ -34,9 +37,9 @@ export async function GET(req: NextRequest) {
     .select("slug, location_id, status, config, extras")
     .eq("slug", slug)
     .single();
-  const extras = (client?.extras ?? {}) as { template?: string; b2b?: { calendarId?: string } };
+  const extras = (client?.extras ?? {}) as { template?: string; b2b?: B2bCalendars };
   const calendarId = extras.template === "b2b"
-    ? extras.b2b?.calendarId
+    ? b2bCalendarId(extras.b2b, call)
     : (client?.config as Record<string, string>)?.calendarId;
   if (!client || client.status === "draft" || !calendarId) {
     return NextResponse.json({ ok: false, error: "unknown funnel" }, { status: 404 });
