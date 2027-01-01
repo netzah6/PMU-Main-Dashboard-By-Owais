@@ -9,6 +9,7 @@ import { scanFbNoAccess } from "@/lib/fb-access-alert";
 import { scanIgLink } from "@/lib/ig-link-alert";
 import { scanAbZero } from "@/lib/ab-zero-alert";
 import { scanFbNoName } from "@/lib/fb-no-name-alert";
+import { scanTimeReplyEnd } from "@/lib/time-reply-end-alert";
 import { scanLowOpenTimes } from "@/lib/open-times-alert";
 import { scanDiscoveryReminders } from "@/lib/discovery-reminder-alert";
 
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
   const abZero = await timed("scanAbZero", () => scanAbZero(svc));
   // 🏷️ #429 (owner 12/31): most of a studio's Facebook leads come without the ad name — DB-only read.
   const fbNoName = await timed("scanFbNoName", () => scanFbNoName(svc));
+  const timeReplyEnd = await timed("scanTimeReplyEnd", () => scanTimeReplyEnd(svc));
   const lowOpenTimes = await timed("scanLowOpenTimes", () => scanLowOpenTimes(svc));
   // ⏰ Owner 12/30 (INBOX 399): a booked discovery artist who got no reminder before the call.
   const discReminders = await timed("scanDiscoveryReminders", () => scanDiscoveryReminders(svc));
@@ -66,5 +68,5 @@ export async function GET(req: NextRequest) {
     await timed("scanLiveNoPayDate", () => scanLiveNoPayDate(svc)),
     await timed("scanOneboxNotifyMissing", () => scanOneboxNotifyMissing(svc)),
   ];
-  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, fbNoName, lowOpenTimes, discReminders });
+  return NextResponse.json({ timestamp: new Date().toISOString(), ms, paidNets, serviceHealth, firstCycleLogins, clientDupes, synced, deep, make, onboarding, dupes, ingest, agreement, notLive, silentLeads, doubleBookings, payDate, oneboxNotify, funnelWords, highDeclining, fbNoAccess, igLink, abZero, fbNoName, timeReplyEnd, lowOpenTimes, discReminders });
 }

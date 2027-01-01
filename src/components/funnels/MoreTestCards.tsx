@@ -400,6 +400,36 @@ export function RebookEndedRow({ rebook }: { rebook: Split }): ReactNode {
   );
 }
 
+/** "First reply shows her time" test: ended by the owner 01/01/2027, the old reply is kept for everyone.
+    Counted = answered our first text within an hour of her pick and had not paid yet; paid = a deposit
+    within 7 days of that answer. Final % only on leads whose 7 days are over. */
+export type ReplyEndedSide = { tagged: number; counted: number; paid: number; gotNewText: number; matured: { counted: number; paid: number } };
+export function ReplyEndedRow({ reply }: { reply: { since: string | null; studios: number; new: ReplyEndedSide; same: ReplyEndedSide; endedAt?: string } }): ReactNode {
+  const rows: [string, ReplyEndedSide][] = [["A — today’s question (kept)", reply.same], ["B — her time + pay link", reply.new]];
+  return (
+    <div className="border-t border-[#f0f4f8] first:border-t-0 px-4 py-2.5">
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <span className="text-sm font-medium text-[#1c2b3a]">🧪 First reply shows her time — {reply.studios} studios, 50/50 by phone</span>
+        <span className="text-xs text-[#697a91]">ENDED · {reply.since ? usDate(reply.since) : ""} – {reply.endedAt ? usDate(reply.endedAt) : ""}</span>
+        <span className={STATUS_OFF}>A won — old reply kept for everyone (owner 01/01/2027)</span>
+      </div>
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[#697a91]">
+          <th className={TH}>Side</th><th className={TH}>Picked a time</th><th className={TH} title="Answered our first text within one hour of her pick and had not paid yet">Answered in 1 hour</th><th className={TH} title="Paid a deposit within 7 days of her answer">Paid after</th><th className={TH} title="Only leads whose 7 days are over">Deposit %</th>
+        </tr></thead>
+        <tbody>
+          {rows.map(([name, s]) => (
+            <tr key={name} className="border-t border-[#f0f4f8]">
+              <td className={`${TD} pr-2 text-[#1c2b3a]`}>{name}</td>
+              <td className={TD}>{n(s.tagged)}</td><td className={TD}>{n(s.counted)}</td><td className={TD}>{n(s.paid)}</td><td className={`${TD} font-semibold`}>{pctOf(s.matured.paid, s.matured.counted)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** "Deposit" vs "reservation fee" word test (Task 116): ran 12/20/2026 15:13–22:40 UTC; owner ended it the same day. No clean numbers. */
 export function FeeWordEndedRow(): ReactNode {
   return (

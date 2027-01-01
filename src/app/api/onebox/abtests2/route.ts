@@ -5,7 +5,7 @@ import { DEP_ASK_START, depAskEndedAt, depAskSlugs } from "@/lib/dep-ask";
 import { COMP_AB_START, COMP_AB_ROUND1_START, compAbLocations, compAbFiftyFrom, compAbSeventyFrom, compAbFiftyAgainFrom, compAbEndAt, compExpected } from "@/lib/compliment-ab";
 import { wordsAbSummary, type WordsSummary } from "@/lib/words-ab";
 import { stillSmsSummary, type StillSide } from "@/lib/still-sms";
-import { timeReplySummary, type TimeReplySide } from "@/lib/time-reply";
+import { timeReplySummary, TIME_REPLY_END, type TimeReplySide } from "@/lib/time-reply";
 import { pickSmsSummary } from "@/lib/pick-sms";
 import { pickEmailSummary } from "@/lib/pick-email";
 import { rebookSmsSummary } from "@/lib/rebook-sms";
@@ -241,10 +241,12 @@ export async function GET() {
     } catch (e) {
       still = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
     }
-    let reply: { since: string | null; studios: number; new: TimeReplySide; same: TimeReplySide } | { error: string } | undefined;
+    let reply: { since: string | null; studios: number; new: TimeReplySide; same: TimeReplySide; endedAt?: string } | { error: string } | undefined;
     try {
       const s = await timeReplySummary(sb);
       if (s.settings.enabled && s.settings.studios.length && !s.tableMissing) reply = { since: s.settings.startAt, studios: s.settings.studios.length, new: s.sides.new, same: s.sides.same };
+      // Ended by the owner 01/01/2027: final numbers go to the Ended box.
+      else if (!s.settings.enabled && s.settings.startAt && s.settings.studios.length && !s.tableMissing) reply = { since: s.settings.startAt, studios: s.settings.studios.length, new: s.sides.new, same: s.sides.same, endedAt: TIME_REPLY_END };
     } catch (e) {
       reply = { error: String(e instanceof Error ? e.message : e).slice(0, 160) };
     }
