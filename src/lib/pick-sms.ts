@@ -9,6 +9,7 @@ import {
 import { closedByTag, isHandedOff } from "@/lib/ai-handoff";
 import { CLIENTS_KEY, type CbClients } from "@/lib/closebot-coverage";
 import { closeTimeReply } from "@/lib/time-reply";
+import { fileAlert } from "@/lib/alerts";
 
 type Svc = ReturnType<typeof createServiceClient>;
 
@@ -230,6 +231,24 @@ export function pickSmsTagStop(tags: string[]): string | null {
   if (!tags.includes("(v3)")) return "not_v3";
   if (tags.includes("stop nurturing")) return "stop_nurturing";
   return closedByTag(tags);
+}
+/* Night picks and the "(v3)" label (owner yes 01/01/2027, "fix the night pick
+   text"). The studio's survey automation — the one that puts "(v3)" on her —
+   waits for the studio's morning (live 01/01: 15 of 15 night pickers got its
+   first text 8:11–8:17 AM studio time, all carry "(v3)" now). A night pick read
+   before that had no "(v3)" and was skipped for good as "not_v3" (~170 a week
+   since 11/23). Now: if she picked in her night, "not_v3" only counts from 3
+   hours after her 9 AM (covers a studio clock up to 3 hours behind hers);
+   before that, look again in 30 minutes. Day picks: final at once, as before.
+   Returns when to look again, or null = "not_v3" is final. */
+export const V3_WAIT_MS = 3 * 3600_000;
+export function v3RecheckAt(pickedAtIso: string, now: Date, tz: string): Date | null {
+  const picked = new Date(pickedAtIso);
+  const morning = nextDaytime(picked, tz, SMS_DAY);
+  if (morning.getTime() <= picked.getTime()) return null;             // a day pick
+  if (now.getTime() >= morning.getTime() + V3_WAIT_MS) return null;   // waited long enough
+  if (now.getTime() - picked.getTime() >= MAX_AGE_MS) return null;    // too old anyway
+  return new Date(Math.max(now.getTime() + 30 * 60_000, morning.getTime()));
 }
 export async function editTags(tok: string, contactId: string, method: "POST" | "DELETE", tags: string[]): Promise<string | null> {
   try {
@@ -618,7 +637,8 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
          "stop nurturing" tag — is checked right before the decision below.
          Both sides skip the same way, so the split stays fair. */
       const tagStop0 = pickSmsTagStop(lowerTags(c));
-      if (tagStop0) { await skip(p, tagStop0); continue; }
+      // "(v3)" missing may only mean the survey hasn't started yet (night picks) — decided below, once her clock is known.
+      if (tagStop0 && tagStop0 !== "not_v3") { await skip(p, tagStop0); continue; }
 
       const cfg = funnel.config ?? {};
       const co = await paidOnCheckout(svc, String(c.email ?? "").trim(), String(cfg.fanbasisProductId ?? "").trim(), p.picked_at);
@@ -641,6 +661,15 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
         await svc.from(TABLE).update({ due_at: sendAt.toISOString(), updated_at: stamp() }).eq("contact_id", p.contact_id).eq("status", "pending");
         continue;
       }
+      // Not on V3 (yet): a night picker may still be waiting for the survey's morning start → look again soon.
+      const notV3 = async (): Promise<void> => {
+        const again = v3RecheckAt(p.picked_at, now, tz);
+        if (!again) { await skip(p, "not_v3"); return; }
+        if (dryRun) { await skip(p, "waiting_v3"); return; } // dry run: listed only, nothing written
+        res.deferred++;
+        await svc.from(TABLE).update({ due_at: again.toISOString(), updated_at: stamp() }).eq("contact_id", p.contact_id).eq("status", "pending");
+      };
+      if (tagStop0 === "not_v3") { await notV3(); continue; }
 
       /* Quiet = nothing from her in the 30 days before the pick, nor since.
          The AI only sends its pay link once she has texted — a lead who texted
@@ -665,6 +694,7 @@ export async function runPickSms(svc: Svc, opts: { dryRun?: boolean; sinceIso?: 
       const tags1 = await tagsNow(tok, p.contact_id);
       if (!tags1) { await later(p, "couldn't re-read her tags"); continue; }
       const tagStop1 = pickSmsTagStop(tags1);
+      if (tagStop1 === "not_v3") { await notV3(); continue; }
       if (tagStop1) { await skip(p, tagStop1); continue; }
 
       const text = pickSmsText({
@@ -879,4 +909,40 @@ export async function pickSmsSummary(svc: Svc): Promise<PickSmsSummary> {
     }, {}),
     sinceAll: settings.allAt ? { at: settings.allAt, enrolled: after.length, sent: after.filter((p) => p.sent_at).length } : null,
   };
+}
+
+/* Same-day alarm (owner rule 12/30: every fix gets one). Before the night-pick
+   fix ~23% of decided pickers in AI studios ended "not_v3" (night picks read
+   before the survey's morning start); after it only real non-V3 leads should
+   (~2% of them, picked in the day). 10%+ of the last 24 hours' decisions (and at
+   least 8 women) → one Alerts box; below that it closes by itself. Demo and
+   test funnels are left out. */
+export const NIGHT_FIX_AT = "2027-01-02T00:00:00.000Z";
+export const NIGHT_ALARM_SHARE = 0.1;
+export const NIGHT_ALARM_MIN = 8;
+export function nightAlarmState(rows: { status: string }[]): { total: number; notV3: number; open: boolean } {
+  const decided = rows.filter((r) => r.status !== "pending" && r.status !== "no_ai" && r.status !== "funnel_off");
+  const notV3 = decided.filter((r) => r.status === "not_v3").length;
+  return { total: decided.length, notV3, open: notV3 >= NIGHT_ALARM_MIN && notV3 >= NIGHT_ALARM_SHARE * decided.length };
+}
+export async function nightPickAlarm(svc: Svc, now = new Date()): Promise<{ total: number; notV3: number; open: boolean } | null> {
+  // Only picks after the fix went out count (older night skips would open a box on day one).
+  const since = new Date(Math.max(now.getTime() - 24 * 3600_000, Date.parse(NIGHT_FIX_AT))).toISOString();
+  const { data, error } = await svc.from(TABLE).select("status, slug").gte("updated_at", since).gte("picked_at", NIGHT_FIX_AT).limit(5000);
+  if (error) return null;
+  const rows = ((data ?? []) as { status: string; slug: string }[]).filter((r) => !/demo|test/i.test(r.slug));
+  const st = nightAlarmState(rows);
+  const key = "pick-sms-not-v3";
+  if (st.open) {
+    await fileAlert(svc, {
+      type: "pick_not_v3", severity: "medium", source_key: key, resurfaceAfterDays: 1,
+      title: `Finish-booking text: ${st.notV3} of ${st.total} pickers skipped as "not V3" in 24 h`,
+      detail: "Women who picked a time were skipped because the \"(v3)\" label was not on them. Since the 01/01 fix a night picker waits for the survey's morning start, so this should be rare. Check that the studios' survey automation still puts \"(v3)\" on new leads, and that night picks are re-checked in the morning.",
+      meta: st,
+    }).catch(() => undefined);
+  } else if (st.total > 0) {
+    await svc.from("alerts").update({ status: "resolved", resolved_by: "system (not-V3 skips back to normal)", resolved_at: now.toISOString() })
+      .eq("type", "pick_not_v3").eq("source_key", key).eq("status", "open");
+  }
+  return st;
 }

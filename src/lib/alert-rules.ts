@@ -125,6 +125,15 @@ export const ALERT_NORMAL_CHECKS = {
     ],
     live: "her real GHL messages of the last 26 hours, read live every 30 minutes",
   },
+  pick_not_v3: {
+    normal: [
+      "a woman who is really not on V3 (an older-setup lead, picked in the day) → skipped, but rare (~2% of pickers) → no box below 10% and 8 women in 24 hours",
+      "a night picker without \"(v3)\" yet → not a skip: she is looked at again from her 9 AM, every 30 minutes, for 3 hours",
+      "no-AI studios, paused funnels, Demo and test funnels → not counted",
+      "the next day back under 10% → the box closes by itself",
+    ],
+    live: "the pick-text job's own decisions of the last 24 hours, counted after every run",
+  },
   open_times_write: {
     normal: [
       "one or two lost saves in a run → no box (each is listed in the run's status and tried again on the next pass)",
