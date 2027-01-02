@@ -1161,7 +1161,9 @@
 ".qs-gear{position:absolute;right:0;bottom:0;width:44px;height:44px;border:0;padding:0;background:none;cursor:pointer;z-index:2;display:grid;place-items:center}" +
 ".qs-gear span{width:30px;height:30px;border-radius:50%;background:rgba(10,25,23,.78);display:grid;place-items:center}.qs-gear[aria-expanded=true] span{background:#00877c}" +
 ".qs-menu{position:absolute;right:6px;bottom:44px;width:292px;max-width:calc(100% - 12px);background:#0f2421;border-radius:12px;padding:9px 10px 10px;z-index:3;color:#fff}" +
-".qsp .qs-menu p{margin:0 0 5px;font:700 12.5px/1.4 Lato,system-ui,sans-serif;color:#b9d5d1}.qs-menu div{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}" +
+".qsp .qs-menu p{margin:0 0 5px;font:700 12.5px/1.4 Lato,system-ui,sans-serif;color:#b9d5d1}.qs-menu div{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.qs-menu div.qs-langs{grid-template-columns:1fr 1fr 1.1fr;margin-bottom:8px}.qs-langs button{font-family:Arial,Helvetica,sans-serif}" +
+/* Spanish / Vietnamese words in our own black box, over the English one in the picture (INBOX 468). */
+".qs-vbox{container-type:inline-size}.qs-cap{box-sizing:border-box;position:absolute;z-index:1;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;text-align:center;background:#000;color:#fff;border-radius:5px;padding:2px 6px;font:700 max(10.5px,1.75cqw)/1.25 Arial,Helvetica,sans-serif;text-wrap:balance;pointer-events:none}" +
 ".qs-menu button{min-height:44px;border:0;border-radius:8px;padding:0;background:#2e403d;color:#fff;font:700 14px Lato,system-ui,sans-serif;cursor:pointer}.qs-menu button[aria-pressed=true]{background:#00ccbb;color:#06302d}" +
 ".qs-hint{font-size:14.5px;font-weight:600;color:var(--qsoft);text-align:center;margin:10px 0 4px}" +
 ".qs-cal{margin:24px 0 0;background:#fff;border-radius:20px;padding:24px 18px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08);animation:qsup .5s ease}.qsp [hidden]{display:none!important}" +
@@ -1221,9 +1223,11 @@
       '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>' +
       '<main class="qs-main"><div class="qs-video"><div class="qs-wrap"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
       '<video id="qs-vid" src="' + QV + 'quick-start-v12.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
-      '<div class="qs-play" aria-hidden="true"></div></div>' +
+      '<div class="qs-play" aria-hidden="true"></div><div class="qs-cap" id="qs-cap" hidden></div></div>' +
       '<button type="button" class="qs-gear" id="qs-gear" aria-label="Video settings" aria-expanded="false"><span><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.5L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.5l.4-2.6a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span></button>' +
-      '<div class="qs-menu" id="qs-menu" hidden><p>Speed</p><div role="group" aria-label="Video speed">' + [1, 1.25, 1.5, 2].map(function (r) {
+      '<div class="qs-menu" id="qs-menu" hidden><p>Captions</p><div class="qs-langs" role="group" aria-label="Captions">' + [["en", "English"], ["es", "Español"], ["vi", "Tiếng Việt"]].map(function (l) {
+        return '<button type="button" lang="' + l[0] + '" data-l="' + l[0] + '" aria-pressed="' + (l[0] === "en") + '">' + l[1] + "</button>";
+      }).join("") + '</div><p>Speed</p><div role="group" aria-label="Video speed">' + [1, 1.25, 1.5, 2].map(function (r) {
         return '<button type="button" data-r="' + r + '" aria-pressed="' + (r === 1) + '">' + r + "x</button>";
       }).join("") + "</div></div></div>" +
       '<button type="button" class="qs-lock" id="qs-lock" aria-disabled="true"><i id="qs-fill"></i><span id="qs-left"></span></button>' +
@@ -1264,6 +1268,8 @@
     $("qs-gear").onclick = function () { menu($("qs-menu").hidden); };
     var rate = 1;
     $("qs-menu").addEventListener("click", function (e) {
+      var l = e.target.closest("[data-l]");
+      if (l) { setLang(l.getAttribute("data-l")); return menu(false); }
       var b = e.target.closest("[data-r]");
       if (!b) return;
       rate = +b.getAttribute("data-r");
@@ -1271,6 +1277,51 @@
       $("qs-menu").querySelectorAll("[data-r]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       menu(false);
     });
+    /* The English words are part of the video picture. CAP.box says where they
+       are at every moment (measured from the video, in parts of its width), so
+       our box always covers them and grows up, never down. If the file does
+       not load, the English captions simply stay. */
+    var CAP = null, lang = "en", capBox = -1, capCue = -1;
+    function at(list, t, key) {
+      var a = 0, z = list.length - 1;
+      while (a < z) { var m = (a + z + 1) >> 1; if (key(list[m]) <= t) a = m; else z = m - 1; }
+      return a;
+    }
+    function paintCap(t) {
+      var el = $("qs-cap");
+      if (lang === "en" || !CAP || !CAP[lang]) { el.hidden = true; return; }
+      var i = at(CAP.box, t + 0.01, function (x) { return x[0]; }), c = at(CAP.start, t + 0.01, function (x) { return x; });
+      if (!el.hidden && i === capBox && c === capCue) return;
+      capBox = i; capCue = c;
+      var b = CAP.box[i], mid = (b[1] + b[2]) / 2, w = b[2] - b[1];
+      el.hidden = false;
+      el.textContent = CAP[lang][c];
+      el.lang = lang;
+      el.style.left = mid / 19.2 + "%";
+      el.style.bottom = (1080 - b[4]) / 10.8 + "%";
+      el.style.minWidth = w / 19.2 + "%";
+      el.style.minHeight = (b[4] - b[3]) / 10.8 + "%";
+      el.style.width = "max-content";
+      /* Stay clear of his face on the left. */
+      el.style.maxWidth = Math.max(w, Math.min(2 * (mid - 270), 2 * (1900 - mid), 1200)) / 19.2 + "%";
+      /* Two lines leave empty black on both sides: pull the box in to the words. */
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      el.style.width = Math.ceil(r.getBoundingClientRect().width) + 14 + "px";
+    }
+    function setLang(l) {
+      lang = l;
+      capBox = capCue = -1;
+      $("qs-menu").querySelectorAll("[data-l]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-l") === l)); });
+      if (l === "en" || CAP) return paintCap(vid.currentTime);
+      fetch(QV + "captions-v12.json").then(function (r) { if (!r.ok) throw 0; return r.json(); })
+        .then(function (j) { CAP = j; paintCap(vid.currentTime); })
+        .catch(function () { if (lang !== "en") setLang("en"); });
+    }
+    (function tick() {
+      if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(function (n, m) { if (lang !== "en") paintCap(m.mediaTime); tick(); });
+      else requestAnimationFrame(function () { if (lang !== "en") paintCap(vid.currentTime); tick(); });
+    })();
     function openCal() {
       if (!$("qs-cal").hidden) return;
       $("qs-cal").hidden = false;
