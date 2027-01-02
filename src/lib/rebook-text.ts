@@ -51,7 +51,7 @@ export const LABEL = { discovery: "resched disc ai", demo: "resched demo ai" } a
 const SALES_CALENDARS = new Set([
   "sM5ENt37b5MGwKDOSOrl", "FCh30J8vxsFdVKQsBEMH", "ttbEAT20nqZNUzQbTQUA", // discovery
   "8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F", // demo
-  "AMoGjbDqJENonYdUnJuL", // Quick Start
+  "AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr", // Quick Start, Free Demo Call (/ppa page)
   "4FG5yV50RFMPGndIsk0w", "9klo32r1Vj08Oq4AtmAV", "KTN7xrdgH7jn6TVA8LJP", "NW3xtMOcKWlsy2w0AFHC", "fuMZ70vIoDxAid9KEGrl", "uUHtU77nekeJKYnAa9dW", // strategy
   "cxvzMMBnJvcp0LK6CYsy", // launch
 ]);
