@@ -51,7 +51,7 @@ const CALL_CALENDARS: Record<string, "discovery" | "demo"> = {
 // A future booking on any of these = the next step is set.
 const NEXT_CALENDARS = new Set([
   ...Object.keys(CALL_CALENDARS),
-  "AMoGjbDqJENonYdUnJuL", // Quick Start
+  "AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr", // Quick Start, Free Demo Call (/ppa page)
   "4FG5yV50RFMPGndIsk0w", "9klo32r1Vj08Oq4AtmAV", "KTN7xrdgH7jn6TVA8LJP", "NW3xtMOcKWlsy2w0AFHC", "fuMZ70vIoDxAid9KEGrl", "uUHtU77nekeJKYnAa9dW", // Strategy
   "cxvzMMBnJvcp0LK6CYsy", // Launch Call
 ]);

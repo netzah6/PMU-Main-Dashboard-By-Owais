@@ -30,7 +30,7 @@ type Svc = SupabaseClient;
 const LOC = "SfpNMJ5YU9lBkxss47lK";
 const BASE = "https://services.leadconnectorhq.com";
 const SALES_PIPELINE = "YA9eFBz6BVKNN8381dbx";
-const QS_CAL = "AMoGjbDqJENonYdUnJuL";
+const QS_CALS = ["AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr"]; // Quick Start, and the Free Demo Call of our /ppa page
 export const STATE_KEY = "qs_picture";
 const DAY = 86_400_000;
 
@@ -107,7 +107,7 @@ export function pathStep(offer: Offer, msgs: Msg[], appts: Appt[], blocked: bool
   const def = OFFERS[offer];
   const ms = msgs.filter((m) => m.at && m.at.slice(0, 10) >= def.from).sort((a, b) => a.at.localeCompare(b.at));
   const ins = ms.filter((m) => m.d === "inbound" && WRITTEN.has(m.t ?? "") && (m.b ?? "").trim());
-  const booked = appts.some((a) => a.cal === QS_CAL && !a.del && (a.st ?? "") !== "cancelled" && ptLocalMs(a.add ?? "") >= Date.parse(def.from + "T00:00:00Z"));
+  const booked = appts.some((a) => QS_CALS.includes(a.cal ?? "") && !a.del && (a.st ?? "") !== "cancelled" && ptLocalMs(a.add ?? "") >= Date.parse(def.from + "T00:00:00Z"));
   if (booked) return { step: "booked", aiCheckIns: false };
   if (blocked || ins.some((m) => STOP.test(m.b ?? ""))) return { step: "stop", aiCheckIns: false };
   if (ins.length) {

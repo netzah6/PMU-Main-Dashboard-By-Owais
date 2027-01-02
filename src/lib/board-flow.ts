@@ -29,9 +29,10 @@ const BASE = "https://services.leadconnectorhq.com";
 const SALES = "YA9eFBz6BVKNN8381dbx";
 const JOURNEY = "rWQUdNLRfQj4g79s5sVH";
 const QS_CAL = "AMoGjbDqJENonYdUnJuL";
+const PPA_DEMO_CAL = "0t39pSQHCKKGUtVYLEnr"; // 🎥 Free Demo Call: the same call, booked on our /ppa page
 export const BOARD_KEY = "board_flow";
 const DAY = 86_400_000;
-const CALS = ["sM5ENt37b5MGwKDOSOrl", "FCh30J8vxsFdVKQsBEMH", "ttbEAT20nqZNUzQbTQUA", "8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F", QS_CAL, "fuMZ70vIoDxAid9KEGrl", "9klo32r1Vj08Oq4AtmAV", "cxvzMMBnJvcp0LK6CYsy"];
+const CALS = ["sM5ENt37b5MGwKDOSOrl", "FCh30J8vxsFdVKQsBEMH", "ttbEAT20nqZNUzQbTQUA", "8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F", QS_CAL, PPA_DEMO_CAL, "fuMZ70vIoDxAid9KEGrl", "9klo32r1Vj08Oq4AtmAV", "cxvzMMBnJvcp0LK6CYsy"];
 
 /* ── stages ── */
 export type StageKey = "new" | "hot" | "short" | "req" | "conf" | "dconv" | "dns" | "dcan" | "demo" | "mns" | "mcan" | "sdc" | "dcfu" | "money" | "strat" | "qs" | "paid" | "closed" | "ltn" | "dq";
@@ -220,7 +221,7 @@ export async function runBoardFlow(svc: Svc, opts: { now?: number; dry?: boolean
     for (const e of r?.events ?? []) {
       if (!e.contactId || e.deleted || ["cancelled", "noshow", "invalid"].includes(e.appointmentStatus ?? "")) continue;
       const at = new Date(ptLocalMs(e.startTime ?? "")).toISOString();
-      if (c === QS_CAL && e.dateAdded) qsBooked.set(e.contactId, e.dateAdded);
+      if ((c === QS_CAL || c === PPA_DEMO_CAL) && e.dateAdded) qsBooked.set(e.contactId, e.dateAdded);
       if (Date.parse(at) > now && (!callAt.has(e.contactId) || at < callAt.get(e.contactId)!)) callAt.set(e.contactId, at);
     }
   }

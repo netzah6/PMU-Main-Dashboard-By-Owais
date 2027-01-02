@@ -45,10 +45,10 @@ export const OUTREACH_GROUPS: OutreachGroup[] = [
   {
     key: "qs-ppa-1216", name: "Quick Start · pay per appointment (batches 1–2)", tag: "ppa nr text 1 sent", start: "2026-12-16T00:00:00Z", firstText: "taking new brow clients in January",
     rule: "Artists Chloe picked by hand for the pay-per-appointment offer and texted \"Are you taking new brow clients in January?\" (batch 1 and 2, about 50 each). The AI answers replies; a Quick Start Call booking counts as booked.",
-    calendars: ["AMoGjbDqJENonYdUnJuL"], // ⚡ Quick Start Call
+    calendars: ["AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr"], // ⚡ Quick Start Call, 🎥 Free Demo Call (/ppa page)
     planNote: "No batch planned — the next batch is picked by hand.",
     // "PPA no-reply follow-up (Nicolas)": text 1, text 2 four days later, text 3 five days after that.
-    tracker: { followTexts: 3, calendars: ["AMoGjbDqJENonYdUnJuL"] },
+    tracker: { followTexts: 3, calendars: ["AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr"] },
   },
 ];
 
