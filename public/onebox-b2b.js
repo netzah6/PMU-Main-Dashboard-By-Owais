@@ -70,7 +70,7 @@
   var NP = NEW && (C.firstPage === "new" || (/[?&]preview=/.test(location.search) && /[?&]first=new(&|$)/.test(location.search)));
   /* Booking inside the form (owner 01/02/2027, INBOX 493-495), new first page
      and eyebrows under QS_PRICE only: budget question -> pick a time ->
-     confirm -> booked -> the video page with no calendar. OFF unless the test
+     confirm -> the same thank-you page as a Discovery booking (INBOX 499). OFF unless the test
      side carries bookIn "1"; the team can look with &book=in. */
   var BK = NP && (C.bookIn === "1" || (/[?&]preview=/.test(location.search) && /[?&]book=in(&|$)/.test(location.search)));
   var BUDGET_NO = "No, not right now", CALL_MIN = 40;
@@ -1075,7 +1075,7 @@
         .then(function (r) { return r.json(); })
         .then(function (j) {
           S.booking = false;
-          if (j && j.ok) { S.booked = { iso: S.slot }; watch("booked"); showQuick(false); return; }
+          if (j && j.ok) { S.booked = { iso: S.slot, demo: true }; watch("booked"); showDone(); return; }
           toast("That time was just taken. Please pick another.");
           S.slot = null;
           cal.loaded = false;
@@ -1384,13 +1384,13 @@
     } catch (e) {}
   }
   function quickRestore() {
-    if (!NEW) return false;
+    if (!NEW || BK) return false;
     try {
       var j = JSON.parse(sessionStorage.getItem(QS_KEY) || "null");
       if (!j || !j.a || !j.n || !j.p) return false;
       S.answers = j.a; S.name = j.n; S.phone = j.p; S.email = j.e || ""; S.booked = j.b || null;
       Q.opened = !!j.o; Q.pos = +j.t || 0;
-      return isQuick() && !(BK && !S.booked);
+      return isQuick();
     } catch (e) { return false; }
   }
   /* The four interview pages from our messages (pmu-bookings.com/…-success-
@@ -1450,12 +1450,11 @@
     st.textContent = QCSS;
     document.head.appendChild(st);
     document.body.classList.add("ob-quick");
-    var f = firstName(), ar = quickArea(), done = BK && !!S.booked;
-    root.innerHTML = '<div class="qsp"><header class="qs-top"><span class="qs-tag"><i></i>' + (done ? "You’re booked" : "Good news") + (f ? ", " + esc(f) : "") + "</span>" + (done
-      ? '<h1>Your demo call is<span class="qs-l3"><em>' + longWhen(S.booked.iso) + "</em></span></h1><p>" + CALL_MIN + '-minute Zoom call. You’ll get a text and an email with the Zoom link.</p><p class="qs-next">👇 Watch this short video to get ready for your call</p></header>'
-      : '<h1>You\'re a fit for our <span class="qs-l2"><em>pay-per-appointment</em> program</span>' + (ar ? '<span class="qs-l3">in ' + esc(ar) + "</span>" : "") + "</h1>" +
+    var f = firstName(), ar = quickArea();
+    root.innerHTML = '<div class="qsp"><header class="qs-top"><span class="qs-tag"><i></i>Good news' + (f ? ", " + esc(f) : "") + "</span>" +
+      '<h1>You\'re a fit for our <span class="qs-l2"><em>pay-per-appointment</em> program</span>' + (ar ? '<span class="qs-l3">in ' + esc(ar) + "</span>" : "") + "</h1>" +
       "<p><mark>You only pay us after you get paid</mark></p>" +
-      '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>') +
+      '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>' +
       '<main class="qs-main"><div class="qs-video"><div class="qs-wrap"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
       '<video id="qs-vid" src="' + QV + 'quick-start-v12.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
       '<div class="qs-play" aria-hidden="true"></div><div class="qs-cap" id="qs-cap" hidden></div></div>' +
@@ -1558,19 +1557,15 @@
       else requestAnimationFrame(function () { if (lang !== "en") paintCap(vid.currentTime); tick(); });
     })();
     function openCal() {
-      if (done || !$("qs-cal").hidden) return;
+      if (!$("qs-cal").hidden) return;
       $("qs-cal").hidden = false;
       lockBar();
       Q.opened = true;
       quickSave();
       if (S.booked) quickDone(); else paintQuick();
     }
-    /* Already booked: step over the two places where he says to book below this
-       video and that the call is 30 minutes (seconds from captions-v12.json). */
-    var SKIP = done ? [[534.6, 543.8], [792.5, 808.58]] : [];
     vid.addEventListener("timeupdate", function () {
       if (!vid.duration) return;
-      for (var k = 0; k < SKIP.length; k++) if (vid.currentTime >= SKIP[k][0] && vid.currentTime < SKIP[k][1] - 0.3) { vid.currentTime = SKIP[k][1]; return; }
       if (vid.currentTime >= QS_OPEN) openCal();
       Q.pos = vid.currentTime;
       lockBar();
@@ -1589,8 +1584,8 @@
 
     quickSave();
     /* The phone's Back button returns to the survey instead of leaving the site. */
-    if (!LINK && !done && (!restored || !(history.state && history.state.obqs))) { try { history.pushState({ obqs: 1 }, ""); } catch (e) {} }
-    if (!LINK && !done) window.addEventListener("popstate", function () {
+    if (!LINK && (!restored || !(history.state && history.state.obqs))) { try { history.pushState({ obqs: 1 }, ""); } catch (e) {} }
+    if (!LINK) window.addEventListener("popstate", function () {
       try { sessionStorage.removeItem(QS_KEY); } catch (e) {}
       location.reload();
     });
@@ -1672,22 +1667,28 @@
     var d = new Date(iso);
     return WD[d.getDay()] + ", " + MO[d.getMonth()] + " " + d.getDate() + " at " + slotLabel(iso);
   }
+  /* What she puts in her own calendar: title, minutes, words. */
+  function callInfo() {
+    return S.booked.demo
+      ? ["Demo Call — PMU Bookings On Demand", CALL_MIN, CALL_MIN + "-minute demo call on Zoom. You will get a text and an email with the Zoom link."]
+      : ["Discovery Call — PMU Bookings On Demand", 15, "15-minute discovery call with Nicolas (CEO). We will text you to confirm."];
+  }
   function gcalLink() {
-    var st = new Date(S.booked.iso);
-    var en = new Date(st.getTime() + 15 * 60000);
+    var st = new Date(S.booked.iso), ci = callInfo();
+    var en = new Date(st.getTime() + ci[1] * 60000);
     function z(x) { return x.toISOString().replace(/[-:]|\.\d{3}/g, ""); }
     return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" +
-      encodeURIComponent("Discovery Call — PMU Bookings On Demand") +
+      encodeURIComponent(ci[0]) +
       "&dates=" + z(st) + "/" + z(en) +
-      "&details=" + encodeURIComponent("15-minute discovery call with Nicolas (CEO). We will text you to confirm.");
+      "&details=" + encodeURIComponent(ci[2]);
   }
   function icsHref() {
-    var st = new Date(S.booked.iso);
-    var en = new Date(st.getTime() + 15 * 60000);
+    var st = new Date(S.booked.iso), ci = callInfo();
+    var en = new Date(st.getTime() + ci[1] * 60000);
     function z(x) { return x.toISOString().replace(/[-:]|\.\d{3}/g, ""); }
     var ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PMU Bookings On Demand//EN\r\nBEGIN:VEVENT\r\nUID:" +
       Date.now() + "@pmu-bookings.com\r\nDTSTAMP:" + z(new Date()) + "\r\nDTSTART:" + z(st) + "\r\nDTEND:" + z(en) +
-      "\r\nSUMMARY:Discovery Call — PMU Bookings On Demand\r\nDESCRIPTION:15-minute discovery call with Nicolas (CEO). We will text you to confirm.\r\nEND:VEVENT\r\nEND:VCALENDAR";
+      "\r\nSUMMARY:" + ci[0] + "\r\nDESCRIPTION:" + ci[2] + "\r\nEND:VEVENT\r\nEND:VCALENDAR";
     return "data:text/calendar;charset=utf-8," + encodeURIComponent(ics);
   }
   function showDone() {
@@ -1701,7 +1702,7 @@
     h += vidCardHTML(INTRO_VIDEO.id, INTRO_VIDEO.thumb, "Nicolas").replace('class="vidcard"', 'class="vidcard donevid"');
     h += '<div class="warnbox"><b>WARNING:</b> Time is our highest standard. We don’t reschedule, and we partner only with those who honor commitment.</div>';
     h += '<div class="tyh">Add The Call To Your Calendar By Clicking Below</div>';
-    h += '<div class="calbtns"><a class="calbtn g" href="' + gcalLink() + '" target="_blank" rel="noopener">📅 Add to Google Calendar</a><a class="calbtn a" href="' + icsHref() + '" download="discovery-call.ics"> Add to Apple Calendar</a></div>';
+    h += '<div class="calbtns"><a class="calbtn g" href="' + gcalLink() + '" target="_blank" rel="noopener">📅 Add to Google Calendar</a><a class="calbtn a" href="' + icsHref() + '" download="' + (S.booked.demo ? "demo" : "discovery") + '-call.ics"> Add to Apple Calendar</a></div>';
     h += '<p class="tyor">OR check your email and click "I know the sender" in your event email we just sent you!</p>';
     h += '<img class="tyimg" src="/b2b/know-sender.webp" alt="Press the I know the sender button in the calendar invite email" loading="lazy">';
     h += '<div class="howcall"><h3 style="text-align:center;font-size:19px">How The Call Will Work:</h3>';
