@@ -586,11 +586,13 @@
     }
     return out;
   }, []);
-  /* The green note is her own price divided by $20 a day, rounded down. */
+  /* The green note: her own price minus what she pays us for that client ($50
+     deposit + $65 fee, the terms on the video page), divided by $20 a day,
+     rounded down (owner 01/02/2027). Under 5 days it is left out. */
   function budgetHTML() {
-    var p = browPrice(S.answers), d = Math.floor(p / 20);
+    var p = browPrice(S.answers), d = Math.floor((p - 115) / 20);
     return '<p class="bk-q">You still cover the ads, paid to Facebook: $20 a day (about $600 a month).</p><p class="bk-q">Can you invest $20 a day?</p>' +
-      (d >= 5 ? '<div class="bk-note">One new client at your price ($' + p + ") covers about " + d + " days of ads.</div>" : "");
+      (d >= 5 ? '<div class="bk-note">Even after our fee, one new client at your price covers about ' + d + " days of ads.</div>" : "");
   }
   function noBudget() { return BK && isQuick() && S.answers.budget === BUDGET_NO; }
   var QS = PPS ? QS_PPS : NEW ? QS_NEW : QS_STD;
@@ -1473,7 +1475,7 @@
       "<li>✅ You pay $65 only after she shows up for her first treatment. No show = you pay nothing</li>" +
       "<li>✅ Her second treatment and all upsells are 100% yours</li></ul>" +
       '<p class="qs-ads">For the ads, we recommend $20 a day. You only pay us after you get paid 🙌</p>' +
-      '<div class="qs-who">About 30 minutes on Zoom with our client success coach. We set up your account together.</div>' +
+      '<div class="qs-who">About 40 minutes on Zoom with our client success coach. We set up your account together.</div>' +
       '<div class="qs-days" id="qs-days" role="group" aria-label="Pick a day"></div><div class="qs-times" id="qs-times" role="group" aria-label="Pick a time"></div><div id="qs-state"></div>' +
       '<button type="button" class="qs-go" id="qs-go" disabled>Pick a time</button><p class="qs-note">All times shown in your local timezone</p></div>' +
       '<div class="qs-done" id="qs-done" hidden><h3>You\'re booked!</h3><p id="qs-when"></p></div></div></main>' +
