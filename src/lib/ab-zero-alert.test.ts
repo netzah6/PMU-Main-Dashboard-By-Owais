@@ -3,7 +3,7 @@
    Run: npx tsx --test src/lib/ab-zero-alert.test.ts */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { zeroSides } from "./ab-zero-alert";
+import { tooFewVisitors, zeroSides } from "./ab-zero-alert";
 
 const now = Date.parse("2026-12-13T08:00:00Z");
 const t = (since: string | null, ...n: number[]) => ({ key: "k", name: "Test", since, sides: n.map((x, i) => ({ label: `S${i}`, n: x })) });
@@ -24,4 +24,7 @@ test("both sides have leads → nothing", () => {
 });
 test("no start time / no sides → never a guess", () => {
   assert.equal(zeroSides([t(null, 0, 0), t("2026-12-01T00:00:00Z")], now).length, 0);
+});
+test("page test: 1-99 visitors without a lead is too early, 0 visitors or 100+ is not", () => {
+  assert.deepEqual([0, 1, 99, 100].map(tooFewVisitors), [false, true, true, false]);
 });
