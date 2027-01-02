@@ -5,7 +5,7 @@ import { ONEBOX_ENGINE_V, liveEngineSrc } from "@/lib/onebox-engine";
 
 // What the Freeze screen and the Timeline screen share on the server.
 
-export const INTERNAL_FUNNELS = new Set(["demo-v3", "pmu-bookings", "pps"]);
+export const INTERNAL_FUNNELS = new Set(["demo-v3", "pmu-bookings", "pps", "ppa"]);
 
 /* Save today's engine file the first time anyone needs this version. It is read
    from the deployed file itself and has to name the version it claims. */

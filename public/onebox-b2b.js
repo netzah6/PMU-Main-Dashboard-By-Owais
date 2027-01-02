@@ -1010,11 +1010,12 @@
     if (!cal.quick) { cal = { days: [], loaded: false, loading: false, error: false, quick: true }; S.slot = null; S.dayIdx = 0; S.allTimes = false; }
     $("np-line").textContent = "Pick a time for your call to claim your territory.";
     var f = firstName();
-    render('<div class="bk"><div class="bk-top"><span class="bk-good">Good news' + (f ? ", " + esc(f) : "") + '!</span><h2>We have <em>1 spot available</em> in ' + esc(S.answers.zip || S.answers.area) + "." +
+    render('<div class="bk"><div class="bk-top"><span class="bk-good">Good news' + (f ? ", " + esc(f) : "") + '!</span><h2>We have <em>1 spot available</em> in ' + esc(S.answers.zip || S.answers.area || "your area") + "." +
       "</h2><p>Schedule a call below to claim your territory.</p></div><h3>Schedule your free <span class=\"bk-nb\">" + CALL_MIN + '-minute</span> demo call</h3><div class="bk-days" id="bk-days" role="group" aria-label="Pick a day"></div>' +
       '<div class="bk-times" id="bk-times" role="group" aria-label="Pick a time"></div><div id="bk-state"></div><button type="button" class="cta" id="bk-go">Reserve this time →</button></div>', back);
     $("bk-go").onclick = function () {
       if (!S.slot) return;
+      if (LINK) return showConfirm(); // her form is already saved
       var body = leadBase();
       body.stage = "slot";
       body.slotIso = S.slot;
@@ -1073,11 +1074,11 @@
       S.booking = true;
       yes.disabled = other.disabled = true;
       yes.textContent = "Booking your call…";
-      post("book", { slug: C.slug || "", call: "quick", full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
+      post("book", { slug: C.slug || "", call: "quick", ownLink: LINK || undefined, full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           S.booking = false;
-          if (j && j.ok) { S.booked = { iso: S.slot, demo: true }; watch("booked"); showDone(); return; }
+          if (j && j.ok) { S.booked = { iso: S.slot, demo: true }; watch("booked"); if (LINK) quickSave(); showDone(); return; }
           toast("That time was just taken. Please pick another.");
           S.slot = null;
           cal.loaded = false;
@@ -1419,8 +1420,10 @@
   /* Opened from her own link: a refresh keeps her place. A link that is not
      good any more opens the normal page. */
   function openLink(again) {
-    S.phase = "quick";
-    if (!again) root.innerHTML = '<p style="font:16px Lato,system-ui,sans-serif;text-align:center;padding:40px 16px;color:#5b6b68">Opening your video…</p>';
+    /* The page with booking inside the form (/ppa): straight to picking a time. */
+    if (BK) S.phase = "booking"; else S.phase = "quick";
+    if (BK && !again) { render('<p class="bk-p">Opening your call times…</p>', false); goBox(); }
+    else if (!again) root.innerHTML = '<p style="font:16px Lato,system-ui,sans-serif;text-align:center;padding:40px 16px;color:#5b6b68">Opening your video…</p>';
     fetch(api("own-link") + "?slug=" + encodeURIComponent(C.slug || "") + "&t=" + encodeURIComponent(LINK))
       .then(function (r) { return r.json(); })
       .catch(function () { return null; })
@@ -1437,8 +1440,13 @@
           var k = JSON.parse(sessionStorage.getItem(QS_KEY) || "null");
           if (k && k.l === LINK) { Q.opened = !!k.o; Q.pos = +k.t || 0; S.booked = k.b || null; }
         } catch (e) {}
+        if (BK) { if (S.booked) { S.booked.demo = true; showDone(); } else { showPick(); goBox(); } return; }
         showQuick(true);
       });
+  }
+  function goBox() {
+    var b = $("np-check");
+    if (b) window.scrollTo(0, window.scrollY + b.getBoundingClientRect().top);
   }
   function quickWhen(iso) {
     var d = new Date(iso);
@@ -1475,7 +1483,7 @@
       "<li>✅ You pay $65 only after she shows up for her first treatment. No show = you pay nothing</li>" +
       "<li>✅ Her second treatment and all upsells are 100% yours</li></ul>" +
       '<p class="qs-ads">For the ads, we recommend $20 a day. You only pay us after you get paid 🙌</p>' +
-      '<div class="qs-who">About 40 minutes on Zoom with our client success coach. We set up your account together.</div>' +
+      '<div class="qs-who">About 30 minutes on Zoom with our client success coach. We set up your account together.</div>' +
       '<div class="qs-days" id="qs-days" role="group" aria-label="Pick a day"></div><div class="qs-times" id="qs-times" role="group" aria-label="Pick a time"></div><div id="qs-state"></div>' +
       '<button type="button" class="qs-go" id="qs-go" disabled>Pick a time</button><p class="qs-note">All times shown in your local timezone</p></div>' +
       '<div class="qs-done" id="qs-done" hidden><h3>You\'re booked!</h3><p id="qs-when"></p></div></div></main>' +
