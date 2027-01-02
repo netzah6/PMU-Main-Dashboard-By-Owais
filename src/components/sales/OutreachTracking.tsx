@@ -6,7 +6,7 @@ import { summarize, waitWords, type Run, type RunPerson, type SentText, type Sum
 /* "Send texts" tracking (owner 432, 12/31/2026): per send — who got it, which text and
    when, delivered or failed, who replied, and the reply rate per text and overall. */
 
-export type RunRow = { id: string; startedAt: string; status: Run["status"]; texts: number; sum: Summary };
+export type RunRow = { id: string; test?: boolean; startedAt: string; status: Run["status"]; texts: number; sum: Summary };
 const LOC = "SfpNMJ5YU9lBkxss47lK";
 const when = (s?: string) => (s ? new Date(s).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "");
 const pct = (r: number | null) => (r === null ? "–" : `${r}%`);
@@ -98,7 +98,8 @@ export function OutreachTracking({ rows, onChange, initialOpen = null }: { rows:
         <div key={r.id} className="border-t border-[#eef2f7] py-1 first:border-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
             <button onClick={() => toggle(r.id)} className="inline-flex items-center gap-1 font-semibold">{busy === "open" + r.id ? <Loader2 size={12} className="animate-spin" /> : open?.id === r.id ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{when(r.startedAt)}</button>
-            <span>{r.sum.people} artists · {r.texts} {r.texts === 1 ? "text" : "texts"}</span>
+            {r.test && <span className="rounded bg-[#fff7e6] px-1 font-semibold text-[#92400e]">TEST</span>}
+            <span>{r.sum.people} {r.sum.people === 1 ? "artist" : "artists"} · {r.texts} {r.texts === 1 ? "text" : "texts"}</span>
             <span className="font-semibold text-[#15803d]">{r.sum.replied} replied ({pct(r.sum.rate)})</span>
             {r.sum.failed > 0 && <span className="text-[#be123c]">{r.sum.failed} failed</span>}
             <span className={r.status === "sending" ? "font-semibold text-[#15803d]" : "text-[#697a91]"}>{STATUS[r.status]}{r.sum.waiting ? ` · ${r.sum.waiting} still in it` : ""}</span>

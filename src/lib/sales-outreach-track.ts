@@ -16,7 +16,8 @@ export type RunPerson = {
   reply?: { at: string; step: number; text: string }; // her first written answer, and the text it came after
   optedOut?: string; // when she wrote stop
 };
-export type Run = { id: string; startedAt: string; startedBy: string; steps: Step[]; people: RunPerson[]; status: "sending" | "stopped" | "done"; stoppedAt?: string; stoppedBy?: string; lastRunAt?: string; lastSendAt: string; trackedAt: string };
+/** test: the "Send a test" button. Goes only to a contact named Test Ignore, at any hour. */
+export type Run = { id: string; test?: boolean; startedAt: string; startedBy: string; steps: Step[]; people: RunPerson[]; status: "sending" | "stopped" | "done"; stoppedAt?: string; stoppedBy?: string; lastRunAt?: string; lastSendAt: string; trackedAt: string };
 export type LeftKey = "client" | "stop" | "notInterested" | "noPhone" | "test" | "dq";
 /** busy: people in "send" who already get other texts now, or are planned for other texts (owner decides; left out by default). */
 export type Busy = { now: { id: string; name: string; why: string }[]; planned: { id: string; name: string; why: string }[] };
