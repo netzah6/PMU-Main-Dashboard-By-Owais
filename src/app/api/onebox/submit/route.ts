@@ -271,6 +271,8 @@ export async function POST(req: NextRequest) {
     isB2B, b2bFieldMap: extras.b2b?.fieldMap, surveyTag,
     withTag: true, partial, disqualified,
     timezone: cleanTz(body.tz),
+    // The artist page never waits for this answer, so the server may.
+    wait429: isB2B,
   });
   const contactId = push.contactId;
   const ghlStatus = contactId ? "created" : "failed";
