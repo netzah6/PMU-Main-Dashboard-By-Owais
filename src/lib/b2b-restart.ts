@@ -28,6 +28,10 @@ const SERIES: { name: string; stage: RegExp; days: number }[] = [
   { name: "didn't close messages", stage: /didn.t close \(follow/i, days: 48 },
   { name: "Quick Start no-show texts", stage: /quick start no.?show/i, days: 7 },
 ];
+/* She cannot invest $20 a day (owner 01/02/2027, INBOX 495): she is saved with
+   this label only. The survey label is what starts the messages, so none start. */
+export const NO_BUDGET_TAG = "no budget";
+export const pushTag = (surveyTag: string, budget?: string) => (budget === "no" ? NO_BUDGET_TAG : surveyTag);
 const DAY_MS = 24 * 3600_000;
 const DEAD_APPT = new Set(["cancelled", "canceled", "invalid", "noshow", "no_show"]);
 
@@ -121,10 +125,15 @@ async function restart(svc: SupabaseClient, inp: { locationId: string; contactId
 }
 
 /** Runs after the reply to the page. newLeadId null = phone step or an old lead: only the link. Never throws. */
-export async function runB2bAfterPush(svc: SupabaseClient, inp: { locationId: string; contactId: string; slug: string; path: string; surveyTag: string; newLeadId: number | null }): Promise<void> {
+export async function runB2bAfterPush(svc: SupabaseClient, inp: { locationId: string; contactId: string; slug: string; path: string; surveyTag: string; budget?: string; newLeadId: number | null }): Promise<void> {
   try {
     await saveQuickLink(inp);
-    if (!inp.newLeadId) return;
+    if (!inp.newLeadId || inp.budget === "no") return;
+    // She said no before and yes now.
+    if (inp.budget === "yes") {
+      const tk = await getAppLocationToken(inp.locationId);
+      if (tk.token) await editTag(tk.token, inp.contactId, "DELETE", NO_BUDGET_TAG);
+    }
     const result = await restart(svc, { ...inp, newLeadId: inp.newLeadId });
     if (result === "first visit") return;
     console[result.startsWith("failed") ? "error" : "info"]("[b2b-restart]", inp.contactId, result);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { restartStop, type RestartFacts } from "./b2b-restart";
+import { pushTag, restartStop, type RestartFacts } from "./b2b-restart";
 import { readQuickToken, signQuickToken } from "./quick-link";
 
 const now = Date.parse("2027-01-02T18:00:00Z");
@@ -53,4 +53,9 @@ test("her own link: only a token we signed is read", () => {
   process.env.CRON_SECRET = "other-key";
   assert.equal(readQuickToken(t), null);
   process.env.CRON_SECRET = was;
+});
+
+test("no budget: her own label, never the one that starts the messages", () => {
+  assert.equal(pushTag("b2b-onebox-survey", "no"), "no budget");
+  for (const b of ["yes", "", undefined]) assert.equal(pushTag("b2b-onebox-survey", b), "b2b-onebox-survey");
 });

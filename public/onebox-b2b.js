@@ -68,6 +68,12 @@
      question box changes. OFF unless the test side (or the funnel) carries
      firstPage "new"; the team can look with ?preview=1&first=new. */
   var NP = NEW && (C.firstPage === "new" || (/[?&]preview=/.test(location.search) && /[?&]first=new(&|$)/.test(location.search)));
+  /* Booking inside the form (owner 01/02/2027, INBOX 493-495), new first page
+     and eyebrows under QS_PRICE only: budget question -> pick a time ->
+     confirm -> the same thank-you page as a Discovery booking (INBOX 499). OFF unless the test
+     side carries bookIn "1"; the team can look with &book=in. */
+  var BK = NP && (C.bookIn === "1" || (/[?&]preview=/.test(location.search) && /[?&]book=in(&|$)/.test(location.search)));
+  var BUDGET_NO = "No, not right now", CALL_MIN = 40;
   var QS_PRICE = parseInt(C.quickStartUnder, 10) > 0 ? parseInt(C.quickStartUnder, 10) : 500;
   var STD_FUNNEL = C.standardFunnelUrl || "https://www.pmu-bookings.com/bookings-3-6131";
   var HEADLINE = C.headline || (PPS
@@ -194,6 +200,11 @@
 ".pf{overflow:hidden;max-height:0;opacity:0;transition:max-height .4s cubic-bezier(.22,1,.36,1),opacity .35s ease}" +
 ".pf.show{max-height:140px;opacity:1}" +
 "@media (prefers-reduced-motion:reduce){.pf{transition:none}}" +
+(BK ? ".bk-q{margin:0 0 10px;font-size:16.5px;font-weight:600;line-height:1.5}.bk-note,.bk-good{background:#e4f7ee;color:#0b6b47;font-weight:700}.bk-note{border:1px solid #b5e5cf;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:15.5px;line-height:1.45}" +
+".bk-nb{white-space:nowrap}.bk-p{text-align:center;margin:12px 0 0;font-size:16.5px;line-height:1.55}.bk-top{text-align:center}.bk-good{display:inline-block;border-radius:99px;padding:7px 16px;font-size:14.5px}.bk-top h2{font-size:clamp(20px,2.8vw,25px);font-weight:800;margin:14px 0 8px;text-wrap:balance}.bk-top em{font-style:normal;color:#00877c}.bk-top p{margin:0;color:var(--muted);font-size:16px}" +
+".bk h3{font-size:18px;font-weight:800;margin:24px 0 12px}.bk-days{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px}.bk-days button,.bk-times button{border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}.bk-days button{flex:none;width:72px;padding:9px 0;text-align:center}.bk-days span{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.bk-days b{display:block;font-size:20px;line-height:1.3}.bk-days i{display:block;font-style:normal;font-weight:700;font-size:11.5px;color:#00776d;margin-top:4px}" +
+".bk-days button[aria-pressed=true],.bk-times button[aria-pressed=true]{border-color:#00a396;background:#e6f8f6;box-shadow:0 0 0 1px #00a396}.bk-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.bk-times button{min-height:48px;padding:4px 2px;font-weight:700;font-size:14.5px}.bk .cta:disabled{opacity:.5;box-shadow:none;cursor:default}" +
+".bk-sum{background:#f3fbfa;border:1px solid var(--line);border-radius:14px;padding:16px}.bk-sum p{margin:0 0 8px;font-size:15.5px;line-height:1.5}.bk-sum b{display:block;font-size:19px;line-height:1.35}.bk-sum i{display:block;font-style:normal;font-weight:700;font-size:14.5px;color:#00776d;margin-top:6px}.bk-alt{width:100%;min-height:50px;margin-top:12px;border:1.5px solid var(--line);border-radius:99px;background:#fff;color:var(--muted);font-weight:700;font-size:15.5px}.bk button:focus-visible{outline:3px solid #ffb000;outline-offset:2px}@media(max-width:359px){.bk-times{grid-template-columns:repeat(2,minmax(0,1fr))}}" : "") +
 ".cta{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:none;border-radius:999px;background:var(--grad);color:#fff;font-family:var(--font-head);font-weight:800;font-size:17.5px;padding:16px 22px;margin-top:16px;box-shadow:0 10px 24px -8px rgba(0,180,165,.55);transition:transform .12s,box-shadow .12s}" +
 ".cta:hover{transform:translateY(-1px)}.cta:active{transform:translateY(0)}.cta[disabled]{opacity:.45;pointer-events:none}" +
 ".cta small{display:block;font-family:var(--font-body);font-weight:600;font-size:12.5px;opacity:.92}" +
@@ -569,9 +580,21 @@
       ? { key: "area", type: "zip", title: "What area do you serve?", note: "Enter your zip code", ph: "e.g. 33130", btn: "Continue" }
       : { key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
     else if (q.key === "rev") out.push(QS_PPS[2], QS_PPS[3]);
-    else out.push(q);
+    else {
+      if (BK && q.key === "contact") out.push({ key: "budget", type: "radio", when: function () { return isQuick(); }, title: "Last question: you only pay us after clients pay you.", extra: budgetHTML, opts: ["Yes, I can invest $20 a day", BUDGET_NO] });
+      out.push(q);
+    }
     return out;
   }, []);
+  /* The green note: her own price minus what she pays us for that client ($50
+     deposit + $65 fee, the terms on the video page), divided by $20 a day,
+     rounded down (owner 01/02/2027). Under 5 days it is left out. */
+  function budgetHTML() {
+    var p = browPrice(S.answers), d = Math.floor((p - 115) / 20);
+    return '<p class="bk-q">You still cover the ads, paid to Facebook: $20 a day (about $600 a month).</p><p class="bk-q">Can you invest $20 a day?</p>' +
+      (d >= 5 ? '<div class="bk-note">Even after our fee, one new client at your price covers about ' + d + " days of ads.</div>" : "");
+  }
+  function noBudget() { return BK && isQuick() && S.answers.budget === BUDGET_NO; }
   var QS = PPS ? QS_PPS : NEW ? QS_NEW : QS_STD;
   function isQuick() { return NEW && hasBrows(S.answers) && browPrice(S.answers) > 0 && browPrice(S.answers) < QS_PRICE; }
   function visibleSteps() { return QS.filter(function (q) { return !q.when || q.when(S.answers); }); }
@@ -686,7 +709,8 @@
     if (NEW) {
       b.services = (S.answers.services || []).join(", ");
       b.browprice = hasBrows(S.answers) ? S.answers.browprice || "" : "";
-      b.path = isQuick() ? "Quick Start Call" : "Discovery Call";
+      b.path = noBudget() ? "No budget" : isQuick() ? "Quick Start Call" : "Discovery Call";
+      if (BK && isQuick() && S.answers.budget) b.budget = noBudget() ? "no" : "yes";
     }
     b.area = S.answers.area || "";
     b.spots = S.answers.spots || "";
@@ -712,7 +736,7 @@
     b.email = S.email;
     b.pageUrl = location.href;
     post("submit", b).catch(function () {});
-    watch("survey", { path: isQuick() ? "quick" : "discovery" });
+    if (!noBudget()) watch("survey", { path: isQuick() ? "quick" : "discovery" });
   }
 
   /* ---------- QA phase ---------- */
@@ -724,6 +748,7 @@
     if (q.ask) h += '<p class="q-ask">' + q.ask + "</p>";
     if (q.note) h += '<p class="q-note">' + q.note + "</p>";
     if (q.frame) h += '<div class="q-frame">' + q.frame + "</div>";
+    if (q.extra) h += q.extra();
 
     if (q.type === "text") {
       h += '<input class="tin" id="ob-qin" type="text" autocomplete="' + (q.key === "area" ? "address-level2" : "off") + '" placeholder="' + q.ph + '" value="' + esc(S.answers[q.key] || "") + '">';
@@ -884,7 +909,7 @@
         if (!ok) return;
         S.name = nm; S.phone = $("ob-in_phone").value; S.email = em;
         sendComplete();
-        startChecking();
+        if (noBudget()) showNoBudget(); else startChecking();
       };
     }
   }
@@ -952,7 +977,118 @@
     setTimeout(function () { var e = $("ob-sc0"); if (e) e.classList.add("done"); }, 700);
     setTimeout(function () { var e = $("ob-sc1"); if (e) e.classList.add("done"); }, 1450);
     setTimeout(function () { var e = $("ob-sc2"); if (e) e.classList.add("done"); }, 2100);
-    setTimeout(function () { if (isQuick()) showQuick(false); else showBooking(); }, 2650);
+    setTimeout(function () { if (!isQuick()) showBooking(); else if (BK) showPick(); else showQuick(false); }, 2650);
+  }
+
+  /* ---------- booking inside the form (INBOX 493-495) ---------- */
+  function showNoBudget() {
+    S.phase = "dq";
+    var f = firstName();
+    $("np-line").textContent = "Thank you for your answers.";
+    render('<div class="donewrap"><h2 class="q-title" style="text-align:center">Thanks' + (f ? ", " + esc(f) : "") + "!</h2>" +
+      '<p class="bk-p">Right now our program needs at least $20 a day for ads, so it’s not a good fit yet.</p>' +
+      '<p class="bk-p">When you’re ready, come back and check your area.</p></div>', false);
+  }
+  /* "PT", "ET"; a long name ("Israel Time") is left out. */
+  function tzShort(iso) {
+    try {
+      var z = new Intl.DateTimeFormat("en-US", { hour: "numeric", timeZoneName: "shortGeneric" }).formatToParts(new Date(iso)).filter(function (p) { return p.type === "timeZoneName"; })[0].value;
+      return z.length <= 5 ? " " + z : "";
+    } catch (e) { return ""; }
+  }
+  function inDays(d) {
+    var a = new Date(d), b = new Date();
+    var n = Math.round((new Date(a.getFullYear(), a.getMonth(), a.getDate()) - new Date(b.getFullYear(), b.getMonth(), b.getDate())) / 86400000);
+    return n <= 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days";
+  }
+  function longWhen(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + " at " + (slotLabel(iso) + tzShort(iso)).replace(/ /g, "\u00a0");
+  }
+  function showPick(back) {
+    S.phase = "booking";
+    if (!cal.quick) { cal = { days: [], loaded: false, loading: false, error: false, quick: true }; S.slot = null; S.dayIdx = 0; S.allTimes = false; }
+    $("np-line").textContent = "Pick a time for your call to claim your territory.";
+    var f = firstName();
+    render('<div class="bk"><div class="bk-top"><span class="bk-good">Good news' + (f ? ", " + esc(f) : "") + '!</span><h2>We have <em>1 spot available</em> in ' + esc(S.answers.zip || S.answers.area) + "." +
+      "</h2><p>Schedule a call below to claim your territory.</p></div><h3>Schedule your free <span class=\"bk-nb\">" + CALL_MIN + '-minute</span> demo call</h3><div class="bk-days" id="bk-days" role="group" aria-label="Pick a day"></div>' +
+      '<div class="bk-times" id="bk-times" role="group" aria-label="Pick a time"></div><div id="bk-state"></div><button type="button" class="cta" id="bk-go">Reserve this time →</button></div>', back);
+    $("bk-go").onclick = function () {
+      if (!S.slot) return;
+      var body = leadBase();
+      body.stage = "slot";
+      body.slotIso = S.slot;
+      post("submit", body).catch(function () {});
+      showConfirm();
+    };
+    paintPick();
+    if (!cal.loaded) loadSlots(paintPick);
+  }
+  function paintPick() {
+    var days = $("bk-days"), times = $("bk-times"), state = $("bk-state");
+    if (!days) return;
+    var x = days.scrollLeft;
+    days.innerHTML = times.innerHTML = state.innerHTML = "";
+    if (!cal.loaded) {
+      state.innerHTML = cal.error ? '<p class="bk-p">Couldn’t load available times. <button type="button" class="backlink" id="bk-retry">Try again</button></p>' : '<p class="bk-p">Loading open times…</p>';
+      if (cal.error) $("bk-retry").onclick = function () { cal.error = false; loadSlots(paintPick); paintPick(); };
+    } else if (!cal.days.length) {
+      state.innerHTML = '<p class="bk-p">No open times right now. Please check back soon.</p>';
+    } else {
+      if (S.dayIdx >= cal.days.length) S.dayIdx = 0;
+      cal.days.forEach(function (d, i) {
+        var p = dayParts(d.date), b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", i === S.dayIdx);
+        b.innerHTML = "<span>" + p.dw + "</span><b>" + p.dn + "</b><span>" + p.dm + "</span><i>" + inDays(d.slots[0]) + "</i>";
+        b.onclick = function () { S.dayIdx = i; S.slot = null; S.allTimes = false; paintPick(); };
+        days.appendChild(b);
+      });
+      var day = cal.days[S.dayIdx], shown = S.allTimes ? day.slots : pickSpread(day.slots, 6, day.date);
+      if (S.slot && shown.indexOf(S.slot) < 0 && day.slots.indexOf(S.slot) >= 0) shown = shown.concat([S.slot]).sort();
+      shown.forEach(function (iso) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", S.slot === iso);
+        b.textContent = slotLabel(iso) + tzShort(iso);
+        b.onclick = function () { S.slot = iso; paintPick(); };
+        times.appendChild(b);
+      });
+      if (shown.length < day.slots.length) {
+        state.innerHTML = '<p class="bk-p"><button type="button" class="backlink" id="bk-more">See more times</button></p>';
+        $("bk-more").onclick = function () { S.allTimes = true; paintPick(); };
+      }
+      days.scrollLeft = x;
+    }
+    $("bk-go").disabled = !S.slot;
+  }
+  function showConfirm() {
+    var n = inDays(S.slot);
+    render('<div class="bk"><h3 style="margin-top:0">Please confirm your demo call</h3><div class="bk-sum"><p>Please confirm only if you’re sure you can attend the Zoom call:</p><b>' + longWhen(S.slot) + "</b><i>" +
+      n.charAt(0).toUpperCase() + n.slice(1) + " · " + CALL_MIN + '-minute Zoom call</i></div><button type="button" class="cta" id="bk-yes">Yes, I’ll be there →</button><button type="button" class="bk-alt" id="bk-other">Choose a different time</button></div>', false);
+    var yes = $("bk-yes"), other = $("bk-other");
+    other.onclick = function () { if (!S.booking) showPick(true); };
+    yes.onclick = function () {
+      if (S.booking) return;
+      S.booking = true;
+      yes.disabled = other.disabled = true;
+      yes.textContent = "Booking your call…";
+      post("book", { slug: C.slug || "", call: "quick", full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          S.booking = false;
+          if (j && j.ok) { S.booked = { iso: S.slot, demo: true }; watch("booked"); showDone(); return; }
+          toast("That time was just taken. Please pick another.");
+          S.slot = null;
+          cal.loaded = false;
+          showPick(true);
+        })
+        .catch(function () {
+          S.booking = false;
+          toast("Connection hiccup. Please try again.");
+          showConfirm();
+        });
+    };
   }
 
   /* ---------- real availability ---------- */
@@ -1250,7 +1386,7 @@
     } catch (e) {}
   }
   function quickRestore() {
-    if (!NEW) return false;
+    if (!NEW || BK) return false;
     try {
       var j = JSON.parse(sessionStorage.getItem(QS_KEY) || "null");
       if (!j || !j.a || !j.n || !j.p) return false;
@@ -1339,7 +1475,7 @@
       "<li>✅ You pay $65 only after she shows up for her first treatment. No show = you pay nothing</li>" +
       "<li>✅ Her second treatment and all upsells are 100% yours</li></ul>" +
       '<p class="qs-ads">For the ads, we recommend $20 a day. You only pay us after you get paid 🙌</p>' +
-      '<div class="qs-who">About 30 minutes on Zoom with our client success coach. We set up your account together.</div>' +
+      '<div class="qs-who">About 40 minutes on Zoom with our client success coach. We set up your account together.</div>' +
       '<div class="qs-days" id="qs-days" role="group" aria-label="Pick a day"></div><div class="qs-times" id="qs-times" role="group" aria-label="Pick a time"></div><div id="qs-state"></div>' +
       '<button type="button" class="qs-go" id="qs-go" disabled>Pick a time</button><p class="qs-note">All times shown in your local timezone</p></div>' +
       '<div class="qs-done" id="qs-done" hidden><h3>You\'re booked!</h3><p id="qs-when"></p></div></div></main>' +
@@ -1533,22 +1669,28 @@
     var d = new Date(iso);
     return WD[d.getDay()] + ", " + MO[d.getMonth()] + " " + d.getDate() + " at " + slotLabel(iso);
   }
+  /* What she puts in her own calendar: title, minutes, words. */
+  function callInfo() {
+    return S.booked.demo
+      ? ["Demo Call — PMU Bookings On Demand", CALL_MIN, CALL_MIN + "-minute demo call on Zoom. You will get a text and an email with the Zoom link."]
+      : ["Discovery Call — PMU Bookings On Demand", 15, "15-minute discovery call with Nicolas (CEO). We will text you to confirm."];
+  }
   function gcalLink() {
-    var st = new Date(S.booked.iso);
-    var en = new Date(st.getTime() + 15 * 60000);
+    var st = new Date(S.booked.iso), ci = callInfo();
+    var en = new Date(st.getTime() + ci[1] * 60000);
     function z(x) { return x.toISOString().replace(/[-:]|\.\d{3}/g, ""); }
     return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" +
-      encodeURIComponent("Discovery Call — PMU Bookings On Demand") +
+      encodeURIComponent(ci[0]) +
       "&dates=" + z(st) + "/" + z(en) +
-      "&details=" + encodeURIComponent("15-minute discovery call with Nicolas (CEO). We will text you to confirm.");
+      "&details=" + encodeURIComponent(ci[2]);
   }
   function icsHref() {
-    var st = new Date(S.booked.iso);
-    var en = new Date(st.getTime() + 15 * 60000);
+    var st = new Date(S.booked.iso), ci = callInfo();
+    var en = new Date(st.getTime() + ci[1] * 60000);
     function z(x) { return x.toISOString().replace(/[-:]|\.\d{3}/g, ""); }
     var ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PMU Bookings On Demand//EN\r\nBEGIN:VEVENT\r\nUID:" +
       Date.now() + "@pmu-bookings.com\r\nDTSTAMP:" + z(new Date()) + "\r\nDTSTART:" + z(st) + "\r\nDTEND:" + z(en) +
-      "\r\nSUMMARY:Discovery Call — PMU Bookings On Demand\r\nDESCRIPTION:15-minute discovery call with Nicolas (CEO). We will text you to confirm.\r\nEND:VEVENT\r\nEND:VCALENDAR";
+      "\r\nSUMMARY:" + ci[0] + "\r\nDESCRIPTION:" + ci[2] + "\r\nEND:VEVENT\r\nEND:VCALENDAR";
     return "data:text/calendar;charset=utf-8," + encodeURIComponent(ics);
   }
   function showDone() {
@@ -1562,7 +1704,7 @@
     h += vidCardHTML(INTRO_VIDEO.id, INTRO_VIDEO.thumb, "Nicolas").replace('class="vidcard"', 'class="vidcard donevid"');
     h += '<div class="warnbox"><b>WARNING:</b> Time is our highest standard. We don’t reschedule, and we partner only with those who honor commitment.</div>';
     h += '<div class="tyh">Add The Call To Your Calendar By Clicking Below</div>';
-    h += '<div class="calbtns"><a class="calbtn g" href="' + gcalLink() + '" target="_blank" rel="noopener">📅 Add to Google Calendar</a><a class="calbtn a" href="' + icsHref() + '" download="discovery-call.ics"> Add to Apple Calendar</a></div>';
+    h += '<div class="calbtns"><a class="calbtn g" href="' + gcalLink() + '" target="_blank" rel="noopener">📅 Add to Google Calendar</a><a class="calbtn a" href="' + icsHref() + '" download="' + (S.booked.demo ? "demo" : "discovery") + '-call.ics"> Add to Apple Calendar</a></div>';
     h += '<p class="tyor">OR check your email and click "I know the sender" in your event email we just sent you!</p>';
     h += '<img class="tyimg" src="/b2b/know-sender.webp" alt="Press the I know the sender button in the calendar invite email" loading="lazy">';
     h += '<div class="howcall"><h3 style="text-align:center;font-size:19px">How The Call Will Work:</h3>';
