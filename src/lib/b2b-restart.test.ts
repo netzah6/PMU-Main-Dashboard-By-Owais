@@ -26,6 +26,22 @@ test("clients, booked calls, stops and live chats are left alone", () => {
   assert.equal(restartStop(f({ newestIn: now - 3600_000 }), now), "in a chat");
 });
 
+test("an artist still inside another series is not started a second time", () => {
+  const ago = (d: number) => new Date(now - d * 24 * 3600_000).toISOString();
+  const deal = (stage: string, d: number) => [{ status: "open", stage, since: ago(d) }];
+  assert.equal(restartStop(f({ deals: deal("👎 Discovery - No show ", 1) }), now), "still in no-show texts");
+  assert.equal(restartStop(f({ deals: deal("👎 Demo - No Show", 8) }), now), "still in no-show texts");
+  assert.equal(restartStop(f({ deals: deal("❌ Discovery - Cancelled ", 3) }), now), "still in cancelled texts");
+  assert.equal(restartStop(f({ deals: deal("🫠 Didn't Close (Follow-Up Messages)", 40) }), now), "still in didn't close messages");
+  // over, or stopped by her reply after it started
+  assert.equal(restartStop(f({ deals: deal("👎 Discovery - No show ", 10) }), now), null);
+  assert.equal(restartStop(f({ deals: deal("🫠 Didn't Close (Follow-Up Messages)", 50) }), now), null);
+  assert.equal(restartStop(f({ deals: deal("👎 Discovery - No show ", 5), newestIn: now - 3 * 24 * 3600_000 }), now), null);
+  assert.equal(restartStop(f({ deals: deal("🔥 Hot Leads ", 1) }), now), null);
+  assert.equal(restartStop(f({ deals: deal("❓ Quick Start No Show", 2) }), now), "still in Quick Start no-show texts");
+  assert.equal(restartStop(f({ deals: deal("❓ Quick Start No Show", 8) }), now), null);
+});
+
 test("her own link: only a token we signed is read", () => {
   const was = process.env.CRON_SECRET;
   process.env.CRON_SECRET = "test-key";
