@@ -36,7 +36,7 @@ const DOWNLOAD_TIMEOUT_MS = 20_000;
    has to copy the images after the run comes back. */
 const APIFY_RUN_TIMEOUT_S = 120;
 /* Agency-owned demo funnels — no client Instagram behind them. */
-export const SKIP_SLUGS = new Set(["demo-v3", "pmu-bookings"]);
+export const SKIP_SLUGS = new Set(["demo-v3", "pmu-bookings", "ppa"]);
 
 
 /* Results posts first (caption says before/after, brows, lips…), then the

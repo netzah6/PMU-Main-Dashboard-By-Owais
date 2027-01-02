@@ -66,7 +66,7 @@ export async function computeFunnelStats(svc: SupabaseClient, days: StatsWindow,
     .from("onebox_clients")
     .select("slug, client_name, status, extras")
     .eq("status", "live")
-    .not("slug", "in", "(demo-v3,pmu-bookings)");
+    .not("slug", "in", "(demo-v3,pmu-bookings,ppa)");
   if (opts.onlySlugs) cq = cq.in("slug", opts.onlySlugs);
   const { data: clients, error: clientsErr } = await cq;
   if (opts.strict && clientsErr) throw new Error(`studios: ${clientsErr.message}`);

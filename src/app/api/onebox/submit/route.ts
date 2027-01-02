@@ -298,10 +298,11 @@ export async function POST(req: NextRequest) {
     } catch (e) { console.error("[onebox/submit] partial save failed:", e instanceof Error ? e.message : e); }
   }
   /* Second studio on the same account (extras.leadTag): its own tag, so GHL
-     puts these leads in their own pipeline stage. Added on top, never instead
+     puts these leads in their own pipeline stage (also our /ppa page: its
+     artists get their own label). Added on top, never instead
      of the survey tag: every follow-up still runs as for the first studio. */
   const leadTag = String(extras.leadTag ?? "").trim();
-  if (contactId && leadTag && !isB2B) {
+  if (contactId && leadTag) {
     const tok = await getAppLocationToken(locationId).catch(() => ({ token: undefined as string | undefined }));
     if (tok.token) {
       await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/tags`, {

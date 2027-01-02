@@ -18,10 +18,11 @@ import { DISCOVERY_CALENDARS } from "@/lib/discovery-reminder-alert";
 
 type Svc = SupabaseClient;
 const TYPE = "quick_start_page" as const;
-const SLUG = "pmu-bookings";
+/* /ppa (owner 01/02/2027, INBOX 503): the new page with the call booked inside
+   the form. Same checks, no video. Looked at only while its page is live. */
+const PAGES = [{ slug: "pmu-bookings", key: "qs-page:broken", video: true }, { slug: "ppa", key: "qs-page:broken-ppa", video: false }];
 const BASE = "https://book.pmu-care.com";
 const GHL = "https://services.leadconnectorhq.com";
-const PAGE_KEY = "qs-page:broken";
 const DAY = 86400_000;
 export const LOOK_MS = 7 * DAY;
 
@@ -54,12 +55,12 @@ async function twice(check: () => Promise<boolean>): Promise<boolean> {
   return false;
 }
 
-export async function readPage(): Promise<PageRead> {
+export async function readPage(slug = "pmu-bookings", needVideo = true): Promise<PageRead> {
   // ?preview= keeps this check out of the visitor numbers and any split test.
   const get = (path: string, method = "GET") => fetch(BASE + path, { method, cache: "no-store", signal: AbortSignal.timeout(15000) });
   let scriptSrc = "/onebox-b2b.js", video = "";
   const page = await twice(async () => {
-    const r = await get(`/${SLUG}?preview=1`);
+    const r = await get(`/${slug}?preview=1`);
     const html = r.ok ? await r.text() : "";
     scriptSrc = html.match(/src="(\/onebox-b2b\.js[^"]*)"/)?.[1] ?? scriptSrc;
     return html.includes('"quickStart":"1"') && html.includes('"quickStartCalendarId"');
@@ -68,12 +69,12 @@ export async function readPage(): Promise<PageRead> {
     const r = await get(scriptSrc);
     const js = r.ok ? await r.text() : "";
     video = js.match(/quick-start-v\d+\.mp4/)?.[0] ?? "";
-    return !!video;
+    return needVideo ? !!video : js.includes("bk-times");
   });
   const [videoOk, times] = await Promise.all([
-    video ? twice(async () => (await get(`/deck/quick-start-video/${video}`, "HEAD")).ok) : Promise.resolve(!script),
+    !needVideo ? Promise.resolve(true) : video ? twice(async () => (await get(`/deck/quick-start-video/${video}`, "HEAD")).ok) : Promise.resolve(!script),
     twice(async () => {
-      const r = await get(`/api/onebox/slots?slug=${SLUG}&call=quick&start=${Date.now()}&end=${Date.now() + 14 * DAY}`);
+      const r = await get(`/api/onebox/slots?slug=${slug}&call=quick&start=${Date.now()}&end=${Date.now() + 14 * DAY}`);
       const j = (await r.json()) as { ok?: boolean; dates?: Record<string, string[]> };
       return !!j.ok && Object.values(j.dates ?? {}).some((d) => d.length > 0);
     }),
@@ -83,18 +84,21 @@ export async function readPage(): Promise<PageRead> {
 
 export async function scanQuickStartPage(svc: Svc, opts: { dry?: boolean; now?: number } = {}): Promise<Record<string, unknown>> {
   const now = opts.now ?? Date.now();
-  const { data: row, error: rowErr } = await svc.from("onebox_clients").select("extras").eq("slug", SLUG).single();
+  const { data: rows, error: rowErr } = await svc.from("onebox_clients").select("slug, status, extras").in("slug", PAGES.map((p) => p.slug));
   if (rowErr) throw new Error(rowErr.message);
-  const on = (row?.extras as { b2b?: { quickStart?: string } } | null)?.b2b?.quickStart === "1";
+  const isOn = (slug: string) => (rows ?? []).some((r) => r.slug === slug && r.status === "live" && (r.extras as { b2b?: { quickStart?: string } } | null)?.b2b?.quickStart === "1");
 
-  // 1. The page itself.
-  const page = on ? await readPage() : null;
-  const problems = page ? pageProblems(page) : [];
+  // 1. The pages themselves.
+  const pages = await Promise.all(PAGES.filter((p) => isOn(p.slug)).map(async (p) => {
+    const read = await readPage(p.slug, p.video);
+    return { ...p, read, problems: pageProblems(read) };
+  }));
+  const broken = pages.filter((p) => p.problems.length);
 
   // 2. Artists sent to the Quick Start page in the last 7 days.
   const { data: leads, error } = await svc.from("onebox_leads")
     .select("id, full_name, ghl_contact_id, created_at")
-    .eq("slug", SLUG).eq("answers->>path", "Quick Start Call")
+    .in("slug", PAGES.map((p) => p.slug)).eq("answers->>path", "Quick Start Call")
     .gt("created_at", new Date(now - LOOK_MS).toISOString())
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw new Error(error.message);
@@ -106,7 +110,7 @@ export async function scanQuickStartPage(svc: Svc, opts: { dry?: boolean; now?: 
   let checked = 0;
   if (people.length) {
     const a = await agencyHeaders();
-    if ("error" in a) return { error: a.error, page };
+    if ("error" in a) return { error: a.error, broken: broken.map((p) => p.slug) };
     const get = async (path: string, version = "2021-04-15") => {
       for (let i = 0; ; i++) {
         const r = await fetch(GHL + path, { headers: { ...a.H, Version: version }, cache: "no-store", signal: AbortSignal.timeout(20000) });
@@ -135,14 +139,14 @@ export async function scanQuickStartPage(svc: Svc, opts: { dry?: boolean; now?: 
     for (let i = 0; i < people.length; i += 4) await Promise.all(people.slice(i, i + 4).map(one));
   }
 
-  const res = { on, problems, leads: people.length, checked, failed: failed.size, discoveryTexts: hit.map((h) => h.full_name), filed: 0, resolved: 0 };
+  const res = { on: pages.map((p) => p.slug), problems: broken.map((p) => `${p.slug}: ${p.problems.join("; ")}`), leads: people.length, checked, failed: failed.size, discoveryTexts: hit.map((h) => h.full_name), filed: 0, resolved: 0 };
   if (opts.dry) return res;
 
-  if (problems.length && await fileAlert(svc, {
-    type: TYPE, severity: "high", source_key: PAGE_KEY, resurfaceAfterDays: 0.01,
+  for (const p of broken) if (await fileAlert(svc, {
+    type: TYPE, severity: "high", source_key: p.key, resurfaceAfterDays: 0.01,
     title: "The artist booking page has a problem",
-    detail: `book.pmu-care.com/pmu-bookings: ${problems.join("; ")}. Checked twice. Artists from the ads can be lost while this is open. This box closes by itself when the page is fine again.`,
-    meta: { ...page, url: `${BASE}/${SLUG}?preview=1` },
+    detail: `book.pmu-care.com/${p.slug}: ${p.problems.join("; ")}. Checked twice. Artists from the ads can be lost while this is open. This box closes by itself when the page is fine again.`,
+    meta: { ...p.read, url: `${BASE}/${p.slug}?preview=1` },
   })) res.filed++;
   for (const l of hit) {
     if (await fileAlert(svc, {
@@ -153,7 +157,7 @@ export async function scanQuickStartPage(svc: Svc, opts: { dry?: boolean; now?: 
     })) res.filed++;
   }
 
-  const keep = new Set([...(problems.length ? [PAGE_KEY] : []), ...hit.map((h) => `qs-page:${h.ghl_contact_id}`), ...[...failed].map((c) => `qs-page:${c}`)]);
+  const keep = new Set([...broken.map((p) => p.key), ...hit.map((h) => `qs-page:${h.ghl_contact_id}`), ...[...failed].map((c) => `qs-page:${c}`)]);
   const { data: open } = await svc.from("alerts").select("id, source_key").eq("type", TYPE).eq("status", "open");
   for (const o of (open ?? []) as Array<{ id: string; source_key: string }>) {
     if (keep.has(o.source_key)) continue;
