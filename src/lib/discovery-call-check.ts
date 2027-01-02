@@ -173,7 +173,7 @@ export function judgeLead(msgs: CallMsg[], startMs: number, nowMs: number): Call
 // Demo / quick start / strategy / launch calendars (agency account).
 export const NEXT_STEP_CALENDARS = new Set([
   "8N5925C8NxX7E0Cbw1oF", "RP7VFqOadCAfpKAfwM9F", // Demo, Reschedule - Demo
-  "AMoGjbDqJENonYdUnJuL", // Quick Start
+  "AMoGjbDqJENonYdUnJuL", "0t39pSQHCKKGUtVYLEnr", // Quick Start, Free Demo Call (/ppa page)
   "4FG5yV50RFMPGndIsk0w", "9klo32r1Vj08Oq4AtmAV", "KTN7xrdgH7jn6TVA8LJP", "NW3xtMOcKWlsy2w0AFHC", "fuMZ70vIoDxAid9KEGrl", "uUHtU77nekeJKYnAa9dW", // Strategy
   "cxvzMMBnJvcp0LK6CYsy", // Launch Call
 ]);

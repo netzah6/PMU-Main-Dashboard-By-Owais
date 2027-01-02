@@ -33,6 +33,7 @@ export const SALES_CALENDARS: Record<string, string> = {
   "8N5925C8NxX7E0Cbw1oF": "Demo",
   RP7VFqOadCAfpKAfwM9F: "Demo (reschedule)",
   AMoGjbDqJENonYdUnJuL: "Quick Start",
+  "0t39pSQHCKKGUtVYLEnr": "Free Demo Call",
   "4FG5yV50RFMPGndIsk0w": "Strategy (Stephanie)",
   "9klo32r1Vj08Oq4AtmAV": "Strategy",
   KTN7xrdgH7jn6TVA8LJP: "Strategy (Viridiana)",
