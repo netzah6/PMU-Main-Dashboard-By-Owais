@@ -535,7 +535,8 @@ function cleanFirst(first: string): string {
   return f[0].toUpperCase() + f.slice(1).toLowerCase();
 }
 function cleanArea(a: string): string {
-  const x = a.trim().replace(/\s+/g, " ");
+  // The new artist page saves "Miami, FL 33130" (or only the code): the text says the city.
+  const x = a.trim().replace(/\s+/g, " ").replace(/[, ]*(\b\d{5}(-\d{4})?|\b[A-Z]\d[A-Z] \d[A-Z]\d)$/, "");
   if (!x || /^\d{5}/.test(x) || x.length > 30) return "";
   // "lancaster ca" → "Lancaster CA"
   return x.split(" ").map((w) => (/^[a-z]{2}$/i.test(w) && /^(ca|ny|nj|tx|fl|ga|wa|or|nv|az|co|il|mi|oh|pa|va|nc|sc|tn|md|ma|ct|mn|wi|mo|la|al|ky|ut|ok|ks|ne|ia|ar|ms|nm|id|mt|wy|sd|nd|me|nh|vt|ri|de|dc|hi|ak|wv|in)$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");

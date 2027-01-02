@@ -455,7 +455,7 @@ export async function GET(req: NextRequest) {
           if (/client journey/i.test(pipeline) || /closed paying|pay per appointment/i.test(stage)) return 5;
           if (/showed - didn|didn'?t close|strategy booked|don'?t have money|paid deposit/i.test(stage)) return 4;
           if (/demo - booked|demo - cancelled|demo - no show|didn'?t convert/i.test(stage)) return 3;
-          if (/discovery/i.test(stage)) return 2;
+          if (/discovery|quick start booked/i.test(stage)) return 2;
           return 1;
         };
         const classify = async (contactId: string): Promise<{ lvl: number; name: string }> => {

@@ -25,6 +25,7 @@ import { COMP_AB_START, compAbEndAt } from "@/lib/compliment-ab";
    - started under 6 hours ago → too early
    - a per-funnel split with NO visitors at all (the Demo page, #2 since
      08/2026) is not really running → skipped
+   - a page-test side with visitors, but under 100, and no lead yet → too early
    - a side whose leads land outside our pages (external variant) → that
      side is not counted
    - the longer follow-up pilot has one side only → it needs texts sent
@@ -33,6 +34,10 @@ import { COMP_AB_START, compAbEndAt } from "@/lib/compliment-ab";
 
 const TYPE = "ab_zero";
 export const AB_ZERO_HOURS = 6;
+
+/** 1 to 99 visitors and no lead = too early to say. 0 visitors = the split itself is broken, so it counts as empty. */
+export const MIN_SIDE_VISITORS = 100;
+export const tooFewVisitors = (seen: number) => seen > 0 && seen < MIN_SIDE_VISITORS;
 
 export type TestRead = { key: string; name: string; since: string | null; sides: { label: string; n: number }[] };
 
@@ -142,6 +147,12 @@ export async function readRunningTests(svc: Svc): Promise<{ tests: TestRead[]; f
         if (v.kind !== "onebox") continue; // leads of an outside page are not in our table
         const { count, error: lErr } = await svc.from("onebox_leads").select("id", { count: "exact", head: true }).eq("experiment_id", e.id).eq("variant_key", v.vkey);
         if (lErr) throw new Error(lErr.message);
+        if (!count) {
+          // No lead yet: a side with visitors needs enough of them first (the artist page gets ~4 leads per 100).
+          const { count: seen, error: sErr } = await svc.from("onebox_assignments").select("id", { count: "exact", head: true }).eq("experiment_id", e.id).eq("vkey", v.vkey);
+          if (sErr) throw new Error(sErr.message);
+          if (tooFewVisitors(seen ?? 0)) continue;
+        }
         sides.push({ label: v.label || v.vkey.toUpperCase(), n: count ?? 0 });
       }
       out.push({ key: `funnel:${e.id}`, name: `${e.name} (${e.slug})`, since: e.created_at, sides });
