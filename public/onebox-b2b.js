@@ -200,7 +200,7 @@
 ".pf{overflow:hidden;max-height:0;opacity:0;transition:max-height .4s cubic-bezier(.22,1,.36,1),opacity .35s ease}" +
 ".pf.show{max-height:140px;opacity:1}" +
 "@media (prefers-reduced-motion:reduce){.pf{transition:none}}" +
-(BK ? ".bk-q{margin:0 0 10px;font-size:16.5px;font-weight:700;line-height:1.45}.bk-t{margin:0 0 10px;font-size:16px;line-height:1.45}.bk-note,.bk-good{background:#e4f7ee;color:#0b6b47;font-weight:700}.bk-note{border:1px solid #b5e5cf;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:15.5px;line-height:1.45}" +
+(BK ? ".bk-l{display:block;font-size:min(4.4vw,23px);line-height:1.3}.bk-q{margin:0 0 10px;font-size:16.5px;font-weight:700;line-height:1.45}.bk-t{margin:0 0 10px;font-size:16px;line-height:1.45}.bk-note,.bk-good{background:#e4f7ee;color:#0b6b47;font-weight:700}.bk-note{border:1px solid #b5e5cf;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:15.5px;line-height:1.45}" +
 ".bk-nb{white-space:nowrap}.bk-p{text-align:center;margin:12px 0 0;font-size:16.5px;line-height:1.55}.bk-top{text-align:center}.bk-good{display:inline-block;border-radius:99px;padding:7px 16px;font-size:14.5px}.bk-top h2{font-size:clamp(20px,2.8vw,25px);font-weight:800;margin:14px 0 8px;text-wrap:balance}.bk-top em{font-style:normal;color:#00877c}.bk-top p{margin:0;color:var(--muted);font-size:16px}" +
 ".bk h3{font-size:18px;font-weight:800;margin:24px 0 12px}.bk-days{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px}.bk-days button,.bk-times button{border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}.bk-days button{flex:none;width:72px;padding:9px 0;text-align:center}.bk-days span{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.bk-days b{display:block;font-size:20px;line-height:1.3}.bk-days i{display:block;font-style:normal;font-weight:700;font-size:11.5px;color:#00776d;margin-top:4px}" +
 ".bk-days button[aria-pressed=true],.bk-times button[aria-pressed=true]{border-color:#00a396;background:#e6f8f6;box-shadow:0 0 0 1px #00a396}.bk-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.bk-times button{min-height:48px;padding:4px 2px;font-weight:700;font-size:14.5px}.bk .cta:disabled{opacity:.5;box-shadow:none;cursor:default}" +
@@ -582,7 +582,7 @@
       : { key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
     else if (q.key === "rev") out.push(QS_PPS[2], QS_PPS[3]);
     else {
-      if (BK && q.key === "contact") out.push({ key: "budget", type: "radio", when: function () { return isQuick(); }, title: "Last question: as we mentioned earlier, you only pay us after the clients pay you.", extra: budgetHTML, opts: ["Yes, I can invest $20 a day", BUDGET_NO] });
+      if (BK && q.key === "contact") out.push({ key: "budget", type: "radio", when: function () { return isQuick(); }, title: '<span class="bk-l">Last question: as we mentioned earlier, you only pay us after the clients pay you.</span>', extra: budgetHTML, opts: ["Yes, I can invest $20 a day", BUDGET_NO] });
       out.push(q);
     }
     return out;
@@ -591,9 +591,8 @@
      deposit + $65 fee, the terms on the video page), divided by $20 a day,
      rounded down (owner 01/02/2027). Under 5 days it is left out. */
   function budgetHTML() {
-    var p = browPrice(S.answers), d = Math.floor((p - 115) / 20);
-    return '<p class="bk-t">However, you still need to cover the ad spend cost to social media. You do need to invest a minimum of $20/day ($600/month) in ad spend.</p><p class="bk-q">After you watch a demo of our system, will you be able to invest $20/day in Facebook ad spend for at least 30 days?</p><p class="bk-t">There\'s no commitment. You can try us for 30 days and you can cancel any day.</p>' +
-      (d >= 5 ? '<div class="bk-note">Even after our fee, one new client at your price covers about ' + d + " days of ads.</div>" : "");
+    return '<p class="bk-t">However, you still need to cover the ad spend cost to social media. You do need to invest a minimum of $20/day ($600/month) in ad spend.</p><p class="bk-q">After you watch a demo of our system, will you be able to invest $20/day in Facebook ad spend for at least 30 days?</p>' +
+      '<div class="bk-note">There\'s no commitment. You can try us for 30 days and you can cancel any day.</div>';
   }
   function noBudget() { return BK && isQuick() && S.answers.budget === BUDGET_NO; }
   var QS = PPS ? QS_PPS : NEW ? QS_NEW : QS_STD;
