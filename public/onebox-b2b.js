@@ -63,6 +63,11 @@
      instead of current revenue, more room under the box, and an artist who offers
      eyebrows under QS_PRICE goes to the video page with the Quick Start calendar. */
   var NEW = !PPS && C.quickStart === "1" && !!C.quickStartCalendarId;
+  /* Second first page (owner, INBOX 479/480, 01/02/2027) for a 50/50 test: same
+     survey, same calendars, same booked screens; only what stands around the
+     question box changes. OFF unless the test side (or the funnel) carries
+     firstPage "new"; the team can look with ?preview=1&first=new. */
+  var NP = NEW && (C.firstPage === "new" || (/[?&]preview=/.test(location.search) && /[?&]first=new(&|$)/.test(location.search)));
   var QS_PRICE = parseInt(C.quickStartUnder, 10) > 0 ? parseInt(C.quickStartUnder, 10) : 500;
   var STD_FUNNEL = C.standardFunnelUrl || "https://www.pmu-bookings.com/bookings-3-6131";
   var HEADLINE = C.headline || (PPS
@@ -363,7 +368,8 @@
 (NEW ? ".ob-body{min-height:0}" +
 "body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
 ".truststrip{padding:34px 20px 222px}body.ob-done .truststrip{padding-bottom:6px}" +
-"@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" : "");
+"@media(max-width:600px){#onebox-root .truststrip{padding-left:8px;padding-right:8px}#onebox-root .truststrip p{white-space:nowrap;font-size:min(3.95vw,16px)}}" : "") +
+(NP ? '.np{--t:#00ccbb;--mu:#52625f;--h:\'Montserrat\',sans-serif;font:400 17px/1.6 \'Lato\',sans-serif;color:var(--ink)}.np *{margin:0}.np h1,.np h2,.np h3{font-family:var(--h);text-wrap:balance;line-height:1.2;letter-spacing:-.015em}.np img{display:block;max-width:100%}.np .n-dark{background:radial-gradient(900px 480px at 75% 0,#12524a 0,transparent 70%),#081a17;color:#fff;text-align:center}.np .n-hero{padding:30px 20px 64px}.np .n-brand{display:flex;gap:10px;align-items:center;justify-content:center;font:800 17px var(--h);margin-bottom:30px}.np .n-brand img{width:42px;height:42px;background:#fff;border-radius:50%;padding:4px}.np .n-pill{display:inline-flex;gap:8px;align-items:center;border:1px solid #ffffff55;background:#ffffff12;border-radius:99px;padding:6px 14px;font-size:13px;font-weight:700}.np .n-pill i{width:7px;height:7px;border-radius:50%;background:var(--t)}.np h1{font-size:32px;font-weight:800;margin:20px auto 18px;max-width:860px}.np h1 span{color:var(--t)}.np .n-mark{font:700 21px/1.7 var(--h);display:inline;box-shadow:inset 0 -.5em 0 #00a396a8;padding:0 5px;-webkit-box-decoration-break:clone;box-decoration-break:clone}.np .n-risk{font:700 18px var(--h);margin:20px 0 28px}.np .n-cta{display:block;max-width:420px;margin:0 auto;background:linear-gradient(135deg,#00a396,#007f75);color:#fff;text-decoration:none;border-radius:16px;padding:17px 20px;font:800 20px/1.3 var(--h);text-align:center;box-shadow:0 18px 44px -14px #00ccbb99}.np .n-cta small{display:block;font:400 15px/1.5 \'Lato\',sans-serif;margin-top:3px}.np .n-cta:focus-visible{outline:3px solid #fff;outline-offset:3px}.np section{padding:60px 20px}.np h2{font-size:28px;font-weight:800;text-align:center;max-width:720px;margin:0 auto}.np .n-sub{text-align:center;color:var(--mu);max-width:560px;margin:12px auto 0}.np .n-dark .n-sub{color:#c4d8d4}.np .n-res{background:#f3f8f7}.np .n-grid{display:grid;gap:20px;max-width:1080px;margin:32px auto 0}.np .n-v{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 14px 36px -20px #0a3c3766}.np .n-im{position:relative}.np .n-im img{width:100%;aspect-ratio:16/9;object-fit:cover}.np .n-im i{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:#00a396;box-shadow:0 0 0 7px #ffffff55}.np .n-im i::after{content:"";position:absolute;left:25px;top:20px;border:11px solid transparent;border-left:18px solid #fff;border-right:0}.np .n-solo .n-im i{left:15%}.np .n-v h3{font-size:20px;font-weight:600;line-height:1.35;padding:18px 20px 14px}.np .n-v h3 b{font-weight:800}.np .n-w{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 20px;padding:12px 0 16px;border-top:1px solid #e3eae8;font-weight:700;font-size:16px}.np .n-w em{display:block;font-style:normal;font-weight:400;font-size:15px;color:var(--mu)}.np .n-st{color:#e39a12;white-space:nowrap;letter-spacing:1px}.np .n-k{display:grid;gap:14px;max-width:1080px;margin:32px auto 0;text-align:left}.np .n-k div{border:1px solid #ffffff26;background:#ffffff0d;border-radius:18px;padding:22px}.np .n-k svg{width:38px;height:38px;padding:9px;border-radius:50%;background:#00ccbb26}.np .n-k h3{font-size:19px;margin:14px 0 6px}.np .n-k p{color:#cfe0dc}.np .n-f{max-width:940px;margin:0 auto;text-align:center}.np .n-f img{width:190px;height:190px;border-radius:50%;object-fit:cover;object-position:50% 15%;margin:26px auto 22px}.np .n-f p{max-width:560px;margin:0 auto 14px}.np .n-f strong{display:block;font:800 18px var(--h);margin-top:20px}.np .n-f span{color:var(--mu)}.np .n-first{display:flex;justify-content:center;align-items:center;gap:9px;margin-top:20px;color:var(--mu);font-size:16px}.np .n-first i{width:9px;height:9px;border-radius:50%;background:#0e9f6e;box-shadow:0 0 0 4px #0e9f6e2e}.np .n-end .n-sub{margin-bottom:28px}.np footer{background:#06120f;color:#b6c9c5;text-align:center;padding:30px 20px;font-size:15px}.np footer .n-brand{color:#fff;margin-bottom:10px}.np footer a{color:#d5e5e1}@media(min-width:800px){.np .n-hero{padding:38px 20px 92px}.np h1{font-size:54px}.np .n-mark{font-size:28px}.np .n-risk{font-size:22px}.np section{padding:84px 24px}.np h2{font-size:40px}.np .n-grid{grid-template-columns:repeat(2,1fr);gap:28px}.np .n-k{grid-template-columns:repeat(3,1fr);gap:20px}.np .n-f{display:grid;grid-template-columns:340px 1fr;gap:52px;align-items:center;text-align:left}.np .n-f img{width:340px;height:340px;border-radius:24px;margin:0}.np .n-f h2{text-align:left;margin-bottom:18px}.np .n-f p{margin-left:0}.np .n-f h2.n-m{display:none}}@media(max-width:799px){.np .n-f h2.n-d{display:none}}.np button.n-im{display:block;width:100%;border:0;padding:0;background:#0b211d;cursor:pointer;aspect-ratio:16/9;overflow:hidden}.np .n-im iframe{position:absolute;inset:0;width:100%;height:100%;border:0}#np-check{padding-bottom:28px}.np-first{background:#f3f8f7;padding:20px 20px 60px}.np-first .n-first{margin-top:0}body.np-on:not(.ob-done) #onebox-root>section,body.np-on:not(.ob-done) #onebox-root>.topbar,body.np-on:not(.ob-done) #onebox-root>.hero,body.np-on:not(.ob-done) #onebox-root>.truststrip,body.np-on:not(.ob-done) #onebox-root>.obfooter,body.np-on .sticky-cta,body.ob-done .np{display:none}body.np-on:not(.ob-done) .boxwrap{margin-top:0;background:#f3f8f7}@media(min-width:800px){.np-first{padding-bottom:84px}}' : "");
 
   /* ---------- page skeleton ---------- */
   var root = document.getElementById("onebox-root");
@@ -386,7 +392,7 @@
       '<span class="cap">' + esc(label) + "</span></button>";
   }
 
-  var page = "" +
+  var page = (NP ? '<div class="np"><header class="n-dark n-hero"><div class="n-brand"><img src="https://images.leadconnectorhq.com/image/f_webp/q_80/r_240/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/61e6fdcad646e289f9bae363.png" alt="">PMU Bookings On Demand</div><div class="n-pill"><i></i>Only for permanent makeup artists</div><h1>Get <span>15-30 financially qualified</span> bookings to your studio</h1><div><span class="n-mark">You only pay us after clients pay you.</span></div><p class="n-risk">Try it for 30 days, risk-free.</p><a class="n-cta" href="#np-check">Check availability<small>See if your territory is already taken</small></a></header><section class="n-res"><h2>PMU artists tell you how it went</h2><p class="n-sub">Real interviews with our PMU artists.</p><div class="n-grid"><article class="n-v"><button type="button" class="n-im" data-nid="rgs4u6l8d5"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/447d316ac983aac4620af95e0c5402dd.jpg?image_crop_resized=960x540" alt="Play the interview with Lisa Bee"><i></i></button><h3><b>Six figures</b> without needing to post on social media</h3><div class="n-w"><span>Lisa Bee <em>Atlanta, GA</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v"><button type="button" class="n-im" data-nid="gxdwoxhndt"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/8b08d8de07b81a2a7e34cecfe059f8f2.jpg?image_crop_resized=960x540" alt="Play the interview with Tonni"><i></i></button><h3>From $3k to <b>$12k a month</b> in 4 months</h3><div class="n-w"><span>Tonni <em>Puyallup, WA</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v n-solo"><button type="button" class="n-im" data-nid="jxhlqg7294"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/cd4aee4c0eecc3618f43b717988c05a62af54816.jpg?image_crop_resized=960x540" alt="Play the interview with Dulce"><i></i></button><h3>From $1,500 to <b>$9,500 a month</b> in 3 months</h3><div class="n-w"><span>Dulce <em>San Antonio, TX</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v"><button type="button" class="n-im" data-nid="b5fi6btwv8"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/a81c5e43c1613f6498b58ceccdde8aac.jpg?image_crop_resized=960x540" alt="Play the interview with Martha"><i></i></button><h3><b>Doubled her income</b> in 30 days</h3><div class="n-w"><span>Martha <em>Whipple, OH</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v n-solo"><button type="button" class="n-im" data-nid="1dfxla3d8c"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/6eec51f79e8b8dc2e27d237976442f692547a625.jpg?image_crop_resized=960x540" alt="Play the interview with Erin"><i></i></button><h3><b>60+ bookings</b> in under 90 days</h3><div class="n-w"><span>Erin <em>Grayslake, IL</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v n-solo"><button type="button" class="n-im" data-nid="qmurqsncly"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/88a77cdbec910515808471c6d2bd9440.jpg?image_crop_resized=960x540" alt="Play the interview with Tanisa"><i></i></button><h3><b>Booked out</b> 2 months straight</h3><div class="n-w"><span>Tanisa <em>Marietta, GA</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v n-solo"><button type="button" class="n-im" data-nid="bj1741zvza"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/abadaf37ea28f91399196fcb63962ba9.jpg?image_crop_resized=960x540" alt="Play the interview with Porscha"><i></i></button><h3><b>3X her business</b> with a system to grow</h3><div class="n-w"><span>Porscha <em>Orange Park, FL</em></span><span class="n-st">★★★★★</span></div></article><article class="n-v"><button type="button" class="n-im" data-nid="0coykd6lw2"><img loading="lazy" src="https://embed-ssl.wistia.com/deliveries/a13bbb216c74c03477fa7dcc9c21ac3c.jpg?image_crop_resized=960x540" alt="Play the interview with Nahid"><i></i></button><h3><b>3X her bookings</b> with one system</h3><div class="n-w"><span>Nahid <em>Avon, CT</em></span><span class="n-st">★★★★★</span></div></article></div></section><section class="n-dark"><h2>You only pay after clients pay you.<br>100% performance based.</h2><p class="n-sub">We bring the clients. You do the work you love.</p><div class="n-k"><div><svg viewBox="0 0 24 24" fill="none" stroke="#00ccbb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg><h3>Results come first</h3><p>Your client comes in and pays you. Only then do you pay us.</p></div><div><svg viewBox="0 0 24 24" fill="none" stroke="#00ccbb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg><h3>30 days to decide</h3><p>Try it for 30 days, risk-free. Look at the bookings on your calendar and decide.</p></div><div><svg viewBox="0 0 24 24" fill="none" stroke="#00ccbb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg><h3>One artist per area</h3><p>We work with one PMU artist per area. If yours is taken, you can join the waitlist.</p></div></div></section><section><div class="n-f"><h2 class="n-m">Meet Nicolas, the founder</h2><img src="https://images.leadconnectorhq.com/image/f_webp/q_80/r_1200/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/61d0b4dc18b96a8317592f73.jpeg" loading="lazy" alt="Nicolas, founder of PMU Bookings On Demand"><div><h2 class="n-d">Meet Nicolas, the founder</h2><p>We started PMU Bookings On Demand 8 years ago. Since then, we have managed over $5,000,000 in Facebook ads. We currently manage over $200,000 in monthly ad spend.</p><p>Try it for 30 days, and you only pay us after clients pay you.</p><strong>Nicolas</strong><span>Founder &amp; CEO, PMU Bookings On Demand</span></div></div></section><section class="n-res" id="np-check"><h2>Is your territory still open?</h2><p class="n-sub">Answer a few short questions to find out.</p></section></div>' : "") +
     /* PPS: no white logo band — the hero opens the page and the logo still
        lives in the footer; saves a full band of scrolling on phones. */
     (PPS ? "" : '<div class="topbar"><img src="' + IMG.logo + '" alt="PMU Bookings On Demand logo"><span class="wordmark">PMU Bookings On Demand</span></div>') +
@@ -395,7 +401,7 @@
     '<div class="boxwrap" id="boxanchor"><div class="obox" id="obox">' +
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
-    "</div></div>" +
+    "</div></div>" + (NP ? '<div class="np"><div class="np-first"><div class="n-first"><i></i>The first artist to claim an area gets it</div></div><section class="n-dark n-end"><h2>Your next client could be looking for you now</h2><p class="n-sub">Get 15-30 financially qualified bookings to your studio. You only pay us after clients pay you. Try it for 30 days, risk-free.</p><a class="n-cta" href="#np-check">Check availability<small>See if your territory is already taken</small></a></section><footer><div class="n-brand"><img src="https://images.leadconnectorhq.com/image/f_webp/q_80/r_240/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/61e6fdcad646e289f9bae363.png" alt="">PMU Bookings On Demand</div>© 2027 PMU Bookings On Demand. All rights reserved.<br><a href="https://www.pmu-bookings.com/8-terms" target="_blank" rel="noopener">Terms</a> · <a href="https://www.pmu-bookings.com/7-privacy-policy" target="_blank" rel="noopener">Privacy Policy</a></footer></div>' : "") +
     '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 ' + (NEW ? "PMU" : "permanent makeup") + ' artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
@@ -455,6 +461,7 @@
     '<div class="obtoast" id="ob-toast"></div>';
 
   root.innerHTML = page;
+  if (NP) document.body.classList.add("np-on");
 
   /* ---------- shared helpers ---------- */
   var slideEl = document.getElementById("obslide");
@@ -590,7 +597,15 @@
     slideEl.classList.add("in");
     setProgress();
     updSticky();
+    /* New first page: the box sits low on a long page, so after each question
+       bring it back into view if it ended up cut off. Never on page load. */
+    if (NP && rendered) {
+      var bt = $("obox").getBoundingClientRect().top;
+      if (bt < 0 || bt > window.innerHeight * 0.4) window.scrollTo({ top: window.scrollY + bt - 24, behavior: "auto" });
+    }
+    rendered = true;
   }
+  var rendered = false;
 
   /* ---------- server calls ---------- */
   function post(path, body) {
@@ -1585,10 +1600,22 @@
   window.addEventListener("resize", updSticky);
   function toBox() {
     var smooth = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    $("boxanchor").scrollIntoView({ behavior: smooth ? "smooth" : "auto" });
+    $(NP && S.phase !== "done" ? "np-check" : "boxanchor").scrollIntoView({ behavior: smooth ? "smooth" : "auto" });
   }
   $("ob-stickybtn").onclick = toBox;
   $("ob-finalbtn").addEventListener("click", function (e) { e.preventDefault(); toBox(); });
+
+  if (NP) root.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest(".np a.n-cta,.np button.n-im") : null;
+    if (!t) return;
+    if (t.tagName === "A") { e.preventDefault(); return toBox(); }
+    var f = document.createElement("iframe");
+    f.src = "https://fast.wistia.net/embed/iframe/" + t.getAttribute("data-nid") + "?autoPlay=true&videoFoam=true";
+    f.title = "Interview"; f.setAttribute("allow", "autoplay; fullscreen"); f.setAttribute("allowfullscreen", "");
+    var box = document.createElement("div");
+    box.className = "n-im"; box.style.aspectRatio = "16/9"; box.appendChild(f);
+    t.parentNode.replaceChild(box, t);
+  });
 
   /* ---------- visit beacon (one per visitor per day, same as B2C) ---------- */
   var VID = "";

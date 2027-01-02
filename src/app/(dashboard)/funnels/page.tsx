@@ -482,6 +482,7 @@ function B2BSplitTable({ rows, ab }: { rows: Funnel[]; ab: Record<string, AbResu
             <th className="py-1 pr-3 font-medium">Visitors</th>
             <th className="py-1 pr-3 font-medium">Leads</th>
             <th className="py-1 pr-3 font-medium">Scheduled a call</th>
+            <th className="py-1 pr-3 font-medium" title="Out of every 100 people who opened the page, how many booked a call (Discovery or Quick Start)">Calls per 100 visitors</th>
             <th className="py-1 pr-3 font-medium">Showed (discovery)</th>
             <th className="py-1 pr-3 font-medium">Had the demo</th>
             <th className="py-1 pr-3 font-medium">Closed</th>
@@ -493,7 +494,7 @@ function B2BSplitTable({ rows, ab }: { rows: Funnel[]; ab: Record<string, AbResu
             if (!d?.variants) {
               return (
                 <tr key={f.slug} className="border-t border-[#eef2f6]">
-                  <td className="py-1.5 pr-3 text-[#97a5b8]" colSpan={7}>loading…</td>
+                  <td className="py-1.5 pr-3 text-[#97a5b8]" colSpan={8}>loading…</td>
                 </tr>
               );
             }
@@ -516,13 +517,14 @@ function B2BSplitTable({ rows, ab }: { rows: Funnel[]; ab: Record<string, AbResu
                 <td className="py-1.5 pr-3">{v.leads != null ? <>{metricBtn(k("leads"), v.leads, P?.leads)}{rate(v.leads, v.visitors)}</> : <span className="text-[10px] text-[#97a5b8]">in GHL</span>}
                   {O?.direct ? <span className="ml-1 text-[10px] text-[#97a5b8]" title="Came to the one-box without the test link (typed address, bookmark, old message) — real leads, but not counted on either side of the test.">+{O.direct} direct</span> : null}</td>
                 <td className="py-1.5 pr-3">{metricBtn(k("calls"), O?.calls, P?.calls)}{rate(O?.calls, v.leads)}</td>
+                <td className="py-1.5 pr-3 font-semibold">{O?.calls != null && v.visitors ? Math.round((O.calls / v.visitors) * 1000) / 10 : "—"}</td>
                 <td className="py-1.5 pr-3">{metricBtn(k("showed"), O?.showed, P?.showed)}{rate(O?.showed, O?.calls)}</td>
                 <td className="py-1.5 pr-3">{metricBtn(k("demo"), O?.demo, P?.demo)}{rate(O?.demo, O?.showed)}</td>
                 <td className="py-1.5 pr-3">{metricBtn(k("closed"), O?.closed, P?.closed, "font-semibold text-[#15803d]")}{rate(O?.closed, O?.demo)}</td>
               </tr>
               {openPeople && (
                 <tr className="border-t border-[#f4f7fa] bg-[#f8fdfc]">
-                  <td colSpan={7} className="py-2 px-3">
+                  <td colSpan={8} className="py-2 px-3">
                     <div className="text-[11px] text-[#1c2b3a]">
                       <b>{label} — {v.label}</b> ({openPeople.length})
                       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
