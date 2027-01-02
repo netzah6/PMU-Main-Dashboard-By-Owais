@@ -373,8 +373,9 @@
 ".hero .sub{font-size:clamp(11.5px,3.15vw,19px);line-height:1.45}" :
 /* Owner 11/09/2026: no "Step 1 of 9" row (bar + label) on any step, and the
    room it freed spread as breathing space, so a phone shows logo → headline →
-   "Check My Area" in one screen without crowding. */
-".ob-head{display:none}.ob-body{padding-top:26px}@media (max-width:520px){.ob-body{padding-top:24px}}" +
+   "Check My Area" in one screen without crowding. 01/02/2027 (INBOX 507):
+   the line is back, without the "Step 1 of 9" words. */
+".ob-steplabel{display:none}.ob-head{padding-top:24px}.ob-body{padding-top:20px}@media (max-width:520px){.ob-head{padding-top:22px}.ob-body{padding-top:18px}}" +
 ".hero .onlyfor{margin-bottom:16px}.hero .sub{margin-top:18px}.hero .sub small{margin-top:10px}.q-title{margin-bottom:8px}") +
 (NEW ? ".ob-body{min-height:0}" +
 "body:not(.ob-done) #onebox-root>section{padding-top:84px;padding-bottom:84px}" +
@@ -608,7 +609,9 @@
 
   function setProgress() {
     var pct, label;
-    if (S.phase === "qa") { var sp = stepPos(); pct = 8 + Math.round((Math.max(0, sp.i) / (sp.n - 1)) * 80); label = "Step " + (sp.i + 1) + " of " + sp.n; }
+    if (S.phase === "qa") { var sp = stepPos(); 
+      /* Owner 01/02/2027 (INBOX 507): the line already starts at 20% on the first question, on both surveys. */
+      pct = (PPS ? 8 : 20) + Math.round((Math.max(0, sp.i) / (sp.n - 1)) * (PPS ? 80 : 70)); label = "Step " + (sp.i + 1) + " of " + sp.n; }
     else if (S.phase === "dq") { pct = 100; label = "Application reviewed"; }
     else if (S.phase === "checking") { pct = 92; label = "Checking…"; }
     else if (S.phase === "booking") { pct = 96; label = "Almost done"; }
