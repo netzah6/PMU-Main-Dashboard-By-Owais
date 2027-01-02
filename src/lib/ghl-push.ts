@@ -140,6 +140,7 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
             ...(a.path ? [
               `Services: ${a.services}`,
               ...(a.browprice ? [`Brow price: $${a.browprice}`] : []),
+              ...(a.budget ? [`Can invest $20 a day in ads: ${a.budget}`] : []),
               `Sent to: ${a.path}`,
             ] : []),
             ...(a.program ? [

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { bookAppointmentForLead, pushLeadToGhl } from "@/lib/ghl-push";
 import { runRepeatRestartForLead } from "@/lib/repeat-restart";
-import { runB2bAfterPush } from "@/lib/b2b-restart";
+import { pushTag, runB2bAfterPush } from "@/lib/b2b-restart";
 import { addOneboxBookedTag, ensureContactOwner } from "@/lib/artist-notify";
 import { filePaidNotBookedAlert, paidCardOnBoard, resolvePaidNotBookedAlert } from "@/lib/alerts";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
       // short-survey arm never asked about commuting — same "Yes" the live push sends
       answers: !isB2B && !a.commutable && a.shortq2 === "b" ? { ...a, commutable: "Yes" } : a,
       isB2B, b2bFieldMap: extras.b2b?.fieldMap,
-      surveyTag: isB2B ? (extras.b2b?.tag || "b2b-onebox-survey") : "onebox-survey",
+      surveyTag: isB2B ? pushTag(extras.b2b?.tag || "b2b-onebox-survey", a.budget) : "onebox-survey",
       withTag, partial: false, disqualified,
     });
     if (push.contactId) {
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
         .update({ ghl_contact_id: push.contactId, ...(paid ? {} : { ghl_status: "created" }) })
         .eq("id", lead.id);
       if (isB2B && a.path) {
-        await runB2bAfterPush(svc, { locationId: client.location_id as string, contactId: push.contactId, slug: lead.slug as string, path: a.path, surveyTag: extras.b2b?.tag || "b2b-onebox-survey", newLeadId: withTag ? Number(lead.id) : null });
+        await runB2bAfterPush(svc, { locationId: client.location_id as string, contactId: push.contactId, slug: lead.slug as string, path: a.path, budget: a.budget, surveyTag: extras.b2b?.tag || "b2b-onebox-survey", newLeadId: withTag ? Number(lead.id) : null });
       }
       // A repeat lead whose live push failed: the tag re-add above starts nothing for her either.
       if (withTag && !isB2B && !disqualified) {

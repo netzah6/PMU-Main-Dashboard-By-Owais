@@ -8,7 +8,7 @@ import { getSurveyFieldMap, fmtReservedTime } from "@/lib/onebox";
 import { pushLeadToGhl, cleanTz } from "@/lib/ghl-push";
 import { ingestRow } from "@/lib/direct-ingest";
 import { runRepeatRestartForLead } from "@/lib/repeat-restart";
-import { runB2bAfterPush } from "@/lib/b2b-restart";
+import { pushTag, runB2bAfterPush } from "@/lib/b2b-restart";
 import { depAskEndedAt } from "@/lib/dep-ask";
 import { timeReplyAtPick } from "@/lib/time-reply";
 import { waitUntil } from "@vercel/functions";
@@ -205,6 +205,8 @@ export async function POST(req: NextRequest) {
         program: String(body.program ?? "").slice(0, 20),
         // New first page (quickStart): which call she was sent to. Empty on every other page.
         path: String(body.path ?? "").slice(0, 30),
+        // "$20 a day for ads?" (INBOX 493-495): only asked when she books inside the form.
+        ...(body.budget === "yes" || body.budget === "no" ? { budget: body.budget as string } : {}),
       }
     : {
         area: String(body.area ?? ""),
@@ -268,7 +270,7 @@ export async function POST(req: NextRequest) {
   const ghlAnswers = commuteNotAsked ? { ...answers, commutable: "Yes" } : answers;
   const push = await pushLeadToGhl({
     locationId, fullName, phone, email, answers: ghlAnswers,
-    isB2B, b2bFieldMap: extras.b2b?.fieldMap, surveyTag,
+    isB2B, b2bFieldMap: extras.b2b?.fieldMap, surveyTag: pushTag(surveyTag, answers.budget),
     withTag: true, partial, disqualified,
     timezone: cleanTz(body.tz),
     // The artist page never waits for this answer, so the server may.
@@ -433,7 +435,7 @@ export async function POST(req: NextRequest) {
   /* Artist page: her own Quick Start link (filled or emptied), and the
      messages start again when she answers a second time. */
   if (contactId && isB2B && answers.path) {
-    waitUntil(runB2bAfterPush(svc, { locationId, contactId, slug, path: answers.path, surveyTag, newLeadId: partial ? null : (leadRow?.id ?? null) }));
+    waitUntil(runB2bAfterPush(svc, { locationId, contactId, slug, path: answers.path, surveyTag, budget: answers.budget, newLeadId: partial ? null : (leadRow?.id ?? null) }));
   }
 
   return NextResponse.json({ ok: true, ghl: ghlStatus });
