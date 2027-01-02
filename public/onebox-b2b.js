@@ -1154,7 +1154,15 @@
 ".qs-vbox video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}.qs-vbox.on .qs-play{display:none}" +
 ".qs-play{width:68px;height:68px;border-radius:50%;background:var(--qbtn);display:grid;place-items:center;position:relative;box-shadow:0 4px 18px rgba(0,0,0,.35)}" +
 ".qs-play::after{content:\"\";border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px}" +
-".qs-bar{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.2)}.qs-bar i{display:block;height:100%;width:0;background:#00ccbb}" +
+/* Slim locked bar + settings on the video (owner 01/01/2027, INBOX 468-470). */
+".qs-wrap{position:relative}.qs-wrap:not(:has(+.qs-lock[hidden])) .qs-vbox{border-radius:12px 12px 0 0}" +
+".qs-lock{position:relative;display:block;width:100%;min-height:26px;border:0;margin:0;padding:0 8px;border-radius:0 0 12px 12px;background:#123f3a;overflow:hidden;color:#fff;font:400 12.5px/26px Lato,system-ui,sans-serif;text-align:center;cursor:default}" +
+".qs-lock i{position:absolute;left:0;top:0;bottom:0;width:0;background:#00877c}.qs-lock span{position:relative}.qs-lock.open{cursor:pointer}" +
+".qs-gear{position:absolute;right:0;bottom:0;width:44px;height:44px;border:0;padding:0;background:none;cursor:pointer;z-index:2;display:grid;place-items:center}" +
+".qs-gear span{width:30px;height:30px;border-radius:50%;background:rgba(10,25,23,.78);display:grid;place-items:center}.qs-gear[aria-expanded=true] span{background:#00877c}" +
+".qs-menu{position:absolute;right:6px;bottom:44px;width:292px;max-width:calc(100% - 12px);background:#0f2421;border-radius:12px;padding:9px 10px 10px;z-index:3;color:#fff}" +
+".qsp .qs-menu p{margin:0 0 5px;font:700 12.5px/1.4 Lato,system-ui,sans-serif;color:#b9d5d1}.qs-menu div{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}" +
+".qs-menu button{min-height:44px;border:0;border-radius:8px;padding:0;background:#2e403d;color:#fff;font:700 14px Lato,system-ui,sans-serif;cursor:pointer}.qs-menu button[aria-pressed=true]{background:#00ccbb;color:#06302d}" +
 ".qs-hint{font-size:14.5px;font-weight:600;color:var(--qsoft);text-align:center;margin:10px 0 4px}" +
 ".qs-cal{margin:24px 0 0;background:#fff;border-radius:20px;padding:24px 18px;box-shadow:0 24px 60px -18px rgba(10,60,55,.28),0 4px 16px rgba(10,60,55,.08);animation:qsup .5s ease}.qsp [hidden]{display:none!important}" +
 "@keyframes qsup{from{opacity:0;transform:translateY(12px)}}@media(prefers-reduced-motion:reduce){.qs-cal{animation:none}}" +
@@ -1211,10 +1219,15 @@
       '<h1>You\'re a fit for our <span class="qs-l2"><em>pay-per-appointment</em> program</span>' + (ar ? '<span class="qs-l3">in ' + esc(ar) + "</span>" : "") + "</h1>" +
       "<p><mark>You only pay us after you get paid</mark></p>" +
       '<p class="qs-next">👇 Next step: watch this short video (9 min) to book your call with us</p></header>' +
-      '<main class="qs-main"><div class="qs-video"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
+      '<main class="qs-main"><div class="qs-video"><div class="qs-wrap"><div class="qs-vbox" id="qs-vbox" role="button" tabindex="0" aria-label="Play video">' +
       '<video id="qs-vid" src="' + QV + 'quick-start-v12.mp4" poster="' + QV + 'poster-v11.jpg" preload="metadata" playsinline></video>' +
-      '<div class="qs-play" aria-hidden="true"></div><div class="qs-bar"><i id="qs-prog"></i></div></div>' +
-      '<p class="qs-hint" id="qs-hint">Booking opens at 9:00 in the video.</p></div>' +
+      '<div class="qs-play" aria-hidden="true"></div></div>' +
+      '<button type="button" class="qs-gear" id="qs-gear" aria-label="Video settings" aria-expanded="false"><span><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.5L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.5l.4-2.6a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span></button>' +
+      '<div class="qs-menu" id="qs-menu" hidden><p>Speed</p><div role="group" aria-label="Video speed">' + [1, 1.25, 1.5, 2].map(function (r) {
+        return '<button type="button" data-r="' + r + '" aria-pressed="' + (r === 1) + '">' + r + "x</button>";
+      }).join("") + "</div></div></div>" +
+      '<button type="button" class="qs-lock" id="qs-lock" aria-disabled="true"><i id="qs-fill"></i><span id="qs-left"></span></button>' +
+      '<p class="qs-hint" id="qs-hint" hidden></p></div>' +
       '<div class="qs-cal" id="qs-cal" hidden><div id="qs-pick"><h2>Book your Quick Start Call</h2><ul class="qs-terms">' +
       "<li>✅ $0 upfront and no monthly fee</li>" +
       "<li>✅ We run your ads, follow up with every lead, and book them on your calendar</li>" +
@@ -1234,28 +1247,52 @@
     watchSec = Math.floor(Q.pos);
     document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") watchAt(Q.pos, true); });
     window.addEventListener("pagehide", function () { watchAt(Q.pos, true); });
+    /* The bar fills up to 9:00 of the VIDEO, so a faster speed gets there sooner. */
+    function lockBar() {
+      var open = !$("qs-cal").hidden, left = Math.max(1, Math.round((QS_OPEN - Q.pos) / 60));
+      $("qs-fill").style.width = (open ? 100 : Math.min(100, Q.pos / QS_OPEN * 100)) + "%";
+      var t = open ? "<b>📅 Pick my call time</b> 👇" : "<b>🔒 Pick my call time</b> · opens in " + left + " min";
+      if ($("qs-left").getAttribute("data-t") !== t) { $("qs-left").setAttribute("data-t", t); $("qs-left").innerHTML = t; }
+      $("qs-lock").classList.toggle("open", open);
+      $("qs-lock").setAttribute("aria-disabled", String(!open));
+      $("qs-lock").hidden = !!S.booked;
+    }
+    $("qs-lock").onclick = function () {
+      if (!$("qs-cal").hidden) $("qs-cal").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    function menu(show) { $("qs-menu").hidden = !show; $("qs-gear").setAttribute("aria-expanded", String(show)); }
+    $("qs-gear").onclick = function () { menu($("qs-menu").hidden); };
+    var rate = 1;
+    $("qs-menu").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-r]");
+      if (!b) return;
+      rate = +b.getAttribute("data-r");
+      vid.defaultPlaybackRate = vid.playbackRate = rate;
+      $("qs-menu").querySelectorAll("[data-r]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      menu(false);
+    });
     function openCal() {
       if (!$("qs-cal").hidden) return;
       $("qs-cal").hidden = false;
-      $("qs-hint").hidden = true;
+      lockBar();
       Q.opened = true;
       quickSave();
       if (S.booked) quickDone(); else paintQuick();
     }
     vid.addEventListener("timeupdate", function () {
       if (!vid.duration) return;
-      $("qs-prog").style.width = (vid.currentTime / vid.duration * 100) + "%";
       if (vid.currentTime >= QS_OPEN) openCal();
       Q.pos = vid.currentTime;
+      lockBar();
       watchAt(Q.pos, Q.pos >= QS_OPEN && watchSec < QS_OPEN);
       if (Math.abs(Q.pos - lastSave) > 5) { lastSave = Q.pos; quickSave(); }
     });
     vid.addEventListener("ended", openCal);
-    vid.addEventListener("play", function () { if (!played) { played = true; watch("play"); } box.classList.add("on"); box.setAttribute("aria-label", "Pause video"); });
+    vid.addEventListener("play", function () { if (vid.playbackRate !== rate) vid.playbackRate = rate; if (!played) { played = true; watch("play"); } box.classList.add("on"); box.setAttribute("aria-label", "Pause video"); });
     vid.addEventListener("pause", function () { watchAt(Q.pos, true); box.classList.remove("on"); box.setAttribute("aria-label", "Play video"); });
-    vid.addEventListener("error", function () { $("qs-hint").textContent = "The video did not load. Please refresh the page."; });
+    vid.addEventListener("error", function () { $("qs-hint").hidden = false; $("qs-hint").textContent = "The video did not load. Please refresh the page."; });
     if (Q.pos > 1) vid.addEventListener("loadedmetadata", function () { if (Q.pos < vid.duration - 1) vid.currentTime = Q.pos; }, { once: true });
-    function play() { if (vid.paused) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); } else vid.pause(); }
+    function play() { if (!$("qs-menu").hidden) return menu(false); if (vid.paused) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); } else vid.pause(); }
     box.addEventListener("click", play);
     box.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
     $("qs-go").onclick = bookQuick;
@@ -1267,6 +1304,7 @@
       try { sessionStorage.removeItem(QS_KEY); } catch (e) {}
       location.reload();
     });
+    lockBar();
     if (Q.opened || S.booked) openCal();
     if (!S.booked) loadSlots(paintQuick);
   }
@@ -1332,6 +1370,7 @@
   }
   function quickDone() {
     $("qs-pick").hidden = true;
+    $("qs-lock").hidden = true;
     $("qs-done").hidden = false;
     $("qs-when").textContent = "Your Quick Start Call is " + quickWhen(S.booked.iso) + ". You'll get a text and an email with the Zoom link.";
   }
