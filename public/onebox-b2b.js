@@ -562,7 +562,9 @@
   /* New first page: same questions, minus the long first line and the current
      revenue question, plus services and brow price (words from the PPS survey). */
   var QS_NEW = QS_STD.reduce(function (out, q) {
-    if (q.key === "area") out.push({ key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
+    if (q.key === "area") out.push(NP
+      ? { key: "area", type: "zip", title: "What area do you serve?", note: "Enter your zip code", ph: "e.g. 33130", btn: q.btn }
+      : { key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
     else if (q.key === "rev") out.push(QS_PPS[2], QS_PPS[3]);
     else out.push(q);
     return out;
@@ -723,6 +725,9 @@
       h += '<input class="tin" id="ob-qin" type="text" autocomplete="' + (q.key === "area" ? "address-level2" : "off") + '" placeholder="' + q.ph + '" value="' + esc(S.answers[q.key] || "") + '">';
       h += '<button type="button" class="cta" id="ob-qgo">' + q.btn + " →</button>";
       if (q.skip) h += '<div class="backrow" style="margin-top:6px"><button type="button" class="backlink" id="ob-qskip">' + q.skip + " →</button></div>";
+    } else if (q.type === "zip") {
+      h += '<div class="field" id="ob-f_zip"><input class="tin" id="ob-qin" type="text" autocomplete="postal-code" autocapitalize="characters" maxlength="12" aria-label="Zip code" aria-describedby="ob-ziperr" placeholder="' + q.ph + '" value="' + esc(S.answers.zip || "") + '"><div class="ferr" id="ob-ziperr" role="alert"></div></div>';
+      h += '<button type="button" class="cta" id="ob-qgo">' + q.btn + " →</button>";
     } else if (q.type === "multi") {
       var chosen = S.answers[q.key] || [];
       h += '<div class="opts">';
@@ -750,7 +755,7 @@
       h += '<div class="field" id="ob-f_name"><label>FULL NAME</label><input class="tin" id="ob-in_name" type="text" autocomplete="name" placeholder="Full Name" value="' + esc(S.name) + '"><div class="ferr">Please enter your full name</div></div>';
       h += '<div class="pf' + (hasName ? " show" : "") + '" id="ob-pf_phone"><div class="field" id="ob-f_phone"><label>PHONE</label><input class="tin" id="ob-in_phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 123-4567" value="' + esc(S.phone) + '"><div class="ferr">Please enter a valid phone number</div></div></div>';
       h += '<div class="pf' + (hasPhone ? " show" : "") + '" id="ob-pf_email"><div class="field" id="ob-f_email"><label>EMAIL</label><input class="tin" id="ob-in_email" type="email" inputmode="email" autocomplete="email" placeholder="you@studio.com" value="' + esc(S.email) + '"><div class="ferr">Please enter a valid email</div></div></div>';
-      var area = S.answers.area ? " In " + esc(S.answers.area) : "";
+      var aw = S.answers.zip ? S.answers.city : S.answers.area, area = aw ? " In " + esc(aw) : "";
       h += '<div class="pf' + (hasPhone ? " show" : "") + '" id="ob-pf_go"><button type="button" class="cta" id="ob-qgo" style="margin-top:8px"><span class="stack"><span>Check Availability' + area + "</span><small>see if your territory is already taken</small></span></button></div>";
       h += '<div class="microtrust"><svg width="15" height="15" viewBox="0 0 24 24"><path fill="#0e9f6e" d="M12 1.5l8.5 4.2v6.1c0 5.3-3.7 9-8.5 10.7C7.2 20.8 3.5 17.1 3.5 11.8V5.7z"/><path d="M8.2 12l2.6 2.6 4.8-5.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> Your info is private — no spam, ever.</div>';
     }
@@ -797,6 +802,34 @@
         /* Lowering a price below 400 retires ITS flex question's answer. */
         if (+v < 400) delete S.answers[q.key === "lipprice" ? "lipflex" : "browflex"];
         next();
+      };
+    } else if (q.type === "zip") {
+      /* Zip code → city (INBOX 486). US and Canada codes only. She is never
+         stuck: a code nobody knows is asked once more, then accepted, and a
+         lookup that does not answer just means no city name on the page. */
+      var zin = $("ob-qin"), asked = "", busy = false;
+      if (S.step !== 0 || S.answers.zip) zin.focus({ preventScroll: true });
+      var zbad = function (t) { $("ob-ziperr").textContent = t; $("ob-f_zip").classList.add("bad"); zin.focus(); };
+      zin.addEventListener("input", function () { $("ob-f_zip").classList.remove("bad"); });
+      zin.addEventListener("keydown", function (e) { if (e.key === "Enter") go.click(); });
+      go.onclick = function () {
+        if (busy) return;
+        var v = zin.value.trim().toUpperCase();
+        var us = /^(\d{5})([-\s]?\d{4})?$/.exec(v), ca = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z])[-\s]?(\d[ABCEGHJ-NPRSTV-Z]\d)$/.exec(v);
+        if (!us && !ca) { zbad("Please enter a valid zip code."); return; }
+        var code = us ? us[1] : ca[1] + " " + ca[2], over = false;
+        function done(j) {
+          if (over || !document.body.contains(zin)) return;
+          over = true; busy = false;
+          if (j && j.found === false && asked !== code) { asked = code; go.innerHTML = q.btn + " →"; zbad("We can’t find this zip code. Please check it."); return; }
+          var city = (j && j.city) || "";
+          S.answers.zip = code; S.answers.city = city; S.area = city;
+          S.answers.area = city ? city + (j.state ? ", " + j.state : "") + " " + code : code;
+          next();
+        }
+        busy = true; go.textContent = "Checking…";
+        setTimeout(function () { done(null); }, 3500);
+        try { fetch(api("zip?z=" + encodeURIComponent(code))).then(function (r) { return r.json(); }).then(done, function () { done(null); }); } catch (e) { done(null); }
       };
     } else if (q.type === "text" || q.type === "textarea") {
       var inp = $("ob-qin");
@@ -993,11 +1026,11 @@
     var h = '<h2 class="goodnews">🎉 Good news' + (f ? ", " + esc(f) : "") + "!</h2>";
     h += '<p class="goodsub">' + T.goodSub.replace("{area}", area) + "</p>";
     /* PPS: no countdown — the owner didn't want the pressure line (2026-09-18). */
-    if (!PPS) h += '<div class="hold">⏳ We’re holding your ' + area + ' spot for <span id="ob-holdt" style="min-width:44px;text-align:left">15:00</span></div>';
+    if (!PPS) h += '<div class="hold">⏳ We’re holding your ' + (S.area ? area + " " : "") + 'spot for <span id="ob-holdt" style="min-width:44px;text-align:left">15:00</span></div>';
     h += '<div class="hostrow"><img src="' + IMG.avatar + '" alt="Nicolas"><div><div class="hn">Nicolas — Founder &amp; CEO</div><div class="hm">Discovery call · 15 min · Zoom or phone</div></div></div>';
     h += '<div id="ob-calarea"></div>';
     h += '<p class="tznote">All times shown in your local timezone</p>';
-    h += '<button type="button" class="cta" id="ob-bookgo" disabled><span class="stack"><span>Claim My ' + area + " Spot</span><small>book the free 15-min call</small></span></button>";
+    h += '<button type="button" class="cta" id="ob-bookgo" disabled><span class="stack"><span>Claim My ' + (S.area ? area + " " : "") + "Spot</span><small>book the free 15-min call</small></span></button>";
     h += '<div class="backrow"><button type="button" class="backlink" id="ob-qback">← Back to my answers</button></div>';
     render(h, back);
     if (!PPS) startHold();
@@ -1200,7 +1233,7 @@
 
   /* Her own area, "in Miami"; empty or a whole sentence = the plain headline. */
   function quickArea() {
-    var ar = String(S.answers.area || "").trim().replace(/\s+/g, " ").replace(/^in /i, "").replace(/[.,!]+$/, "");
+    var ar = String((S.answers.zip ? S.answers.city : S.answers.area) || "").trim().replace(/\s+/g, " ").replace(/^in /i, "").replace(/[.,!]+$/, "");
     if (ar === ar.toLowerCase()) ar = ar.replace(/(^|[\s-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }).replace(/, ([A-Z][a-z])$/, function (m) { return m.toUpperCase(); });
     return ar && ar.length <= 40 ? ar : "";
   }
