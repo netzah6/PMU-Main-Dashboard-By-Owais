@@ -113,7 +113,7 @@ export function WatchBox({ slug }: { slug: string }) {
   return (
     <div className="mt-2 border border-[#9fd8d4] rounded-lg bg-white">
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-2 px-3 py-2 text-left">
-        <span className="text-sm font-medium text-[#1c2b3a]">🎬 New page: where artists stop</span>
+        <span className="text-sm font-medium text-[#1c2b3a]">🎬 Quick Start video page: where artists stop</span>
         {state === "busy" && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#697a91]" />}
         <span className="ml-auto text-[#697a91] text-xs">{open ? "▲" : "▼"}</span>
       </button>
