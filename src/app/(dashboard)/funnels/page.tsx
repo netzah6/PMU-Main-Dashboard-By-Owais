@@ -76,6 +76,8 @@ type Funnel = {
     variant: "std" | "pps"; tag: string; calendarId: string; pixelIds: string[];
     answerKeys: string[]; unmappedKeys: string[];
   } | null;
+  /* B2B only: calls booked (people), how many of them under $500, and the $20 a day answers. */
+  calls?: { total: number; quick: number; budgetYes: number; budgetNo: number; inForm: boolean } | null;
   /* The client's program from the Clients Master sheet — the same row the
      Clients tab edits, so both tabs always show (and change) one truth. */
   program: { version: string; sheetRow: number; ownerName: string; matches: number; via: "exact" | "prefix"; status?: string } | null;
@@ -140,6 +142,11 @@ type HealthCheck = { name: string; ok: boolean; note: string; manual?: boolean; 
 /* Card-list grouping: the agency's own B2B/PPS funnels first (Netzah
    checks their split test daily, 2026-10-06), then V3, V2.3, V1, the
    demo, and anything the sheet can't match. */
+/* Our own pages (owner 01/02/2027, INBOX 503): two separate cards, the normal
+   artist page first, then the "pay us after you get clients" page. */
+const B2B_ORDER: Record<string, number> = { "pmu-bookings": 0, ppa: 1, pps: 2 };
+const B2B_STAGE: Partial<Record<LeadRow["stage"], string>> = { picked_no_deposit: "Picked a time, not booked", paid_booked: "Call booked", paid_no_slot: "Call booked" };
+const B2B_KIND: Record<string, string> = { "pmu-bookings": "Normal artist page", ppa: "Pay us only after you get clients", pps: "Old test page" };
 function programRank(f: Funnel): number {
   if (f.template === "b2b") return -1;
   if (f.slug === "demo-v3") return 6;
@@ -1750,6 +1757,7 @@ export default function FunnelsPage() {
       .filter((f) => !q || haystack(f).includes(q))
       .sort((a, b) =>
         programRank(a) - programRank(b) ||
+        (B2B_ORDER[a.slug] ?? 9) - (B2B_ORDER[b.slug] ?? 9) ||
         Number(b.status === "live") - Number(a.status === "live") ||
         (a.clientName || a.slug).localeCompare(b.clientName || b.slug));
   }, [funnels, search, role]);
@@ -2665,6 +2673,9 @@ export default function FunnelsPage() {
                       f.status === "live" ? "bg-[#e7f6ec] text-[#15803d] border-[#bfe3cd]" : "bg-[#fff3e6] text-[#c2410c] border-[#fdba74]")}>
                       {f.status.toUpperCase()}
                     </span>
+                    {f.template === "b2b" && B2B_KIND[f.slug] && (
+                      <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border bg-[#eaf8f7] text-[#0b7f7f] border-[#9fd8d4]">{B2B_KIND[f.slug]}</span>
+                    )}
                     {f.template !== "b2b" && f.slug !== "demo-v3" && (f.program ? (
                       <button
                         title={`Program from the Clients Master sheet (row ${f.program.sheetRow}, ${f.program.ownerName})` +
@@ -2694,7 +2705,7 @@ export default function FunnelsPage() {
                         A/B TEST LIVE
                       </button>
                     )}
-                    {f.abStatus === "paused" && (
+                    {f.abStatus === "paused" && f.template !== "b2b" && (
                       <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 border bg-[#f6f9fc] text-[#697a91] border-[#e4ebf2]">
                         A/B PAUSED
                       </span>
@@ -2779,6 +2790,13 @@ export default function FunnelsPage() {
                     <b className="text-[#0e9c9c] text-sm">{f.leads}</b> leads
                   </button>
                   {" · "}
+                  {f.calls ? (<>
+                    {f.calls.inForm && <><span title="Their answer to: can you invest $20 a day in ads?">$20 a day: <b className="text-[#1c2b3a] text-sm">{f.calls.budgetYes}</b> yes, <b className="text-[#1c2b3a] text-sm">{f.calls.budgetNo}</b> no</span>{" · "}</>}
+                    <button className="hover:underline" onClick={() => { setLeadsFor(f.slug); setLeadFilter("deposits"); void loadLeads(f.slug); }}>
+                      <b className="text-[#0e9c9c] text-sm">{f.calls.total}</b> calls booked
+                    </button>
+                    {(f.calls.inForm || f.calls.quick > 0) && <> ({f.calls.quick} {f.calls.inForm ? "demo" : "Quick Start"}, {f.calls.total - f.calls.quick} Discovery)</>}
+                  </>) : (<>
                   <button className="hover:underline" onClick={() => { setLeadsFor(f.slug); setLeadFilter("picked_no_deposit"); void loadLeads(f.slug); }}>
                     <b className="text-[#0e9c9c] text-sm">{f.booked}</b> picked
                   </button>
@@ -2786,6 +2804,7 @@ export default function FunnelsPage() {
                   <button className="hover:underline" onClick={() => { setLeadsFor(f.slug); setLeadFilter("deposits"); void loadLeads(f.slug); }}>
                     <b className="text-[#0e9c9c] text-sm">{f.paid}</b> deposits
                   </button>
+                  </>)}
                   <span className="text-[10px] text-[#97a5b8]" title={`last lead ${ago(f.lastLeadAt)} · synced ${ago(f.cvSyncedAt)}`}>
                     {" "}· lead {ago(f.lastLeadAt)}
                   </span>
@@ -3077,7 +3096,9 @@ export default function FunnelsPage() {
               {leadsFor === f.slug && (
                 <div className="mt-3 border-t border-[#eef2f6] pt-3 grid gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {([["all", "All"], ["lead_only", "Stopped at booking"], ["picked_no_deposit", "Picked time, no deposit"], ["deposits", "Paid"], ["paid_booked", "Paid & booked"]] as [string, string][]).map(([k, label]) => (
+                    {((f.template === "b2b"
+                      ? [["all", "All"], ["lead_only", "Stopped at booking"], ["picked_no_deposit", "Picked time, not booked"], ["deposits", "Call booked"]]
+                      : [["all", "All"], ["lead_only", "Stopped at booking"], ["picked_no_deposit", "Picked time, no deposit"], ["deposits", "Paid"], ["paid_booked", "Paid & booked"]]) as [string, string][]).map(([k, label]) => (
                       <button key={k} onClick={() => setLeadFilter(k)}
                         className={cn("text-[11px] rounded-full px-2.5 py-0.5 border",
                           leadFilter === k ? "bg-[#0e9c9c] text-white border-[#0e9c9c]" : "border-[#e4ebf2] hover:bg-[#f6f9fc] text-[#475569]")}>
@@ -3122,7 +3143,7 @@ export default function FunnelsPage() {
                                   <td className="py-1.5 pr-3">{l.variant ?? "direct"}</td>
                                   <td className="py-1.5 pr-3">
                                     <span className={cn("text-[10px] font-semibold rounded-full px-2 py-0.5 border", STAGE_META[l.stage].cls)}>
-                                      {STAGE_META[l.stage].label}
+                                      {(f.template === "b2b" && B2B_STAGE[l.stage]) || STAGE_META[l.stage].label}
                                     </span>
                                   </td>
                                   <td className="py-1.5 pr-3">{l.slot ? new Date(l.slot).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>

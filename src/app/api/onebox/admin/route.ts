@@ -242,14 +242,14 @@ export async function GET(req: NextRequest) {
   // payer picked too); paid = FUNNEL-NATIVE deposits only (statuses our
   // checkout callback sets). "paid-followup" (AI-recovered) counts as
   // picked but never as a funnel deposit.
-  const counts: Record<string, { leads: number; booked: number; paid: number; lastLeadAt: string | null }> = {};
+  const counts: Record<string, { leads: number; booked: number; paid: number; quick: number; budgetYes: number; budgetNo: number; lastLeadAt: string | null }> = {};
   /* Unique clients: same person re-submitting/re-paying within 21 days is
      ONE journey (see personKeys); they count again after 3+ weeks. */
-  type CardJourney = { ms: number; booked: boolean; paid: boolean };
+  type CardJourney = { ms: number; booked: boolean; paid: boolean; budget?: "yes" | "no" };
   const cardJourneys = new Map<string, CardJourney>();
   const sortedLeads = [...(leads ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   for (const l of sortedLeads) {
-    const c = (counts[l.slug] ??= { leads: 0, booked: 0, paid: 0, lastLeadAt: null });
+    const c = (counts[l.slug] ??= { leads: 0, booked: 0, paid: 0, quick: 0, budgetYes: 0, budgetNo: 0, lastLeadAt: null });
     if (!c.lastLeadAt || l.created_at > c.lastLeadAt) c.lastLeadAt = l.created_at;
     const ms = new Date(l.created_at as string).getTime();
     const keys = personKeys(l.full_name as string, ((l.answers ?? {}) as { email?: string }).email, l.phone as string)
@@ -262,6 +262,14 @@ export async function GET(req: NextRequest) {
     const depositPaid = l.ghl_status === "booked" || l.ghl_status === "paid" || l.ghl_status === "paid-not-booked";
     const booked = depositPaid || l.ghl_status === "paid-followup" || !!l.picked_time_at;
     if (!j) { j = { ms, booked: false, paid: false }; c.leads++; }
+    /* Our own artist pages: which call she booked, and her last answer to "$20 a day for ads?". */
+    const own = (l.answers ?? {}) as { path?: string; budget?: string };
+    if (depositPaid && !j.paid && own.path === "Quick Start Call") c.quick++;
+    if ((own.budget === "yes" || own.budget === "no") && own.budget !== j.budget) {
+      if (j.budget) c[j.budget === "yes" ? "budgetYes" : "budgetNo"]--;
+      c[own.budget === "yes" ? "budgetYes" : "budgetNo"]++;
+      j.budget = own.budget;
+    }
     if (depositPaid && !j.paid) { c.paid++; j.paid = true; }
     if (booked && !j.booked) { c.booked++; j.booked = true; }
     for (const key of keys) cardJourneys.set(key, j);
@@ -290,6 +298,12 @@ export async function GET(req: NextRequest) {
       hasPixel: b2b ? b2b.pixelIds.length > 0 : !!((config.metaPixelId || extras.metaPixelId || "").replace(/\D/g, "")),
       pixelId: b2b ? b2b.pixelIds.join(",") : (config.metaPixelId || extras.metaPixelId || "").replace(/\D/g, ""),
       b2b,
+      /* B2B has no deposits: "booked" on the lead = the call is in the calendar. */
+      calls: b2b ? {
+        total: counts[r.slug]?.paid ?? 0, quick: counts[r.slug]?.quick ?? 0,
+        budgetYes: counts[r.slug]?.budgetYes ?? 0, budgetNo: counts[r.slug]?.budgetNo ?? 0,
+        inForm: (extras.b2b as { bookIn?: string } | undefined)?.bookIn === "1",
+      } : null,
       oldFunnelUrl: extras.oldFunnelUrl ?? "",
       adRedirect: extras.adRedirect ?? "",
       igChoice: igChoiceOf(config.igLink, extras),
