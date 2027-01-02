@@ -200,7 +200,7 @@
 ".pf{overflow:hidden;max-height:0;opacity:0;transition:max-height .4s cubic-bezier(.22,1,.36,1),opacity .35s ease}" +
 ".pf.show{max-height:140px;opacity:1}" +
 "@media (prefers-reduced-motion:reduce){.pf{transition:none}}" +
-(BK ? ".bk-q{margin:0 0 10px;font-size:16.5px;font-weight:600;line-height:1.5}.bk-note,.bk-good{background:#e4f7ee;color:#0b6b47;font-weight:700}.bk-note{border:1px solid #b5e5cf;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:15.5px;line-height:1.45}" +
+(BK ? ".bk-q{margin:0 0 10px;font-size:16.5px;font-weight:700;line-height:1.45}.bk-t{margin:0 0 10px;font-size:16px;line-height:1.45}.bk-note,.bk-good{background:#e4f7ee;color:#0b6b47;font-weight:700}.bk-note{border:1px solid #b5e5cf;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:15.5px;line-height:1.45}" +
 ".bk-nb{white-space:nowrap}.bk-p{text-align:center;margin:12px 0 0;font-size:16.5px;line-height:1.55}.bk-top{text-align:center}.bk-good{display:inline-block;border-radius:99px;padding:7px 16px;font-size:14.5px}.bk-top h2{font-size:clamp(20px,2.8vw,25px);font-weight:800;margin:14px 0 8px;text-wrap:balance}.bk-top em{font-style:normal;color:#00877c}.bk-top p{margin:0;color:var(--muted);font-size:16px}" +
 ".bk h3{font-size:18px;font-weight:800;margin:24px 0 12px}.bk-days{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px}.bk-days button,.bk-times button{border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}.bk-days button{flex:none;width:72px;padding:9px 0;text-align:center}.bk-days span{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.bk-days b{display:block;font-size:20px;line-height:1.3}.bk-days i{display:block;font-style:normal;font-weight:700;font-size:11.5px;color:#00776d;margin-top:4px}" +
 ".bk-days button[aria-pressed=true],.bk-times button[aria-pressed=true]{border-color:#00a396;background:#e6f8f6;box-shadow:0 0 0 1px #00a396}.bk-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.bk-times button{min-height:48px;padding:4px 2px;font-weight:700;font-size:14.5px}.bk .cta:disabled{opacity:.5;box-shadow:none;cursor:default}" +
@@ -416,7 +416,7 @@
     '<div class="boxwrap" id="boxanchor"><div class="obox" id="obox">' +
     '<div class="ob-head"><div class="ob-progress"><div class="ob-track"><div class="ob-fill" id="obfill"></div></div><div class="ob-steplabel" id="obstep">Step 1</div></div></div>' +
     '<div class="ob-body"><div class="slide" id="obslide"></div></div>' +
-    "</div></div>" + (NP ? '<div class="np"><div class="n-first"><i></i>Territories are claimed on a first-come basis</div></div></div></div><div class="np"><section class="n-lt n-end"><h2>Your next client could be looking for you now</h2><p class="n-sub">Get 15-30 financially qualified bookings to your studio. You only pay us after clients pay you. Try it for 30 days, risk-free.</p><a class="n-cta" href="#np-check">Check availability<small>See if your territory is already taken</small></a></section><footer><div class="n-brand"><img src="https://images.leadconnectorhq.com/image/f_webp/q_80/r_240/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/61e6fdcad646e289f9bae363.png" alt="">PMU Bookings On Demand</div>© 2027 PMU Bookings On Demand. All rights reserved.<br><a href="https://www.pmu-bookings.com/8-terms" target="_blank" rel="noopener">Terms</a> · <a href="https://www.pmu-bookings.com/7-privacy-policy" target="_blank" rel="noopener">Privacy Policy</a></footer></div>' : "") +
+    "</div></div>" + (NP ? '<div class="np"><div class="n-first"><i></i>Territories are claimed on a first-come basis</div></div></div></div><div class="np"><section class="n-lt n-end"><h2>This is your defining moment.</h2><p class="n-sub">We bring you 15-30 financially qualified appointments booked on your calendar — and you only pay us after clients pay you. Try it for 30 days, risk-free.</p><a class="n-cta" href="#np-check">Check availability<small>See if your territory is already taken</small></a></section><footer><div class="n-brand"><img src="https://images.leadconnectorhq.com/image/f_webp/q_80/r_240/u_https://assets.cdn.filesafe.space/SfpNMJ5YU9lBkxss47lK/media/61e6fdcad646e289f9bae363.png" alt="">PMU Bookings On Demand</div>© 2027 PMU Bookings On Demand. All rights reserved.<br><a href="https://www.pmu-bookings.com/8-terms" target="_blank" rel="noopener">Terms</a> · <a href="https://www.pmu-bookings.com/7-privacy-policy" target="_blank" rel="noopener">Privacy Policy</a></footer></div>' : "") +
     '<div class="truststrip"><img class="stars" src="' + IMG.stars + '" alt="5 star rating"><p>Rated 5.0 by over 300 ' + (NEW ? "PMU" : "permanent makeup") + ' artists across the USA</p></div>' +
     '<section id="ob-results"><div class="wrap"><div class="eyebrow">Results</div><h2 class="sec-title">Real campaigns. Real booking opportunities.</h2>' +
     '<p class="sec-sub">' + T.resultsSub + '</p><div class="results-grid">' +
@@ -582,7 +582,7 @@
       : { key: "area", type: "text", title: "What area do you serve?", ph: q.ph, btn: q.btn });
     else if (q.key === "rev") out.push(QS_PPS[2], QS_PPS[3]);
     else {
-      if (BK && q.key === "contact") out.push({ key: "budget", type: "radio", when: function () { return isQuick(); }, title: "Last question: you only pay us after clients pay you.", extra: budgetHTML, opts: ["Yes, I can invest $20 a day", BUDGET_NO] });
+      if (BK && q.key === "contact") out.push({ key: "budget", type: "radio", when: function () { return isQuick(); }, title: "Last question: as we mentioned earlier, you only pay us after the clients pay you.", extra: budgetHTML, opts: ["Yes, I can invest $20 a day", BUDGET_NO] });
       out.push(q);
     }
     return out;
@@ -592,7 +592,7 @@
      rounded down (owner 01/02/2027). Under 5 days it is left out. */
   function budgetHTML() {
     var p = browPrice(S.answers), d = Math.floor((p - 115) / 20);
-    return '<p class="bk-q">You still cover the ads, paid to Facebook: $20 a day (about $600 a month).</p><p class="bk-q">Can you invest $20 a day?</p>' +
+    return '<p class="bk-t">However, you still need to cover the ad spend cost to social media. You do need to invest a minimum of $20/day ($600/month) in ad spend.</p><p class="bk-q">After you watch a demo of our system, will you be able to invest $20/day in Facebook ad spend for at least 30 days?</p><p class="bk-t">There\'s no commitment. You can try us for 30 days and you can cancel any day.</p>' +
       (d >= 5 ? '<div class="bk-note">Even after our fee, one new client at your price covers about ' + d + " days of ads.</div>" : "");
   }
   function noBudget() { return BK && isQuick() && S.answers.budget === BUDGET_NO; }
