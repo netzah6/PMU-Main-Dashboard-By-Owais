@@ -21,13 +21,14 @@ const QS_NOSHOW_STAGE = "7ca9012d-8905-4488-87b1-52880be7c605"; // Client Journe
 
 export type Series = { key: string; name: string; approved: boolean; status: string; messages: Msg[] };
 
+// Same words as GHL since 12/28/2026 (owner INBOX 318: only text 1 uses her name).
 const NOSHOW_OLD: Msg[] = [
-  { day: "5 minutes after", ch: "text", text: "{first name} we had a call scheduled in for earlier but you didn't join, did something come up?" },
+  { day: "5 minutes after", ch: "text", text: "Hi {first name}, we had a call scheduled earlier but you didn't join. Did something come up?" },
   { day: "Right after", ch: "text", text: "Let me know everything's okay, hoping you just got busy." },
-  { day: "Day 1", ch: "text", text: "{first name}, want me to find you a new time for our call?" },
-  { day: "Day 3", ch: "text", text: "{first name}, is getting more PMU clients still on your list for {month}?" },
-  { day: "Day 6", ch: "text", text: "{first name}, we have something new for {month}: we book PMU clients on your calendar with a deposit, and you only pay us after you get paid. We're looking for 3 PMU artists in {place}. Want me to send you the details?" },
-  { day: "Day 9", ch: "text", text: "{first name}, should I keep one of the 3 spots in {place} for you?" },
+  { day: "Day 1", ch: "text", text: "Want me to find you a new time for our call?" },
+  { day: "Day 3", ch: "text", text: "Is getting more PMU clients still on your list for {month}?" },
+  { day: "Day 6", ch: "text", text: "Something new for {month}: we book PMU clients on your calendar with a deposit, and you only pay us after you get paid. We're looking for 3 PMU artists in {place}. Want me to send you the details?" },
+  { day: "Day 9", ch: "text", text: "Should I keep one of the 3 spots in {place} for you?" },
 ];
 const card = (k: string) => AUTOMATIONS.find((a) => a.key === k)!;
 
@@ -36,7 +37,7 @@ export const SERIES: Record<string, Series> = {
   tenSpots: { key: "tenSpots", name: "\"10 spots\" texts", approved: false, status: "Paused", messages: card("t148").messages },
   noShowCall: { key: "noShowCall", name: "Missed-call texts", approved: true, /* owner 12/28/2026 (INBOX 301) */ status: "On", messages: NOSHOW_OLD },
   noShowDemo: { key: "noShowDemo", name: "Missed-demo texts", approved: true, /* owner 12/28/2026 (INBOX 317) */ status: "On", messages: NOSHOW_OLD },
-  rebookCall: { key: "rebookCall", name: "Rebook texts (old missed calls)", approved: true, status: "Starts 01/05", messages: [
+  rebookCall: { key: "rebookCall", name: "Rebook texts (old missed calls)", approved: true, status: "On" /* 150 started 12/28 (owner yes); the rest from 01/07 */, messages: [
     { day: "Day 1", ch: "text", text: "Hi {first name}, it's Nicolas from PMU Bookings On Demand. We missed you on our call a while back. Are you still looking for more PMU clients? Want me to send you a few times for a quick call?" },
     { day: "Day 4", ch: "text", text: "Hey {first name}, just checking back to see if you saw my last text?" },
     { day: "Day 8", ch: "text", text: "Hi {first name}, do you want more PMU clients this month? Just reply YES and I'll send you a few times for a quick call." }, // new words, owner 12/28 (INBOX 302)
