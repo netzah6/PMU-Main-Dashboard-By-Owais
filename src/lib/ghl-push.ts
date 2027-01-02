@@ -2,6 +2,7 @@ import { getAppLocationToken } from "@/lib/ghl-app";
 import { getSurveyFieldMap, fmtReservedTime } from "@/lib/onebox";
 import { areaOf } from "@/lib/treated-area";
 import { lookBeforePaidBooking } from "@/lib/paid-booking";
+import { waiter429 } from "@/lib/wait-429";
 
 /* The one-box → GHL contact push (upsert + custom fields + tag + survey
    note), extracted from /api/onebox/submit so the ghl-retry cron can re-run
@@ -34,6 +35,9 @@ export interface GhlPushInput {
       contact-timezone merge fields are right for leads who aren't in the
       sub-account's own timezone. */
   timezone?: string;
+  /** true = on "too many requests" wait and ask again, up to 20 s in all
+      (lib/wait-429). Only for a page that does not wait for the answer. */
+  wait429?: boolean;
 }
 
 /* Only a plausible IANA zone (or UTC) may reach GHL — anything else is
@@ -60,8 +64,9 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
          {{area}}"), so it is always a body area — a brow style picked on an
          older or hand-edited page is saved as "Eyebrows" (lib/treated-area). */
       .map(([k, v]) => ({ id: fieldMap[k], value: k === "services" ? v.split(/,\s*/) : k === "area" && !inp.isB2B ? areaOf(v) : v }));
+    const ask = waiter429(inp.wait429 ? undefined : []);
     const upsert = (withEmail: boolean) =>
-      fetch("https://services.leadconnectorhq.com/contacts/upsert", {
+      ask(() => fetch("https://services.leadconnectorhq.com/contacts/upsert", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${tok.token}`,
@@ -80,7 +85,7 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
           ...(cleanTz(inp.timezone) ? { timezone: cleanTz(inp.timezone) } : {}),
           ...(customFields.length ? { customFields } : {}),
         }),
-      });
+      }));
     let r = await upsert(true);
     /* 422 = GHL rejected the payload — in practice a lead-typed email that
        fails validation ("x@.yahoo.com", trailing dot). Losing the whole
@@ -100,22 +105,22 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
        once more explicitly; if GHL still refuses, say so in the note. */
     let emailNote = badEmail ? `⚠ The email the lead typed (${badEmail}) is invalid — GHL rejected it, contact saved without it.` : "";
     if (!badEmail && contactId && inp.email && !(j.contact?.email ?? "").trim()) {
-      const put = await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}`, {
+      const put = await ask(() => fetch(`https://services.leadconnectorhq.com/contacts/${contactId}`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ email: inp.email }),
-      }).catch(() => null);
+      })).catch(() => null);
       if (!put || !put.ok) emailNote = `⚠ Email ${inp.email} could not be saved on this contact — GHL says another contact already has it.`;
     }
 
     /* Tag through the ADD endpoint, never through the upsert body: upsert
        REPLACES the whole tag array (Browology "(v3)"/"ai off", Aug 19). */
     if (contactId && inp.withTag && !inp.disqualified) {
-      await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/tags`, {
+      await ask(() => fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/tags`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", "Content-Type": "application/json" },
         body: JSON.stringify({ tags: [inp.surveyTag] }),
-      }).catch(() => {});
+      })).catch(() => {});
     }
 
     if (contactId && !inp.partial) {
@@ -160,11 +165,11 @@ export async function pushLeadToGhl(inp: GhlPushInput): Promise<GhlPushResult> {
               .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`),
             ...(emailNote ? [emailNote] : []),
           ].join("\n");
-      await fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/notes`, {
+      await ask(() => fetch(`https://services.leadconnectorhq.com/contacts/${contactId}/notes`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tok.token}`, Version: "2021-07-28", "Content-Type": "application/json" },
         body: JSON.stringify({ body: note }),
-      }).catch(() => {});
+      })).catch(() => {});
     }
     return { contactId };
   } catch (e) {
