@@ -471,6 +471,9 @@
   function api(path) { return (C.submitUrl || "/api/onebox/submit").replace(/submit$/, path); }
 
   var params = new URLSearchParams(location.search);
+  /* Her own link from our messages (lib/quick-link): straight to the video,
+     no survey. The page gets only her first name. */
+  var LINK = NEW && /^[A-Za-z0-9]+\.[\w-]+$/.test(params.get("qs") || "") ? params.get("qs") : "";
   var S = {
     step: 0, phase: "qa", answers: {}, area: "", name: "", phone: "", email: "",
     partialSent: false, dayIdx: 0, slot: null, holdEnds: null, holdTimer: null, allTimes: false,
@@ -605,10 +608,10 @@
      or our own phones (open the link once with ?me=1; ?me=0 undoes it), and a
      "Test Ignore" visit is marked as skipped. Every line is guarded: if this
      fails, the page and the video go on as if it was not here. */
-  var watchSec = 0;
+  var watchSec = 0, noCount = false;
   function watch(step, more) {
     try {
-      if (!NEW || !VID || params.has("preview") || params.has("obpreview")) return;
+      if (!NEW || !VID || noCount || params.has("preview") || params.has("obpreview")) return;
       if (params.get("me") === "1") localStorage.setItem("ob_me", "1");
       if (params.get("me") === "0") localStorage.removeItem("ob_me");
       if (localStorage.getItem("ob_me") === "1") return;
@@ -1191,7 +1194,7 @@
   var Q = { opened: false, pos: 0 };
   function quickSave() {
     try {
-      sessionStorage.setItem(QS_KEY, JSON.stringify({ a: S.answers, n: S.name, p: S.phone, e: S.email, o: Q.opened, t: Q.pos, b: S.booked }));
+      sessionStorage.setItem(QS_KEY, JSON.stringify({ l: LINK, a: S.answers, n: S.name, p: S.phone, e: S.email, o: Q.opened, t: Q.pos, b: S.booked }));
     } catch (e) {}
   }
   function quickRestore() {
@@ -1203,6 +1206,51 @@
       Q.opened = !!j.o; Q.pos = +j.t || 0;
       return isQuick();
     } catch (e) { return false; }
+  }
+  /* The four interview pages from our messages (pmu-bookings.com/…-success-
+     interview), same title, video and button; here the button opens her video
+     page instead of the Discovery calendar. Her link + "&i=tonni". */
+  var IVS = {
+    tonni: ["HOW TONNI WENT FROM $3K/MO TO $12K/MO WORKING JUST 3 DAYS A WEEK IN LESS THAN 4 MONTHS", "a44z0jjBU74"],
+    maryam: ["From $6K to Over $20K/Month: What Maryam Did That Changed Her Business Forever", "-anXBo2pPpU"],
+    lisa: ["$25,238 In Cash Collected With Us In Less Than 30 Days!", "MW7zuX3eS8k"],
+    kelly: ["From 1-2 Clients Per Week To Fully Booked 2 Months In Advance!", "adG8eiQWl84"]
+  };
+  function showInterview(v) {
+    window.scrollTo(0, 0);
+    root.innerHTML = "<style>.qiv{font-family:Montserrat,system-ui,sans-serif;font-weight:600;text-align:center;color:#111}" +
+      ".qiv h1{margin:0;padding:24px 12px 32px;background:#00ccbb;color:#fff;font:600 19px/1.3 Montserrat,system-ui,sans-serif;text-shadow:1px 1px 2px rgba(0,0,0,.35);box-shadow:0 1px 4px rgba(0,0,0,.5)}" +
+      ".qiv main{max-width:900px;margin:0 auto;padding:40px 10px 20px;box-sizing:border-box}.qiv iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}" +
+      ".qiv a{display:block;max-width:560px;margin:40px auto 0;padding:24px 20px;box-sizing:border-box;border:3px solid #8fe6de;border-radius:60px;background:#00ccbb;color:#fff;font-size:19px;line-height:1.3;text-decoration:none;box-shadow:0 2px 6px rgba(0,0,0,.5)}" +
+      ".qiv footer{border-top:1px solid #999;padding:28px 12px 40px;font-size:14px}.qiv footer b{display:block;font-size:21px;margin-bottom:10px}" +
+      "@media(min-width:800px){.qiv h1{font-size:32px}.qiv a{font-size:24px}}</style>" +
+      '<div class="qiv"><h1>' + esc(v[0]) + '</h1><main><iframe src="https://www.youtube.com/embed/' + v[1] + '?autoplay=1&rel=0&controls=1&mute=1" title="Interview" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>' +
+      '<a href="' + esc(location.pathname + "?qs=" + LINK) + '">👉 Book A Call With Our Booking Generation Team</a></main>' +
+      '<footer><img src="' + IMG.logo + '" alt="" width="80"><b>PMU Bookings On Demand</b>© All Rights Reserved</footer></div>';
+  }
+  /* Opened from her own link: a refresh keeps her place. A link that is not
+     good any more opens the normal page. */
+  function openLink(again) {
+    S.phase = "quick";
+    if (!again) root.innerHTML = '<p style="font:16px Lato,system-ui,sans-serif;text-align:center;padding:40px 16px;color:#5b6b68">Opening your video…</p>';
+    fetch(api("own-link") + "?slug=" + encodeURIComponent(C.slug || "") + "&t=" + encodeURIComponent(LINK))
+      .then(function (r) { return r.json(); })
+      .catch(function () { return null; })
+      .then(function (j) {
+        if (!j || !j.ok) {
+          // A just-saved link or a short hiccup: one more look before giving up.
+          if (!again) setTimeout(function () { openLink(true); }, 1500); else location.replace(location.pathname);
+          return;
+        }
+        var iv = params.get("i") || "";
+        if (Object.prototype.hasOwnProperty.call(IVS, iv)) return showInterview(IVS[iv]);
+        S.name = j.first || "";
+        try {
+          var k = JSON.parse(sessionStorage.getItem(QS_KEY) || "null");
+          if (k && k.l === LINK) { Q.opened = !!k.o; Q.pos = +k.t || 0; S.booked = k.b || null; }
+        } catch (e) {}
+        showQuick(true);
+      });
   }
   function quickWhen(iso) {
     var d = new Date(iso);
@@ -1350,8 +1398,8 @@
 
     quickSave();
     /* The phone's Back button returns to the survey instead of leaving the site. */
-    if (!restored || !(history.state && history.state.obqs)) { try { history.pushState({ obqs: 1 }, ""); } catch (e) {} }
-    window.addEventListener("popstate", function () {
+    if (!LINK && (!restored || !(history.state && history.state.obqs))) { try { history.pushState({ obqs: 1 }, ""); } catch (e) {} }
+    if (!LINK) window.addEventListener("popstate", function () {
       try { sessionStorage.removeItem(QS_KEY); } catch (e) {}
       location.reload();
     });
@@ -1389,10 +1437,12 @@
           if (S.booking) return;
           var x = days.scrollLeft;
           S.slot = iso;
-          var body = leadBase();
-          body.stage = "slot";
-          body.slotIso = iso;
-          post("submit", body).catch(function () {});
+          if (!LINK) {
+            var body = leadBase();
+            body.stage = "slot";
+            body.slotIso = iso;
+            post("submit", body).catch(function () {});
+          }
           paintQuick();
           days.scrollLeft = x;
         };
@@ -1406,7 +1456,7 @@
     if (!S.slot || S.booking) return;
     S.booking = true;
     paintQuick();
-    post("book", { slug: C.slug || "", call: "quick", full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
+    post("book", { slug: C.slug || "", call: "quick", ownLink: LINK, full_name: S.name, phone: S.phone, email: S.email, startTime: S.slot, pageUrl: location.href, tz: visitorTz() })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         S.booking = false;
@@ -1547,10 +1597,13 @@
     if (!VID) {
       VID = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "v-" + Date.now() + "-" + Math.floor(Math.random() * 1e9);
       localStorage.setItem("ob_vid", VID);
+      if (LINK) localStorage.setItem("ob_link", "1"); // a new device on her link is not a new visitor
     }
+    if (LINK) noCount = localStorage.getItem("ob_link") === "1";
+    else localStorage.removeItem("ob_link");
     var day = new Date().toISOString().slice(0, 10);
     var hitKey = "ob_hit_" + (C.slug || "") + "_" + day;
-    if (!sessionStorage.getItem(hitKey)) {
+    if (!LINK && !sessionStorage.getItem(hitKey)) {
       sessionStorage.setItem(hitKey, "1");
       post("hit", { slug: C.slug || "", visitorId: VID, experimentId: C.experimentId || "", variantKey: C.variantKey || "" }).catch(function () {});
     }
@@ -1566,7 +1619,8 @@
     var pv = new Date(); pv.setDate(pv.getDate() + 1); pv.setHours(10, 0, 0, 0);
     S.name = "Preview"; S.area = "your area"; S.email = "you@example.com"; S.booked = { iso: pv.toISOString() };
     showDone();
-  } else if (quickRestore()) showQuick(true);
+  } else if (LINK) openLink();
+  else if (quickRestore()) showQuick(true);
   else showStep(false);
   /* Warm the calendar during the survey — by the time the visitor reaches
      the booking step, availability is already in memory. */

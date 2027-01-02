@@ -12,6 +12,7 @@ import { getSurveyFieldMap, fmtReservedTime, liveAppointmentsOnCalendar, wallToI
 import { ensureContactOwner } from "@/lib/artist-notify";
 import { closeTimeReply } from "@/lib/time-reply";
 import { cleanTz, calendarDurationMin } from "@/lib/ghl-push";
+import { personForQuickToken } from "@/lib/quick-link";
 import { fileDoubleBookingAlert, filePaidNotBookedAlert, resolvePaidNotBookedAlert } from "@/lib/alerts";
 
 // Never serve cached fetches: Supabase rows and GHL availability must be live.
@@ -30,11 +31,13 @@ export async function POST(req: NextRequest) {
   }
 
   const slug = String(body.slug ?? "").slice(0, 100);
-  const fullName = String(body.full_name ?? "").trim().slice(0, 200);
-  const phone = String(body.phone ?? "").trim().slice(0, 40);
-  const email = String(body.email ?? "").trim().slice(0, 200);
+  let fullName = String(body.full_name ?? "").trim().slice(0, 200);
+  let phone = String(body.phone ?? "").trim().slice(0, 40);
+  let email = String(body.email ?? "").trim().slice(0, 200);
+  // Her own Quick Start link (lib/quick-link): the page knows only her first name.
+  const ownLink = String(body.ownLink ?? "");
   const startTime = String(body.startTime ?? "");
-  if (!slug || !fullName || !phone || !/^\d{4}-\d{2}-\d{2}T/.test(startTime)) {
+  if (!slug || (!ownLink && (!fullName || !phone)) || !/^\d{4}-\d{2}-\d{2}T/.test(startTime)) {
     return NextResponse.json({ ok: false, error: "missing fields" }, { status: 400 });
   }
 
@@ -59,9 +62,14 @@ export async function POST(req: NextRequest) {
      its own tag, no deposit — a booked call IS the conversion. */
   const extrasAll = (client?.extras ?? {}) as { template?: string; b2b?: B2bCalendars & { tag?: string } };
   const isB2B = extrasAll.template === "b2b";
-  const calendarId = isB2B ? b2bCalendarId(extrasAll.b2b, body.call) : cfg.calendarId;
+  const calendarId = isB2B ? b2bCalendarId(extrasAll.b2b, ownLink ? "quick" : body.call) : cfg.calendarId;
   if (!client || client.status === "draft" || client.status === "offboarded" || !calendarId) {
     return NextResponse.json({ ok: false, error: "unknown funnel" }, { status: 404 });
+  }
+  if (ownLink) {
+    const p = isB2B ? await personForQuickToken(client.location_id as string, ownLink).catch(() => null) : null;
+    if (!p) return NextResponse.json({ ok: false, error: "link not valid" }, { status: 400 });
+    ({ fullName, phone, email } = p);
   }
   /* Server-side Purchase, sent first and on its own (audit 11/10/2026): it
      depends only on the payment, never on the booking, so a GHL hiccup
