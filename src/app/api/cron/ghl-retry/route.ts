@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { bookAppointmentForLead, pushLeadToGhl } from "@/lib/ghl-push";
 import { runRepeatRestartForLead } from "@/lib/repeat-restart";
+import { runB2bAfterPush } from "@/lib/b2b-restart";
 import { addOneboxBookedTag, ensureContactOwner } from "@/lib/artist-notify";
 import { filePaidNotBookedAlert, paidCardOnBoard, resolvePaidNotBookedAlert } from "@/lib/alerts";
 import { getAppLocationToken } from "@/lib/ghl-app";
@@ -85,6 +86,9 @@ export async function GET(req: NextRequest) {
         .from("onebox_leads")
         .update({ ghl_contact_id: push.contactId, ...(paid ? {} : { ghl_status: "created" }) })
         .eq("id", lead.id);
+      if (isB2B && a.path) {
+        await runB2bAfterPush(svc, { locationId: client.location_id as string, contactId: push.contactId, slug: lead.slug as string, path: a.path, surveyTag: extras.b2b?.tag || "b2b-onebox-survey", newLeadId: withTag ? Number(lead.id) : null });
+      }
       // A repeat lead whose live push failed: the tag re-add above starts nothing for her either.
       if (withTag && !isB2B && !disqualified) {
         await runRepeatRestartForLead(svc, { locationId: client.location_id as string, contactId: push.contactId, newLeadId: Number(lead.id), surveyTag: "onebox-survey" });

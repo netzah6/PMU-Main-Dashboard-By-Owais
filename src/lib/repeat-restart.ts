@@ -82,12 +82,12 @@ export interface RepeatRestartInput {
   quietHoursOverride?: number;
 }
 
-const H = (tok: string) => ({ Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" });
+export const H = (tok: string) => ({ Authorization: `Bearer ${tok}`, Version: "2021-07-28", "Content-Type": "application/json", Accept: "application/json" });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* A GHL read, tried twice: one slow or 429/5xx answer must not cost her the
    restart (Demo test 3, 11/22: one messages read timed out). Never throws. */
-async function getJson<T>(url: string, headers: Record<string, string>): Promise<T | null> {
+export async function getJson<T>(url: string, headers: Record<string, string>): Promise<T | null> {
   for (let i = 0; i < 2; i++) {
     try {
       const r = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
@@ -101,19 +101,19 @@ async function getJson<T>(url: string, headers: Record<string, string>): Promise
 
 interface GhlContact { tags?: string[]; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined> }
 
-async function readContact(tok: string, contactId: string): Promise<GhlContact | null> {
+export async function readContact(tok: string, contactId: string): Promise<GhlContact | null> {
   const j = await getJson<{ contact?: GhlContact }>(`${GHL}/contacts/${encodeURIComponent(contactId)}`, H(tok));
   return j?.contact ?? null;
 }
 
-/** Newest real message either way, and oldest text/call/email TO her (ms; 0 = none). null = could not read. */
-async function messageTimes(tok: string, locationId: string, contactId: string): Promise<{ newest: number; oldestOut: number } | null> {
+/** Newest real message either way, newest FROM her, and oldest text/call/email TO her (ms; 0 = none). null = could not read. */
+export async function messageTimes(tok: string, locationId: string, contactId: string): Promise<{ newest: number; newestIn: number; oldestOut: number } | null> {
   try {
     const hdr = { ...H(tok), Version: "2021-04-15" };
     const sj = await getJson<{ conversations?: { id: string }[] }>(`${GHL}/conversations/search?locationId=${encodeURIComponent(locationId)}&contactId=${encodeURIComponent(contactId)}`, hdr);
     if (!sj) return null;
     const convs = sj.conversations ?? [];
-    let newest = 0, oldestOut = 0;
+    let newest = 0, newestIn = 0, oldestOut = 0;
     for (const cv of convs.slice(0, 3)) {
       const mj = await getJson<{ messages?: { messages?: { dateAdded?: string; messageType?: string; direction?: string }[] } }>(`${GHL}/conversations/${encodeURIComponent(cv.id)}/messages?limit=50`, hdr);
       if (!mj) return null;
@@ -124,10 +124,11 @@ async function messageTimes(tok: string, locationId: string, contactId: string):
         const t = Date.parse(String(m.dateAdded ?? ""));
         if (!t) continue;
         if (t > newest) newest = t;
+        if (m.direction === "inbound" && t > newestIn) newestIn = t;
         if (m.direction === "outbound" && (!oldestOut || t < oldestOut)) oldestOut = t;
       }
     }
-    return { newest, oldestOut };
+    return { newest, newestIn, oldestOut };
   } catch {
     return null;
   }
@@ -158,7 +159,7 @@ async function workflowsToLeave(tok: string, locationId: string): Promise<{ id: 
   }
 }
 
-async function editTag(tok: string, contactId: string, method: "POST" | "DELETE", tag: string): Promise<string | null> {
+export async function editTag(tok: string, contactId: string, method: "POST" | "DELETE", tag: string): Promise<string | null> {
   try {
     const r = await fetch(`${GHL}/contacts/${encodeURIComponent(contactId)}/tags`, {
       method, headers: H(tok), body: JSON.stringify({ tags: [tag] }), signal: AbortSignal.timeout(10_000),
@@ -169,7 +170,7 @@ async function editTag(tok: string, contactId: string, method: "POST" | "DELETE"
   }
 }
 
-const hasTag = (c: GhlContact | null, tag: string) => (c?.tags ?? []).some((t) => String(t).toLowerCase() === tag.toLowerCase());
+export const hasTag = (c: GhlContact | null, tag: string) => (c?.tags ?? []).some((t) => String(t).toLowerCase() === tag.toLowerCase());
 const failedRestart = (a: Record<string, unknown> | null) => String(a?.repeatRestart ?? "").startsWith("failed");
 
 /** Never throws. */

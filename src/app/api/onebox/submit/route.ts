@@ -8,6 +8,7 @@ import { getSurveyFieldMap, fmtReservedTime } from "@/lib/onebox";
 import { pushLeadToGhl, cleanTz } from "@/lib/ghl-push";
 import { ingestRow } from "@/lib/direct-ingest";
 import { runRepeatRestartForLead } from "@/lib/repeat-restart";
+import { runB2bAfterPush } from "@/lib/b2b-restart";
 import { depAskEndedAt } from "@/lib/dep-ask";
 import { timeReplyAtPick } from "@/lib/time-reply";
 import { waitUntil } from "@vercel/functions";
@@ -425,6 +426,12 @@ export async function POST(req: NextRequest) {
      lead's clock and after everything above: it reads GHL a few times. */
   if (leadRow?.id && contactId && !isB2B && !disqualified) {
     waitUntil(runRepeatRestartForLead(svc, { locationId, contactId, newLeadId: leadRow.id, surveyTag }).then(() => {}, () => {}));
+  }
+
+  /* Artist page: her own Quick Start link (filled or emptied), and the
+     messages start again when she answers a second time. */
+  if (contactId && isB2B && answers.path) {
+    waitUntil(runB2bAfterPush(svc, { locationId, contactId, slug, path: answers.path, surveyTag, newLeadId: partial ? null : (leadRow?.id ?? null) }));
   }
 
   return NextResponse.json({ ok: true, ghl: ghlStatus });
