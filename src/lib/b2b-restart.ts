@@ -10,20 +10,32 @@ import { saveQuickLink } from "@/lib/quick-link";
       from her first visit, so it started for 0 of 9 returning artists. She is
       taken out of 1.1 / 1.2 / 1.3, the label comes off and goes back on.
    Left alone (restartStop): clients, a booked call ahead, asked us to stop,
-   texts off, and anyone who wrote to us in the last 24 hours. */
+   texts off, anyone who wrote to us in the last 24 hours, and anyone still
+   inside another series (no-show, cancelled, Quick Start no-show, "Didn't
+   Close"): she is already followed up, two series at once would be too much. */
 
 const GHL = "https://services.leadconnectorhq.com";
 const GAP_MS = 24 * 3600_000;
 const STOP_TAGS = ["closed", "signed", "csm", "client match", "ai off", "ppa opt out", "disqualified"];
 const STOP_STAGES = /paid deposit|closed paying|closed - custom|per appointment closed|no messages|disqualified/i;
 const LEAVE = /^\s*1\.[123]\s/;
+/* GHL does not say which automations a contact is in, so it is read from what
+   starts each one: the card's stage and the day it got there. Days = the
+   length of the series plus a day or more of room. All four stop by themselves when she replies. */
+const SERIES: { name: string; stage: RegExp; days: number }[] = [
+  { name: "no-show texts", stage: /(discovery|demo) - no show/i, days: 9 },
+  { name: "cancelled texts", stage: /(discovery|demo) - cancelled/i, days: 9 },
+  { name: "didn't close messages", stage: /didn.t close \(follow/i, days: 48 },
+  { name: "Quick Start no-show texts", stage: /quick start no.?show/i, days: 7 },
+];
+const DAY_MS = 24 * 3600_000;
 const DEAD_APPT = new Set(["cancelled", "canceled", "invalid", "noshow", "no_show"]);
 
 export interface RestartFacts {
   tags: string[];
   dnd: boolean;
   appts: { startTime?: string; appointmentStatus?: string | null; deleted?: boolean }[];
-  deals: { status?: string; stage: string }[];
+  deals: { status?: string; stage: string; since?: string | null }[];
   newestIn: number;
 }
 
@@ -44,6 +56,19 @@ export function restartStop(f: RestartFacts, now: number): string | null {
   });
   if (ahead) return "booked call";
   if (f.newestIn && now - f.newestIn < GAP_MS) return "in a chat";
+  const series = activeSeries(f, now);
+  if (series) return `still in ${series}`;
+  return null;
+}
+
+/** The other series she is still inside, or null. */
+export function activeSeries(f: RestartFacts, now: number): string | null {
+  for (const d of f.deals) {
+    if (d.status && d.status !== "open") continue;
+    const s = SERIES.find((x) => x.stage.test(d.stage));
+    const since = Date.parse(String(d.since ?? ""));
+    if (s && since && now - since < s.days * DAY_MS && f.newestIn < since) return s.name;
+  }
   return null;
 }
 
@@ -66,7 +91,7 @@ async function restart(svc: SupabaseClient, inp: { locationId: string; contactId
 
   const [appts, deals, pipes, wfs] = await Promise.all([
     getJson<{ events?: RestartFacts["appts"] }>(`${GHL}/contacts/${u}/appointments`, H(tok)),
-    getJson<{ opportunities?: { status?: string; pipelineStageId?: string }[] }>(`${GHL}/opportunities/search?location_id=${loc}&contact_id=${u}`, H(tok)),
+    getJson<{ opportunities?: { status?: string; pipelineStageId?: string; lastStageChangeAt?: string | null }[] }>(`${GHL}/opportunities/search?location_id=${loc}&contact_id=${u}`, H(tok)),
     getJson<{ pipelines?: { stages?: { id: string; name: string }[] }[] }>(`${GHL}/opportunities/pipelines?locationId=${loc}`, H(tok)),
     getJson<{ workflows?: { id: string; name: string; status?: string }[] }>(`${GHL}/workflows/?locationId=${loc}`, H(tok)),
   ]);
@@ -76,7 +101,7 @@ async function restart(svc: SupabaseClient, inp: { locationId: string; contactId
   const sms = String(c.dndSettings?.SMS?.status ?? "").toLowerCase();
   const stop = restartStop({
     tags: c.tags ?? [], dnd: c.dnd === true || Boolean(sms && sms !== "inactive"), appts: appts.events ?? [],
-    deals: (deals.opportunities ?? []).map((o) => ({ status: o.status, stage: stageName.get(String(o.pipelineStageId)) ?? "" })),
+    deals: (deals.opportunities ?? []).map((o) => ({ status: o.status, stage: stageName.get(String(o.pipelineStageId)) ?? "", since: o.lastStageChangeAt })),
     newestIn: times.newestIn,
   }, now);
   if (stop) return `skipped: ${stop}`;
